@@ -1,0 +1,33 @@
+# Sessionplan API (Apache)
+#
+# Alle Anfragen unter /api/ gehen an index.php. Keine andere Datei in diesem
+# Verzeichnis wird direkt ausgeliefert (auch nicht _lib/, cli.php, .env).
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Interne Verzeichnisse und Werkzeuge hart sperren (auch falls sie
+    # versehentlich deployt wurden).
+    RewriteRule ^(_lib|tests)(/|$) - [F,L]
+    RewriteRule ^(cli|dev-router)\.php$ - [F,L]
+
+    # Front-Controller
+    RewriteRule ^index\.php$ - [L]
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+# Fallback ohne mod_rewrite bzw. zusätzliche Absicherung einzelner Dateien.
+<FilesMatch "^(cli\.php|dev-router\.php|README\.md|\.env.*|.*\.(sqlite|sqlite-wal|sqlite-shm|log|lock))$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Die API setzt ihre Header selbst (no-store, nosniff, CSP für JSON).
+<IfModule mod_headers.c>
+    Header unset X-Powered-By
+</IfModule>

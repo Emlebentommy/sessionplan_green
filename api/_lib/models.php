@@ -1,0 +1,325 @@
+<?php
+/**
+ * Datenzugriff und JSON-Darstellung von Personen und Sessions sowie die
+ * zentrale Berechtigungsprüfung für Sessions.
+ */
+
+declare(strict_types=1);
+
+const SP_DEFAULT_SESSION_TITLE = 'Neue Session';
+const SP_SESSION_TITLE_MAX = 500;
+const SP_SESSION_DATA_MAX = 2 * 1024 * 1024;
+const SP_PERMISSION_RANK = ['none' => 0, 'view' => 1, 'edit' => 2, 'owner' => 3];
+
+// ── Personen ─────────────────────────────────────────────────────────────────
+
+/** @return array<string,mixed>|null */
+function find_user(int $id): ?array
+{
+    return q_one('SELECT * FROM users WHERE id = ?', [$id]);
+}
+
+/** @return array<string,mixed>|null */
+function find_user_by_email(string $email): ?array
+{
+    return q_one('SELECT * FROM users WHERE email = ?', [$email]);
+}
+
+function users_exist(): bool
+{
+    return q_val('SELECT id FROM users LIMIT 1') !== null;
+}
+
+function email_taken(string $email, ?int $exceptUserId = null): bool
+{
+    if ($exceptUserId === null) {
+        return q_val('SELECT id FROM users WHERE email = ?', [$email]) !== null;
+    }
+    return q_val('SELECT id FROM users WHERE email = ? AND id <> ?', [$email, $exceptUserId]) !== null;
+}
+
+/** Legt eine Person an und liefert die ID. */
+function user_insert(string $name, string $email, string $password, string $role): int
+{
+    $now = now_iso();
+    try {
+        q('INSERT INTO users (email, name, password_hash, role, is_active, prefs_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 1, NULL, ?, ?)', [$email, $name, password_hash($password, PASSWORD_DEFAULT), $role, $now, $now]);
+    } catch (PDOException $e) {
+        if (is_unique_violation($e)) {
+            fail_validation(['email' => 'Diese E-Mail-Adresse ist bereits registriert.']);
+        }
+        throw $e;
+    }
+    return (int) db()->lastInsertId();
+}
+
+/**
+ * @param array<string,mixed> $user
+ * @return array<string,mixed>
+ */
+function user_out(array $user): array
+{
+    return [
+        'id' => (int) $user['id'],
+        'name' => (string) $user['name'],
+        'email' => (string) $user['email'],
+        'role' => (string) $user['role'],
+        'isActive' => (bool) (int) $user['is_active'],
+        'createdAt' => (string) $user['created_at'],
+        'lastLoginAt' => $user['last_login_at'] !== null ? (string) $user['last_login_at'] : null,
+    ];
+}
+
+/** @param array<string,mixed> $user */
+function user_prefs_out(array $user): mixed
+{
+    return json_decode_stored($user['prefs_json'] ?? null);
+}
+
+function active_admin_count(): int
+{
+    return (int) q_val("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1");
+}
+
+// ── Sessions ─────────────────────────────────────────────────────────────────
+
+function session_select_sql(bool $withData, string $extraColumns = ''): string
+{
+    return 'SELECT s.id, s.owner_id, s.title, s.version, s.item_count, s.total_duration, s.day_count,
+                   s.plan_date, s.created_at, s.updated_at, s.updated_by, s.public_token, s.edit_token,'
+        . ($withData ? ' s.data_json,' : '') . ($extraColumns !== '' ? ' ' . $extraColumns . ',' : '') . '
+                   o.name AS owner_name, ub.name AS updated_by_name,
+                   (SELECT COUNT(*) FROM session_shares c WHERE c.session_id = s.id) AS share_count
+            FROM sessions s
+            JOIN users o ON o.id = s.owner_id
+            LEFT JOIN users ub ON ub.id = s.updated_by';
+}
+
+/** @return array<string,mixed>|null */
+function session_find(string $id, bool $withData = false): ?array
+{
+    return q_one(session_select_sql($withData) . ' WHERE s.id = ?', [$id]);
+}
+
+/**
+ * Die einzige Stelle, die über Zugriff entscheidet: 'owner', 'edit', 'view'
+ * oder 'none'. Admins haben keinen automatischen Zugriff.
+ *
+ * @param array<string,mixed> $session
+ */
+function session_permission(array $session, int $userId): string
+{
+    if ($userId <= 0) {
+        return 'none';
+    }
+    if ((int) $session['owner_id'] === $userId) {
+        return 'owner';
+    }
+    $permission = q_val('SELECT permission FROM session_shares WHERE session_id = ? AND user_id = ?', [$session['id'], $userId]);
+    return in_array($permission, ['view', 'edit'], true) ? $permission : 'none';
+}
+
+/**
+ * Lädt eine Session und prüft das Mindestrecht. Ungültige ID → 400, kein
+ * Leserecht → 404, Leserecht aber zu wenig Rechte → 403.
+ *
+ * @return array{0: array<string,mixed>, 1: string}
+ */
+function session_require(Request $request, string $minimum, bool $withData = false): array
+{
+    $id = $request->params['id'] ?? '';
+    if (!is_session_id($id)) {
+        fail(400, 'bad_request', 'Ungültige Session-ID.');
+    }
+    $session = session_find($id, $withData);
+    $permission = $session === null ? 'none' : session_permission($session, $request->userId());
+    if ($session === null || $permission === 'none') {
+        fail_not_found('Session nicht gefunden.');
+    }
+    if (SP_PERMISSION_RANK[$permission] < SP_PERMISSION_RANK[$minimum]) {
+        fail_forbidden($minimum === 'owner'
+            ? 'Das darf nur die Person, der die Session gehört.'
+            : 'Du darfst diese Session nur ansehen.');
+    }
+    return [$session, $permission];
+}
+
+/**
+ * @param array<string,mixed> $s
+ * @return array<string,mixed>
+ */
+function session_summary_out(array $s, string $permission): array
+{
+    return [
+        'id' => (string) $s['id'],
+        'title' => (string) $s['title'],
+        'permission' => $permission,
+        'owner' => ['id' => (int) $s['owner_id'], 'name' => (string) $s['owner_name']],
+        'createdAt' => (string) $s['created_at'],
+        'updatedAt' => (string) $s['updated_at'],
+        'updatedBy' => $s['updated_by'] !== null && $s['updated_by_name'] !== null
+            ? ['id' => (int) $s['updated_by'], 'name' => (string) $s['updated_by_name']]
+            : null,
+        'version' => (int) $s['version'],
+        'date' => $s['plan_date'] !== null ? (string) $s['plan_date'] : null,
+        'itemCount' => (int) $s['item_count'],
+        'totalDuration' => (int) $s['total_duration'],
+        'dayCount' => $s['day_count'] !== null ? (int) $s['day_count'] : null,
+        'isPublic' => $s['public_token'] !== null,
+        'hasEditLink' => $s['edit_token'] !== null,
+        'shareCount' => (int) $s['share_count'],
+    ];
+}
+
+/**
+ * @param array<string,mixed> $s Zeile inkl. data_json
+ * @return array<string,mixed>
+ */
+function session_detail_out(array $s, string $permission): array
+{
+    $out = session_summary_out($s, $permission);
+    $out['data'] = json_decode_stored((string) $s['data_json']);
+    $out['publicToken'] = $permission === 'owner' ? $s['public_token'] : null;
+    $out['editToken'] = $permission === 'owner' ? $s['edit_token'] : null;
+    return $out;
+}
+
+/** Lädt die Session neu und liefert die Detail-Darstellung für $userId. */
+function session_detail_for(string $id, int $userId): ?array
+{
+    $session = session_find($id, true);
+    if ($session === null) {
+        return null;
+    }
+    $permission = session_permission($session, $userId);
+    return $permission === 'none' ? null : session_detail_out($session, $permission);
+}
+
+function new_session_id(): string
+{
+    for ($i = 0; $i < 10; $i++) {
+        $id = random_base62(12);
+        if (q_val('SELECT id FROM sessions WHERE id = ?', [$id]) === null) {
+            return $id;
+        }
+    }
+    throw new RuntimeException('Konnte keine freie Session-ID erzeugen.');
+}
+
+function empty_session_data(): stdClass
+{
+    $workshop = new stdClass();
+    $workshop->title = SP_DEFAULT_SESSION_TITLE;
+    $workshop->description = '';
+    $workshop->date = null;
+    $workshop->startTime = null;
+    $workshop->lastModified = now_iso();
+
+    $data = new stdClass();
+    $data->version = '1.0';
+    $data->workshop = $workshop;
+    $data->blockTypes = [];
+    $data->persons = [];
+    $data->items = [];
+    return $data;
+}
+
+/**
+ * Prüft `data` (Objekt mit Array items, ≤ 2 MB) und liefert das kodierte JSON.
+ *
+ * @param array<string,string> $errors
+ */
+function session_data_json(mixed $data, array &$errors): ?string
+{
+    if (!$data instanceof stdClass || !is_array($data->items ?? null) || !array_is_list($data->items)) {
+        $errors['data'] = 'data muss ein Objekt mit einem Array items sein.';
+        return null;
+    }
+    $json = json_encode_stored($data);
+    if (strlen($json) > SP_SESSION_DATA_MAX) {
+        throw payload_too_large(SP_SESSION_DATA_MAX);
+    }
+    return $json;
+}
+
+/**
+ * Titel und Datum aus data.workshop.
+ *
+ * @return array{title: string, date: ?string}
+ */
+function session_meta_from_data(stdClass $data): array
+{
+    $workshop = $data->workshop ?? null;
+    $title = '';
+    $date = null;
+    if ($workshop instanceof stdClass) {
+        if (is_string($workshop->title ?? null)) {
+            $title = str_clip(trim($workshop->title), SP_SESSION_TITLE_MAX);
+        }
+        $rawDate = $workshop->date ?? null;
+        if (is_string($rawDate) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $rawDate, $m)
+            && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            $date = $rawDate;
+        }
+    }
+    return ['title' => $title === '' ? SP_DEFAULT_SESSION_TITLE : $title, 'date' => $date];
+}
+
+/**
+ * Statistik aus `stats` oder – falls nicht angegeben – grob aus den Daten.
+ *
+ * @param array<string,string> $errors
+ * @return array{itemCount: int, totalDuration: int, dayCount: ?int}
+ */
+function session_stats(mixed $stats, stdClass $data, array &$errors): array
+{
+    if ($stats === null) {
+        return session_stats_from_data($data);
+    }
+    $fallback = ['itemCount' => 0, 'totalDuration' => 0, 'dayCount' => null];
+    if (!$stats instanceof stdClass) {
+        $errors['stats'] = 'stats muss ein Objekt sein.';
+        return $fallback;
+    }
+    $itemCount = as_int_in_range($stats->itemCount ?? null, 0, 1_000_000);
+    $totalDuration = as_int_in_range($stats->totalDuration ?? null, 0, 1_000_000);
+    $rawDayCount = $stats->dayCount ?? null;
+    $dayCount = $rawDayCount === null ? null : as_int_in_range($rawDayCount, 2, 1_000_000);
+    if ($itemCount === null || $totalDuration === null || ($rawDayCount !== null && $dayCount === null)) {
+        $errors['stats'] = 'stats: itemCount und totalDuration müssen ganze Zahlen von 0 bis 1 000 000 sein, dayCount null oder ≥ 2.';
+        return $fallback;
+    }
+    return ['itemCount' => $itemCount, 'totalDuration' => $totalDuration, 'dayCount' => $dayCount];
+}
+
+/** @return array{itemCount: int, totalDuration: int, dayCount: ?int} */
+function session_stats_from_data(stdClass $data): array
+{
+    $lists = [is_array($data->items ?? null) ? $data->items : []];
+    $days = is_array($data->days ?? null) ? $data->days : [];
+    foreach (array_slice($days, 1) as $day) {
+        if ($day instanceof stdClass && is_array($day->items ?? null)) {
+            $lists[] = $day->items;
+        }
+    }
+    $count = 0;
+    $duration = 0;
+    foreach ($lists as $items) {
+        foreach ($items as $item) {
+            if (!$item instanceof stdClass) {
+                continue;
+            }
+            $count++;
+            $d = $item->duration ?? 0;
+            if ((is_int($d) || is_float($d)) && $d > 0) {
+                $duration += (int) $d;
+            }
+        }
+    }
+    return [
+        'itemCount' => min($count, 1_000_000),
+        'totalDuration' => min($duration, 1_000_000),
+        'dayCount' => count($days) >= 2 ? min(count($days), 1_000_000) : null,
+    ];
+}

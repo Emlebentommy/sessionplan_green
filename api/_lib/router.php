@@ -1,0 +1,186 @@
+<?php
+/**
+ * Routing und Request-Lebenszyklus.
+ *
+ * Jede Route hat eine Zugriffsstufe:
+ *   public – ohne Login; schreibende Methoden brauchen X-Requested-With: sessionplan
+ *   user   – Login nötig; schreibende Methoden brauchen X-CSRF-Token
+ *   admin  – wie user, zusätzlich Rolle admin
+ */
+
+declare(strict_types=1);
+
+/**
+ * @return list<array{0: string, 1: string, 2: callable-string, 3: string}>
+ */
+function sp_routes(): array
+{
+    return [
+        ['GET', 'auth/state', 'h_auth_state', 'public'],
+        ['POST', 'auth/setup', 'h_auth_setup', 'public'],
+        ['POST', 'auth/login', 'h_auth_login', 'public'],
+        ['POST', 'auth/logout', 'h_auth_logout', 'user'],
+        ['POST', 'auth/register', 'h_auth_register', 'public'],
+        ['GET', 'auth/invite/{token}', 'h_auth_invite_info', 'public'],
+        ['GET', 'auth/reset/{token}', 'h_auth_reset_info', 'public'],
+        ['POST', 'auth/reset', 'h_auth_reset', 'public'],
+
+        ['GET', 'me', 'h_me_get', 'user'],
+        ['PATCH', 'me', 'h_me_patch', 'user'],
+        ['POST', 'me/password', 'h_me_password', 'user'],
+        ['PUT', 'me/prefs', 'h_me_prefs_put', 'user'],
+        ['GET', 'me/library', 'h_me_library_get', 'user'],
+        ['PUT', 'me/library', 'h_me_library_put', 'user'],
+        ['GET', 'users', 'h_users_search', 'user'],
+
+        ['GET', 'sessions', 'h_sessions_list', 'user'],
+        ['POST', 'sessions', 'h_sessions_create', 'user'],
+        ['GET', 'sessions/{id}', 'h_session_get', 'user'],
+        ['PUT', 'sessions/{id}', 'h_session_put', 'user'],
+        ['PATCH', 'sessions/{id}', 'h_session_patch', 'user'],
+        ['DELETE', 'sessions/{id}', 'h_session_delete', 'user'],
+        ['GET', 'sessions/{id}/version', 'h_session_version', 'user'],
+        ['POST', 'sessions/{id}/duplicate', 'h_session_duplicate', 'user'],
+        ['POST', 'sessions/{id}/transfer', 'h_session_transfer', 'user'],
+        ['GET', 'sessions/{id}/shares', 'h_shares_list', 'user'],
+        ['DELETE', 'sessions/{id}/shares/me', 'h_share_delete_me', 'user'],
+        ['PUT', 'sessions/{id}/shares/{userId}', 'h_share_put', 'user'],
+        ['DELETE', 'sessions/{id}/shares/{userId}', 'h_share_delete', 'user'],
+        ['POST', 'sessions/{id}/public-link', 'h_session_public_link', 'user'],
+        ['POST', 'sessions/{id}/edit-link', 'h_session_edit_link', 'user'],
+
+        ['GET', 'public/{token}', 'h_public_get', 'public'],
+        ['GET', 'public/{token}/version', 'h_public_version', 'public'],
+        ['POST', 'join/{token}', 'h_join', 'user'],
+
+        ['GET', 'admin/users', 'h_admin_users_list', 'admin'],
+        ['POST', 'admin/users', 'h_admin_users_create', 'admin'],
+        ['PATCH', 'admin/users/{id}', 'h_admin_users_patch', 'admin'],
+        ['DELETE', 'admin/users/{id}', 'h_admin_users_delete', 'admin'],
+        ['POST', 'admin/users/{id}/reset-link', 'h_admin_users_reset_link', 'admin'],
+        ['GET', 'admin/invites', 'h_admin_invites_list', 'admin'],
+        ['POST', 'admin/invites', 'h_admin_invites_create', 'admin'],
+        ['DELETE', 'admin/invites/{id}', 'h_admin_invites_delete', 'admin'],
+        ['GET', 'admin/settings', 'h_admin_settings_get', 'admin'],
+        ['PUT', 'admin/settings', 'h_admin_settings_put', 'admin'],
+    ];
+}
+
+/**
+ * Pfad relativ zu /api/ ohne Query-String und ohne Schrägstriche am Rand.
+ * Liegt die App in einem Unterverzeichnis, wird alles bis einschließlich
+ * des ersten "/api/" abgeschnitten.
+ */
+function sp_request_path(): string
+{
+    $uri = $_SERVER['REQUEST_URI'] ?? '/';
+    $path = (string) (parse_url(is_string($uri) ? $uri : '/', PHP_URL_PATH) ?? '');
+    $path = preg_replace('#/{2,}#', '/', $path) ?? $path;
+
+    $script = $_SERVER['SCRIPT_NAME'] ?? '';
+    $base = is_string($script) && str_ends_with($script, '/api/index.php') ? substr($script, 0, -strlen('/index.php')) : null;
+    if ($base !== null && $base !== '' && ($path === $base || str_starts_with($path, $base . '/'))) {
+        $path = substr($path, strlen($base));
+    } else {
+        $pos = strpos($path . '/', '/api/');
+        $path = $pos === false ? '' : substr($path, $pos + 4);
+    }
+    return trim($path, '/');
+}
+
+/**
+ * @return array{route: ?array, params: array<string,string>, allowed: list<string>}
+ */
+function sp_match_route(string $method, string $path): array
+{
+    $segments = $path === '' ? [] : explode('/', $path);
+    $allowed = [];
+    foreach (sp_routes() as $route) {
+        $pattern = explode('/', $route[1]);
+        if (count($pattern) !== count($segments)) {
+            continue;
+        }
+        $params = [];
+        foreach ($pattern as $i => $part) {
+            if (str_starts_with($part, '{')) {
+                if ($segments[$i] === '') {
+                    continue 2;
+                }
+                $params[substr($part, 1, -1)] = $segments[$i];
+            } elseif ($part !== $segments[$i]) {
+                continue 2;
+            }
+        }
+        if ($route[0] === $method) {
+            return ['route' => $route, 'params' => $params, 'allowed' => []];
+        }
+        $allowed[] = $route[0];
+    }
+    return ['route' => null, 'params' => [], 'allowed' => array_values(array_unique($allowed))];
+}
+
+function sp_handle_request(): void
+{
+    ini_set('display_errors', '0');
+    error_reporting(E_ALL);
+    set_error_handler(static function (int $severity, string $message, string $file, int $line): bool {
+        if (!(error_reporting() & $severity)) {
+            return false;
+        }
+        throw new ErrorException($message, 0, $severity, $file, $line);
+    });
+
+    send_base_headers();
+    try {
+        $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        $path = sp_request_path();
+
+        if ($method === 'OPTIONS') {
+            // Kein CORS: nur Same-Origin. Preflights fremder Origins erhalten
+            // keine Access-Control-Allow-*-Header und scheitern damit.
+            http_response_code(204);
+            return;
+        }
+
+        $match = sp_match_route($method === 'HEAD' ? 'GET' : $method, $path);
+        if ($match['route'] === null) {
+            if ($match['allowed'] !== []) {
+                fail(405, 'method_not_allowed', 'Diese Methode ist hier nicht erlaubt.', null, [],
+                    ['Allow' => implode(', ', $match['allowed'])]);
+            }
+            fail_not_found('Unbekannter API-Pfad.');
+        }
+
+        [, , $handler, $access] = $match['route'];
+        migrate_if_needed();
+
+        $request = new Request($method, $path, $match['params']);
+        $unsafe = !in_array($method, ['GET', 'HEAD', 'OPTIONS'], true);
+        if ($access === 'public') {
+            if ($unsafe) {
+                require_xrw($request);
+            }
+        } else {
+            require_login($request);
+            if ($unsafe) {
+                require_csrf($request);
+            }
+            if ($access === 'admin') {
+                require_admin($request);
+            }
+        }
+
+        send_response($handler($request));
+    } catch (ApiError $e) {
+        send_error($e);
+    } catch (Throwable $e) {
+        error_log('[sessionplan] ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+        $body = ['error' => 'server_error', 'message' => 'Interner Serverfehler. Bitte versuche es später erneut.'];
+        if (sp_is_dev()) {
+            $body['detail'] = get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine();
+        }
+        send_response(new ApiResponse(500, $body));
+    } finally {
+        restore_error_handler();
+    }
+}

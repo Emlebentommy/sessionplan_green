@@ -1,0 +1,229 @@
+<?php
+/**
+ * Datenbankzugriff (PDO): SQLite (Standard) oder MySQL/MariaDB.
+ *
+ * Alle Statements laufen als Prepared Statements mit Platzhaltern `?`
+ * (keine benannten Platzhalter, damit Parameter auch bei nativen MySQL-
+ * Prepares mehrfach verwendet werden können).
+ */
+
+declare(strict_types=1);
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+
+    $dsn = sp_env('SP_DB_DSN');
+    if ($dsn === '') {
+        $dir = sp_data_dir();
+        ensure_private_dir($dir);
+        $dsn = 'sqlite:' . $dir . '/sessionplan.sqlite';
+    }
+
+    $driver = db_driver_from_dsn($dsn);
+    $options = [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_STRINGIFY_FETCHES => false,
+    ];
+
+    if ($driver === 'sqlite') {
+        $file = substr($dsn, strlen('sqlite:'));
+        if ($file !== '' && $file !== ':memory:' && !str_starts_with($file, 'file:')) {
+            ensure_private_dir(dirname($file));
+        }
+        $pdo = new PDO($dsn, null, null, $options);
+        $pdo->exec('PRAGMA busy_timeout = 5000');
+        $pdo->exec('PRAGMA foreign_keys = ON');
+        $pdo->exec('PRAGMA journal_mode = WAL');
+        $pdo->exec('PRAGMA synchronous = NORMAL');
+    } elseif ($driver === 'mysql') {
+        if (!preg_match('/(^|;)\s*charset=/i', substr($dsn, 6))) {
+            $dsn .= ';charset=utf8mb4';
+        }
+        $options[PDO::ATTR_EMULATE_PREPARES] = false;
+        $pdo = new PDO($dsn, sp_env('SP_DB_USER') ?: null, sp_env('SP_DB_PASSWORD') ?: null, $options);
+        $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
+        $pdo->exec("SET SESSION sql_mode = 'STRICT_ALL_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
+        $pdo->exec("SET SESSION time_zone = '+00:00'");
+    } else {
+        throw new RuntimeException('Nicht unterstützter Datenbanktreiber in SP_DB_DSN (erlaubt: sqlite, mysql).');
+    }
+
+    return $pdo;
+}
+
+function db_driver_from_dsn(string $dsn): string
+{
+    $pos = strpos($dsn, ':');
+    return strtolower($pos === false ? $dsn : substr($dsn, 0, $pos));
+}
+
+/** 'sqlite' oder 'mysql'. */
+function db_driver(): string
+{
+    static $driver = null;
+    return $driver ??= (string) db()->getAttribute(PDO::ATTR_DRIVER_NAME);
+}
+
+function ensure_private_dir(string $dir): void
+{
+    if (is_dir($dir)) {
+        return;
+    }
+    if (!@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        throw new RuntimeException('Datenverzeichnis konnte nicht angelegt werden: ' . $dir);
+    }
+    @chmod($dir, 0700);
+}
+
+/**
+ * @param list<mixed> $params
+ */
+function q(string $sql, array $params = []): PDOStatement
+{
+    $stmt = db()->prepare($sql);
+    $stmt->execute(array_values($params));
+    return $stmt;
+}
+
+/** @return array<string,mixed>|null */
+function q_one(string $sql, array $params = []): ?array
+{
+    $row = q($sql, $params)->fetch();
+    return is_array($row) ? $row : null;
+}
+
+/** @return list<array<string,mixed>> */
+function q_all(string $sql, array $params = []): array
+{
+    return q($sql, $params)->fetchAll();
+}
+
+function q_val(string $sql, array $params = []): mixed
+{
+    $value = q($sql, $params)->fetchColumn();
+    return $value === false ? null : $value;
+}
+
+/**
+ * Führt $fn in einer Transaktion aus. SQLite: BEGIN IMMEDIATE (Schreibsperre
+ * sofort, verhindert Deadlocks beim Lock-Upgrade). Verschachtelte Aufrufe
+ * laufen in der äußeren Transaktion.
+ *
+ * @template T
+ * @param callable():T $fn
+ * @return T
+ */
+function db_tx(callable $fn): mixed
+{
+    static $depth = 0;
+    if ($depth > 0) {
+        return $fn();
+    }
+    $pdo = db();
+    $sqlite = db_driver() === 'sqlite';
+    if ($sqlite) {
+        $pdo->exec('BEGIN IMMEDIATE');
+    } else {
+        $pdo->beginTransaction();
+    }
+    $depth++;
+    try {
+        $result = $fn();
+        $depth--;
+        if ($sqlite) {
+            $pdo->exec('COMMIT');
+        } else {
+            $pdo->commit();
+        }
+        return $result;
+    } catch (Throwable $e) {
+        $depth--;
+        try {
+            if ($sqlite) {
+                $pdo->exec('ROLLBACK');
+            } elseif ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+        } catch (Throwable) {
+            // Ursprünglichen Fehler weiterreichen.
+        }
+        throw $e;
+    }
+}
+
+/**
+ * Serialisiert kritische Abschnitte (Setup, Admin-Schutzregeln, Einladungen).
+ * SQLite: BEGIN IMMEDIATE serialisiert bereits alle Schreiber. MySQL: GET_LOCK
+ * um die Transaktion, weil Zählabfragen sonst nicht vor Phantomen schützen.
+ *
+ * @template T
+ * @param callable():T $fn
+ * @return T
+ */
+function db_locked(string $name, callable $fn): mixed
+{
+    if (db_driver() !== 'mysql') {
+        return db_tx($fn);
+    }
+    $lock = mysql_lock_name($name);
+    if ((int) q_val('SELECT GET_LOCK(?, 15)', [$lock]) !== 1) {
+        throw new RuntimeException('Datenbank-Lock ' . $name . ' nicht erhalten.');
+    }
+    try {
+        return db_tx($fn);
+    } finally {
+        q('SELECT RELEASE_LOCK(?)', [$lock]);
+    }
+}
+
+function mysql_lock_name(string $name): string
+{
+    $database = (string) (q_val('SELECT DATABASE()') ?? '');
+    return 'sp:' . substr(hash('sha256', $database), 0, 16) . ':' . $name;
+}
+
+/**
+ * INSERT oder UPDATE einer Zeile anhand ihres Primär-/Unique-Schlüssels.
+ * Tabellen- und Spaltennamen stammen ausschließlich aus dem Code.
+ *
+ * @param list<string>        $keyColumns
+ * @param array<string,mixed> $row
+ * @param list<string>        $updateColumns
+ */
+function db_upsert(string $table, array $keyColumns, array $row, array $updateColumns): void
+{
+    $columns = array_keys($row);
+    $quoted = array_map(static fn (string $c): string => '`' . $c . '`', $columns);
+    $sql = 'INSERT INTO `' . $table . '` (' . implode(', ', $quoted) . ') VALUES ('
+        . implode(', ', array_fill(0, count($columns), '?')) . ')';
+    $params = array_values($row);
+    $sets = [];
+    foreach ($updateColumns as $column) {
+        $sets[] = '`' . $column . '` = ?';
+        $params[] = $row[$column];
+    }
+    if (db_driver() === 'mysql') {
+        $sql .= ' ON DUPLICATE KEY UPDATE ' . implode(', ', $sets);
+    } else {
+        $sql .= ' ON CONFLICT (' . implode(', ', array_map(static fn (string $c): string => '`' . $c . '`', $keyColumns))
+            . ') DO UPDATE SET ' . implode(', ', $sets);
+    }
+    q($sql, $params);
+}
+
+function is_unique_violation(Throwable $e): bool
+{
+    if (!$e instanceof PDOException) {
+        return false;
+    }
+    $info = $e->errorInfo ?? [];
+    if (($info[1] ?? null) === 1062) {
+        return true; // MySQL ER_DUP_ENTRY
+    }
+    return str_contains($e->getMessage(), 'UNIQUE constraint failed');
+}

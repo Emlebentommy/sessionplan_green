@@ -1,0 +1,31 @@
+# Sessionplan with SQLite in a named volume.
+#
+#   SP_SETUP_TOKEN=$(openssl rand -hex 24) docker compose up -d --build
+#
+# Then open http://localhost:8080 and create the first admin account with the
+# setup token (or: docker compose exec sessionplan php /var/www/html/api/cli.php create-admin …).
+
+services:
+  sessionplan:
+    build: .
+    image: sessionplan:latest
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      SP_ENV: production
+      # Required until the first admin exists; keep it secret.
+      SP_SETUP_TOKEN: "${SP_SETUP_TOKEN:-}"
+      # Behind a TLS-terminating reverse proxy (recommended for production):
+      SP_FORCE_SECURE_COOKIE: "${SP_FORCE_SECURE_COOKIE:-}"
+      # Only if the proxy sets/overwrites this header, e.g. X-Forwarded-For:
+      SP_TRUSTED_PROXY_HEADER: "${SP_TRUSTED_PROXY_HEADER:-}"
+      # Optional MySQL/MariaDB instead of SQLite:
+      SP_DB_DSN: "${SP_DB_DSN:-}"
+      SP_DB_USER: "${SP_DB_USER:-}"
+      SP_DB_PASSWORD: "${SP_DB_PASSWORD:-}"
+    volumes:
+      - sessionplan-data:/var/lib/sessionplan
+
+volumes:
+  sessionplan-data:

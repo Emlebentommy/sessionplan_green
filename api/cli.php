@@ -1,0 +1,170 @@
+<?php
+/**
+ * Kommandozeile für Betrieb und Ersteinrichtung.
+ *
+ *   php api/cli.php create-admin --email=… --name=… [--password=…]
+ *   php api/cli.php reset-password --email=… [--password=…]
+ *   php api/cli.php migrate
+ *
+ * Ohne --password wird im Terminal nach dem Passwort gefragt; ohne Terminal
+ * wird ein zufälliges Passwort erzeugt und ausgegeben.
+ */
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
+    http_response_code(404);
+    exit;
+}
+
+require __DIR__ . '/_lib/bootstrap.php';
+
+/**
+ * @param list<string> $argv
+ * @return array{0: string, 1: array<string,string>}
+ */
+function cli_parse(array $argv): array
+{
+    $command = $argv[1] ?? 'help';
+    $options = [];
+    foreach (array_slice($argv, 2) as $arg) {
+        if (preg_match('/^--([a-z-]+)=(.*)$/s', $arg, $m)) {
+            $options[$m[1]] = $m[2];
+        } elseif (preg_match('/^--([a-z-]+)$/', $arg, $m)) {
+            $options[$m[1]] = '';
+        } else {
+            cli_fail('Unbekanntes Argument: ' . $arg);
+        }
+    }
+    return [$command, $options];
+}
+
+function cli_fail(string $message, int $code = 1): never
+{
+    fwrite(STDERR, 'Fehler: ' . $message . PHP_EOL);
+    exit($code);
+}
+
+function cli_out(string $message): void
+{
+    fwrite(STDOUT, $message . PHP_EOL);
+}
+
+function cli_prompt_hidden(string $label): string
+{
+    fwrite(STDOUT, $label);
+    $sttyAvailable = function_exists('shell_exec') && stream_isatty(STDIN);
+    if ($sttyAvailable) {
+        shell_exec('stty -echo');
+    }
+    $line = fgets(STDIN);
+    if ($sttyAvailable) {
+        shell_exec('stty echo');
+    }
+    fwrite(STDOUT, PHP_EOL);
+    return $line === false ? '' : rtrim($line, "\r\n");
+}
+
+/**
+ * Passwort aus --password, interaktiv oder generiert.
+ *
+ * @param array<string,string> $options
+ * @return array{0: string, 1: bool} Passwort und ob es generiert wurde
+ */
+function cli_password(array $options): array
+{
+    if (isset($options['password'])) {
+        $password = $options['password'];
+        $generated = false;
+    } elseif (stream_isatty(STDIN)) {
+        $password = cli_prompt_hidden('Neues Passwort (leer = generieren): ');
+        $generated = $password === '';
+        if (!$generated && cli_prompt_hidden('Passwort wiederholen: ') !== $password) {
+            cli_fail('Die Passwörter stimmen nicht überein.');
+        }
+    } else {
+        $generated = true;
+        $password = '';
+    }
+    if ($generated) {
+        $password = substr(b64url_encode(random_bytes(18)), 0, 20);
+    }
+    $errors = [];
+    if (v_password($password, 'password', $errors) === null) {
+        cli_fail($errors['password']);
+    }
+    return [$password, $generated];
+}
+
+function cli_main(array $argv): int
+{
+    [$command, $options] = cli_parse($argv);
+
+    switch ($command) {
+        case 'migrate':
+            $version = sp_run_migrations();
+            cli_out('Datenbank-Schema ist aktuell (Version ' . $version . ', Treiber ' . db_driver() . ').');
+            return 0;
+
+        case 'create-admin':
+            sp_run_migrations();
+            $errors = [];
+            $email = v_email($options['email'] ?? '', 'email', $errors);
+            $name = v_name($options['name'] ?? '', 'name', $errors);
+            if ($errors !== []) {
+                cli_fail(implode(' ', $errors) . ' (Aufruf: create-admin --email=… --name=… [--password=…])');
+            }
+            if (email_taken($email)) {
+                cli_fail('Es gibt bereits ein Konto mit ' . $email . '.');
+            }
+            [$password, $generated] = cli_password($options);
+            db_locked('users', static fn (): int => user_insert($name, $email, $password, 'admin'));
+            cli_out('Admin-Konto angelegt: ' . $email);
+            if ($generated) {
+                cli_out('Generiertes Passwort: ' . $password);
+            }
+            return 0;
+
+        case 'reset-password':
+            sp_run_migrations();
+            $email = normalize_email($options['email'] ?? '');
+            $user = $email !== '' ? find_user_by_email($email) : null;
+            if ($user === null) {
+                cli_fail('Kein Konto mit dieser E-Mail-Adresse gefunden (Aufruf: reset-password --email=…).');
+            }
+            [$password, $generated] = cli_password($options);
+            db_tx(static function () use ($user, $password): void {
+                q('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?',
+                    [password_hash($password, PASSWORD_DEFAULT), now_iso(), $user['id']]);
+                logins_delete_for_user((int) $user['id']);
+            });
+            cli_out('Passwort für ' . $user['email'] . ' gesetzt; alle Logins wurden beendet.');
+            if (!(int) $user['is_active']) {
+                cli_out('Hinweis: Das Konto ist deaktiviert.');
+            }
+            if ($generated) {
+                cli_out('Generiertes Passwort: ' . $password);
+            }
+            return 0;
+
+        case 'help':
+        case '--help':
+        case '-h':
+            cli_out("Sessionplan CLI\n\n"
+                . "  php api/cli.php create-admin --email=… --name=… [--password=…]\n"
+                . "  php api/cli.php reset-password --email=… [--password=…]\n"
+                . "  php api/cli.php migrate\n");
+            return 0;
+
+        default:
+            cli_fail('Unbekannter Befehl: ' . $command . ' (siehe: php api/cli.php help)');
+    }
+}
+
+try {
+    exit(cli_main($argv));
+} catch (ApiError $e) {
+    cli_fail($e->getMessage() . ($e->fields ? ' ' . implode(' ', $e->fields) : ''));
+} catch (Throwable $e) {
+    cli_fail(get_class($e) . ': ' . $e->getMessage());
+}
