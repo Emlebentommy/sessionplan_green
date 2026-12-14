@@ -44,7 +44,7 @@ function user_insert(string $name, string $email, string $password, string $role
     $now = now_iso();
     try {
         q('INSERT INTO users (email, name, password_hash, role, is_active, prefs_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 1, NULL, ?, ?)', [$email, $name, password_hash($password, PASSWORD_DEFAULT), $role, $now, $now]);
+           VALUES (?, ?, ?, ?, 1, NULL, ?, ?)', [$email, $name, sp_password_hash($password), $role, $now, $now]);
     } catch (PDOException $e) {
         if (is_unique_violation($e)) {
             fail_validation(['email' => 'Diese E-Mail-Adresse ist bereits registriert.']);
@@ -87,7 +87,7 @@ function active_admin_count(): int
 function session_select_sql(bool $withData, string $extraColumns = ''): string
 {
     return 'SELECT s.id, s.owner_id, s.title, s.version, s.item_count, s.total_duration, s.day_count,
-                   s.plan_date, s.created_at, s.updated_at, s.updated_by, s.public_token, s.edit_token,'
+                   s.plan_date, s.created_at, s.updated_at, s.updated_by, s.public_token, s.edit_token, s.commit_id,'
         . ($withData ? ' s.data_json,' : '') . ($extraColumns !== '' ? ' ' . $extraColumns . ',' : '') . '
                    o.name AS owner_name, ub.name AS updated_by_name,
                    (SELECT COUNT(*) FROM session_shares c WHERE c.session_id = s.id) AS share_count
@@ -180,6 +180,7 @@ function session_detail_out(array $s, string $permission): array
 {
     $out = session_summary_out($s, $permission);
     $out['data'] = json_decode_stored((string) $s['data_json']);
+    $out['commitId'] = $s['commit_id'] !== null ? (string) $s['commit_id'] : null;
     $out['publicToken'] = $permission === 'owner' ? $s['public_token'] : null;
     $out['editToken'] = $permission === 'owner' ? $s['edit_token'] : null;
     return $out;
@@ -236,7 +237,7 @@ function session_data_json(mixed $data, array &$errors): ?string
         $errors['data'] = 'data muss ein Objekt mit einem Array items sein.';
         return null;
     }
-    $json = json_encode_stored($data);
+    $json = json_encode_input($data);
     if (strlen($json) > SP_SESSION_DATA_MAX) {
         throw payload_too_large(SP_SESSION_DATA_MAX);
     }

@@ -62,7 +62,10 @@ function cleanEnv(): Record<string, string> {
   return env;
 }
 
-export async function startServer(extraEnv: Record<string, string> = {}): Promise<TestServer> {
+export async function startServer(
+  extraEnv: Record<string, string> = {},
+  options: { anyStatus?: boolean } = {},
+): Promise<TestServer> {
   const instance = ++instanceCounter;
   const port = await freePort();
   const dataDir = mkdtempSync(join(tmpdir(), "sp-api-test-"));
@@ -72,7 +75,9 @@ export async function startServer(extraEnv: Record<string, string> = {}): Promis
     ...databaseEnv(instance),
     ...extraEnv,
   };
-  const child: ChildProcess = spawn("php", ["-S", `127.0.0.1:${port}`, "api/dev-router.php"], {
+  // memory_limit as in production (PHP default, Dockerfile): the CLI default
+  // is often unlimited and would hide memory problems.
+  const child: ChildProcess = spawn("php", ["-d", "memory_limit=128M", "-S", `127.0.0.1:${port}`, "api/dev-router.php"], {
     cwd: repoRoot,
     env: { ...cleanEnv(), PHP_CLI_SERVER_WORKERS: "4", ...env },
     stdio: ["ignore", "pipe", "pipe"],
@@ -90,7 +95,7 @@ export async function startServer(extraEnv: Record<string, string> = {}): Promis
   for (;;) {
     try {
       const res = await fetch(`${base}/api/auth/state`);
-      if (res.status === 200) {
+      if (res.status === 200 || options.anyStatus) {
         await res.arrayBuffer();
         break;
       }

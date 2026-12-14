@@ -1,9 +1,11 @@
 # Sessionplan with SQLite in a named volume.
 #
-#   SP_SETUP_TOKEN=$(openssl rand -hex 24) docker compose up -d --build
+#   echo "SP_SETUP_TOKEN=$(openssl rand -hex 24)" >> .env   # once; compose reads .env
+#   docker compose up -d --build
 #
 # Then open http://localhost:8080 and create the first admin account with the
-# setup token (or: docker compose exec sessionplan php /var/www/html/api/cli.php create-admin …).
+# setup token (or: docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php create-admin …).
+# SP_SETUP_TOKEN is mandatory: without it, the first visitor could become admin.
 
 services:
   sessionplan:
@@ -14,12 +16,20 @@ services:
       - "8080:80"
     environment:
       SP_ENV: production
-      # Required until the first admin exists; keep it secret.
-      SP_SETUP_TOKEN: "${SP_SETUP_TOKEN:-}"
+      # Protects the web setup of the first admin account; keep it secret.
+      SP_SETUP_TOKEN: "${SP_SETUP_TOKEN:?Set SP_SETUP_TOKEN (e.g. in .env next to docker-compose.yml), see the comment at the top}"
       # Behind a TLS-terminating reverse proxy (recommended for production):
       SP_FORCE_SECURE_COOKIE: "${SP_FORCE_SECURE_COOKIE:-}"
-      # Only if the proxy sets/overwrites this header, e.g. X-Forwarded-For:
+      # Behind a reverse proxy set this to the header it appends the client IP
+      # to (e.g. X-Forwarded-For). Otherwise all users share the proxy's IP for
+      # rate limits and a few failed logins lock everybody out.
       SP_TRUSTED_PROXY_HEADER: "${SP_TRUSTED_PROXY_HEADER:-}"
+      # Number of own proxies appending to that header (default 1).
+      SP_TRUSTED_PROXY_HOPS: "${SP_TRUSTED_PROXY_HOPS:-}"
+      # The web server redirects plain HTTP to HTTPS (except for localhost and
+      # requests with X-Forwarded-Proto: https). Set to 1 to allow plain HTTP,
+      # e.g. for a test instance on a LAN address.
+      SP_ALLOW_HTTP: "${SP_ALLOW_HTTP:-}"
       # Optional MySQL/MariaDB instead of SQLite:
       SP_DB_DSN: "${SP_DB_DSN:-}"
       SP_DB_USER: "${SP_DB_USER:-}"

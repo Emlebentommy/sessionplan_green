@@ -83,6 +83,59 @@ function json_encode_stored(mixed $value): string
 }
 
 /**
+ * Wie json_encode_stored(), aber für Daten aus dem Request: Zahlen, die PHP
+ * beim Dekodieren zu ±INF gemacht hat (z. B. 1e400), lassen sich nicht
+ * speichern → 400 statt 500.
+ */
+function json_encode_input(mixed $value): string
+{
+    try {
+        return json_encode($value, SP_JSON_FLAGS);
+    } catch (JsonException) {
+        throw new ApiError(400, 'bad_request', 'Die Daten enthalten Zahlen außerhalb des darstellbaren Bereichs (z. B. 1e400).');
+    }
+}
+
+/**
+ * Zählt Objekte und Arrays ({ und [ außerhalb von Strings) in einem
+ * JSON-Text, ohne ihn zu dekodieren; bricht ab, sobald $stop erreicht ist.
+ * Dient als Speicherschutz: dekodiert kostet jedes Objekt/Array in PHP
+ * 70–400 Byte, auch wenn es im JSON nur 2–4 Byte lang ist.
+ */
+function json_container_count(string $json, int $stop = PHP_INT_MAX): int
+{
+    $count = 0;
+    $length = strlen($json);
+    $i = 0;
+    while ($count < $stop) {
+        $i += strcspn($json, '"[{', $i);
+        if ($i >= $length) {
+            break;
+        }
+        if ($json[$i] !== '"') {
+            $count++;
+            $i++;
+            continue;
+        }
+        // String überspringen (inkl. Escapes wie \" und \\).
+        $i++;
+        while (true) {
+            $i += strcspn($json, '"\\', $i);
+            if ($i >= $length) {
+                return $count; // nicht abgeschlossen – json_decode meldet den Fehler
+            }
+            if ($json[$i] === '\\') {
+                $i += 2;
+                continue;
+            }
+            $i++;
+            break;
+        }
+    }
+    return $count;
+}
+
+/**
  * Dekodiert gespeichertes JSON so, dass Objekte stdClass bleiben ({} bleibt {}).
  */
 function json_decode_stored(?string $json): mixed

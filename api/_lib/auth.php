@@ -11,10 +11,48 @@ const LOGIN_TTL = 30 * 86400;          // 30 Tage, gleitend
 const LOGIN_TOUCH_INTERVAL = 3600;     // höchstens einmal pro Stunde verlängern
 
 /**
- * bcrypt-Hash eines zufälligen Passworts. Wird geprüft, wenn es die E-Mail
- * nicht gibt, damit die Antwortzeit nichts über existierende Konten verrät.
+ * Optionen für password_hash(): PHP-Standard (bcrypt, Kosten 10 bzw. 12 ab
+ * PHP 8.4) oder SP_PASSWORD_COST (10–15). Ältere Hashes werden beim Login
+ * neu berechnet.
+ *
+ * @return array<string,int>
  */
-const SP_DUMMY_PASSWORD_HASH = '$2y$10$KXhODWt90qoJ/dCLMiICHeNiLi8/zGRo0KpNtMghAG0NN5ZebbCw.';
+function sp_password_options(): array
+{
+    $cost = sp_env('SP_PASSWORD_COST');
+    if ($cost !== '' && ctype_digit($cost) && (int) $cost >= 10 && (int) $cost <= 15 && PASSWORD_DEFAULT === PASSWORD_BCRYPT) {
+        return ['cost' => (int) $cost];
+    }
+    return [];
+}
+
+function sp_password_hash(string $password): string
+{
+    return password_hash($password, PASSWORD_DEFAULT, sp_password_options());
+}
+
+function sp_password_needs_rehash(string $hash): bool
+{
+    return password_needs_rehash($hash, PASSWORD_DEFAULT, sp_password_options());
+}
+
+/**
+ * Prüft ein Passwort. Ohne Hash (unbekannte E-Mail) wird stattdessen ein Hash
+ * mit den aktuellen Parametern berechnet: gleiche Arbeit wie password_verify()
+ * gegen einen aktuellen Hash, damit die Antwortzeit nichts über existierende
+ * Konten verrät – auch wenn sich die Standardkosten ändern (PHP 8.4: 10 → 12).
+ * Gehasht wird ein fester Text: Die Laufzeit von bcrypt hängt nicht vom
+ * Passwort ab, und password_hash() würde bei NUL-Bytes eine Exception werfen
+ * (password_verify() liefert dort nur false).
+ */
+function sp_password_verify(string $password, ?string $hash): bool
+{
+    if ($hash === null) {
+        sp_password_hash('sessionplan-timing-dummy');
+        return false;
+    }
+    return password_verify($password, $hash);
+}
 
 function login_cookie_name(): string
 {
@@ -115,6 +153,9 @@ function current_login(): ?array
 
     $token = login_cookie_token();
     if ($token === null) {
+        if (isset($_COOKIE[SP_COOKIE_SECURE]) || isset($_COOKIE[SP_COOKIE_PLAIN])) {
+            clear_login_cookies(); // unbrauchbares Cookie entfernen
+        }
         return null;
     }
     $hash = token_hash($token);

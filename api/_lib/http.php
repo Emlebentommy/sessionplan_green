@@ -7,6 +7,12 @@
 declare(strict_types=1);
 
 const SP_BODY_LIMIT_DEFAULT = 64 * 1024;
+/**
+ * Höchstzahl an Objekten/Arrays in einem Request-Body. Schützt das
+ * memory_limit: 2 MB aus "[0],[0],…" wären dekodiert über 100 MB. 100 000
+ * reichen für jede realistische Session (ein Eintrag hat < 10).
+ */
+const SP_JSON_MAX_CONTAINERS = 100_000;
 
 /** Fehler, der als JSON-Antwort mit festem Code endet. */
 final class ApiError extends RuntimeException
@@ -101,6 +107,12 @@ final class Request
         }
         if (trim($this->raw) === '') {
             return new stdClass();
+        }
+        // Erst ab 2 Byte je Container kann die Grenze überhaupt erreicht werden.
+        if (strlen($this->raw) > 2 * SP_JSON_MAX_CONTAINERS
+            && json_container_count($this->raw, SP_JSON_MAX_CONTAINERS + 1) > SP_JSON_MAX_CONTAINERS) {
+            throw new ApiError(413, 'payload_too_large', 'Die Daten sind zu verschachtelt (höchstens '
+                . number_format(SP_JSON_MAX_CONTAINERS, 0, ',', '.') . ' Objekte und Listen).');
         }
         try {
             $decoded = json_decode($this->raw, false, 512, JSON_THROW_ON_ERROR);

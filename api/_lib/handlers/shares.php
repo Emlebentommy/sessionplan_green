@@ -14,7 +14,7 @@ function shares_out(string $sessionId): array
     $rows = q_all('SELECT sh.permission, sh.created_at, u.id, u.name, u.email
                    FROM session_shares sh JOIN users u ON u.id = sh.user_id
                    WHERE sh.session_id = ?
-                   ORDER BY LOWER(u.name), u.id', [$sessionId]);
+                   ORDER BY ' . sql_lower('u.name') . ', u.id', [$sessionId]);
     $tokens = q_one('SELECT public_token, edit_token FROM sessions WHERE id = ?', [$sessionId]);
     return [
         'shares' => array_map(static fn (array $r): array => [

@@ -7,10 +7,16 @@ ErrorDocument 404 /404/index.html
     RewriteEngine On
     RewriteBase /
 
-    # Force HTTPS (strongly recommended for production)
-    # Uncomment and adjust to your domain:
-    # RewriteCond %{HTTPS} !=on
-    # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+    # Force HTTPS: login cookies and share links must never travel in plain
+    # text. Skipped when the request already uses HTTPS, when a TLS-terminating
+    # proxy reports https (X-Forwarded-Proto), for localhost and when the
+    # server environment sets SP_ALLOW_HTTP=1 (e.g. a test instance on a LAN).
+    # Requests under /api/ are handled by api/.htaccess and never redirected.
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$ [NC]
+    RewriteCond %{ENV:SP_ALLOW_HTTP} !=1
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
     # JSON API: everything under /api/ goes to the front controller.
     # api/.htaccess does the same and additionally blocks api/_lib/, cli.php
@@ -45,6 +51,9 @@ ErrorDocument 404 /404/index.html
     # Links like /p/<token> and /join/<token> carry secrets in the path:
     # never send them to other origins.
     Header always set Referrer-Policy "same-origin"
+    # Browsers remember to use HTTPS only (set only on HTTPS responses; behind
+    # a TLS-terminating proxy, let the proxy send this header).
+    Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
     # The SPA ships only same-origin scripts; logos may be data: URLs.
     Header always set Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
 </IfModule>

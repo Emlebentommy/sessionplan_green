@@ -6,8 +6,8 @@
 
 declare(strict_types=1);
 
-/** Body-Limit für Session-Daten (2 MB data plus Hülle/Escapes). */
-const SP_SESSION_BODY_LIMIT = 3 * 1024 * 1024;
+/** Body-Limit für Session-Daten (2 MB data plus Hülle für stats/baseVersion). */
+const SP_SESSION_BODY_LIMIT = 2 * 1024 * 1024 + 64 * 1024;
 
 function h_sessions_list(Request $request): ApiResponse
 {
@@ -27,8 +27,22 @@ function h_sessions_list(Request $request): ApiResponse
     return ok(['sessions' => $sessions]);
 }
 
+/**
+ * Soft-Limit für eigene Sessions (SP_MAX_SESSIONS_PER_USER, 0 = keins), damit
+ * ein Konto nicht beliebig viel Speicher belegen kann.
+ */
+function session_quota_check(int $userId): void
+{
+    $max = sp_max_sessions_per_user();
+    if ($max > 0 && (int) q_val('SELECT COUNT(*) FROM sessions WHERE owner_id = ?', [$userId]) >= $max) {
+        fail_validation([], 'Du hast die Höchstzahl von ' . $max
+            . ' eigenen Sessions erreicht. Lösche nicht mehr benötigte Sessions, um neue anzulegen.');
+    }
+}
+
 function h_sessions_create(Request $request): ApiResponse
 {
+    session_quota_check($request->userId());
     $body = $request->json(SP_SESSION_BODY_LIMIT);
     $errors = [];
     $data = has_prop($body, 'data') && prop($body, 'data') !== null ? prop($body, 'data') : empty_session_data();
@@ -46,6 +60,8 @@ function h_sessions_create(Request $request): ApiResponse
         $id, $userId, $meta['title'], $json, $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
         $meta['date'], $now, $now, $userId,
     ]);
+    // Dekodierte Daten freigeben, bevor session_detail_for() sie erneut dekodiert.
+    unset($body, $data, $json);
     return ok(['session' => session_detail_for($id, $userId)], 201);
 }
 
@@ -63,6 +79,7 @@ function h_session_version(Request $request): ApiResponse
         'version' => $summary['version'],
         'updatedAt' => $summary['updatedAt'],
         'updatedBy' => $summary['updatedBy'],
+        'commitId' => $session['commit_id'] !== null ? (string) $session['commit_id'] : null,
     ]);
 }
 
@@ -89,6 +106,10 @@ function h_session_put(Request $request): ApiResponse
         $errors['baseVersion'] = 'baseVersion muss eine positive ganze Zahl sein.';
     }
     $stats = $data instanceof stdClass ? session_stats(prop($body, 'stats'), $data, $errors) : null;
+    $commitId = prop($body, 'commitId');
+    if ($commitId !== null && (!is_string($commitId) || !preg_match('/^[A-Za-z0-9_-]{1,64}$/', $commitId))) {
+        $errors['commitId'] = 'commitId muss aus 1 bis 64 Zeichen A–Z, a–z, 0–9, _ oder - bestehen.';
+    }
     throw_if_errors($errors);
 
     $meta = session_meta_from_data($data);
@@ -97,12 +118,13 @@ function h_session_put(Request $request): ApiResponse
     // Optimistisches Locking in einem Statement: nur wenn die Version noch passt.
     $changed = q('UPDATE sessions
                   SET data_json = ?, title = ?, plan_date = ?, item_count = ?, total_duration = ?, day_count = ?,
-                      version = version + 1, updated_at = ?, updated_by = ?
+                      version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?
                   WHERE id = ? AND version = ?', [
         $json, $meta['title'], $meta['date'], $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
-        $now, $userId, $session['id'], $baseVersion,
+        $now, $userId, $commitId, $session['id'], $baseVersion,
     ])->rowCount();
     if ($changed !== 1) {
+        unset($body, $data, $json); // vor dem erneuten Dekodieren im 409-Body freigeben
         session_conflict((string) $session['id'], $userId);
     }
     return ok(['version' => $baseVersion + 1, 'updatedAt' => $now]);
@@ -137,8 +159,10 @@ function h_session_patch(Request $request): ApiResponse
         }
         $data->workshop->title = $title;
         $json = json_encode_stored($data);
-        $changed = q('UPDATE sessions SET data_json = ?, title = ?, version = version + 1, updated_at = ?, updated_by = ?
+        $changed = q('UPDATE sessions SET data_json = ?, title = ?, version = version + 1, updated_at = ?, updated_by = ?,
+                             commit_id = NULL
                       WHERE id = ? AND version = ?', [$json, $title, now_iso(), $userId, $id, (int) $row['version']])->rowCount();
+        unset($data, $json, $row); // nicht zwei dekodierte Kopien gleichzeitig halten
         if ($changed === 1) {
             return ok(['session' => session_detail_for($id, $userId)]);
         }
@@ -156,6 +180,7 @@ function h_session_delete(Request $request): ApiResponse
 function h_session_duplicate(Request $request): ApiResponse
 {
     [$session] = session_require($request, 'view', true);
+    session_quota_check($request->userId());
     $body = $request->json();
     $title = prop($body, 'title');
     if ($title !== null && !is_string($title)) {
@@ -170,6 +195,7 @@ function h_session_duplicate(Request $request): ApiResponse
     }
 
     $data = json_decode_stored((string) $session['data_json']);
+    unset($session['data_json']);
     if (!$data instanceof stdClass) {
         $data = empty_session_data();
     }
@@ -181,12 +207,15 @@ function h_session_duplicate(Request $request): ApiResponse
     $userId = $request->userId();
     $now = now_iso();
     $id = new_session_id();
+    $json = json_encode_stored($data);
+    unset($data);
     q('INSERT INTO sessions (id, owner_id, title, data_json, version, item_count, total_duration, day_count,
                              plan_date, created_at, updated_at, updated_by)
        VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)', [
-        $id, $userId, $title, json_encode_stored($data), $session['item_count'], $session['total_duration'],
+        $id, $userId, $title, $json, $session['item_count'], $session['total_duration'],
         $session['day_count'], $session['plan_date'], $now, $now, $userId,
     ]);
+    unset($json, $session);
     return ok(['session' => session_detail_for($id, $userId)], 201);
 }
 

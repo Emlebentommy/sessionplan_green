@@ -35,7 +35,9 @@ function db(): PDO
         if ($file !== '' && $file !== ':memory:' && !str_starts_with($file, 'file:')) {
             ensure_private_dir(dirname($file));
         }
-        $pdo = new PDO($dsn, null, null, $options);
+        // PHP ≥ 8.4: PDO::connect() liefert Pdo\Sqlite (createFunction ohne Deprecation).
+        $pdo = method_exists(PDO::class, 'connect') ? PDO::connect($dsn, null, null, $options) : new PDO($dsn, null, null, $options);
+        sqlite_register_functions($pdo);
         $pdo->exec('PRAGMA busy_timeout = 5000');
         $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA journal_mode = WAL');
@@ -54,6 +56,27 @@ function db(): PDO
     }
 
     return $pdo;
+}
+
+/**
+ * SQLites LOWER() kennt nur ASCII („Ä“ bleibt „Ä“). sp_lower() nutzt
+ * mb_strtolower(), damit die Suche ohne Groß-/Kleinschreibung auch für
+ * Umlaute funktioniert (MySQL: LOWER() ist bereits Unicode-fähig).
+ */
+function sqlite_register_functions(PDO $pdo): void
+{
+    $lower = static fn (mixed $value): mixed => is_string($value) ? mb_strtolower($value, 'UTF-8') : $value;
+    if (method_exists($pdo, 'createFunction')) {
+        $pdo->createFunction('sp_lower', $lower, 1, constant('Pdo\Sqlite::DETERMINISTIC'));
+    } else {
+        $pdo->sqliteCreateFunction('sp_lower', $lower, 1, PDO::SQLITE_DETERMINISTIC);
+    }
+}
+
+/** SQL-Ausdruck für Unicode-Kleinschreibung von $expr (Spalte aus dem Code). */
+function sql_lower(string $expr): string
+{
+    return (db_driver() === 'sqlite' ? 'sp_lower(' : 'LOWER(') . $expr . ')';
 }
 
 function db_driver_from_dsn(string $dsn): string
@@ -153,6 +176,29 @@ function db_tx(callable $fn): mixed
             // Ursprünglichen Fehler weiterreichen.
         }
         throw $e;
+    }
+}
+
+/**
+ * Wiederholt $fn bei MySQL-Deadlocks/Lock-Timeouts (bis zu 3 Versuche). $fn
+ * muss eine vollständige Transaktion sein (wird komplett zurückgerollt).
+ *
+ * @template T
+ * @param callable():T $fn
+ * @return T
+ */
+function db_retry_on_deadlock(callable $fn): mixed
+{
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            return $fn();
+        } catch (PDOException $e) {
+            $code = (int) ($e->errorInfo[1] ?? 0);
+            if ($attempt >= 3 || !in_array($code, [1213, 1205], true)) {
+                throw $e;
+            }
+            usleep(random_int(5_000, 30_000));
+        }
     }
 }
 

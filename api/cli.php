@@ -135,7 +135,8 @@ function cli_main(array $argv): int
             [$password, $generated] = cli_password($options);
             db_tx(static function () use ($user, $password): void {
                 q('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?',
-                    [password_hash($password, PASSWORD_DEFAULT), now_iso(), $user['id']]);
+                    [sp_password_hash($password), now_iso(), $user['id']]);
+                q('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL', [$user['id']]);
                 logins_delete_for_user((int) $user['id']);
             });
             cli_out('Passwort für ' . $user['email'] . ' gesetzt; alle Logins wurden beendet.');

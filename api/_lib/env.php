@@ -109,9 +109,13 @@ function sp_secure_cookies(): bool
 }
 
 /**
- * Client-IP für Rate-Limits. Standard ist REMOTE_ADDR; nur wenn
- * SP_TRUSTED_PROXY_HEADER gesetzt ist, wird die erste IP aus diesem Header
- * verwendet (der Proxy muss den Header selbst setzen/überschreiben).
+ * Client-IP für Rate-Limits und die Login-Liste. Standard ist REMOTE_ADDR.
+ *
+ * Ist SP_TRUSTED_PROXY_HEADER gesetzt (z. B. X-Forwarded-For), zählt der
+ * Eintrag, den der eigene Proxy angehängt hat: bei SP_TRUSTED_PROXY_HOPS = 1
+ * (Standard) der letzte, bei 2 der vorletzte usw. Weiter links stehende
+ * Einträge kommen vom Client und sind frei fälschbar. Header mit nur einem
+ * Wert (CF-Connecting-IP, X-Real-IP) funktionieren genauso.
  */
 function sp_client_ip(): string
 {
@@ -122,9 +126,62 @@ function sp_client_ip(): string
         return $remote;
     }
     $value = $_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? '';
-    if (!is_string($value) || $value === '') {
+    if (!is_string($value)) {
         return $remote;
     }
-    $first = trim(explode(',', $value)[0]);
-    return filter_var($first, FILTER_VALIDATE_IP) !== false ? $first : $remote;
+    $entries = array_values(array_filter(array_map('trim', explode(',', $value)), static fn (string $e): bool => $e !== ''));
+    if ($entries === []) {
+        return $remote;
+    }
+    $entry = $entries[max(0, count($entries) - sp_trusted_proxy_hops())];
+    return sp_parse_ip($entry) ?? $remote;
+}
+
+/** Anzahl vertrauenswürdiger Proxys, die den Header ergänzen (1–10, Standard 1). */
+function sp_trusted_proxy_hops(): int
+{
+    $value = sp_env('SP_TRUSTED_PROXY_HOPS', '1');
+    return ctype_digit($value) && (int) $value >= 1 && (int) $value <= 10 ? (int) $value : 1;
+}
+
+/**
+ * IP aus einem Header-Eintrag; akzeptiert auch "1.2.3.4:5678",
+ * "[2001:db8::1]:443" und "[2001:db8::1]". Sonst null.
+ */
+function sp_parse_ip(string $entry): ?string
+{
+    $entry = trim($entry, " \t\"");
+    if (preg_match('/^\[([0-9A-Fa-f:.]+)\](?::[0-9]{1,5})?$/', $entry, $m)) {
+        $entry = $m[1];
+    } elseif (preg_match('/^([0-9]{1,3}(?:\.[0-9]{1,3}){3}):[0-9]{1,5}$/', $entry, $m)) {
+        $entry = $m[1];
+    }
+    return filter_var($entry, FILTER_VALIDATE_IP) !== false ? $entry : null;
+}
+
+/**
+ * Schlüssel für IP-Rate-Limits: IPv4 unverändert, IPv6 als /64-Präfix (ein
+ * Anschluss bekommt meist ein ganzes /64 und könnte sonst beliebig wechseln),
+ * IPv4-gemappte IPv6-Adressen als IPv4.
+ */
+function sp_rate_limit_ip_key(string $ip): string
+{
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+        return $ip;
+    }
+    $bin = inet_pton($ip);
+    if ($bin === false || strlen($bin) !== 16) {
+        return $ip;
+    }
+    if (str_starts_with($bin, str_repeat("\0", 10) . "\xFF\xFF")) {
+        return (string) inet_ntop(substr($bin, 12));
+    }
+    return inet_ntop(substr($bin, 0, 8) . str_repeat("\0", 8)) . '/64';
+}
+
+/** Höchstzahl eigener Sessions je Person (SP_MAX_SESSIONS_PER_USER, 0 = unbegrenzt). */
+function sp_max_sessions_per_user(): int
+{
+    $value = sp_env('SP_MAX_SESSIONS_PER_USER', '1000');
+    return ctype_digit($value) && strlen($value) <= 9 ? (int) $value : 1000;
 }

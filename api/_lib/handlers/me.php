@@ -88,8 +88,10 @@ function h_me_password(Request $request): ApiResponse
         throw_if_errors($errors);
 
         db_tx(static function () use ($request, $userId, $new): void {
-            user_update($userId, ['password_hash' => password_hash($new, PASSWORD_DEFAULT)]);
+            user_update($userId, ['password_hash' => sp_password_hash($new)]);
             logins_delete_for_user($userId, (string) $request->login['token_hash']);
+            // Offene Reset-Links (z. B. von einer Admin-Person erzeugt) verfallen.
+            q('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL', [$userId]);
         });
     });
     return ok(['ok' => true]);
@@ -98,7 +100,7 @@ function h_me_password(Request $request): ApiResponse
 function h_me_prefs_put(Request $request): ApiResponse
 {
     $prefs = $request->json(SP_PREFS_MAX);
-    $json = json_encode_stored($prefs);
+    $json = json_encode_input($prefs);
     if (strlen($json) > SP_PREFS_MAX) {
         throw payload_too_large(SP_PREFS_MAX);
     }
@@ -122,7 +124,7 @@ function h_me_library_put(Request $request): ApiResponse
     if (!$library instanceof stdClass) {
         fail_validation(['library' => 'library muss ein JSON-Objekt sein.']);
     }
-    $json = json_encode_stored($library);
+    $json = json_encode_input($library);
     if (strlen($json) > SP_LIBRARY_MAX) {
         throw payload_too_large(SP_LIBRARY_MAX);
     }
@@ -149,11 +151,11 @@ function h_users_search(Request $request): ApiResponse
     $sql = 'SELECT id, name, email FROM users WHERE is_active = 1 AND id <> ?';
     if ($q !== '') {
         $pattern = '%' . like_escape($q) . '%';
-        $sql .= " AND (LOWER(name) LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!')";
+        $sql .= ' AND (' . sql_lower('name') . " LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!')";
         $params[] = $pattern;
         $params[] = $pattern;
     }
-    $sql .= ' ORDER BY LOWER(name), id LIMIT 20';
+    $sql .= ' ORDER BY ' . sql_lower('name') . ', id LIMIT 20';
     $users = array_map(static fn (array $u): array => [
         'id' => (int) $u['id'],
         'name' => (string) $u['name'],

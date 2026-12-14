@@ -228,6 +228,17 @@ function sp_migrations(): array
                 )$mysqlTable",
             ],
         ],
+        // 2: commit_id – Kennung des Schreibvorgangs (PUT), der den aktuellen
+        //    Stand erzeugt hat. Clients erkennen daran eigene Speicherungen,
+        //    deren Antwort verloren ging.
+        2 => [
+            'sqlite' => [
+                'ALTER TABLE sessions ADD COLUMN commit_id VARCHAR(64) NULL',
+            ],
+            'mysql' => [
+                "ALTER TABLE sessions ADD COLUMN commit_id VARCHAR(64) $ascii NULL",
+            ],
+        ],
     ];
 }
 
@@ -281,14 +292,22 @@ function sp_run_migrations(): int
             }
             $apply = static function () use ($statements, $driver, $version): void {
                 foreach ($statements[$driver] as $sql) {
-                    db()->exec($sql);
+                    try {
+                        db()->exec($sql);
+                    } catch (PDOException $e) {
+                        // MySQL-DDL ist nicht transaktional: Ist eine Spalte nach einem
+                        // abgebrochenen Lauf schon da (1060), gilt der Schritt als erledigt.
+                        if ($driver !== 'mysql' || (int) ($e->errorInfo[1] ?? 0) !== 1060) {
+                            throw $e;
+                        }
+                    }
                 }
                 q('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [$version, now_iso()]);
             };
             if ($driver === 'sqlite') {
                 db_tx($apply); // DDL ist in SQLite transaktional.
             } else {
-                $apply(); // MySQL-DDL committet implizit; Statements sind idempotent.
+                $apply(); // MySQL-DDL committet implizit; Statements sind wiederholbar.
             }
             $current = $version;
         }

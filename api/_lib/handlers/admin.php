@@ -31,7 +31,7 @@ function admin_user_out(array $user): array
 function h_admin_users_list(Request $request): ApiResponse
 {
     $rows = q_all('SELECT u.*, (SELECT COUNT(*) FROM sessions s WHERE s.owner_id = u.id) AS session_count
-                   FROM users u ORDER BY LOWER(u.name), u.id');
+                   FROM users u ORDER BY ' . sql_lower('u.name') . ', u.id');
     return ok(['users' => array_map('admin_user_out', $rows)]);
 }
 
@@ -104,12 +104,22 @@ function h_admin_users_patch(Request $request): ApiResponse
 
     if ($updates !== []) {
         db_locked('users', static function () use ($targetId, $updates): void {
+            $before = find_user($targetId);
+            if ($before === null) {
+                fail_not_found('Person nicht gefunden.');
+            }
             user_update($targetId, $updates);
             if (active_admin_count() < 1) {
                 fail_validation([], 'Es muss mindestens eine aktive Admin-Person geben.');
             }
-            if (($updates['is_active'] ?? 1) === 0) {
+            $deactivated = ($updates['is_active'] ?? 1) === 0;
+            if ($deactivated) {
                 logins_delete_for_user($targetId);
+                // Sonst würden alte Reset-Links bei einer Reaktivierung wieder gültig.
+                q('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL', [$targetId]);
+            }
+            if ($before['role'] === 'admin' && ($deactivated || ($updates['role'] ?? 'admin') !== 'admin')) {
+                invites_revoke_created_by($targetId);
             }
         });
     }
@@ -140,6 +150,7 @@ function h_admin_users_delete(Request $request): ApiResponse
         // Freigabe auf diese Sessions wird überflüssig.
         q('DELETE FROM session_shares WHERE user_id = ? AND session_id IN (SELECT id FROM sessions WHERE owner_id = ?)', [$me, $targetId]);
         $count = q('UPDATE sessions SET owner_id = ? WHERE owner_id = ?', [$me, $targetId])->rowCount();
+        invites_revoke_created_by($targetId);
         q('DELETE FROM users WHERE id = ?', [$targetId]);
         return $count;
     });
@@ -164,6 +175,15 @@ function h_admin_users_reset_link(Request $request): ApiResponse
 }
 
 // ── Einladungen ──────────────────────────────────────────────────────────────
+
+/**
+ * Widerruft die offenen Einladungen einer Person, die keine (aktive)
+ * Admin-Person mehr ist – sonst blieben z. B. Admin-Einladungen gültig.
+ */
+function invites_revoke_created_by(int $userId): void
+{
+    q('DELETE FROM invites WHERE created_by = ? AND used_at IS NULL', [$userId]);
+}
 
 /**
  * @param array<string,mixed> $row
