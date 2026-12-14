@@ -1,0 +1,339 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { KeyRound, Loader2, MoreHorizontal, Pencil, Power, Trash2, UserPlus } from 'lucide-react';
+import { toast } from 'sonner';
+import { Badge } from '@/components/primitives/badge';
+import { Button } from '@/components/primitives/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/primitives/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/primitives/dropdown-menu';
+import { FormField, FormMessage, PasswordField } from '@/components/auth/AuthFormFields';
+import {
+  describeAuthError,
+  EMAIL_MAX_LENGTH,
+  NAME_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  validateAccountFields,
+  type FieldErrors,
+} from '@/components/auth/authFormUtils';
+import { useAuth } from '@/contexts/AuthContext';
+import { useLocale } from '@/contexts/LocaleContext';
+import * as adminApi from '@/lib/api/admin';
+import type { AdminUser, Role } from '@/lib/api/types';
+import { absoluteUrl, resetPath } from '@/lib/routes';
+import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { CopyField, OptionGroup, SettingsSection } from '../SettingsParts';
+import { errorMessage, formatDateTime } from '../settingsUtils';
+import { AdminLoadState } from './AdminLoadState';
+import { useAdminData } from './useAdminData';
+
+const ROLES: readonly Role[] = ['user', 'admin'];
+
+interface UserDialogProps {
+  /** The person to edit, or null to create one. */
+  user: AdminUser | null;
+  isSelf: boolean;
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  onSaved(user: AdminUser): void;
+}
+
+function UserDialog({ user, isSelf, open, onOpenChange, onSaved }: UserDialogProps) {
+  const { t } = useTranslation('account');
+  const { t: tAuth } = useTranslation('auth');
+  const [name, setName] = useState(user?.name ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
+  const [role, setRole] = useState<Role>(user?.role ?? 'user');
+  const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const refs = {
+    name: useRef<HTMLInputElement>(null),
+    email: useRef<HTMLInputElement>(null),
+    password: useRef<HTMLInputElement>(null),
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const errors = validateAccountFields(tAuth, user ? { name, email } : { name, email, password });
+    setFieldErrors(errors);
+    setFormError(null);
+    const firstProblem = (['name', 'email', 'password'] as const).find((key) => errors[key]);
+    if (firstProblem) {
+      refs[firstProblem].current?.focus();
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = user
+        ? await adminApi.updateUser(user.id, {
+            ...(name.trim() !== user.name ? { name: name.trim() } : {}),
+            ...(email.trim().toLowerCase() !== user.email ? { email: email.trim() } : {}),
+            ...(role !== user.role ? { role } : {}),
+          })
+        : await adminApi.createUser({ name: name.trim(), email: email.trim(), role, password });
+      onSaved(saved);
+      onOpenChange(false);
+    } catch (error) {
+      const described = describeAuthError(error, tAuth, { shownFields: ['name', 'email', 'password', 'role'] });
+      setFieldErrors(described.fields);
+      setFormError(described.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{user ? t('users.editTitle', { name: user.name }) : t('users.createTitle')}</DialogTitle>
+          <DialogDescription>{user ? t('users.editDescription') : t('users.createDescription')}</DialogDescription>
+        </DialogHeader>
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          {formError && <FormMessage>{formError}</FormMessage>}
+          <FormField
+            ref={refs.name}
+            id="admin-user-name"
+            label={t('users.name')}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={NAME_MAX_LENGTH}
+            autoComplete="off"
+            error={fieldErrors.name}
+          />
+          <FormField
+            ref={refs.email}
+            id="admin-user-email"
+            type="email"
+            label={t('users.email')}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            maxLength={EMAIL_MAX_LENGTH}
+            autoComplete="off"
+            error={fieldErrors.email}
+          />
+          <OptionGroup
+            label={t('users.role')}
+            description={isSelf ? t('users.ownRoleHint') : undefined}
+            value={role}
+            onChange={setRole}
+            options={ROLES.map((option) => ({ value: option, label: t(`roles.${option}`), disabled: isSelf }))}
+          />
+          {fieldErrors.role && <p className="text-sm text-destructive-text">{fieldErrors.role}</p>}
+          {!user && (
+            <PasswordField
+              ref={refs.password}
+              id="admin-user-password"
+              label={t('users.password')}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="new-password"
+              maxLength={PASSWORD_MAX_LENGTH}
+              hint={t('users.passwordHint', { min: PASSWORD_MIN_LENGTH })}
+              error={fieldErrors.password}
+            />
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" disabled={saving} aria-busy={saving}>
+              {saving && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {user ? t('common.save') : t('users.create')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface ResetLinkState {
+  user: AdminUser;
+  url: string;
+  expiresAt: string;
+}
+
+/** Settings tab "Nutzer*innen" (admins): accounts, roles, activation, reset links, deletion. */
+export function UsersSettings() {
+  const { t } = useTranslation('account');
+  const { t: tAuth } = useTranslation('auth');
+  const { dateLocale } = useLocale();
+  const { user: me, setUser } = useAuth();
+  const { data: users, setData: setUsers, status, reload } = useAdminData((signal) => adminApi.listUsers({ signal }));
+  const [dialog, setDialog] = useState<{ user: AdminUser | null } | null>(null);
+  const [toDelete, setToDelete] = useState<AdminUser | null>(null);
+  const [resetLink, setResetLink] = useState<ResetLinkState | null>(null);
+
+  const replace = (updated: AdminUser) =>
+    setUsers((current) => {
+      const list = current ?? [];
+      return list.some((entry) => entry.id === updated.id)
+        ? list.map((entry) => (entry.id === updated.id ? updated : entry))
+        : [...list, updated];
+    });
+
+  const toggleActive = async (user: AdminUser) => {
+    try {
+      const updated = await adminApi.updateUser(user.id, { isActive: !user.isActive });
+      replace(updated);
+      toast.success(t(updated.isActive ? 'users.activated' : 'users.deactivated', { name: updated.name }));
+    } catch (error) {
+      toast.error(errorMessage(error, tAuth));
+    }
+  };
+
+  const createResetLink = async (user: AdminUser) => {
+    try {
+      const link = await adminApi.createResetLink(user.id);
+      setResetLink({ user, url: absoluteUrl(resetPath(link.token)), expiresAt: link.expiresAt });
+    } catch (error) {
+      toast.error(errorMessage(error, tAuth));
+    }
+  };
+
+  const confirmDelete = async () => {
+    const user = toDelete;
+    setToDelete(null);
+    if (!user) return;
+    try {
+      const transferred = await adminApi.deleteUser(user.id);
+      setUsers((current) => (current ?? []).filter((entry) => entry.id !== user.id));
+      toast.success(t('users.deleted', { name: user.name, count: transferred }));
+    } catch (error) {
+      toast.error(errorMessage(error, tAuth));
+    }
+  };
+
+  return (
+    <SettingsSection
+      title={t('users.title')}
+      description={t('users.description')}
+      actions={(
+        <Button onClick={() => setDialog({ user: null })}>
+          <UserPlus aria-hidden="true" />
+          {t('users.create')}
+        </Button>
+      )}
+    >
+      <AdminLoadState status={status} onRetry={() => void reload()} />
+      {status === 'ready' && users && (
+        <ul className="divide-y rounded-lg border bg-card shadow-sm" aria-label={t('users.listLabel')}>
+          {users.map((user) => {
+            const isSelf = user.id === me?.id;
+            return (
+              <li key={user.id} className="flex items-start gap-3 p-4">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className="truncate font-medium">{user.name}</span>
+                    {isSelf && <span className="text-xs text-muted-foreground">({t('users.you')})</span>}
+                    <Badge variant={user.role === 'admin' ? 'default' : 'secondary'}>{t(`roles.${user.role}`)}</Badge>
+                    {!user.isActive && <Badge variant="outline">{t('users.inactive')}</Badge>}
+                  </p>
+                  <p className="truncate text-sm text-muted-foreground">{user.email}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t('users.sessionCount', { count: user.sessionCount })}
+                    {' · '}
+                    {user.lastLoginAt
+                      ? t('users.lastLogin', { date: formatDateTime(user.lastLoginAt, dateLocale, true) })
+                      : t('users.neverLoggedIn')}
+                  </p>
+                </div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={t('users.actions', { name: user.name })}>
+                      <MoreHorizontal aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuItem className="gap-2" onSelect={() => setDialog({ user })}>
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                      {t('users.edit')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="gap-2" disabled={isSelf} onSelect={() => void toggleActive(user)}>
+                      <Power className="h-4 w-4" aria-hidden="true" />
+                      {user.isActive ? t('users.deactivate') : t('users.activate')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="gap-2" disabled={!user.isActive} onSelect={() => void createResetLink(user)}>
+                      <KeyRound className="h-4 w-4" aria-hidden="true" />
+                      {t('users.resetLink')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="gap-2 text-destructive-text focus:text-destructive-text"
+                      disabled={isSelf}
+                      onSelect={() => setToDelete(user)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      {t('users.delete')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {dialog && (
+        <UserDialog
+          key={dialog.user?.id ?? 'new'}
+          user={dialog.user}
+          isSelf={dialog.user?.id === me?.id}
+          open
+          onOpenChange={(open) => !open && setDialog(null)}
+          onSaved={(saved) => {
+            replace(saved);
+            if (saved.id === me?.id) setUser(saved);
+            toast.success(t(dialog.user ? 'users.saved' : 'users.created', { name: saved.name }));
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        onOpenChange={(open) => !open && setToDelete(null)}
+        title={t('users.deleteTitle', { name: toDelete?.name ?? '' })}
+        description={t('users.deleteDescription', { count: toDelete?.sessionCount ?? 0 })}
+        confirmLabel={t('users.delete')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => void confirmDelete()}
+      />
+
+      <Dialog open={resetLink !== null} onOpenChange={(open) => !open && setResetLink(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{t('users.resetLinkTitle', { name: resetLink?.user.name ?? '' })}</DialogTitle>
+            <DialogDescription>{t('users.resetLinkDescription')}</DialogDescription>
+          </DialogHeader>
+          {resetLink && (
+            <CopyField
+              id="admin-reset-link"
+              label={t('users.resetLinkLabel')}
+              value={resetLink.url}
+              hint={t('users.resetLinkExpires', { date: formatDateTime(resetLink.expiresAt, dateLocale, true) })}
+            />
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetLink(null)}>{t('common.close')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </SettingsSection>
+  );
+}

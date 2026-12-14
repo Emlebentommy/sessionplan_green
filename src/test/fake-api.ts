@@ -1,0 +1,1004 @@
+/**
+ * createFakeApi — an in-memory stand-in for the PHP API (docs/API.md) for
+ * component and hook tests. It answers `fetch('/api/…')` with real `Response`
+ * objects, checks the CSRF / X-Requested-With headers, uses the documented
+ * error shape `{ error, message, fields? }` and keeps state for people,
+ * sessions (versions, 409 conflicts, commitId), shares, link tokens, prefs,
+ * library, invites, reset links and the admin settings.
+ *
+ * Usage:
+ *   const api = createFakeApi({ users: [{ name: 'Alex', password: 'geheim-passwort' }] });
+ *   api.loginAs(1);                    // logged in from the start
+ *   api.install();                     // vi.stubGlobal('fetch', …); undo with vi.unstubAllGlobals()
+ *   render(<AuthProvider initialState={api.authState()}>…</AuthProvider>);
+ *   api.fail({ method: 'PUT', path: /^\/sessions\//, status: 500 });   // inject faults
+ *   expect(api.requests.at(-1)?.body).toEqual(…);
+ *
+ * Fake timers: answers are delivered in a microtask (or after `delayMs`
+ * through `setTimeout`), so `vi.useFakeTimers()` works as long as promises
+ * are flushed (e.g. `await vi.advanceTimersByTimeAsync(0)`).
+ */
+import { vi } from 'vitest';
+import type {
+  AdminUser,
+  AuthState,
+  Branding,
+  Invite,
+  Registration,
+  Role,
+  SessionDetail,
+  SessionPermission,
+  SessionSummary,
+  SharePermission,
+  User,
+  UserPrefs,
+} from '@/lib/api/types';
+import type { WorkshopData } from '@/types/workshop';
+
+// ── Public types ─────────────────────────────────────────────────────────────
+
+export interface FakeUserSeed {
+  id?: number;
+  name?: string;
+  email?: string;
+  role?: Role;
+  isActive?: boolean;
+  /** Default `passwort1234`. */
+  password?: string;
+  prefs?: UserPrefs | null;
+  library?: Record<string, unknown> | null;
+}
+
+export interface FakeUser extends User {
+  password: string;
+  prefs: UserPrefs | null;
+  library: Record<string, unknown> | null;
+  libraryUpdatedAt: string | null;
+}
+
+export interface FakeSessionSeed {
+  id?: string;
+  ownerId: number;
+  /** Default: an empty plan titled "Neue Session". */
+  data?: WorkshopData;
+  version?: number;
+  publicToken?: string | null;
+  editToken?: string | null;
+  commitId?: string | null;
+  updatedAt?: string;
+  updatedBy?: number | null;
+  /** `{ [userId]: 'view' | 'edit' }` */
+  shares?: Record<number, SharePermission>;
+}
+
+export interface FakeSession {
+  id: string;
+  ownerId: number;
+  data: WorkshopData;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  updatedBy: number | null;
+  publicToken: string | null;
+  editToken: string | null;
+  commitId: string | null;
+  shares: Map<number, { permission: SharePermission; createdAt: string }>;
+}
+
+export interface FakeInvite extends Omit<Invite, 'createdBy' | 'usedBy'> {
+  token: string;
+  createdById: number;
+  usedById: number | null;
+}
+
+export interface FakeApiOptions {
+  users?: FakeUserSeed[];
+  sessions?: FakeSessionSeed[];
+  registration?: Partial<Registration>;
+  branding?: Partial<Branding>;
+  /** Value of `SP_SETUP_TOKEN`; null/omitted = no token needed. */
+  setupToken?: string | null;
+  /** Failed login attempts before 429 (default 10, like the server). */
+  loginAttemptLimit?: number;
+}
+
+export interface RecordedRequest {
+  method: string;
+  /** Path after `/api`, without the query string, e.g. `/sessions/abc`. */
+  path: string;
+  query: URLSearchParams;
+  headers: Headers;
+  body: unknown;
+}
+
+export interface FaultSpec {
+  method?: string;
+  /** Exact path after `/api` or a RegExp tested against it. */
+  path: string | RegExp;
+  /** How many matching requests are affected (default 1). */
+  times?: number;
+  /** Answer with this HTTP error instead of handling the request. */
+  status?: number;
+  /** Error code (default derived from `status`). */
+  code?: string;
+  message?: string;
+  fields?: Record<string, string>;
+  /** Sets `Retry-After` (seconds). */
+  retryAfterSeconds?: number;
+  /**
+   * Network failure: `'before'` = the request never reaches the server;
+   * `'after'` = the server applies it but the response is lost.
+   */
+  network?: 'before' | 'after';
+  /** Delay the answer (real or error) by this many ms. */
+  delayMs?: number;
+}
+
+export type FakeRouteHandler = (request: RecordedRequest, params: Record<string, string>) => Response | Promise<Response>;
+
+export interface FakeApi {
+  /** The fetch implementation; {@link install} stubs it globally. */
+  fetch: typeof fetch;
+  /** `vi.stubGlobal('fetch', api.fetch)`; restore with `vi.unstubAllGlobals()`. */
+  install(): void;
+  /** Every `/api` request in order. */
+  requests: RecordedRequest[];
+  /** Requests matching method and path (exact string or RegExp). */
+  requestsTo(method: string, path: string | RegExp): RecordedRequest[];
+  users: Map<number, FakeUser>;
+  sessions: Map<string, FakeSession>;
+  invites: FakeInvite[];
+  /** Reset tokens → user id. */
+  resetTokens: Map<string, { userId: number; expiresAt: string; usedAt: string | null }>;
+  registration: Registration;
+  branding: Branding;
+  setupToken: string | null;
+  /** Logged-in person (cookie), or null. */
+  currentUserId: number | null;
+  /** CSRF token of the current login. */
+  csrfToken: string | null;
+  addUser(seed?: FakeUserSeed): FakeUser;
+  addSession(seed: FakeSessionSeed): FakeSession;
+  /** Starts a login (as if the cookie were set) and returns the CSRF token. */
+  loginAs(userId: number): string;
+  /** Ends the current login (as if the cookie expired). */
+  logout(): void;
+  /** The `GET /api/auth/state` answer for the current state (e.g. for `AuthProvider initialState`). */
+  authState(): AuthState;
+  /** Session detail as the given person would see it. */
+  sessionDetail(id: string, userId: number): SessionDetail;
+  /** Change a session as another person would (bumps the version). */
+  editSessionAs(id: string, userId: number, data: WorkshopData, commitId?: string | null): FakeSession;
+  /** Queue a fault for matching requests. */
+  fail(spec: FaultSpec): void;
+  /** Override or add a route; checked before the built-in ones. */
+  on(method: string, pattern: RegExp, handler: FakeRouteHandler): void;
+}
+
+// ── Fixtures ─────────────────────────────────────────────────────────────────
+
+const FIXED_NOW = '2026-12-14T10:00:00Z';
+let userCounter = 0;
+let sessionCounter = 0;
+
+/** A `User` as the API returns it. */
+export const makeUser = (overrides: Partial<User> = {}): User => {
+  userCounter += 1;
+  return {
+    id: userCounter,
+    name: `Person ${userCounter}`,
+    email: `person${userCounter}@example.org`,
+    role: 'user',
+    isActive: true,
+    createdAt: FIXED_NOW,
+    lastLoginAt: null,
+    ...overrides,
+  };
+};
+
+/** A `SessionSummary` as `GET /api/sessions` returns it. */
+export const makeSessionSummary = (overrides: Partial<SessionSummary> = {}): SessionSummary => {
+  sessionCounter += 1;
+  return {
+    id: `sess${String(sessionCounter).padStart(8, '0')}`,
+    title: `Session ${sessionCounter}`,
+    permission: 'owner',
+    owner: { id: 1, name: 'Person 1' },
+    createdAt: FIXED_NOW,
+    updatedAt: FIXED_NOW,
+    updatedBy: { id: 1, name: 'Person 1' },
+    version: 1,
+    date: null,
+    itemCount: 0,
+    totalDuration: 0,
+    dayCount: null,
+    isPublic: false,
+    hasEditLink: false,
+    shareCount: 0,
+    ...overrides,
+  };
+};
+
+/** The plan the server stores for a session created without `data`. */
+export const emptySessionData = (title = 'Neue Session'): WorkshopData => ({
+  version: '1.0',
+  workshop: { title, description: '', date: null, startTime: null, lastModified: FIXED_NOW },
+  blockTypes: [],
+  persons: [],
+  items: [],
+} as unknown as WorkshopData);
+
+/** A `SessionDetail` (summary + data + tokens + commitId). */
+export const makeSessionDetail = (overrides: Partial<SessionDetail> = {}): SessionDetail => {
+  const summary = makeSessionSummary(overrides);
+  return {
+    ...summary,
+    data: emptySessionData(summary.title),
+    publicToken: null,
+    editToken: null,
+    commitId: null,
+    ...overrides,
+  };
+};
+
+// ── Implementation ───────────────────────────────────────────────────────────
+
+const DEFAULT_BRANDING: Branding = { appName: 'Sessionplan', logoDataUrl: null, accentColor: null, loginMessage: '' };
+const STATUS_CODES: Record<number, string> = {
+  400: 'bad_request', 401: 'unauthenticated', 403: 'forbidden', 404: 'not_found', 405: 'method_not_allowed',
+  409: 'conflict', 413: 'payload_too_large', 422: 'validation', 429: 'rate_limited', 500: 'server_error',
+};
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly fields?: Record<string, string>,
+    readonly extra: Record<string, unknown> = {},
+    readonly headers: Record<string, string> = {},
+  ) {
+    super(message);
+  }
+}
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
+  });
+
+const errorResponse = (error: HttpError): Response =>
+  json(
+    error.status,
+    { error: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}), ...error.extra },
+    error.headers,
+  );
+
+const validation = (fields: Record<string, string>, message = 'Bitte prüfe deine Eingaben.') =>
+  new HttpError(422, 'validation', message, fields);
+const notFound = (message = 'Nicht gefunden.') => new HttpError(404, 'not_found', message);
+const forbidden = (message = 'Dafür fehlt dir die Berechtigung.') => new HttpError(403, 'forbidden', message);
+
+const randomToken = () => {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  let token = '';
+  for (let i = 0; i < 43; i += 1) token += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return token;
+};
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const RANK: Record<SessionPermission | 'none', number> = { none: 0, view: 1, edit: 2, owner: 3 };
+
+interface Route {
+  method: string;
+  pattern: RegExp;
+  access: 'public' | 'user' | 'admin';
+  handler: (request: RecordedRequest, params: string[]) => unknown | Promise<unknown>;
+  status?: number;
+}
+
+export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
+  let clock = Date.parse(FIXED_NOW);
+  const now = () => {
+    clock += 1000;
+    return new Date(clock).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  };
+  let nextUserId = 1;
+  let nextInviteId = 1;
+  let nextSessionNumber = 1;
+  let failedLogins = 0;
+  const loginAttemptLimit = options.loginAttemptLimit ?? 10;
+  const faults: (FaultSpec & { remaining: number })[] = [];
+  const customRoutes: { method: string; pattern: RegExp; handler: FakeRouteHandler }[] = [];
+
+  const api = {
+    requests: [] as RecordedRequest[],
+    users: new Map<number, FakeUser>(),
+    sessions: new Map<string, FakeSession>(),
+    invites: [] as FakeInvite[],
+    resetTokens: new Map<string, { userId: number; expiresAt: string; usedAt: string | null }>(),
+    registration: { mode: 'invite', allowedDomains: [], ...options.registration } as Registration,
+    branding: { ...DEFAULT_BRANDING, ...options.branding } as Branding,
+    setupToken: options.setupToken ?? null,
+    currentUserId: null as number | null,
+    csrfToken: null as string | null,
+  } as FakeApi;
+
+  // ── State helpers ──────────────────────────────────────────────────────────
+
+  const publicUser = (user: FakeUser): User => ({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    isActive: user.isActive,
+    createdAt: user.createdAt,
+    lastLoginAt: user.lastLoginAt,
+  });
+
+  const adminUser = (user: FakeUser): AdminUser => ({
+    ...publicUser(user),
+    sessionCount: [...api.sessions.values()].filter((s) => s.ownerId === user.id).length,
+  });
+
+  const ref = (userId: number | null) => {
+    const user = userId !== null ? api.users.get(userId) : undefined;
+    return user ? { id: user.id, name: user.name } : null;
+  };
+
+  const permissionOf = (session: FakeSession, userId: number | null): SessionPermission | 'none' => {
+    if (userId === null) return 'none';
+    if (session.ownerId === userId) return 'owner';
+    return session.shares.get(userId)?.permission ?? 'none';
+  };
+
+  const statsOf = (data: WorkshopData) => {
+    const record = data as unknown as { items?: { duration?: number }[]; days?: { items?: { duration?: number }[] }[] };
+    const lists = [record.items ?? [], ...(record.days ?? []).slice(1).map((day) => day.items ?? [])];
+    const items = lists.flat();
+    const days = record.days ?? [];
+    return {
+      itemCount: items.length,
+      totalDuration: items.reduce((sum, item) => sum + (typeof item.duration === 'number' && item.duration > 0 ? item.duration : 0), 0),
+      dayCount: days.length >= 2 ? days.length : null,
+    };
+  };
+
+  const metaOf = (data: WorkshopData) => {
+    const workshop = (data as unknown as { workshop?: { title?: unknown; date?: unknown } }).workshop;
+    const title = typeof workshop?.title === 'string' && workshop.title.trim() !== '' ? workshop.title.trim().slice(0, 500) : 'Neue Session';
+    const date = typeof workshop?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(workshop.date) ? workshop.date : null;
+    return { title, date };
+  };
+
+  const summaryOf = (session: FakeSession, permission: SessionPermission): SessionSummary => ({
+    id: session.id,
+    title: metaOf(session.data).title,
+    permission,
+    owner: ref(session.ownerId)!,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+    updatedBy: ref(session.updatedBy),
+    version: session.version,
+    date: metaOf(session.data).date,
+    ...statsOf(session.data),
+    isPublic: session.publicToken !== null,
+    hasEditLink: session.editToken !== null,
+    shareCount: session.shares.size,
+  });
+
+  const detailOf = (session: FakeSession, permission: SessionPermission): SessionDetail => ({
+    ...summaryOf(session, permission),
+    data: structuredClone(session.data),
+    publicToken: permission === 'owner' ? session.publicToken : null,
+    editToken: permission === 'owner' ? session.editToken : null,
+    commitId: session.commitId,
+  });
+
+  const sharesOf = (session: FakeSession) => ({
+    shares: [...session.shares.entries()]
+      .map(([userId, share]) => {
+        const user = api.users.get(userId)!;
+        return { user: { id: user.id, name: user.name, email: user.email }, permission: share.permission, createdAt: share.createdAt };
+      })
+      .sort((a, b) => a.user.name.localeCompare(b.user.name)),
+    publicToken: session.publicToken,
+    editToken: session.editToken,
+  });
+
+  const requireSession = (id: string, userId: number, minimum: SessionPermission): [FakeSession, SessionPermission] => {
+    const session = api.sessions.get(id);
+    const permission = session ? permissionOf(session, userId) : 'none';
+    if (!session || permission === 'none') throw notFound('Session nicht gefunden.');
+    if (RANK[permission] < RANK[minimum]) {
+      throw forbidden(minimum === 'owner' ? 'Das darf nur die Person, der die Session gehört.' : 'Du darfst diese Session nur ansehen.');
+    }
+    return [session, permission];
+  };
+
+  const validData = (value: unknown): WorkshopData => {
+    if (!isPlainObject(value) || !Array.isArray(value.items)) {
+      throw validation({ data: 'data muss ein Objekt mit einem Array items sein.' });
+    }
+    return structuredClone(value) as unknown as WorkshopData;
+  };
+
+  const validateAccount = (body: Record<string, unknown>, fields: ('name' | 'email' | 'password')[], exceptUserId?: number) => {
+    const errors: Record<string, string> = {};
+    if (fields.includes('name') && (typeof body.name !== 'string' || body.name.trim() === '')) errors.name = 'Bitte gib einen Namen an.';
+    if (fields.includes('email')) {
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Bitte gib eine gültige E-Mail-Adresse an.';
+      else if ([...api.users.values()].some((u) => u.email === email && u.id !== exceptUserId)) {
+        errors.email = 'Diese E-Mail-Adresse ist bereits registriert.';
+      }
+    }
+    if (fields.includes('password')) {
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (password.length < 10 || password.length > 200) errors.password = 'Das Passwort muss 10 bis 200 Zeichen lang sein.';
+    }
+    if (Object.keys(errors).length > 0) throw validation(errors);
+  };
+
+  const startLogin = (userId: number) => {
+    const user = api.users.get(userId)!;
+    user.lastLoginAt = now();
+    api.currentUserId = userId;
+    api.csrfToken = randomToken();
+    return { user: publicUser(user), csrfToken: api.csrfToken };
+  };
+
+  const authState = (): AuthState => {
+    const user = api.currentUserId !== null ? api.users.get(api.currentUserId) ?? null : null;
+    return {
+      setupRequired: api.users.size === 0,
+      setupTokenRequired: api.setupToken !== null,
+      registration: structuredClone(api.registration),
+      branding: structuredClone(api.branding),
+      user: user ? publicUser(user) : null,
+      csrfToken: user ? api.csrfToken : null,
+      prefs: user?.prefs ? structuredClone(user.prefs) : null,
+    };
+  };
+
+  const body = (request: RecordedRequest): Record<string, unknown> => (isPlainObject(request.body) ? request.body : {});
+  const me = () => api.currentUserId!;
+
+  // ── Routes ─────────────────────────────────────────────────────────────────
+
+  const routes: Route[] = [];
+  const route = (method: string, path: string, access: Route['access'], handler: Route['handler'], status?: number) => {
+    const pattern = new RegExp(`^${path.replace(/\{[a-zA-Z]+\}/g, '([^/]+)')}$`);
+    routes.push({ method, pattern, access, handler, status });
+  };
+
+  route('GET', '/auth/state', 'public', () => authState());
+  route('POST', '/auth/setup', 'public', (req) => {
+    if (api.users.size > 0) throw new HttpError(409, 'setup_done', 'Die Ersteinrichtung ist bereits abgeschlossen.');
+    const b = body(req);
+    if (api.setupToken !== null && b.setupToken !== api.setupToken) throw forbidden('Das Setup-Token ist falsch.');
+    validateAccount(b, ['name', 'email', 'password']);
+    const user = api.addUser({ name: String(b.name).trim(), email: String(b.email), password: String(b.password), role: 'admin' });
+    return startLogin(user.id);
+  });
+  route('POST', '/auth/login', 'public', (req) => {
+    const b = body(req);
+    if (failedLogins >= loginAttemptLimit) {
+      throw new HttpError(429, 'rate_limited', 'Zu viele Versuche. Bitte warte etwas.', undefined, {}, { 'Retry-After': '900' });
+    }
+    const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    const user = [...api.users.values()].find((u) => u.email === email);
+    if (!user || !user.isActive || user.password !== b.password) {
+      failedLogins += 1;
+      throw new HttpError(401, 'unauthenticated', 'E-Mail oder Passwort ist falsch.');
+    }
+    failedLogins = 0;
+    return startLogin(user.id);
+  });
+  route('POST', '/auth/logout', 'user', () => {
+    api.logout();
+    return { ok: true };
+  });
+  route('POST', '/auth/register', 'public', (req) => {
+    const b = body(req);
+    const token = typeof b.inviteToken === 'string' ? b.inviteToken : null;
+    const invite = token ? api.invites.find((i) => i.token === token && !i.usedAt && i.expiresAt > now()) : undefined;
+    if (token && !invite) throw validation({ inviteToken: 'Die Einladung ist ungültig oder abgelaufen.' });
+    validateAccount(b, ['name', 'email', 'password']);
+    const email = String(b.email).trim().toLowerCase();
+    if (invite) {
+      if (invite.email && invite.email !== email) throw validation({ email: 'Die Einladung gilt für eine andere E-Mail-Adresse.' });
+    } else {
+      if (api.registration.mode !== 'open') throw forbidden('Registrierung nur mit Einladung.');
+      const domain = email.split('@')[1];
+      if (api.registration.allowedDomains.length > 0 && !api.registration.allowedDomains.includes(domain)) {
+        throw validation({ email: 'Diese E-Mail-Domain ist nicht zugelassen.' });
+      }
+    }
+    const user = api.addUser({ name: String(b.name).trim(), email, password: String(b.password), role: invite?.role ?? 'user' });
+    if (invite) {
+      invite.usedAt = now();
+      invite.usedById = user.id;
+    }
+    return startLogin(user.id);
+  });
+  route('GET', '/auth/invite/{token}', 'public', (_req, [token]) => {
+    const invite = api.invites.find((i) => i.token === token && !i.usedAt && i.expiresAt > now());
+    return { valid: !!invite, email: invite?.email ?? null, role: invite?.role ?? null };
+  });
+  route('GET', '/auth/reset/{token}', 'public', (_req, [token]) => {
+    const reset = api.resetTokens.get(token);
+    const valid = !!reset && !reset.usedAt && reset.expiresAt > now() && !!api.users.get(reset.userId)?.isActive;
+    return { valid, email: valid ? api.users.get(reset!.userId)!.email : null };
+  });
+  route('POST', '/auth/reset', 'public', (req) => {
+    const b = body(req);
+    const reset = typeof b.token === 'string' ? api.resetTokens.get(b.token) : undefined;
+    const errors: Record<string, string> = {};
+    if (!reset || reset.usedAt || reset.expiresAt <= now()) errors.token = 'Der Link ist ungültig, abgelaufen oder wurde bereits verwendet.';
+    const password = typeof b.password === 'string' ? b.password : '';
+    if (password.length < 10 || password.length > 200) errors.password = 'Das Passwort muss 10 bis 200 Zeichen lang sein.';
+    if (Object.keys(errors).length > 0) throw validation(errors);
+    reset!.usedAt = now();
+    api.users.get(reset!.userId)!.password = password;
+    return startLogin(reset!.userId);
+  });
+
+  route('GET', '/me', 'user', () => {
+    const user = api.users.get(me())!;
+    return { user: publicUser(user), prefs: user.prefs };
+  });
+  route('PATCH', '/me', 'user', (req) => {
+    const b = body(req);
+    const user = api.users.get(me())!;
+    validateAccount(b, [...(b.name !== undefined ? ['name' as const] : []), ...(b.email !== undefined ? ['email' as const] : [])], user.id);
+    if (typeof b.name === 'string') user.name = b.name.trim();
+    if (typeof b.email === 'string') user.email = b.email.trim().toLowerCase();
+    return { user: publicUser(user) };
+  });
+  route('POST', '/me/password', 'user', (req) => {
+    const b = body(req);
+    const user = api.users.get(me())!;
+    const errors: Record<string, string> = {};
+    if (b.currentPassword !== user.password) errors.currentPassword = 'Das aktuelle Passwort ist falsch.';
+    const next = typeof b.newPassword === 'string' ? b.newPassword : '';
+    if (next.length < 10 || next.length > 200) errors.newPassword = 'Das Passwort muss 10 bis 200 Zeichen lang sein.';
+    if (Object.keys(errors).length > 0) throw validation(errors);
+    user.password = next;
+    return { ok: true };
+  });
+  route('PUT', '/me/prefs', 'user', (req) => {
+    if (!isPlainObject(req.body)) throw new HttpError(400, 'bad_request', 'Der Body muss ein JSON-Objekt sein.');
+    api.users.get(me())!.prefs = structuredClone(req.body) as unknown as UserPrefs;
+    return { prefs: req.body };
+  });
+  route('GET', '/me/library', 'user', () => {
+    const user = api.users.get(me())!;
+    return { library: user.library, updatedAt: user.libraryUpdatedAt };
+  });
+  route('PUT', '/me/library', 'user', (req) => {
+    const library = body(req).library;
+    if (!isPlainObject(library)) throw validation({ library: 'library muss ein JSON-Objekt sein.' });
+    const user = api.users.get(me())!;
+    user.library = structuredClone(library);
+    user.libraryUpdatedAt = now();
+    return { updatedAt: user.libraryUpdatedAt };
+  });
+  route('GET', '/users', 'user', (req) => {
+    const q = (req.query.get('q') ?? '').trim().toLowerCase();
+    const users = [...api.users.values()]
+      .filter((u) => u.isActive && u.id !== me() && (!q || u.name.toLowerCase().includes(q) || u.email.includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 20)
+      .map((u) => ({ id: u.id, name: u.name, email: u.email }));
+    return { users };
+  });
+
+  route('GET', '/sessions', 'user', () => ({
+    sessions: [...api.sessions.values()]
+      .filter((s) => permissionOf(s, me()) !== 'none')
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((s) => summaryOf(s, permissionOf(s, me()) as SessionPermission)),
+  }));
+  route('POST', '/sessions', 'user', (req) => {
+    const b = body(req);
+    const data = b.data === undefined || b.data === null ? emptySessionData() : validData(b.data);
+    const session = api.addSession({ ownerId: me(), data, updatedBy: me() });
+    return { session: detailOf(session, 'owner') };
+  }, 201);
+  route('GET', '/sessions/{id}', 'user', (_req, [id]) => {
+    const [session, permission] = requireSession(id, me(), 'view');
+    return { session: detailOf(session, permission) };
+  });
+  route('GET', '/sessions/{id}/version', 'user', (_req, [id]) => {
+    const [session] = requireSession(id, me(), 'view');
+    return { version: session.version, updatedAt: session.updatedAt, updatedBy: ref(session.updatedBy), commitId: session.commitId };
+  });
+  route('PUT', '/sessions/{id}', 'user', (req, [id]) => {
+    const [session] = requireSession(id, me(), 'edit');
+    const b = body(req);
+    const data = validData(b.data);
+    if (typeof b.baseVersion !== 'number' || !Number.isInteger(b.baseVersion) || b.baseVersion < 1) {
+      throw validation({ baseVersion: 'baseVersion muss eine positive ganze Zahl sein.' });
+    }
+    if (b.commitId !== undefined && (typeof b.commitId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.commitId))) {
+      throw validation({ commitId: 'commitId ist ungültig.' });
+    }
+    if (b.baseVersion !== session.version) {
+      throw new HttpError(409, 'conflict', 'Die Session wurde inzwischen geändert. Bitte lade den aktuellen Stand.', undefined, {
+        session: detailOf(session, permissionOf(session, me()) as SessionPermission),
+      });
+    }
+    session.data = data;
+    session.version += 1;
+    session.updatedAt = now();
+    session.updatedBy = me();
+    session.commitId = typeof b.commitId === 'string' ? b.commitId : null;
+    return { version: session.version, updatedAt: session.updatedAt };
+  });
+  route('PATCH', '/sessions/{id}', 'user', (req, [id]) => {
+    const [session, permission] = requireSession(id, me(), 'edit');
+    const title = body(req).title;
+    if (typeof title !== 'string' || title.trim() === '') throw validation({ title: 'Bitte gib einen Titel an.' });
+    session.data = { ...session.data, workshop: { ...session.data.workshop, title: title.trim() } };
+    session.version += 1;
+    session.updatedAt = now();
+    session.updatedBy = me();
+    session.commitId = null;
+    return { session: detailOf(session, permission) };
+  });
+  route('DELETE', '/sessions/{id}', 'user', (_req, [id]) => {
+    requireSession(id, me(), 'owner');
+    api.sessions.delete(id);
+    return { ok: true };
+  });
+  route('POST', '/sessions/{id}/duplicate', 'user', (req, [id]) => {
+    const [source] = requireSession(id, me(), 'view');
+    const requested = body(req).title;
+    const title = typeof requested === 'string' && requested.trim() ? requested.trim() : `${metaOf(source.data).title} (Kopie)`;
+    const data = structuredClone(source.data);
+    data.workshop = { ...data.workshop, title };
+    const copy = api.addSession({ ownerId: me(), data, updatedBy: me() });
+    return { session: detailOf(copy, 'owner') };
+  }, 201);
+  route('POST', '/sessions/{id}/transfer', 'user', (req, [id]) => {
+    const [session] = requireSession(id, me(), 'owner');
+    const targetId = body(req).userId;
+    const target = typeof targetId === 'number' ? api.users.get(targetId) : undefined;
+    if (!target || !target.isActive) throw validation({ userId: 'Diese Person gibt es nicht oder sie ist deaktiviert.' });
+    if (target.id === me()) throw validation({ userId: 'Die Session gehört dir bereits.' });
+    session.shares.delete(target.id);
+    session.ownerId = target.id;
+    session.shares.set(me(), { permission: 'edit', createdAt: now() });
+    return { session: detailOf(session, 'edit') };
+  });
+  route('GET', '/sessions/{id}/shares', 'user', (_req, [id]) => sharesOf(requireSession(id, me(), 'owner')[0]));
+  route('DELETE', '/sessions/{id}/shares/me', 'user', (_req, [id]) => {
+    const [session, permission] = requireSession(id, me(), 'view');
+    if (permission === 'owner') throw validation({}, 'Die Session gehört dir. Du kannst sie löschen oder übertragen.');
+    session.shares.delete(me());
+    return { ok: true };
+  });
+  route('PUT', '/sessions/{id}/shares/{userId}', 'user', (req, [id, userIdRaw]) => {
+    const [session] = requireSession(id, me(), 'owner');
+    const userId = Number(userIdRaw);
+    const permission = body(req).permission;
+    const errors: Record<string, string> = {};
+    if (permission !== 'view' && permission !== 'edit') errors.permission = 'permission muss "view" oder "edit" sein.';
+    if (userId === session.ownerId) errors.userId = 'Die Session gehört dieser Person bereits.';
+    else if (!api.users.get(userId)?.isActive) errors.userId = 'Diese Person gibt es nicht oder sie ist deaktiviert.';
+    if (Object.keys(errors).length > 0) throw validation(errors);
+    session.shares.set(userId, { permission: permission as SharePermission, createdAt: now() });
+    return sharesOf(session);
+  });
+  route('DELETE', '/sessions/{id}/shares/{userId}', 'user', (_req, [id, userIdRaw]) => {
+    const [session] = requireSession(id, me(), 'owner');
+    session.shares.delete(Number(userIdRaw));
+    return sharesOf(session);
+  });
+  for (const [kind, column] of [['public-link', 'publicToken'], ['edit-link', 'editToken']] as const) {
+    route('POST', `/sessions/{id}/${kind}`, 'user', (req, [id]) => {
+      const [session] = requireSession(id, me(), 'owner');
+      const enabled = body(req).enabled;
+      if (typeof enabled !== 'boolean') throw validation({ enabled: 'enabled muss true oder false sein.' });
+      session[column] = enabled ? randomToken() : null;
+      return { [column]: session[column] };
+    });
+  }
+
+  const byPublicToken = (token: string) => {
+    const session = [...api.sessions.values()].find((s) => s.publicToken === token);
+    if (!session) throw notFound('Dieser Link ist ungültig oder wurde deaktiviert.');
+    return session;
+  };
+  route('GET', '/public/{token}', 'public', (_req, [token]) => {
+    const session = byPublicToken(token);
+    return { session: { title: metaOf(session.data).title, data: structuredClone(session.data), version: session.version, updatedAt: session.updatedAt } };
+  });
+  route('GET', '/public/{token}/version', 'public', (_req, [token]) => {
+    const session = byPublicToken(token);
+    return { version: session.version, updatedAt: session.updatedAt };
+  });
+  route('POST', '/join/{token}', 'user', (_req, [token]) => {
+    const session = [...api.sessions.values()].find((s) => s.editToken === token);
+    if (!session) throw notFound('Dieser Link ist ungültig oder wurde deaktiviert.');
+    if (session.ownerId !== me()) session.shares.set(me(), { permission: 'edit', createdAt: now() });
+    return { sessionId: session.id };
+  });
+
+  const adminTarget = (raw: string) => {
+    const user = api.users.get(Number(raw));
+    if (!user) throw notFound('Person nicht gefunden.');
+    return user;
+  };
+  const activeAdminsExcept = (userId: number) =>
+    [...api.users.values()].filter((u) => u.role === 'admin' && u.isActive && u.id !== userId).length;
+
+  route('GET', '/admin/users', 'admin', () => ({ users: [...api.users.values()].map(adminUser) }));
+  route('POST', '/admin/users', 'admin', (req) => {
+    const b = body(req);
+    validateAccount(b, ['name', 'email', 'password']);
+    const role = b.role === 'admin' ? 'admin' : 'user';
+    return { user: adminUser(api.addUser({ name: String(b.name).trim(), email: String(b.email), password: String(b.password), role })) };
+  }, 201);
+  route('PATCH', '/admin/users/{id}', 'admin', (req, [idRaw]) => {
+    const user = adminTarget(idRaw);
+    const b = body(req);
+    validateAccount(b, [...(b.name !== undefined ? ['name' as const] : []), ...(b.email !== undefined ? ['email' as const] : [])], user.id);
+    const demotes = (b.role !== undefined && b.role !== 'admin') || b.isActive === false;
+    if (demotes && user.id === me()) {
+      throw validation(b.isActive === false
+        ? { isActive: 'Du kannst dich nicht selbst deaktivieren.' }
+        : { role: 'Du kannst dir die Admin-Rolle nicht selbst entziehen.' });
+    }
+    if (demotes && user.role === 'admin' && activeAdminsExcept(user.id) < 1) {
+      throw validation({}, 'Es muss mindestens eine aktive Admin-Person geben.');
+    }
+    if (typeof b.name === 'string') user.name = b.name.trim();
+    if (typeof b.email === 'string') user.email = b.email.trim().toLowerCase();
+    if (b.role === 'admin' || b.role === 'user') user.role = b.role;
+    if (typeof b.isActive === 'boolean') user.isActive = b.isActive;
+    return { user: adminUser(user) };
+  });
+  route('DELETE', '/admin/users/{id}', 'admin', (_req, [idRaw]) => {
+    const user = adminTarget(idRaw);
+    if (user.id === me()) throw validation({}, 'Du kannst dich nicht selbst löschen.');
+    if (user.role === 'admin' && user.isActive && activeAdminsExcept(user.id) < 1) {
+      throw validation({}, 'Es muss mindestens eine aktive Admin-Person geben.');
+    }
+    let transferredSessions = 0;
+    for (const session of api.sessions.values()) {
+      session.shares.delete(user.id);
+      if (session.ownerId === user.id) {
+        session.ownerId = me();
+        session.shares.delete(me());
+        transferredSessions += 1;
+      }
+    }
+    api.users.delete(user.id);
+    return { ok: true, transferredSessions };
+  });
+  route('POST', '/admin/users/{id}/reset-link', 'admin', (_req, [idRaw]) => {
+    const user = adminTarget(idRaw);
+    for (const [token, reset] of api.resetTokens) if (reset.userId === user.id && !reset.usedAt) api.resetTokens.delete(token);
+    const token = randomToken();
+    const expiresAt = new Date(clock + 7 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    api.resetTokens.set(token, { userId: user.id, expiresAt, usedAt: null });
+    return { token, expiresAt };
+  });
+  const inviteOut = (invite: FakeInvite): Invite => ({
+    id: invite.id,
+    email: invite.email,
+    role: invite.role,
+    createdAt: invite.createdAt,
+    expiresAt: invite.expiresAt,
+    usedAt: invite.usedAt,
+    createdBy: ref(invite.createdById),
+    usedBy: ref(invite.usedById),
+  });
+  route('GET', '/admin/invites', 'admin', () => ({ invites: [...api.invites].reverse().map(inviteOut) }));
+  route('POST', '/admin/invites', 'admin', (req) => {
+    const b = body(req);
+    const days = b.expiresInDays === undefined ? 14 : b.expiresInDays;
+    if (typeof days !== 'number' || days < 1 || days > 90) throw validation({ expiresInDays: 'expiresInDays muss zwischen 1 und 90 liegen.' });
+    if (b.role !== 'admin' && b.role !== 'user') throw validation({ role: 'role muss "admin" oder "user" sein.' });
+    const inviteEmail = typeof b.email === 'string' && b.email.trim() ? b.email.trim().toLowerCase() : null;
+    if (inviteEmail && [...api.users.values()].some((u) => u.email === inviteEmail)) {
+      throw validation({ email: 'Diese E-Mail-Adresse ist bereits registriert.' });
+    }
+    const invite: FakeInvite = {
+      id: nextInviteId++,
+      token: randomToken(),
+      email: inviteEmail,
+      role: b.role,
+      createdAt: now(),
+      expiresAt: new Date(clock + days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      usedAt: null,
+      createdById: me(),
+      usedById: null,
+    };
+    api.invites.push(invite);
+    return { invite: inviteOut(invite), token: invite.token };
+  }, 201);
+  route('DELETE', '/admin/invites/{id}', 'admin', (_req, [idRaw]) => {
+    const index = api.invites.findIndex((i) => i.id === Number(idRaw));
+    if (index < 0) throw notFound('Einladung nicht gefunden.');
+    api.invites.splice(index, 1);
+    return { ok: true };
+  });
+  route('GET', '/admin/settings', 'admin', () => ({ registration: api.registration, branding: api.branding }));
+  route('PUT', '/admin/settings', 'admin', (req) => {
+    const b = body(req);
+    if (isPlainObject(b.registration)) api.registration = { ...api.registration, ...(b.registration as Partial<Registration>) };
+    if (isPlainObject(b.branding)) api.branding = { ...api.branding, ...(b.branding as Partial<Branding>) };
+    return { registration: api.registration, branding: api.branding };
+  });
+
+  // ── Dispatch ───────────────────────────────────────────────────────────────
+
+  const matchesPath = (spec: string | RegExp, path: string) => (typeof spec === 'string' ? spec === path : spec.test(path));
+
+  const takeFault = (request: RecordedRequest) => {
+    const fault = faults.find((f) => f.remaining > 0 && (!f.method || f.method === request.method) && matchesPath(f.path, request.path));
+    if (fault) fault.remaining -= 1;
+    return fault;
+  };
+
+  const handle = async (request: RecordedRequest): Promise<Response> => {
+    for (const custom of customRoutes) {
+      const match = custom.method === request.method ? custom.pattern.exec(request.path) : null;
+      if (match) return custom.handler(request, { ...match.groups, ...Object.fromEntries(match.slice(1).map((v, i) => [i, v])) });
+    }
+    const candidates = routes.filter((r) => r.pattern.test(request.path));
+    const matched = candidates.find((r) => r.method === request.method);
+    if (!matched) {
+      return errorResponse(candidates.length > 0
+        ? new HttpError(405, 'method_not_allowed', 'Methode nicht erlaubt.')
+        : notFound('Unbekannter Pfad.'));
+    }
+    try {
+      const writing = !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+      if (matched.access === 'public') {
+        if (writing && request.headers.get('X-Requested-With') !== 'sessionplan') {
+          throw new HttpError(403, 'csrf', 'Sicherheitsprüfung fehlgeschlagen. Bitte lade die Seite neu.');
+        }
+      } else {
+        const user = api.currentUserId !== null ? api.users.get(api.currentUserId) : undefined;
+        if (!user || !user.isActive) throw new HttpError(401, 'unauthenticated', 'Bitte melde dich an.');
+        if (writing && (!api.csrfToken || request.headers.get('X-CSRF-Token') !== api.csrfToken)) {
+          throw new HttpError(403, 'csrf', 'Sicherheitsprüfung fehlgeschlagen. Bitte lade die Seite neu.');
+        }
+        if (matched.access === 'admin' && user.role !== 'admin') throw forbidden();
+      }
+      const result = await matched.handler(request, matched.pattern.exec(request.path)!.slice(1).map(decodeURIComponent));
+      return json(matched.status ?? 200, result);
+    } catch (error) {
+      if (error instanceof HttpError) return errorResponse(error);
+      throw error;
+    }
+  };
+
+  const fakeFetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://localhost');
+    if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
+    let parsedBody: unknown = undefined;
+    if (typeof init.body === 'string' && init.body !== '') {
+      try {
+        parsedBody = JSON.parse(init.body);
+      } catch {
+        parsedBody = init.body;
+      }
+    }
+    const request: RecordedRequest = {
+      method: (init.method ?? 'GET').toUpperCase(),
+      path: url.pathname.slice('/api'.length),
+      query: url.searchParams,
+      headers: new Headers(init.headers),
+      body: parsedBody,
+    };
+    api.requests.push(request);
+
+    const fault = takeFault(request);
+    const deliver = async (produce: () => Promise<Response>): Promise<Response> => {
+      if (fault?.delayMs) await new Promise((resolve) => setTimeout(resolve, fault.delayMs));
+      if (init.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+      return produce();
+    };
+    if (fault?.network === 'before') {
+      return deliver(async () => {
+        throw new TypeError('Failed to fetch');
+      });
+    }
+    if (fault?.status) {
+      const code = fault.code ?? STATUS_CODES[fault.status] ?? (fault.status >= 500 ? 'server_error' : 'bad_request');
+      const headers = fault.retryAfterSeconds !== undefined ? { 'Retry-After': String(fault.retryAfterSeconds) } : {};
+      return deliver(async () => errorResponse(new HttpError(fault.status!, code, fault.message ?? `Fehler ${fault.status}`, fault.fields, {}, headers)));
+    }
+    const response = await handle(request);
+    if (fault?.network === 'after') {
+      return deliver(async () => {
+        throw new TypeError('Failed to fetch');
+      });
+    }
+    return deliver(async () => response);
+  }) as typeof fetch;
+
+  // ── Public helpers ─────────────────────────────────────────────────────────
+
+  api.fetch = fakeFetch;
+  api.install = () => {
+    vi.stubGlobal('fetch', fakeFetch);
+  };
+  api.requestsTo = (method, path) => api.requests.filter((r) => r.method === method && matchesPath(path, r.path));
+  api.addUser = (seed = {}) => {
+    const id = seed.id ?? nextUserId;
+    nextUserId = Math.max(nextUserId, id + 1);
+    const user: FakeUser = {
+      id,
+      name: seed.name ?? `Person ${id}`,
+      email: (seed.email ?? `person${id}@example.org`).toLowerCase(),
+      role: seed.role ?? 'user',
+      isActive: seed.isActive ?? true,
+      createdAt: now(),
+      lastLoginAt: null,
+      password: seed.password ?? 'passwort1234',
+      prefs: seed.prefs ?? null,
+      library: seed.library ?? null,
+      libraryUpdatedAt: seed.library ? now() : null,
+    };
+    api.users.set(id, user);
+    return user;
+  };
+  api.addSession = (seed) => {
+    const id = seed.id ?? `fake${String(nextSessionNumber++).padStart(8, '0')}`;
+    const createdAt = now();
+    const session: FakeSession = {
+      id,
+      ownerId: seed.ownerId,
+      data: structuredClone(seed.data ?? emptySessionData()),
+      version: seed.version ?? 1,
+      createdAt,
+      updatedAt: seed.updatedAt ?? createdAt,
+      updatedBy: seed.updatedBy === undefined ? seed.ownerId : seed.updatedBy,
+      publicToken: seed.publicToken ?? null,
+      editToken: seed.editToken ?? null,
+      commitId: seed.commitId ?? null,
+      shares: new Map(Object.entries(seed.shares ?? {}).map(([userId, permission]) => [Number(userId), { permission, createdAt }])),
+    };
+    api.sessions.set(id, session);
+    return session;
+  };
+  api.loginAs = (userId) => startLogin(userId).csrfToken;
+  api.logout = () => {
+    api.currentUserId = null;
+    api.csrfToken = null;
+  };
+  api.authState = authState;
+  api.sessionDetail = (id, userId) => {
+    const [session, permission] = requireSession(id, userId, 'view');
+    return detailOf(session, permission);
+  };
+  api.editSessionAs = (id, userId, data, commitId = null) => {
+    const session = api.sessions.get(id);
+    if (!session) throw new Error(`Unknown session ${id}`);
+    session.data = structuredClone(data);
+    session.version += 1;
+    session.updatedAt = now();
+    session.updatedBy = userId;
+    session.commitId = commitId;
+    return session;
+  };
+  api.fail = (spec) => {
+    faults.push({ ...spec, remaining: spec.times ?? 1 });
+  };
+  api.on = (method, pattern, handler) => {
+    customRoutes.push({ method: method.toUpperCase(), pattern, handler });
+  };
+
+  for (const seed of options.users ?? []) api.addUser(seed);
+  for (const seed of options.sessions ?? []) api.addSession(seed);
+  return api;
+}

@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/primitives/button';
 import { useDraggable } from '@dnd-kit/core';
 import { Lock, Trash2 } from 'lucide-react';
-import { BlockTemplate } from '@/lib/workshopStorage';
+import type { BlockTemplate } from '@/lib/libraryApi';
 import { cn } from '@/lib/utils';
 
 interface DraggableLibraryItemProps {

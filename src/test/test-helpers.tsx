@@ -1,6 +1,7 @@
 /**
  * Shared test helpers: storage reset, fetch stubbing, location hashing,
- * router wrapper, and WorkshopData fixture builders.
+ * provider wrapper, and WorkshopData fixture builders. API fixtures and the
+ * in-memory API live in `./fake-api.ts`.
  */
 import { vi } from 'vitest';
 import { ReactNode } from 'react';
@@ -8,6 +9,8 @@ import { render, RenderOptions } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { LibraryProvider } from '@/contexts/LibraryContext';
+import { AuthProvider } from '@/contexts/AuthContext';
+import type { AuthState } from '@/lib/api/types';
 import {
   WorkshopData,
   WorkshopItem,
@@ -23,40 +26,6 @@ export const clearAllStorage = (): void => {
 };
 
 // ── History / location helpers ────────────────────────────────────────────────
-
-export interface HistorySpy {
-  push: ReturnType<typeof vi.fn>;
-  replace: ReturnType<typeof vi.fn>;
-  install: () => void;
-  uninstall: () => void;
-}
-
-export const installHistorySpy = (): HistorySpy => {
-  const push = vi.fn();
-  const replace = vi.fn();
-  const originalPush = window.history.pushState.bind(window.history);
-  const originalReplace = window.history.replaceState.bind(window.history);
-
-  window.history.pushState = ((...args: Parameters<typeof originalPush>) => {
-    push(...args);
-    return originalPush(...args);
-  }) as typeof window.history.pushState;
-
-  window.history.replaceState = ((...args: Parameters<typeof originalReplace>) => {
-    replace(...args);
-    return originalReplace(...args);
-  }) as typeof window.history.replaceState;
-
-  return {
-    push,
-    replace,
-    install: () => {},
-    uninstall: () => {
-      window.history.pushState = originalPush;
-      window.history.replaceState = originalReplace;
-    },
-  };
-};
 
 export const setHash = (hash: string): void => {
   if (hash.startsWith('#')) {
@@ -101,15 +70,6 @@ export const mockFetchResponse = (opts: FetchMockOptions = {}): ReturnType<typeo
     text: async () => body,
     json: async () => JSON.parse(body),
   });
-  globalThis.fetch = fetchMock as unknown as typeof fetch;
-  return fetchMock;
-};
-
-export const mockFetchJsonResponse = (body: unknown, status = 200): ReturnType<typeof vi.fn> =>
-  mockFetchResponse({ body, status });
-
-export const installFetchStub = (): ReturnType<typeof vi.fn> => {
-  const fetchMock = vi.fn().mockRejectedValue(new Error('fetch not stubbed'));
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 };
@@ -173,37 +133,30 @@ export interface WrapperOptions extends Omit<RenderOptions, 'wrapper'> {
   initialEntries?: string[];
   path?: string;
   withLibrary?: boolean;
+  /**
+   * Wrap in an AuthProvider that starts from this state (no start-up
+   * request), e.g. `fakeApi.authState()` after `fakeApi.loginAs(id)`.
+   */
+  auth?: AuthState;
 }
 
+/** Renders `ui` inside a MemoryRouter plus Helmet, optional LibraryProvider and optional AuthProvider. */
 export const renderWithProviders = (
   ui: ReactNode,
-  { initialEntries, path, withLibrary = true, ...options }: WrapperOptions = {}
+  { initialEntries, path, withLibrary = true, auth, ...options }: WrapperOptions = {}
 ) => {
   const entry = path ?? initialEntries?.[0] ?? '/';
   const router = initialEntries ?? [entry];
 
-  const Wrapper = ({ children }: { children: ReactNode }) => (
-    <HelmetProvider>
-      {withLibrary ? (
-        <LibraryProvider>
-          <MemoryRouter initialEntries={router}>{children}</MemoryRouter>
-        </LibraryProvider>
-      ) : (
-        <MemoryRouter initialEntries={router}>{children}</MemoryRouter>
-      )}
-    </HelmetProvider>
-  );
+  const Wrapper = ({ children }: { children: ReactNode }) => {
+    const routed = <MemoryRouter initialEntries={router}>{children}</MemoryRouter>;
+    const withLib = withLibrary ? <LibraryProvider>{routed}</LibraryProvider> : routed;
+    return (
+      <HelmetProvider>
+        {auth ? <AuthProvider initialState={auth}>{withLib}</AuthProvider> : withLib}
+      </HelmetProvider>
+    );
+  };
 
   return render(ui, { wrapper: Wrapper, ...options });
 };
-
-// ── Misc ──────────────────────────────────────────────────────────────────────
-
-export const flushPromises = () => new Promise((r) => setTimeout(r, 0));
-export const advanceTimersAndFlush = (ms: number) =>
-  new Promise<void>((r) => {
-    vi.useFakeTimers();
-    vi.advanceTimersByTime(ms);
-    vi.useRealTimers();
-    queueMicrotask(r);
-  });

@@ -1,6 +1,5 @@
 import type { Config } from "tailwindcss";
 import animate from "tailwindcss-animate";
-import typography from "@tailwindcss/typography";
 
 export default {
   darkMode: ["class"],
@@ -21,7 +20,8 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ['Archivo', 'system-ui', 'sans-serif'],
+        // Set at runtime by the design settings (src/lib/theme/design.ts).
+        sans: ['var(--font-sans)'],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -46,6 +46,10 @@ export default {
           text: "hsl(var(--destructive-text))",
           hover: "hsl(var(--destructive-hover))",
           active: "hsl(var(--destructive-active))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          text: "hsl(var(--warning-text))",
         },
         muted: {
           DEFAULT: "hsl(var(--muted))",
@@ -75,16 +79,6 @@ export default {
           ring: "hsl(var(--sidebar-ring))",
         },
         block: {
-          input: "hsl(var(--block-input))",
-          "input-bg": "hsl(var(--block-input-bg))",
-          activity: "hsl(var(--block-activity))",
-          "activity-bg": "hsl(var(--block-activity-bg))",
-          break: "hsl(var(--block-break))",
-          "break-bg": "hsl(var(--block-break-bg))",
-          discussion: "hsl(var(--block-discussion))",
-          "discussion-bg": "hsl(var(--block-discussion-bg))",
-          energizer: "hsl(var(--block-energizer))",
-          "energizer-bg": "hsl(var(--block-energizer-bg))",
           group: "hsl(var(--block-group))",
           "group-bg": "hsl(var(--block-group-bg))",
           "group-foreground": "hsl(var(--block-group-foreground))",
@@ -93,31 +87,25 @@ export default {
           "breakout-foreground": "hsl(var(--block-breakout-foreground))",
         },
       },
+      // Everything follows --radius (design setting "Ecken"); negative results clamp to 0.
       borderRadius: {
+        "2xl": "calc(var(--radius) * 1.6)",
+        xl: "calc(var(--radius) * 1.2)",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
+        DEFAULT: "calc(var(--radius) * 0.4)",
         sm: "calc(var(--radius) - 4px)",
       },
       keyframes: {
-        "accordion-down": {
-          from: { height: "0" },
-          to: { height: "var(--radix-accordion-content-height)" },
-        },
-        "accordion-up": {
-          from: { height: "var(--radix-accordion-content-height)" },
-          to: { height: "0" },
-        },
         blink: {
           '0%, 100%': { opacity: '1' },
           '50%': { opacity: '0' },
         },
       },
       animation: {
-        "accordion-down": "accordion-down 0.2s ease-out",
-        "accordion-up": "accordion-up 0.2s ease-out",
         "blink": 'blink 1.5s infinite',
       },
     },
   },
-  plugins: [animate, typography],
+  plugins: [animate],
 } satisfies Config;

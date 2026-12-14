@@ -1,16 +1,17 @@
 /**
- * SessionBanners — status banners for server-synced (dynamic-link) sessions.
+ * SessionBanners — status banners of the planner: sync problems of a stored
+ * session and the note of a read-only view.
  *
  * All banners share the same chrome (position, padding, print
  * behaviour) and are rendered in the same slot above the planner grid by
  * WorkshopPlanner. Only the tone (info/warning/error) and the layout of
  * message and actions differ.
  */
-import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Info } from 'lucide-react';
+import { AlertTriangle, Info, Loader2 } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
+
 type BannerTone = 'info' | 'warning' | 'error';
 
 const toneClasses: Record<BannerTone, string> = {
@@ -70,49 +71,45 @@ const BannerMessage = ({ tone, title, hint }: { tone: BannerTone; title: string;
   );
 };
 
-/**
- * IncomingUpdateBanner — notification banner for collaborative session updates.
- *
- * Shown when another participant has pushed changes to a shared session.
- * Offers "Accept" (overwrite local) or a local copy of the current edits.
- */
-interface IncomingUpdateBannerProps {
-  onAccept: () => void;
-  onCreateLocalCopy: () => void;
-  serverKey?: string | null;
+/** Banner action that creates a copy: shows progress and cannot be pressed twice. */
+const SaveCopyButton = ({ label, onClick, busy }: { label: string; onClick: () => void; busy: boolean }) => (
+  <Button type="button" variant="outline" size="sm" onClick={onClick} disabled={busy} className="shrink-0 gap-2">
+    {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+    {label}
+  </Button>
+);
+
+interface SaveCopyProps {
+  onSaveCopy: () => void;
+  /** A copy is being created. */
+  isSavingCopy: boolean;
 }
 
-export const IncomingUpdateBanner = ({ onAccept, onCreateLocalCopy, serverKey }: IncomingUpdateBannerProps) => {
+/**
+ * IncomingUpdateBanner — the session changed elsewhere while local edits
+ * were not saved yet (or unsaved edits from an earlier visit no longer fit).
+ * Offers the newest version or keeping the local one as a copy.
+ */
+interface IncomingUpdateBannerProps extends SaveCopyProps {
+  onAccept: () => void;
+  /** The local edits were restored from an earlier visit. */
+  restored?: boolean;
+}
+
+export const IncomingUpdateBanner = ({ onAccept, onSaveCopy, isSavingCopy, restored = false }: IncomingUpdateBannerProps) => {
   const { t } = useTranslation('common');
 
-
   return (
-    <BannerShell tone="info" className="flex flex-row justify-between items-center">
-      <BannerMessage tone="info" title={t('planner.incomingUpdateBanner')} hint={t('planner.incomingUpdateHint')} />
+    <BannerShell tone="info" alert className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <BannerMessage
+        tone="info"
+        title={t('planner.incomingUpdateBanner')}
+        hint={t(restored ? 'planner.incomingUpdateRestoredHint' : 'planner.incomingUpdateHint')}
+      />
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            onCreateLocalCopy();
-          }}
-        >
-          {t('planner.incomingUpdateLocalCopy')}
-        </Button>
-        <Button
-          variant="default"
-          size="sm"
-          asChild
-        >
-          <a
-            href={serverKey ? `/?id=${serverKey}` : '#'}
-            onClick={(e) => {
-              e.preventDefault();
-              onAccept();
-            }}
-          >
-            {t('planner.incomingUpdateAccept')}
-          </a>
+        <SaveCopyButton label={t('planner.saveMyVersionAsCopy')} onClick={onSaveCopy} busy={isSavingCopy} />
+        <Button type="button" variant="default" size="sm" onClick={onAccept} disabled={isSavingCopy}>
+          {t('planner.incomingUpdateAccept')}
         </Button>
       </div>
     </BannerShell>
@@ -120,12 +117,9 @@ export const IncomingUpdateBanner = ({ onAccept, onCreateLocalCopy, serverKey }:
 };
 
 /**
- * UnsyncedChangesBanner — warning banner for failed server sync.
- *
- * Shown when a dynamic-link session has local changes that could not be
- * synced to the server (network/server error). Offers a JSON download as an
- * inline link inside the message as a safety net so no changes are lost.
- * Clears automatically once syncing succeeds again.
+ * UnsyncedChangesBanner — saving fails for a while (network or server). The
+ * planner keeps retrying; a JSON download is offered as a safety net. Clears
+ * automatically once saving succeeds again.
  */
 interface UnsyncedChangesBannerProps {
   onDownload: () => void;
@@ -133,7 +127,6 @@ interface UnsyncedChangesBannerProps {
 
 export const UnsyncedChangesBanner = ({ onDownload }: UnsyncedChangesBannerProps) => {
   const { t } = useTranslation('common');
-
 
   return (
     <BannerShell tone="error" alert className="flex items-start gap-2">
@@ -143,9 +136,7 @@ export const UnsyncedChangesBanner = ({ onDownload }: UnsyncedChangesBannerProps
         {t('planner.unsyncedChangesHintBefore')}
         <Button variant="plain" size="none"
           type="button"
-          onClick={() => {
-            onDownload();
-          }}
+          onClick={onDownload}
           className="font-semibold underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-destructive rounded-sm"
         >
           {t('planner.unsyncedChangesLink')}
@@ -156,48 +147,35 @@ export const UnsyncedChangesBanner = ({ onDownload }: UnsyncedChangesBannerProps
   );
 };
 
-/** ReadOnlyChangesBanner — warns readers after their first local change to a Dynamic Link. */
-interface ReadOnlyChangesBannerProps {
-  onCreateLocalCopy: () => void;
+/** WriteAccessLostBanner — the write permission was withdrawn while the session was open. */
+interface WriteAccessLostBannerProps extends SaveCopyProps {
+  /** Edits made before the permission was withdrawn did not reach the server. */
+  hasUnsavedChanges: boolean;
 }
 
-export const ReadOnlyChangesBanner = ({ onCreateLocalCopy }: ReadOnlyChangesBannerProps) => {
+export const WriteAccessLostBanner = ({ onSaveCopy, isSavingCopy, hasUnsavedChanges }: WriteAccessLostBannerProps) => {
   const { t } = useTranslation('common');
-
 
   return (
     <BannerShell tone="warning" alert className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <BannerMessage tone="warning" title={t('planner.readOnlyChangesBanner')} hint={t('planner.readOnlyChangesRequest')} />
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          onCreateLocalCopy();
-        }}
-        className="shrink-0"
-      >
-        {t('planner.readOnlyChangesCopy')}
-      </Button>
+      <BannerMessage
+        tone="warning"
+        title={t('planner.writeAccessLostBanner')}
+        hint={t(hasUnsavedChanges ? 'planner.writeAccessLostUnsavedHint' : 'planner.writeAccessLostHint')}
+      />
+      <SaveCopyButton label={t('planner.saveAsCopy')} onClick={onSaveCopy} busy={isSavingCopy} />
     </BannerShell>
   );
 };
 
 /** SessionDeletedBanner — the session no longer exists on the server. */
-interface SessionDeletedBannerProps {
-  onCreateLocalCopy: () => void;
-}
-
-export const SessionDeletedBanner = ({ onCreateLocalCopy }: SessionDeletedBannerProps) => {
+export const SessionDeletedBanner = ({ onSaveCopy, isSavingCopy }: SaveCopyProps) => {
   const { t } = useTranslation('common');
-
 
   return (
     <BannerShell tone="warning" alert className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <BannerMessage tone="warning" title={t('planner.sessionDeletedBanner')} hint={t('planner.sessionDeletedHint')} />
-      <Button type="button" variant="outline" size="sm" onClick={onCreateLocalCopy} className="shrink-0">
-        {t('planner.readOnlyChangesCopy')}
-      </Button>
+      <SaveCopyButton label={t('planner.saveAsNewSession')} onClick={onSaveCopy} busy={isSavingCopy} />
     </BannerShell>
   );
 };
@@ -210,7 +188,6 @@ interface SyncRejectedBannerProps {
 export const SyncRejectedBanner = ({ onDownload }: SyncRejectedBannerProps) => {
   const { t } = useTranslation('common');
 
-
   return (
     <BannerShell tone="error" alert className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <BannerMessage tone="error" title={t('planner.syncRejectedBanner')} hint={t('planner.syncRejectedHint')} />
@@ -220,3 +197,21 @@ export const SyncRejectedBanner = ({ onDownload }: SyncRejectedBannerProps) => {
     </BannerShell>
   );
 };
+
+/**
+ * ReadOnlyViewBanner — explains a read-only view (a `view` share, the public
+ * link, a snapshot) and offers its way to an own, editable copy.
+ */
+interface ReadOnlyViewBannerProps {
+  title: string;
+  hint: string;
+  /** E.g. "Als Kopie speichern" or a link to the login page. */
+  action?: ReactNode;
+}
+
+export const ReadOnlyViewBanner = ({ title, hint, action }: ReadOnlyViewBannerProps) => (
+  <BannerShell tone="info" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <BannerMessage tone="info" title={title} hint={hint} />
+    {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
+  </BannerShell>
+);

@@ -24,13 +24,12 @@ export const useSidebarSections = ({
   });
 
   const toggleSection = useCallback((section: SectionKey) => {
-    setExpandedSections(prev => {
-      const next = { ...prev, [section]: !prev[section] };
-      if (section === 'library' && next.library) onLibraryOpen();
-      if (section === 'templates' && next.templates) onTemplatesOpen();
-      return next;
-    });
-  }, [onLibraryOpen, onTemplatesOpen]);
+    const opening = !expandedSections[section];
+    setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
+    // Outside the state updater: updaters may run twice (StrictMode), this one fetches.
+    if (opening && section === 'library') onLibraryOpen();
+    if (opening && section === 'templates') onTemplatesOpen();
+  }, [expandedSections, onLibraryOpen, onTemplatesOpen]);
 
   const openSection = useCallback((section: SectionKey) => {
     setExpandedSections(prev => ({ ...prev, [section]: true }));

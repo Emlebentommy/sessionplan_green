@@ -16,6 +16,7 @@ import { BlockPreview } from './BlockPreview';
 import { PlayState } from '@/lib/playModeUtils';
 import { useIsStripHighlighted, useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
 import { useIsDuplicatingDrag } from '@/hooks/useDragDropContext';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface BlockCardProps {
   item: WorkshopItem;
@@ -71,6 +72,7 @@ export const BlockCard = ({
   const isHighlighted = useIsStripHighlighted(item.id);
   const hoverHandlers = useHoverHighlightHandlers(item.id);
   const isDuplicating = useIsDuplicatingDrag();
+  const readOnly = usePlannerReadOnly();
   const {
     attributes,
     listeners,
@@ -208,7 +210,8 @@ export const BlockCard = ({
             onEditDetails();
           }}
           className={cn(
-            'block-card group shadow-none fade-in cursor-pointer',
+            'block-card group shadow-none fade-in',
+            !readOnly && 'cursor-pointer',
             playState === 'current' && 'ring-2 ring-primary',
             playState === 'past' && 'is-past',
           )}
@@ -311,7 +314,8 @@ export const BlockCard = ({
         style={style}
         onClick={onEditDetails}
           className={cn(
-            'block-card group shadow-none fade-in flex-1 cursor-pointer',
+            'block-card group shadow-none fade-in flex-1',
+            !readOnly && 'cursor-pointer',
             isDragging && 'dragging opacity-50',
             playState === 'current' && 'ring-2 ring-primary rounded-lg',
           )}

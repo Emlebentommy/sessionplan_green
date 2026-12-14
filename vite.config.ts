@@ -4,33 +4,6 @@ import path from "path";
 import fs from "fs";
 import { VitePWA } from "vite-plugin-pwa";
 
-// Standalone static pages under public/<slug>/index.html (e.g. /enterprise) are
-// served correctly by Apache's directory-index rewrite in production, but Vite's
-// dev server has no such resolution and falls through to the SPA's index.html.
-// This rewrites the request before Vite's own middlewares run so `bun dev`
-// matches production behavior for these pages.
-const STANDALONE_STATIC_PAGES = ["enterprise", "en/enterprise"];
-
-function standaloneStaticPages(): Plugin {
-  const rewrite = (req: { url?: string }, _res: unknown, next: () => void) => {
-    const url = req.url?.split("?")[0];
-    const match = STANDALONE_STATIC_PAGES.find((slug) => url === `/${slug}` || url === `/${slug}/`);
-    if (match) req.url = `/${match}/index.html`;
-    next();
-  };
-  return {
-    name: "standalone-static-pages",
-    // Dev server (`bun dev` / `vite`)
-    configureServer(server) {
-      server.middlewares.use(rewrite);
-    },
-    // `vite preview` — serves the built dist/ folder, uses a separate hook
-    configurePreviewServer(server) {
-      server.middlewares.use(rewrite);
-    },
-  };
-}
-
 let appBuild = 0;
 try {
   const raw = fs.readFileSync(path.resolve(__dirname, "src/build-info.json"), "utf-8");
@@ -80,6 +53,13 @@ export default defineConfig(({ mode }) => ({
     hmr: {
       overlay: false,
     },
+    fs: {
+      // The dev server listens on all interfaces and serves the repo root.
+      // `npm run dev:api` keeps its SQLite database (password hashes, login
+      // and link tokens) in .dev-data/ – never serve it. Setting `deny`
+      // replaces Vite's defaults, so they are repeated first.
+      deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.dev-data/**", "*.{sqlite,sqlite-wal,sqlite-shm}"],
+    },
     proxy: {
       // The JSON API (api/) runs on PHP's built-in server: `npm run dev:api`.
       '^/api/': {
@@ -94,7 +74,6 @@ export default defineConfig(({ mode }) => ({
     proxy: {},
   },
   plugins: [
-    standaloneStaticPages(),
     backendMirrorPlugin(),
     react(),
     VitePWA({
@@ -102,9 +81,9 @@ export default defineConfig(({ mode }) => ({
       injectRegister: null,
       includeAssets: ["favicon.ico", "apple-touch-icon-180x180.png"],
       manifest: {
-        name: "Sessionplan – Workshop Agenda Planer",
+        name: "Sessionplan",
         short_name: "Sessionplan",
-        description: "Kostenloser Browser-basierter Workshop-Planer mit Drag & Drop, Vorlagen und Live-Modus.",
+        description: "Ablaufpläne für Workshops und Veranstaltungen planen und teilen.",
         start_url: "/",
         scope: "/",
         display: "standalone",
@@ -122,72 +101,19 @@ export default defineConfig(({ mode }) => ({
         clientsClaim: true,
         skipWaiting: true,
         navigateFallback: "/index.html",
-        // Every route in this app (blog posts, templates, landing pages, legal
-        // pages, ...) has its own server-rendered/prerendered HTML — there is no
-        // generic "SPA shell" content for them to fall back to. The enterprise-page
-        // incident above (denylist entries) showed the failure mode concretely: a
-        // navigation not covered by an exception got served the cached homepage
-        // shell instead of that route's own HTML, and React Router rendered
-        // NotFound until the SW updated. Rather than denylisting routes one at a
-        // time (and re-discovering this bug for every future page type), restrict
-        // navigateFallback to an ALLOWLIST of the only routes that are legitimately
-        // shell-only: the DE and EN homepages. Everything else always goes to the
-        // network (or its own precache entry), so a repeat visitor's browser never
-        // substitutes route-specific content with the generic shell.
-        navigateFallbackAllowlist: [/^\/$/, /^\/en\/?$/],
+        // Every page is the SPA shell; API and data requests must never be
+        // answered with it. API responses are not cached at all (no runtime
+        // caching route), so they always come from the network.
+        navigateFallbackDenylist: [/^\/api\//, /^\/data\//],
         // `v` is the build number i18n appends to /locales/*.json requests
         // (src/lib/i18n.ts); strip it so they still hit the precache entry.
         // The first two entries are Workbox's defaults.
         ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^v$/],
-        navigateFallbackDenylist: [
-          /^\/data\//,
-          /^\/(?:llms\.txt|import-schema\.md)$/,
-          /^\/enterprise\/?$/,
-          /^\/en\/enterprise\/?$/,
-        ],
         globPatterns: [
-          // HTML is intentionally NOT globbed with **/ here: prerendering emits
-          // one index.html per route (100+ files for blog/templates/landing
-          // pages), and precaching all of them on install competes for bandwidth
-          // with the page's own LCP request on first load. Only the root shell
-          // (the one HTML file navigateFallback can ever serve, per the allowlist
-          // above) needs to be precached; every other route's HTML is fetched
-          // fresh from the network as it's visited.
           "index.html",
           "**/*.{js,css,ico,png,svg,webp,woff,woff2}",
-          "**/*.{md,txt}",
           "locales/**/*.json",
           "data/defaultLibrary*.json",
-        ],
-        // Large images the offline planner never shows (blog author photo,
-        // social-share previews). Precaching them cost ~490 KB of background
-        // download on every first visit. The first three entries restate the
-        // defaults, which a custom globIgnores replaces.
-        globIgnores: [
-          "**/node_modules/**/*",
-          "sw.js",
-          "workbox-*.js",
-          "assets/author-*.png",
-          "assets/preview.png",
-          "assets/preview-dark.png",
-        ],
-        // Route loaders fetch page content from /data/**.json (e.g. the home
-        // page's landing/home.json). It is not precached, because content
-        // deploys change it without a new service worker. NetworkFirst keeps
-        // it fresh online and lets the planner start offline from the last
-        // copy. main.tsx warms this cache once the worker is ready, since the
-        // very first page load happens before the worker controls the page.
-        runtimeCaching: [
-          {
-            urlPattern: ({ url, sameOrigin }) =>
-              sameOrigin && url.pathname.startsWith("/data/") && url.pathname.endsWith(".json"),
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "content-json",
-              networkTimeoutSeconds: 4,
-              expiration: { maxEntries: 100 },
-            },
-          },
         ],
       },
     }),

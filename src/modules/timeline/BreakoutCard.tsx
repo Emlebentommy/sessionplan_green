@@ -21,6 +21,7 @@ import { ItemActionsMenu } from './ItemActionsMenu';
 import { AddRoomCell, AddRoomEdge } from './atoms/AddRoomEdge';
 import { getItemConversions, type ItemConversionKind } from '@/lib/item-conversions';
 import { BlockTitleInput } from './BlockTitleInput';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 import { ItemHeader } from './atoms/ItemHeader';
 import {
   DEFAULT_LANES,
@@ -138,7 +139,10 @@ export const BreakoutCard = ({
   };
   // Rooms side by side (sm+): 1–3 share one row, more wrap into two columns.
   const lanes = item.lanes || DEFAULT_LANES;
-  const canAddRoomFromEdge = !item.sameInAllBreakouts && lanes < MAX_LANES;
+  const readOnly = usePlannerReadOnly();
+  const canAddRoomFromEdge = !readOnly && !item.sameInAllBreakouts && lanes < MAX_LANES;
+  // Rooms of a read-only plan add nothing.
+  const addChild = readOnly ? undefined : onAddChild;
   const roomsWrap = lanes > 3;
   const lastRoomRow = Math.ceil(lanes / 2);
   // An odd number of wrapped rooms leaves an empty cell in the last row: it takes the add action instead of the strip.
@@ -203,7 +207,8 @@ export const BreakoutCard = ({
           onClick={onEditDetails}
           {...hoverHandlers}
           className={cn(
-            'group flex items-start gap-3 p-4 pl-5 cursor-pointer hover:bg-block-breakout/10 transition-colors',
+            'group flex items-start gap-3 p-4 pl-5 hover:bg-block-breakout/10 transition-colors',
+            !readOnly && 'cursor-pointer',
             isExpanded && 'border-b border-b-block-breakout/20',
           )}
         >
@@ -257,35 +262,37 @@ export const BreakoutCard = ({
               }
               extra={
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-2 print:hidden" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center gap-1">
-                      <SquareSplitHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
-                      <NumberStepper
-                        value={item.lanes || DEFAULT_LANES}
-                        onValueChange={(lanes) => onUpdate({ lanes })}
-                        min={MIN_LANES}
-                        max={MAX_LANES}
-                        label={t('dialog.rooms')}
-                        decrementLabel={t('dialog.removeRoom')}
-                        incrementLabel={t('dialog.addRoom')}
-                      />
+                  {!readOnly && (
+                    <div className="flex items-center gap-2 print:hidden" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center gap-1">
+                        <SquareSplitHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
+                        <NumberStepper
+                          value={item.lanes || DEFAULT_LANES}
+                          onValueChange={(lanes) => onUpdate({ lanes })}
+                          min={MIN_LANES}
+                          max={MAX_LANES}
+                          label={t('dialog.rooms')}
+                          decrementLabel={t('dialog.removeRoom')}
+                          incrementLabel={t('dialog.addRoom')}
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 pl-2 border-l">
+                        <label
+                          htmlFor={`same-${item.id}`}
+                          className="text-xs text-muted-foreground cursor-pointer select-none -mr-1"
+                        >
+                          <span className="hidden sm:inline">{t('dialog.sameInAllRooms')}</span>
+                          <span className="sm:hidden">{t('dialog.sameInAllRoomsShort')}</span>
+                        </label>
+                        <Switch
+                          id={`same-${item.id}`}
+                          checked={item.sameInAllBreakouts || false}
+                          onCheckedChange={(checked) => onUpdate({ sameInAllBreakouts: checked })}
+                          className="scale-75"
+                        />
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5 pl-2 border-l">
-                      <label
-                        htmlFor={`same-${item.id}`}
-                        className="text-xs text-muted-foreground cursor-pointer select-none -mr-1"
-                      >
-                        <span className="hidden sm:inline">{t('dialog.sameInAllRooms')}</span>
-                        <span className="sm:hidden">{t('dialog.sameInAllRoomsShort')}</span>
-                      </label>
-                      <Switch
-                        id={`same-${item.id}`}
-                        checked={item.sameInAllBreakouts || false}
-                        onCheckedChange={(checked) => onUpdate({ sameInAllBreakouts: checked })}
-                        className="scale-75"
-                      />
-                    </div>
-                  </div>
+                  )}
 
                   <span className="inline-block text-xs px-2 py-0.5 rounded-full font-medium bg-block-breakout-bg text-block-breakout-foreground">
                     Breakout
@@ -353,7 +360,7 @@ export const BreakoutCard = ({
                   blockTypes={blockTypes}
                   persons={persons}
                   showFullPreviewText={showFullPreviewText}
-                  onAddChild={onAddChild}
+                  onAddChild={addChild}
                   childPlayStates={childPlayStates}
                 />
               </div>
@@ -365,7 +372,7 @@ export const BreakoutCard = ({
                 persons={persons}
                 showFullPreviewText={showFullPreviewText}
                 timeDisplay={timeDisplay}
-                onAddChild={onAddChild}
+                onAddChild={addChild}
                 childPlayStates={childPlayStates}
               />
             )}

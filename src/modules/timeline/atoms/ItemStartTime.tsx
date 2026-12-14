@@ -6,6 +6,7 @@ import { NativePickerInput } from '@/components/atoms/NativePickerInput';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { parseClockInput } from '@/lib/clock-time';
 import { cn } from '@/lib/utils';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface ItemStartTimeProps {
   time: string;
@@ -25,6 +26,7 @@ interface ItemStartTimeProps {
  * leaving the field applies a changed, valid time, Escape keeps the old one;
  * left empty, it releases a fixed time.
  * On touch devices a tap on the badge opens the native time picker instead.
+ * A read-only planner shows the time as text, a fixed one with its lock.
  */
 export const ItemStartTime = ({
   time,
@@ -42,6 +44,20 @@ export const ItemStartTime = ({
   // Escape removes the field; a blur fired by that removal must not apply it.
   const cancelledRef = useRef(false);
   const coarsePointer = useMediaQuery('(pointer: coarse)');
+  const readOnly = usePlannerReadOnly();
+
+  if (readOnly) {
+    return (
+      <div className={className}>
+        {isFixed && (
+          <span className={unlockButtonClassName} title={t('dialog.fixedStartTimeActive')}>
+            <Lock className={lockIconClassName} aria-label={t('dialog.fixedStartTimeActive')} />
+          </span>
+        )}
+        <span className={cn(timeButtonClassName.replace('is-editable', ''), 'cursor-default')}>{time}</span>
+      </div>
+    );
+  }
 
   const commit = () => {
     if (draft === null || cancelledRef.current) return;

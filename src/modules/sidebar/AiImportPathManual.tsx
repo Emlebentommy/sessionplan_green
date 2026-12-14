@@ -3,7 +3,7 @@ import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/primitives/button';
 import { Textarea } from '@/components/primitives/textarea';
-import { SCHEMA_URL, copyToClipboard } from '@/lib/ai-import';
+import { copyToClipboard, getSchemaUrl } from '@/lib/ai-import';
 
 interface AiImportPathManualProps {
   /** Current value of the pasted-JSON textarea. Controlled by the orchestrator. */
@@ -27,12 +27,11 @@ interface AiImportPathManualProps {
 }
 
 /**
- * Tab content for "Weg B — Manuell (Copy-Prompt & JSON einfügen)".
+ * Content of the AI import dialog: copy a prompt into any chat, paste the
+ * JSON answer (or load it as file) and import it as a new session.
  *
  * Pure presentational: state (response text, copy feedback, validation
- * error, importing flag) and the file picker ref live in the orchestrator
- * so they survive tab switches. Imports are dispatched through `copyToClipboard`
- * and the shared tracking helpers.
+ * error, importing flag) and the file picker ref live in AiImportHelpDialog.
  */
 export const AiImportPathManual = ({
   response,
@@ -47,7 +46,8 @@ export const AiImportPathManual = ({
   fileInputRef,
 }: AiImportPathManualProps) => {
   const { t } = useTranslation('common');
-  const prompt = t('settings.aiPrompt', { schemaUrl: SCHEMA_URL });
+  const schemaUrl = getSchemaUrl();
+  const prompt = t('settings.aiPrompt', { schemaUrl });
 
   const handleCopy = async () => {
     const ok = await copyToClipboard(prompt);
@@ -89,7 +89,7 @@ export const AiImportPathManual = ({
           {copied ? t('settings.aiPromptCopied') : t('settings.aiCopyPrompt')}
         </Button>
         <a
-          href={SCHEMA_URL}
+          href={schemaUrl}
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-1 text-sm font-medium text-primary-text underline-offset-4 hover:underline"

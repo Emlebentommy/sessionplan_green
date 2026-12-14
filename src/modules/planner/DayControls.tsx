@@ -5,6 +5,7 @@
  *       plan. Render one instance at a time: the keyboard shortcuts look up the
  *       `data-date-trigger` / `data-start-time-trigger` buttons. On touch
  *       devices the icons open the native pickers instead of the popovers.
+ *       A read-only planner shows date, start time and duration as text.
  * Used by: WorkshopHeader, WorkshopPlanner
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -20,6 +21,9 @@ import { NativePickerInput } from '@/components/atoms/NativePickerInput';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/primitives/popover';
 import { cn } from '@/lib/utils';
+import { formatShortDate } from '@/lib/workshop-days';
+import { useLocale } from '@/contexts/LocaleContext';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface DayControlsProps {
   metadata: WorkshopMetadata;
@@ -44,6 +48,8 @@ export const DayControls = ({
 }: DayControlsProps) => {
   const { t } = useTranslation('common');
   const { withHint, hintAttrs } = useShortcutLabels();
+  const { dateLocale } = useLocale();
+  const readOnly = usePlannerReadOnly();
   const [datePopoverOpen, setDatePopoverOpen] = useState(false);
   const idleColor = strongIcons ? 'text-foreground' : 'text-muted-foreground';
   // Touch: a native field lies over each icon, so a tap opens the OS picker instead of the popover.
@@ -60,6 +66,28 @@ export const DayControls = ({
       durationInputRef.current?.focus();
     }
   }, [metadata.durationLocked]);
+
+  if (readOnly) {
+    const date = formatShortDate(metadata.date, dateLocale);
+    return (
+      <div className="flex items-center gap-3 pr-1 text-sm">
+        {date && (
+          <span className="inline-flex items-center gap-1 text-muted-foreground print:hidden">
+            <Calendar className="h-4 w-4" aria-hidden />
+            {date}
+          </span>
+        )}
+        {metadata.startTime && (
+          <span className="inline-flex items-center gap-1 text-muted-foreground print:hidden">
+            <Clock className="h-4 w-4" aria-hidden />
+            <span className="sr-only">{t('planner.startTimePlaceholder')}</span>
+            {metadata.startTime}
+          </span>
+        )}
+        <span className="font-medium text-foreground whitespace-nowrap">{formatDuration(totalDuration, t)}</span>
+      </div>
+    );
+  }
 
   return (
     // Touch: the 44px tap targets touch each other without a gap, so the icons

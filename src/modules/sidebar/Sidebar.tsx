@@ -1,18 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BlockType, WorkshopItem, Person } from '@/types/workshop';
-import {
-  deleteBlockFromLibrary,
-  deleteTemplate,
-  restoreBlockToLibrary,
-  restoreTemplate,
-  WorkshopTemplate,
-  BlockTemplate,
-} from '@/lib/workshopStorage';
+import type { WorkshopTemplate } from '@/lib/libraryApi';
 import { showUndoToast } from '@/hooks/useUndoToast';
 import { useLibrary } from '@/contexts/LibraryContext';
 import { useSidebarSections } from '@/hooks/useSidebarSections';
-import { useLanguageSwitcher } from '@/hooks/useLanguageSwitcher';
 import { useIsLg } from '@/hooks/use-lg';
 import { cn } from '@/lib/utils';
 import { DEFAULT_TYPE_COLOR, DEFAULT_PERSON_COLOR } from '@/lib/workshopDefaults';
@@ -25,8 +17,11 @@ import { SidebarBottomBar, SidebarLogo, MobileCloseButton } from './SidebarBotto
 import { SidebarDialogs } from './SidebarDialogs';
 import { createModuleLoader, useLoadedModule } from '@/lib/lazy-module';
 
-// The AI import help (three import paths plus Radix Tabs) loads when first opened.
+// The AI import help loads when first opened.
 const aiImportHelpDialogLoader = createModuleLoader(() => import('./AiImportHelpDialog'));
+
+/** Failed library requests are reported (and rolled back) by the LibraryProvider. */
+const ignoreFailure = () => undefined;
 
 interface SidebarProps {
   blockTypes: BlockType[];
@@ -52,16 +47,11 @@ interface SidebarProps {
   onExportCsv?: () => void;
   onImport?: (file: File) => Promise<void>;
   onImportText?: (text: string) => Promise<void>;
-  onReset?: () => void;
-  onClearAll?: () => void;
   onSaveAsTemplate?: () => void;
-  itemsCount?: number;
   isOpen: boolean;
   onClose: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
-  /** Open the optional feedback dialog from the settings menu. */
-  onOpenFeedback?: () => void;
   onOpenKeyboardShortcuts?: () => void;
 }
 
@@ -89,15 +79,11 @@ export const Sidebar = ({
   onExportCsv,
   onImport,
   onImportText,
-  onReset: _onReset,
-  onClearAll,
   onSaveAsTemplate,
-  itemsCount: _itemsCount = 0,
   isOpen,
   onClose,
   isCollapsed,
   onToggleCollapse,
-  onOpenFeedback,
   onOpenKeyboardShortcuts,
 }: SidebarProps) => {
   const {
@@ -107,6 +93,10 @@ export const Sidebar = ({
     isLoadingTemplates,
     refreshBlocks,
     refreshTemplates,
+    deleteBlock,
+    restoreBlock,
+    deleteTemplate,
+    restoreTemplate,
   } = useLibrary();
 
   const { expandedSections, toggleSection, openSection, closeSection } = useSidebarSections({
@@ -114,7 +104,6 @@ export const Sidebar = ({
     onTemplatesOpen: refreshTemplates,
   });
 
-  const { locale, getTargetUrl } = useLanguageSwitcher();
   const { t } = useTranslation('common');
 
   const isLg = useIsLg();
@@ -124,7 +113,6 @@ export const Sidebar = ({
   const [showNewTypeForm, setShowNewTypeForm] = useState(false);
   const [newPersonColor, setNewPersonColor] = useState(DEFAULT_PERSON_COLOR);
   const [showNewPersonForm, setShowNewPersonForm] = useState(false);
-  const [showClearAllDialog, setShowClearAllDialog] = useState(false);
   const [editingBlockTypeId, setEditingBlockTypeId] = useState<string | null>(null);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<WorkshopTemplate | null>(null);
@@ -197,28 +185,24 @@ export const Sidebar = ({
   // Library and templates live outside the plan's history: their Undo puts the entry back itself.
   const handleDeleteLibraryItem = useCallback(
     async (id: string) => {
-      const deleted = await deleteBlockFromLibrary(id);
-      refreshBlocks();
+      const deleted = await deleteBlock(id).catch(ignoreFailure);
       if (!deleted) return;
-      showUndoToast(t('actions.deleted.libraryBlock'), t('actions.undo'), async () => {
-        await restoreBlockToLibrary(deleted);
-        refreshBlocks();
+      showUndoToast(t('actions.deleted.libraryBlock'), t('actions.undo'), () => {
+        restoreBlock(deleted).catch(ignoreFailure);
       });
     },
-    [refreshBlocks, t],
+    [deleteBlock, restoreBlock, t],
   );
 
   const handleDeleteTemplate = useCallback(
     async (id: string) => {
-      const deleted = await deleteTemplate(id);
-      refreshTemplates();
+      const deleted = await deleteTemplate(id).catch(ignoreFailure);
       if (!deleted) return;
-      showUndoToast(t('actions.deleted.template'), t('actions.undo'), async () => {
-        await restoreTemplate(deleted);
-        refreshTemplates();
+      showUndoToast(t('actions.deleted.template'), t('actions.undo'), () => {
+        restoreTemplate(deleted).catch(ignoreFailure);
       });
     },
-    [refreshTemplates, t],
+    [deleteTemplate, restoreTemplate, t],
   );
 
   const handleConfirmLoadTemplate = useCallback(() => {
@@ -333,7 +317,7 @@ export const Sidebar = ({
               />
 
               <LibraryPanel
-                library={library as BlockTemplate[]}
+                library={library}
                 isLoading={isLoadingBlocks}
                 isOpen={expandedSections.library}
                 onToggle={() => handleSectionClick('library')}
@@ -372,29 +356,19 @@ export const Sidebar = ({
               onExport={onExport}
               onExportCsv={onExportCsv}
               onImport={onImport}
-              onOpenFeedback={onOpenFeedback}
               onOpenKeyboardShortcuts={onOpenKeyboardShortcuts}
               onOpenAiHelp={() => setShowAiHelp(true)}
-              onClearAll={() => setShowClearAllDialog(true)}
             />
           )}
           <SidebarBottomBar
             isCollapsed={collapsed}
-            locale={locale}
             isSettingsOpen={expandedSections.settings}
-            getTargetUrl={(target) => getTargetUrl(target)}
             onToggleSettings={() => handleSectionClick('settings')}
           />
         </div>
       </aside>
 
       <SidebarDialogs
-        showClearAllDialog={showClearAllDialog}
-        onShowClearAllDialogChange={setShowClearAllDialog}
-        onClearAll={() => {
-          onClearAll?.();
-          setShowClearAllDialog(false);
-        }}
         pendingTemplate={pendingTemplate}
         onClearPendingTemplate={() => setPendingTemplate(null)}
         onConfirmLoadTemplate={handleConfirmLoadTemplate}

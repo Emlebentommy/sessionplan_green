@@ -1,6 +1,7 @@
 /**
  * usePlannerShortcuts — Connects the planner's keyboard shortcuts and the Alt
- * overlay to their actions.
+ * overlay to their actions. A read-only plan keeps only the shortcuts that
+ * change nothing: Live Mode, switching days, sharing/export, help and closing.
  */
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,12 +18,15 @@ const focusSessionDescription = () => focusSessionElement('data-session-descript
 const clickTrigger = (selector: string) => document.querySelector<HTMLElement>(selector)?.click();
 const openDatePicker = () => clickTrigger('[data-date-trigger]');
 const openSharePopover = () => clickTrigger('[data-share-trigger]');
+const ignore = () => {};
 
 interface UsePlannerShortcutsArgs {
   blockTypes: BlockType[];
   dayIds: string[];
   planHasItems: boolean;
   isAvailable: boolean;
+  /** Only shortcuts that change nothing work. */
+  readOnly?: boolean;
   isPlayModeActive: boolean;
   activatePlayMode: () => void;
   deactivatePlayMode: () => void;
@@ -49,6 +53,7 @@ export const usePlannerShortcuts = ({
   dayIds,
   planHasItems,
   isAvailable,
+  readOnly = false,
   isPlayModeActive,
   activatePlayMode,
   deactivatePlayMode,
@@ -105,25 +110,27 @@ export const usePlannerShortcuts = ({
   }, []);
   const showHelpFromKey = useCallback(() => showHelp('Key'), [showHelp]);
 
+  const editing = <T,>(action: T): T | typeof ignore => (readOnly ? ignore : action);
+
   useKeyboardShortcuts({
     blockTypes,
-    onAddBlock: addBlock,
-    onAppendBlock: appendBlock,
-    onAddGroup: addGroup,
-    onAddBreakout: addBreakout,
-    onAddBlockOfType: addBlockOfType,
+    onAddBlock: editing(addBlock),
+    onAppendBlock: editing(appendBlock),
+    onAddGroup: editing(addGroup),
+    onAddBreakout: editing(addBreakout),
+    onAddBlockOfType: editing(addBlockOfType),
     onTogglePlayMode: togglePlayMode,
     onCloseSession: closeSession,
-    onFocusSessionTitle: focusSessionTitle,
-    onFocusSessionDescription: focusSessionDescription,
-    onOpenStartTime: openStartTime,
-    onOpenDate: openDatePicker,
+    onFocusSessionTitle: editing(focusSessionTitle),
+    onFocusSessionDescription: editing(focusSessionDescription),
+    onOpenStartTime: editing(openStartTime),
+    onOpenDate: editing(openDatePicker),
     onOpenShare: openSharePopover,
     dayIds,
     onSelectDay: selectDay,
-    onAddDay: addDayIfPossible,
-    onUndo: undo,
-    onRedo: redo,
+    onAddDay: editing(addDayIfPossible),
+    onUndo: editing(undo),
+    onRedo: editing(redo),
     onShowHelp: showHelpFromKey,
     isAltChordActive: altHints.isAltChordActive,
     characterKeysEnabled: keyboardShortcutsEnabled,

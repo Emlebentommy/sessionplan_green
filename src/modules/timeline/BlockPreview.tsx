@@ -8,6 +8,7 @@ import { FormattedTextField } from '@/components/atoms/FormattedTextField';
 import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useClickToEdit } from '@/hooks/useClickToEdit';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface BlockPreviewProps {
   notes?: string;
@@ -242,7 +243,8 @@ export const BlockPreview = ({
   onUpdate,
 }: BlockPreviewProps) => {
   const isMobile = useIsMobile();
-  const canEdit = !!onUpdate && !isMobile;
+  const readOnly = usePlannerReadOnly();
+  const canEdit = !!onUpdate && !isMobile && !readOnly;
   const { t } = useTranslation('common');
   const [forceEditNotes, setForceEditNotes] = useState(false);
   const [forceEditMaterial, setForceEditMaterial] = useState(false);

@@ -1,0 +1,36 @@
+{
+  "loading": "Loading …",
+  "language": {
+    "label": "Language"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "sessions": "Sessions",
+    "settings": "Settings",
+    "skipToContent": "Skip to content"
+  },
+  "account": {
+    "menu": "Account menu of {{name}}",
+    "logout": "Log out",
+    "logoutFailed": "Logging out did not work. Please check your connection and try again."
+  },
+  "errors": {
+    "notFound": "This page does not exist",
+    "notFoundDesc": "Maybe there is a typo in the address, or the page has moved.",
+    "somethingWrong": "Something went wrong",
+    "somethingWrongDesc": "An unexpected error stopped the page. Reload it – usually everything is back afterwards.",
+    "reload": "Reload page",
+    "toOverview": "Go to overview",
+    "stackTrace": "Stack trace (development only)",
+    "hintsTitle": "Possible causes",
+    "unavailable": "Server unreachable",
+    "unavailableDesc": "The server cannot be reached right now. As soon as you are back online, we will try again automatically.",
+    "retry": "Try again"
+  },
+  "placeholder": {
+    "notYetAvailable": "This view is not available yet."
+  },
+  "prefs": {
+    "saveFailed": "Your settings could not be saved. We will keep trying."
+  }
+}

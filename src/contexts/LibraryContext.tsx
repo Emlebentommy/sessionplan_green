@@ -1,117 +1,318 @@
 /**
- * LibraryContext — Global provider for the block library and workshop templates.
+ * LibraryContext — the logged-in person's block templates and session
+ * templates, stored on the server (`/api/me/library`, see `src/lib/libraryApi.ts`).
  *
- * Role: Loads block library and saved templates from localStorage once on app
- *       start (avoiding race conditions across components). Exposes refresh
- *       callbacks for post-mutation reloads. Consumed via useLibrary().
- * Used by: App.tsx (provider), WorkshopPlanner sidebar sections (consumer)
+ * - Loads once per login; a library that was never saved is seeded with the
+ *   built-in entries in the current language and stored.
+ * - Changes are optimistic: the lists update at once, then each change runs
+ *   as read-modify-write (GET, apply, PUT) in a queue, so changes from other
+ *   tabs or devices are not overwritten. A failed change is rolled back, the
+ *   provider shows one error toast (library full on 413) and the returned
+ *   promise rejects — callers only skip their own success feedback.
+ * - `refresh*` re-read the server state (e.g. when a sidebar section opens).
+ *
+ * Mount the provider in the logged-in area (`src/App.tsx`). Without a
+ * provider, or without a logged-in person, `useLibrary()` returns empty lists
+ * and no-op actions instead of throwing (public pages, tests).
  */
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
-import { getBlockLibrary, getTemplates, BlockTemplate, WorkshopTemplate } from '../lib/workshopStorage';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import i18next from 'i18next';
+import { toast } from 'sonner';
+import { ApiError } from '@/lib/api/client';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { DEFAULT_LOCALE, isLocale } from '@/lib/i18n';
+import {
+  appendEntries,
+  countAdded,
+  EMPTY_LIBRARY,
+  fetchLibrary,
+  loadDefaultLibrary,
+  mergeLibraries,
+  removeEntry,
+  renameEntry,
+  restoreEntry,
+  storeLibrary,
+  takeOut,
+  type BlockTemplate,
+  type DeletedEntry,
+  type LibraryDocument,
+  type WorkshopTemplate,
+} from '@/lib/libraryApi';
+import { generateId, type WorkshopData, type WorkshopItem } from '@/types/workshop';
 
-interface LibraryContextValue {
-  // Data
+export type LibraryStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+export interface LibraryContextValue {
   blocks: BlockTemplate[];
   templates: WorkshopTemplate[];
-  
-  // Loading states
   isLoadingBlocks: boolean;
   isLoadingTemplates: boolean;
-  isLoading: boolean; // true if either is loading
-  
-  // Refresh functions
-  refreshBlocks: () => Promise<void>;
-  refreshTemplates: () => Promise<void>;
-  refreshAll: () => Promise<void>;
+  /** True while either list is loading. */
+  isLoading: boolean;
+  /** `error` when the first load failed (lists are empty then; `refreshAll` retries). */
+  status: LibraryStatus;
+  refreshBlocks(): Promise<void>;
+  refreshTemplates(): Promise<void>;
+  refreshAll(): Promise<void>;
+  /** Saves a copy of the item (new IDs) as block template. */
+  saveBlock(name: string, item: WorkshopItem): Promise<void>;
+  deleteBlock(id: string): Promise<DeletedEntry<BlockTemplate> | null>;
+  restoreBlock(deleted: DeletedEntry<BlockTemplate>): Promise<void>;
+  renameBlock(id: string, name: string): Promise<void>;
+  saveTemplate(name: string, data: WorkshopData): Promise<void>;
+  deleteTemplate(id: string): Promise<DeletedEntry<WorkshopTemplate> | null>;
+  restoreTemplate(deleted: DeletedEntry<WorkshopTemplate>): Promise<void>;
+  renameTemplate(id: string, name: string): Promise<void>;
+  /** Adds the entries whose IDs are new; resolves with how many were added. */
+  importEntries(entries: Pick<LibraryDocument, 'blocks' | 'templates'>): Promise<number>;
+  /** Replaces the whole library with the built-in entries of the current language. */
+  resetToDefaults(): Promise<void>;
 }
 
-const LibraryContext = createContext<LibraryContextValue | undefined>(undefined);
+const noop = async () => {};
 
-/**
- * Provider für Workshop Library und Templates
- * Lädt Daten beim App-Start um Race Conditions zu vermeiden
- * und bietet globalen Zugriff auf Library-Daten
- */
+/** Used outside a provider and while nobody is logged in. */
+const EMPTY_VALUE: LibraryContextValue = {
+  blocks: [],
+  templates: [],
+  isLoadingBlocks: false,
+  isLoadingTemplates: false,
+  isLoading: false,
+  status: 'idle',
+  refreshBlocks: noop,
+  refreshTemplates: noop,
+  refreshAll: noop,
+  saveBlock: noop,
+  deleteBlock: async () => null,
+  restoreBlock: noop,
+  renameBlock: noop,
+  saveTemplate: noop,
+  deleteTemplate: async () => null,
+  restoreTemplate: noop,
+  renameTemplate: noop,
+  importEntries: async () => 0,
+  resetToDefaults: noop,
+};
+
+const LibraryContext = createContext<LibraryContextValue | null>(null);
+
+type Apply = (library: LibraryDocument) => LibraryDocument;
+
+const currentLocale = () => (isLocale(i18next.language) ? i18next.language : DEFAULT_LOCALE);
+
+const isUnauthenticated = (error: unknown) => error instanceof ApiError && error.status === 401;
+
+const reportFailure = (error: unknown) => {
+  // 401: the AuthProvider sends the person to the login page.
+  if (isUnauthenticated(error)) return;
+  const full = error instanceof ApiError && error.status === 413;
+  toast.error(i18next.t(full ? 'account:library.full' : 'account:library.saveFailed'));
+};
+
+/** The library as stored now; seeded (not yet stored) when the person never saved one. */
+const readOrSeed = async (): Promise<{ library: LibraryDocument; seeded: boolean }> => {
+  const { library } = await fetchLibrary();
+  if (library) return { library, seeded: false };
+  return { library: await loadDefaultLibrary(currentLocale()), seeded: true };
+};
+
 export function LibraryProvider({ children }: { children: ReactNode }) {
-  const [blocks, setBlocks] = useState<BlockTemplate[]>([]);
-  const [templates, setTemplates] = useState<WorkshopTemplate[]>([]);
-  const [isLoadingBlocks, setIsLoadingBlocks] = useState(true);
-  const [isLoadingTemplates, setIsLoadingTemplates] = useState(true);
+  const userId = useOptionalAuth()?.user?.id ?? null;
+  const [view, setView] = useState<LibraryDocument>(EMPTY_LIBRARY);
+  const [status, setStatus] = useState<LibraryStatus>(userId === null ? 'idle' : 'loading');
 
-  // Load blocks
-  const loadBlocks = useCallback(async () => {
-    setIsLoadingBlocks(true);
-    try {
-      const data = await getBlockLibrary();
-      setBlocks(data);
-    } catch (error) {
-      console.error('Failed to load block library:', error);
-      setBlocks([]);
-    } finally {
-      setIsLoadingBlocks(false);
-    }
+  const confirmedRef = useRef<LibraryDocument>(EMPTY_LIBRARY);
+  const pendingRef = useRef<Array<{ apply: Apply }>>([]);
+  const viewRef = useRef<LibraryDocument>(EMPTY_LIBRARY);
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve());
+  /** Bumped on every completed write and on login changes; stale reads are dropped. */
+  const writeSeqRef = useRef(0);
+  const generationRef = useRef(0);
+  const refreshRef = useRef<Promise<void> | null>(null);
+
+  const recompute = useCallback(() => {
+    const next = pendingRef.current.reduce((library, change) => change.apply(library), confirmedRef.current);
+    viewRef.current = next;
+    setView(next);
   }, []);
 
-  // Load templates
-  const loadTemplates = useCallback(async () => {
-    setIsLoadingTemplates(true);
-    try {
-      const data = await getTemplates();
-      setTemplates(data);
-    } catch (error) {
-      console.error('Failed to load templates:', error);
-      setTemplates([]);
-    } finally {
-      setIsLoadingTemplates(false);
-    }
-  }, []);
+  /** Optimistic change, then read-modify-write in the queue. Resolves with the stored state before/after. */
+  const mutate = useCallback((apply: Apply): Promise<{ before: LibraryDocument; after: LibraryDocument }> => {
+    const generation = generationRef.current;
+    const change = { apply };
+    pendingRef.current.push(change);
+    recompute();
 
-  // Initial load on mount
+    const run = async () => {
+      try {
+        const { library: before, seeded } = await readOrSeed();
+        const after = apply(before);
+        if (after !== before || seeded) await storeLibrary(after);
+        if (generation === generationRef.current) {
+          confirmedRef.current = after;
+          writeSeqRef.current += 1;
+        }
+        return { before, after };
+      } catch (error) {
+        if (generation === generationRef.current) reportFailure(error);
+        throw error;
+      } finally {
+        pendingRef.current = pendingRef.current.filter((entry) => entry !== change);
+        if (generation === generationRef.current) recompute();
+      }
+    };
+    const result = queueRef.current.then(run, run);
+    queueRef.current = result.catch(() => undefined);
+    return result;
+  }, [recompute]);
+
+  const refresh = useCallback((): Promise<void> => {
+    if (userId === null) return Promise.resolve();
+    if (refreshRef.current) return refreshRef.current;
+    const generation = generationRef.current;
+    const seq = writeSeqRef.current;
+    const request = fetchLibrary()
+      .then(({ library }) => {
+        // A write finished meanwhile (its result is newer) or nothing stored yet: keep the current state.
+        if (generation !== generationRef.current || seq !== writeSeqRef.current || !library) return;
+        confirmedRef.current = library;
+        recompute();
+        setStatus('ready');
+      })
+      .catch(() => {
+        // Keep showing the last known lists; the next refresh tries again.
+      })
+      .finally(() => {
+        refreshRef.current = null;
+      });
+    refreshRef.current = request;
+    return request;
+  }, [userId, recompute]);
+
+  /** First load of a login (seeds and stores the defaults when nothing is stored yet). */
+  const loadInitial = useCallback(async () => {
+    const generation = generationRef.current;
+    setStatus('loading');
+    try {
+      const { library, seeded } = await readOrSeed();
+      if (generation !== generationRef.current) return;
+      confirmedRef.current = library;
+      recompute();
+      setStatus('ready');
+      // Store the seed through the queue, so a change made meanwhile builds on it.
+      if (seeded) mutate((current) => current).catch(() => undefined);
+    } catch (error) {
+      if (generation !== generationRef.current) return;
+      setStatus('error');
+      if (!isUnauthenticated(error)) toast.error(i18next.t('account:library.loadFailed'));
+    }
+  }, [recompute, mutate]);
+
   useEffect(() => {
-    loadBlocks();
-    loadTemplates();
-  }, [loadBlocks, loadTemplates]);
+    generationRef.current += 1;
+    confirmedRef.current = EMPTY_LIBRARY;
+    pendingRef.current = [];
+    refreshRef.current = null;
+    recompute();
+    if (userId === null) setStatus('idle');
+    else void loadInitial();
+    return () => {
+      generationRef.current += 1;
+    };
+  }, [userId, recompute, loadInitial]);
 
-  const refreshBlocks = useCallback(async () => {
-    await loadBlocks();
-  }, [loadBlocks]);
+  /** Re-reads the library; after a failed first load it starts that load again. */
+  const refreshAll = useCallback(() => (status === 'error' ? loadInitial() : refresh()), [status, loadInitial, refresh]);
 
-  const refreshTemplates = useCallback(async () => {
-    await loadTemplates();
-  }, [loadTemplates]);
+  const saveBlock = useCallback(async (name: string, item: WorkshopItem) => {
+    const entry: BlockTemplate = { id: generateId(), name, createdAt: new Date().toISOString(), item: { ...item, id: generateId() } };
+    await mutate((library) => appendEntries(library, 'blocks', [entry]));
+  }, [mutate]);
 
-  const refreshAll = useCallback(async () => {
-    await Promise.all([loadBlocks(), loadTemplates()]);
-  }, [loadBlocks, loadTemplates]);
+  const saveTemplate = useCallback(async (name: string, data: WorkshopData) => {
+    const entry: WorkshopTemplate = { id: generateId(), name, createdAt: new Date().toISOString(), data };
+    await mutate((library) => appendEntries(library, 'templates', [entry]));
+  }, [mutate]);
 
-  const value: LibraryContextValue = {
-    blocks,
-    templates,
-    isLoadingBlocks,
-    isLoadingTemplates,
-    isLoading: isLoadingBlocks || isLoadingTemplates,
-    refreshBlocks,
-    refreshTemplates,
+  const deleteBlock = useCallback(async (id: string) => {
+    const removed = takeOut(viewRef.current.blocks, id);
+    if (!removed) return null;
+    await mutate((library) => removeEntry(library, 'blocks', id));
+    return removed.deleted;
+  }, [mutate]);
+
+  const deleteTemplate = useCallback(async (id: string) => {
+    const removed = takeOut(viewRef.current.templates, id);
+    if (!removed) return null;
+    await mutate((library) => removeEntry(library, 'templates', id));
+    return removed.deleted;
+  }, [mutate]);
+
+  const restoreBlock = useCallback(async (deleted: DeletedEntry<BlockTemplate>) => {
+    await mutate((library) => restoreEntry(library, 'blocks', deleted));
+  }, [mutate]);
+
+  const restoreTemplate = useCallback(async (deleted: DeletedEntry<WorkshopTemplate>) => {
+    await mutate((library) => restoreEntry(library, 'templates', deleted));
+  }, [mutate]);
+
+  const renameBlock = useCallback(async (id: string, name: string) => {
+    await mutate((library) => renameEntry(library, 'blocks', id, name));
+  }, [mutate]);
+
+  const renameTemplate = useCallback(async (id: string, name: string) => {
+    await mutate((library) => renameEntry(library, 'templates', id, name));
+  }, [mutate]);
+
+  const importEntries = useCallback(async (entries: Pick<LibraryDocument, 'blocks' | 'templates'>) => {
+    const { before, after } = await mutate((library) => mergeLibraries(library, entries));
+    return countAdded(before, after);
+  }, [mutate]);
+
+  const resetToDefaults = useCallback(async () => {
+    let defaults: LibraryDocument;
+    try {
+      defaults = await loadDefaultLibrary(currentLocale());
+    } catch (error) {
+      reportFailure(error);
+      throw error;
+    }
+    await mutate(() => defaults);
+  }, [mutate]);
+
+  const isLoading = status === 'loading';
+  const value = useMemo<LibraryContextValue>(() => (userId === null ? EMPTY_VALUE : {
+    blocks: view.blocks,
+    templates: view.templates,
+    isLoadingBlocks: isLoading,
+    isLoadingTemplates: isLoading,
+    isLoading,
+    status,
+    refreshBlocks: refresh,
+    refreshTemplates: refresh,
     refreshAll,
-  };
+    saveBlock,
+    deleteBlock,
+    restoreBlock,
+    renameBlock,
+    saveTemplate,
+    deleteTemplate,
+    restoreTemplate,
+    renameTemplate,
+    importEntries,
+    resetToDefaults,
+  }), [
+    userId, view, isLoading, status, refresh, refreshAll, saveBlock, deleteBlock, restoreBlock, renameBlock,
+    saveTemplate, deleteTemplate, restoreTemplate, renameTemplate, importEntries, resetToDefaults,
+  ]);
 
-  return (
-    <LibraryContext.Provider value={value}>
-      {children}
-    </LibraryContext.Provider>
-  );
+  return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;
 }
 
 /**
- * Hook zum Zugriff auf Library Context
- * Wirft Fehler wenn außerhalb von LibraryProvider verwendet
+ * Library lists and actions. Outside a LibraryProvider (or logged out) the
+ * lists are empty and the actions do nothing.
  */
 export function useLibrary(): LibraryContextValue {
-  const context = useContext(LibraryContext);
-  
-  if (context === undefined) {
-    throw new Error('useLibrary must be used within a LibraryProvider');
-  }
-  
-  return context;
+  return useContext(LibraryContext) ?? EMPTY_VALUE;
 }

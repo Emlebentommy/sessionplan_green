@@ -1,7 +1,7 @@
 /**
  * DayStrip — Day selection of a multi-day plan on mobile: a tab strip inside the
  * header card, with the menu on the active day. Only shown once a plan has at
- * least two days.
+ * least two days. A read-only plan only switches days.
  * Used by: WorkshopPlanner
  */
 import { useTranslation } from 'react-i18next';
@@ -19,12 +19,14 @@ import {
   DeleteDayDialog,
   type DayTabsProps,
 } from '@/modules/planner/DayTabParts';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 export const DayStrip = (props: DayTabsProps) => {
   const { days, activeDayId, liveDayId, dateLocale, onAdd, onDuplicate, onRemove, onMove } = props;
   const { t } = useTranslation('common');
   const { withHint, hintAttrs } = useShortcutLabels();
   const tabs = useDayTabs(props);
+  const readOnly = usePlannerReadOnly();
   const canAdd = days.length < MAX_DAYS;
 
   return (
@@ -66,14 +68,19 @@ export const DayStrip = (props: DayTabsProps) => {
                   isActive={isActive}
                   isLive={day.id === liveDayId}
                   dateLocale={dateLocale}
-                  onClick={() => tabs.handleDayClick(day)}
+                  onClick={() => (readOnly ? props.onSelect(day.id) : tabs.handleDayClick(day))}
                   onKeyDown={(event) => tabs.handleDayKeyDown(event, index)}
-                  className={cn('rounded-t-lg py-1.5 pl-3', isActive ? 'pr-1 hover:bg-transparent active:bg-transparent' : 'pr-3')}
+                  className={cn(
+                    'rounded-t-lg py-1.5 pl-3',
+                    isActive && 'hover:bg-transparent active:bg-transparent',
+                    // The active day's menu follows right after its name.
+                    isActive && !readOnly ? 'pr-1' : 'pr-3',
+                  )}
                 >
                   {date && <span className="hidden text-xs text-muted-foreground sm:inline">{date}</span>}
                 </DayButton>
               )}
-              {isActive && !isRenaming && (
+              {isActive && !isRenaming && !readOnly && (
                 <DayOptionsMenu
                   days={days}
                   index={index}
@@ -88,18 +95,20 @@ export const DayStrip = (props: DayTabsProps) => {
           );
         })}
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        disabled={!canAdd}
-        onClick={() => onAdd()}
-        className="mb-0 h-7 w-7 shrink-0 text-muted-foreground"
-        title={canAdd ? withHint(t('days.add'), 'addDay') : t('days.maxReached', { count: MAX_DAYS })}
-        aria-label={t('days.add')}
-        {...hintAttrs('addDay')}
-      >
-        <Plus className="h-4 w-4" />
-      </Button>
+      {!readOnly && (
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled={!canAdd}
+          onClick={() => onAdd()}
+          className="mb-0 h-7 w-7 shrink-0 text-muted-foreground"
+          title={canAdd ? withHint(t('days.add'), 'addDay') : t('days.maxReached', { count: MAX_DAYS })}
+          aria-label={t('days.add')}
+          {...hintAttrs('addDay')}
+        >
+          <Plus className="h-4 w-4" />
+        </Button>
+      )}
       <DeleteDayDialog days={days} day={tabs.confirmDay} onClose={tabs.closeDeleteDialog} onConfirm={onRemove} />
     </div>
   );

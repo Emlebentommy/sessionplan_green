@@ -9,6 +9,7 @@ import {
 } from '@/components/primitives/dropdown-menu';
 import { getBlockTypeName } from '@/lib/workshopUtils';
 import type { BlockType, WorkshopItem } from '@/types/workshop';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface BlockTypeSelectorProps {
   blockTypes: BlockType[];
@@ -19,6 +20,13 @@ interface BlockTypeSelectorProps {
 export const BlockTypeSelector = ({ blockTypes, selectedId, onUpdate }: BlockTypeSelectorProps) => {
   const { t } = useTranslation('common');
   const selected = blockTypes.find((type) => type.id === selectedId);
+  const readOnly = usePlannerReadOnly();
+
+  if (readOnly) {
+    return selected ? (
+      <span className="inline-flex items-center rounded-md px-3 h-7 text-xs bg-muted/50">{getBlockTypeName(selected, t)}</span>
+    ) : null;
+  }
 
   return (
     <DropdownMenu>

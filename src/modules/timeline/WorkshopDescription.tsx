@@ -8,6 +8,7 @@ import { parseFormatting } from '@/lib/textFormatting';
 import { useClickToEdit } from '@/hooks/useClickToEdit';
 import { cn } from '@/lib/utils';
 import { useShortcutLabels } from '@/hooks/useShortcutLabels';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface WorkshopDescriptionProps {
   description: string;
@@ -25,7 +26,8 @@ export const WorkshopDescription = ({ description, date, startTime, onAddStartTi
   const { withHint, hintAttrs } = useShortcutLabels();
   // Touch: the badge stays while its picker is open, even once the first picked time applied.
   const [pickingStartTime, setPickingStartTime] = useState(false);
-  const showEmptyStartTime = !startTime || pickingStartTime;
+  const readOnly = usePlannerReadOnly();
+  const showEmptyStartTime = !readOnly && (!startTime || pickingStartTime);
   const {
     previewRef,
     editing,
@@ -34,6 +36,24 @@ export const WorkshopDescription = ({ description, date, startTime, onAddStartTi
     caretPoint,
     initialSelection,
   } = useClickToEdit<HTMLButtonElement>({ value: description });
+
+  if (readOnly) {
+    if (!date && !description) return null;
+    return (
+      <div className="flex flex-col sm:flex-row items-start gap-2">
+        {date && (
+          <span className="shrink-0 mt-0.5 text-sm text-muted-foreground whitespace-nowrap md:w-[6rem] md:-ml-[8rem] md:mr-8 md:text-right">
+            {new Date(date + 'T00:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+          </span>
+        )}
+        {description && (
+          <p className={cn('flex-1 min-w-0 px-2 py-1 text-sm text-muted-foreground break-words whitespace-pre-wrap print:p-0', !showFullText && 'line-clamp-3 print:line-clamp-none')}>
+            {parseFormatting(description)}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col sm:flex-row items-start gap-2">

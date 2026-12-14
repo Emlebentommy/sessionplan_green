@@ -10,6 +10,7 @@ import { RenameInput } from '@/components/atoms/RenameInput';
 import { BlockCard } from './BlockCard';
 import { GapIndicator } from './atoms/GapIndicator';
 import { LanePersonPicker } from './atoms/LanePersonPicker';
+import { PersonAvatarList } from './atoms/PersonAvatarList';
 import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
 import { useIsLg } from '@/hooks/use-lg';
 import { buildLaneId } from '@/lib/dndConstants';
@@ -18,6 +19,7 @@ import { bindChildBlockActions, type ChildItemCallbacks } from '@/lib/timelineIt
 import { calculateFixedStartGap, getRoomName, renameBreakoutLane } from '@/lib/workshopUtils';
 import { DEFAULT_LANES, MAX_ROOM_NAME_LENGTH, MIN_LANES } from '@/lib/workshopDefaults';
 import { cn } from '@/lib/utils';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface BreakoutLaneProps extends ChildItemCallbacks {
   parentItem: WorkshopItem;
@@ -39,11 +41,16 @@ export const BreakoutLane = ({
   persons,
   showFullPreviewText = false,
   parentTimeDisplay,
-  onAddChild,
+  onAddChild: onAddChildProp,
   childPlayStates,
   ...childCallbacks
 }: BreakoutLaneProps) => {
-  const { onCalculateChildTime, onUpdateChild, onRemoveBreakoutRoom } = childCallbacks;
+  const readOnly = usePlannerReadOnly();
+  const { onCalculateChildTime } = childCallbacks;
+  // A read-only plan shows rooms with their names and people, without any way to change them.
+  const onUpdateChild = readOnly ? undefined : childCallbacks.onUpdateChild;
+  const onRemoveBreakoutRoom = readOnly ? undefined : childCallbacks.onRemoveBreakoutRoom;
+  const onAddChild = readOnly ? undefined : onAddChildProp;
   const { activeParentId: contextActiveParentId, activeData } = useDragDropContext();
   const sortingStrategy = useSortingStrategy();
   const { t } = useTranslation('common');
@@ -168,7 +175,8 @@ export const BreakoutLane = ({
           <div className="min-w-0 truncate text-xs text-center font-medium text-muted-foreground">{roomName}</div>
         )}
         {/* Assigning rooms only makes sense when there is a choice of people */}
-        {availablePersons.length > 1 && (
+        {readOnly && <PersonAvatarList personIds={lanePersonIds} persons={persons} />}
+        {availablePersons.length > 1 && !readOnly && (
           // Its popover renders in a portal, but React events still bubble up to the room.
           <span className="room-no-add contents" onClick={(e) => e.stopPropagation()}>
             <LanePersonPicker
@@ -242,7 +250,7 @@ export const BreakoutLane = ({
       ) : (
         <div className="text-center py-4 border-t text-muted-foreground text-xs flex flex-col items-center justify-center min-h-[60px] flex-1">
           <p>{t('block.noBlocks')}</p>
-          <p className="opacity-70 mt-0.5">{t('block.dragHere')}</p>
+          {!readOnly && <p className="opacity-70 mt-0.5">{t('block.dragHere')}</p>}
         </div>
       )}
 

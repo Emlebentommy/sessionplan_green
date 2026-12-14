@@ -1,78 +1,54 @@
 /**
- * LocaleContext — Provides the active locale and cross-page alternate URLs.
+ * LocaleContext — the UI language.
  *
- * Role: Derives the current locale purely from the URL pathname (URL is the
- *       single source of truth; no localStorage persistence). Also acts as a
- *       message bus so content pages can publish their alternate-language URLs,
- *       which the Language Switcher then consumes.
+ * German is the default; the language is a personal preference stored in
+ * `prefs.locale` (server, via the prefs store) and cached per device in
+ * `localStorage['sp:lang']` (see `src/lib/i18n.ts`). The LocaleProvider applies
+ * `prefs.locale` whenever the prefs change (e.g. after login); `setLocale`
+ * switches the language and stores the choice.
  *
- * Usage:
- *   const { locale } = useLocale();                        // current locale
- *   const { publishAlternates } = useLocale();             // set alternates from a page
- *   const { alternates } = useLocale();                    // read alternates in switcher
+ * `useLocale()` also works outside the provider (tests, isolated components):
+ * it then follows i18next without applying stored prefs.
  */
-import { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
-import i18next, { type Locale, getLocaleFromPathname } from '@/lib/i18n';
+import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import i18next from 'i18next';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n';
+import { setPrefs, useUserPrefs } from '@/lib/userPrefsStore';
 
-interface LocaleContextValue {
-  /** The locale inferred from the current URL pathname */
+/** BCP-47 tags for dates and times per UI language. */
+const DATE_LOCALES: Record<Locale, string> = { de: 'de-DE', en: 'en-GB' };
+
+export interface LocaleValue {
+  /** Active UI language. */
   locale: Locale;
-  /**
-   * Alternate URLs for the current page keyed by locale.
-   * Example: { de: '/workshop-ablauf-planen', en: '/en/workshop-planning' }
-   * Published by content pages (LandingPage, BlogArticle).
-   * Static pages (Blog, Templates) don't need to publish — they always exist
-   * in both languages at predictable paths.
-   */
-  alternates: Partial<Record<Locale, string>>;
-  /**
-   * Called by content pages to register their alternate-language URLs.
-   * Should be called once when the page content is available.
-   */
-  publishAlternates: (alts: Partial<Record<Locale, string>> | undefined) => void;
+  /** Locale for `toLocaleDateString` & co. (`de-DE` / `en-GB`). */
+  dateLocale: string;
+  /** Switches the UI language and stores it in the prefs (server when logged in, else this device). */
+  setLocale(locale: Locale): void;
 }
 
-const LocaleContext = createContext<LocaleContextValue | null>(null);
+const subscribeLanguage = (onChange: () => void) => {
+  i18next.on('languageChanged', onChange);
+  return () => i18next.off('languageChanged', onChange);
+};
 
-export const LocaleProvider = ({ children }: { children: ReactNode }) => {
-  const { pathname } = useLocation();
-  const locale = getLocaleFromPathname(pathname);
-  const [alternates, setAlternates] = useState<Partial<Record<Locale, string>>>({});
+const readLanguage = (): Locale => (isLocale(i18next.language) ? i18next.language : DEFAULT_LOCALE);
 
-  // Reset alternates synchronously during render (before children render) so that
-  // publishAlternates called in child useLayoutEffect always writes last.
-  const prevPathnameRef = useRef(pathname);
-  if (pathname !== prevPathnameRef.current) {
-    prevPathnameRef.current = pathname;
-    setAlternates({});
-  }
-
-  // Sync i18next language whenever the locale derived from the URL changes
+/** Applies the stored language preference; place it above everything that renders text. */
+export function LocaleProvider({ children }: { children: ReactNode }) {
+  const preferred = useUserPrefs((prefs) => prefs.locale);
   useEffect(() => {
-    if (i18next.language !== locale) {
-      i18next.changeLanguage(locale);
-    }
-  }, [locale]);
+    if (preferred && preferred !== i18next.language) void i18next.changeLanguage(preferred);
+  }, [preferred]);
+  return <>{children}</>;
+}
 
-  const publishAlternates = useCallback(
-    (alts: Partial<Record<Locale, string>> | undefined) => {
-      setAlternates(alts ?? {});
-    },
-    []
-  );
-
-  return (
-    <LocaleContext.Provider value={{ locale, alternates, publishAlternates }}>
-      {children}
-    </LocaleContext.Provider>
-  );
-};
-
-export const useLocale = (): LocaleContextValue => {
-  const ctx = useContext(LocaleContext);
-  if (!ctx) {
-    throw new Error('useLocale must be used inside <LocaleProvider>');
-  }
-  return ctx;
-};
+/** The active language and a setter. */
+export function useLocale(): LocaleValue {
+  const locale = useSyncExternalStore(subscribeLanguage, readLanguage, readLanguage);
+  const setLocale = useCallback((next: Locale) => {
+    setPrefs({ locale: next });
+    if (next !== i18next.language) void i18next.changeLanguage(next);
+  }, []);
+  return { locale, dateLocale: DATE_LOCALES[locale], setLocale };
+}

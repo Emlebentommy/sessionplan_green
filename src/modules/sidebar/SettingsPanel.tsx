@@ -1,10 +1,10 @@
-import { Button } from '@/components/primitives/button';
-import { useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Download, FileSpreadsheet, Keyboard, MessageSquare, Printer, RotateCcw, Sparkles, Upload } from 'lucide-react';
+import { Download, FileSpreadsheet, Keyboard, Printer, Settings2, Sparkles, Upload } from 'lucide-react';
+import { Button } from '@/components/primitives/button';
 import { Switch } from '@/components/primitives/switch';
-import { ThemeToggle } from './atoms/ThemeToggle';
-import { armFeedbackValuableAction } from '@/hooks/useFeedbackPrompt';
+import { settingsPath } from '@/lib/routes';
+import { ThemeSwitch } from './atoms/ThemeToggle';
 
 interface SettingsPanelProps {
   showFullPreviewText?: boolean;
@@ -15,14 +15,19 @@ interface SettingsPanelProps {
   onSetTimeVisualizationStrip?: (value: boolean) => void;
   onExport?: () => void;
   onExportCsv?: () => void;
+  /** Imports a JSON file as a new session. */
   onImport?: (file: File) => void;
-  onClearAll?: () => void;
   onOpenAiHelp?: () => void;
-  /** Open the optional feedback dialog (always available; bypasses locks). */
-  onOpenFeedback?: () => void;
   onOpenKeyboardShortcuts?: () => void;
 }
 
+const actionClass = 'w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted transition-colors';
+
+/**
+ * "Session & Ansicht" menu above the sidebar's bottom bar: view switches,
+ * theme, print and export of the open session, shortcuts, imports that
+ * create a new session, and a link to all settings.
+ */
 export const SettingsPanel = ({
   showFullPreviewText,
   onSetShowFullPreviewText,
@@ -33,18 +38,14 @@ export const SettingsPanel = ({
   onExport,
   onExportCsv,
   onImport,
-  onClearAll,
   onOpenAiHelp,
-  onOpenFeedback,
   onOpenKeyboardShortcuts,
 }: SettingsPanelProps) => {
   const { t } = useTranslation('common');
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { t: tAccount } = useTranslation('account');
 
   return (
-    <div
-      className="absolute bottom-full left-0 right-0 bg-popover border-y shadow-[0_-4px_16px_rgba(0,0,0,0.08)] overflow-y-auto z-20"
-    >
+    <div className="absolute bottom-full left-0 right-0 max-h-[70dvh] bg-popover border-y shadow-lg overflow-y-auto z-20">
       <div className="py-2 space-y-1">
         {onSetTimeVisualizationStrip && (
           <div className="px-3 py-2 flex items-center justify-between gap-3">
@@ -67,10 +68,7 @@ export const SettingsPanel = ({
             <Switch
               id="truncate-description-toggle"
               checked={!(showFullPreviewText ?? true)}
-              onCheckedChange={(checked) => {
-                const newValue = !checked;
-                onSetShowFullPreviewText(newValue);
-              }}
+              onCheckedChange={(checked) => onSetShowFullPreviewText(!checked)}
             />
           </div>
         )}
@@ -88,88 +86,70 @@ export const SettingsPanel = ({
           </div>
         )}
 
-        <ThemeToggle />
+        <ThemeSwitch />
 
         <div className="border-t pt-1 mt-1">
-          <Button variant="plain" size="none"
-            onClick={() => {
-              armFeedbackValuableAction('print');
-              window.print();
-            }}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted transition-colors"
-          >
-            <Printer className="h-4 w-4" />
+          <Button variant="plain" size="none" onClick={() => window.print()} className={actionClass}>
+            <Printer className="h-4 w-4" aria-hidden="true" />
             {t('settings.exportPdf')}
           </Button>
           {onExportCsv && (
-            <Button variant="plain" size="none"
-              onClick={onExportCsv}
-              className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted transition-colors"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
+            <Button variant="plain" size="none" onClick={onExportCsv} className={actionClass}>
+              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
               {t('settings.exportCsv')}
             </Button>
           )}
-          {onOpenFeedback && (
-            <Button variant="plain" size="none"
-              onClick={onOpenFeedback}
-              className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted transition-colors"
-            >
-              <MessageSquare className="h-4 w-4" />
-              {t('feedback.give')}
+          {onExport && (
+            <Button variant="plain" size="none" onClick={onExport} className={actionClass}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {t('settings.exportData')}
             </Button>
           )}
           {onOpenKeyboardShortcuts && (
-            <Button variant="plain" size="none"
+            <Button
+              variant="plain"
+              size="none"
               onClick={onOpenKeyboardShortcuts}
-              className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted transition-colors [@media(pointer:coarse)]:hidden"
+              className={`${actionClass} [@media(pointer:coarse)]:hidden`}
             >
-              <Keyboard className="h-4 w-4" />
+              <Keyboard className="h-4 w-4" aria-hidden="true" />
               {t('shortcuts.title')}
             </Button>
           )}
-          {onOpenAiHelp && (
-            <Button variant="plain" size="none"
-              onClick={() => {
-                onOpenAiHelp();
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted transition-colors"
-            >
-              <Sparkles className="h-4 w-4" />
-              {t('settings.aiHelp')}
-            </Button>
-          )}
-          <Button variant="plain" size="none"
-            onClick={onExport}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted transition-colors"
-          >
-            <Download className="h-4 w-4" />
-            {t('settings.exportData')}
-          </Button>
-          <label className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted transition-colors cursor-pointer">
-            <Upload className="h-4 w-4" />
-            {t('settings.importData')}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  onImport?.(file);
-                  e.target.value = '';
-                }
-              }}
-              className="hidden"
-            />
-          </label>
-          <Button variant="plain" size="none"
-            onClick={onClearAll}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-destructive/10 text-destructive-text transition-colors font-semibold"
-          >
-            <RotateCcw className="h-4 w-4" />
-            {t('settings.clearAll')}
-          </Button>
+        </div>
+
+        {(onImport || onOpenAiHelp) && (
+          <div className="border-t pt-1 mt-1">
+            {onImport && (
+              <label className={`${actionClass} cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-ring`}>
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                {tAccount('sidebar.importAsNewSession')}
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) onImport(file);
+                  }}
+                  className="sr-only"
+                />
+              </label>
+            )}
+            {onOpenAiHelp && (
+              <Button variant="plain" size="none" onClick={onOpenAiHelp} className={actionClass}>
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                {t('settings.aiHelp')}
+              </Button>
+            )}
+          </div>
+        )}
+
+        <div className="border-t pt-1 mt-1">
+          <Link to={settingsPath()} className={`${actionClass} ui-focus`}>
+            <Settings2 className="h-4 w-4" aria-hidden="true" />
+            {tAccount('sidebar.allSettings')}
+          </Link>
         </div>
       </div>
     </div>

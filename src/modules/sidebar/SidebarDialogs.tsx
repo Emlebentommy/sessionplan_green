@@ -1,20 +1,14 @@
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from './atoms/ConfirmDialog';
-import type { WorkshopTemplate } from '@/lib/workshopStorage';
+import type { WorkshopTemplate } from '@/lib/libraryApi';
 
 interface SidebarDialogsProps {
-  showClearAllDialog: boolean;
-  onShowClearAllDialogChange: (open: boolean) => void;
-  onClearAll: () => void;
   pendingTemplate: WorkshopTemplate | null;
   onClearPendingTemplate: () => void;
   onConfirmLoadTemplate: () => void;
 }
 
 export const SidebarDialogs = ({
-  showClearAllDialog,
-  onShowClearAllDialogChange,
-  onClearAll,
   pendingTemplate,
   onClearPendingTemplate,
   onConfirmLoadTemplate,
@@ -23,17 +17,6 @@ export const SidebarDialogs = ({
 
   return (
     <>
-      <ConfirmDialog
-        open={showClearAllDialog}
-        onOpenChange={onShowClearAllDialogChange}
-        title={t('settings.clearAllTitle')}
-        description={t('settings.clearAllConfirm')}
-        confirmLabel={t('settings.clearAll')}
-        cancelLabel={t('settings.clearAllCancel')}
-        onConfirm={onClearAll}
-        destructive
-      />
-
       <ConfirmDialog
         open={!!pendingTemplate}
         onOpenChange={(open) => !open && onClearPendingTemplate()}

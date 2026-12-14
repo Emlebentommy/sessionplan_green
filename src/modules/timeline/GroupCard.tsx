@@ -28,6 +28,7 @@ import { BlockTitleInput } from './BlockTitleInput';
 import { ItemHeader } from './atoms/ItemHeader';
 import { useIsLg } from '@/hooks/use-lg';
 import { useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface GroupCardProps extends ChildItemCallbacks {
   item: WorkshopItem;
@@ -79,6 +80,7 @@ export const GroupCard = ({
   const { activeParentId: contextActiveParentId, isDuplicating = false } = useDragDropContext();
   const sortingStrategy = useSortingStrategy();
   const isLg = useIsLg();
+  const readOnly = usePlannerReadOnly();
   // Cross-highlight with the time-visualization strip: hovering the group's
   // title card brightens the group's line in the strip (same mechanism as
   // BlockCard/BreakoutCard).
@@ -142,8 +144,9 @@ export const GroupCard = ({
           onClick={onEditDetails}
           {...hoverHandlers}
           className={cn(
-            'group-title-area group cursor-pointer bg-block-group-bg border-2 border-dashed border-block-group/60 p-4 hover:bg-block-group/10 transition-colors print:border-gray-200 print:pr-1',
+            'group-title-area group bg-block-group-bg border-2 border-dashed border-block-group/60 p-4 hover:bg-block-group/10 transition-colors print:border-gray-200 print:pr-1',
             'relative',
+            !readOnly && 'cursor-pointer',
             isExpanded ? 'rounded-t-lg border-b-block-group/40' : 'rounded-lg',
             playState === 'current' && 'border-primary',
           )}
@@ -333,7 +336,7 @@ export const GroupCard = ({
           ) : (
             <div className="text-center pt-8 pb-5 text-muted-foreground text-sm flex flex-col items-center justify-center">
               <p className="font-medium">{t('block.noBlocksInGroup')}</p>
-              <p className="text-xs mt-1 opacity-70">{t('block.dragHereGroup')}</p>
+              {!readOnly && <p className="text-xs mt-1 opacity-70">{t('block.dragHereGroup')}</p>}
             </div>
           )}
           
@@ -345,7 +348,7 @@ export const GroupCard = ({
           )}
           
           {/* Add child buttons */}
-          {onAddChild && (!isLg || !item.children || item.children.length === 0) && (
+          {onAddChild && !readOnly && (!isLg || !item.children || item.children.length === 0) && (
             <div className="my-3 print:hidden">
               <div className="flex gap-2 justify-center">
                 {([

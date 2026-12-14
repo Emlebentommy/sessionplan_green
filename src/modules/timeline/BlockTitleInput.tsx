@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { WorkshopItem } from '@/types/workshop';
 import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { cn } from '@/lib/utils';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface BlockTitleInputProps {
   item: WorkshopItem;
@@ -25,6 +26,16 @@ export const BlockTitleInput = ({
   onClick,
 }: BlockTitleInputProps) => {
   const { t } = useTranslation('common');
+  const readOnly = usePlannerReadOnly();
+
+  if (readOnly) {
+    // Same font and offsets as the field; an empty title keeps the field's placeholder look.
+    return (
+      <span className={cn('block w-full truncate font-medium mt-[2px]', !item.title && 'text-muted-foreground', className)}>
+        {item.title || t(placeholderKey)}
+      </span>
+    );
+  }
 
   const canDeleteOnBackspace =
     item.title === '' &&

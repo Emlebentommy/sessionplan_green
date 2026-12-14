@@ -11,6 +11,7 @@ import {
 } from '@/components/primitives/dropdown-menu';
 import type { ItemConversionKind, ItemConversionOption } from '@/lib/item-conversions';
 import { CONVERSION_ICONS, conversionLabelKey } from './conversionDisplay';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface ItemActionsMenuProps {
   onEditDetails: () => void;
@@ -24,7 +25,8 @@ interface ItemActionsMenuProps {
 }
 
 /**
- * Three-dot dropdown menu with standard item actions.
+ * Three-dot dropdown menu with standard item actions. A read-only planner,
+ * where all of them change the plan, shows none.
  * Used in BlockCard, GroupCard, and BreakoutCard.
  */
 export const ItemActionsMenu = ({
@@ -37,6 +39,8 @@ export const ItemActionsMenu = ({
   className,
 }: ItemActionsMenuProps) => {
   const { t } = useTranslation('common');
+  const readOnly = usePlannerReadOnly();
+  if (readOnly) return null;
 
   const stop = (cb: () => void) => (e: React.MouseEvent) => {
     e.stopPropagation();

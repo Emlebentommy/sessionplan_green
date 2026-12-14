@@ -1,7 +1,7 @@
 import { Button } from '@/components/primitives/button';
 import { Library, FileText, Save, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { WorkshopTemplate, BlockTemplate } from '@/lib/workshopStorage';
+import type { WorkshopTemplate, BlockTemplate } from '@/lib/libraryApi';
 import { SidebarSectionHeader } from './SidebarSectionHeader';
 import { DraggableLibraryItem } from './DraggableLibraryItem';
 

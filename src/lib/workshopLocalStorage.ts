@@ -3,50 +3,33 @@
  *
  * Storage keys use the `sp:` namespace prefix to avoid collisions.
  * Call `migrateStorageKeys()` once on app startup to migrate pre-v2 keys.
+ *
+ * Library, templates and planner preferences are stored per person on the
+ * server (`src/lib/libraryApi.ts`, `src/lib/userPrefsStore.ts`); this file
+ * only keeps device-local UI state and reads what earlier versions left on
+ * the device, so it can be taken over once.
  */
-import { MAX_DAYS, WorkshopData, WorkshopDay, WorkshopItem, generateId } from '@/types/workshop';
-import { SessionHistoryEntry } from '@/types/sessionHistory';
+import { MAX_DAYS, WorkshopData, WorkshopDay, WorkshopItem } from '@/types/workshop';
 import { withoutNegativeDurations } from '@/lib/workshopUtils';
-
-// ── Default library loader ────────────────────────────────────────────────────
-
-const loadDefaultLibrary = async () => {
-  try {
-    const locale = window.location.pathname.startsWith('/en') ? 'en' : 'de';
-    const path = locale === 'en' ? '/data/defaultLibrary.en.json' : '/data/defaultLibrary.json';
-    const response = await fetch(path);
-    if (!response.ok) throw new Error('Failed to load default library');
-    return await response.json();
-  } catch (error) {
-    console.error('Error loading default library:', error);
-    return { blocks: [], templates: [] };
-  }
-};
 
 // ── Storage keys ──────────────────────────────────────────────────────────────
 
 export const KEYS = {
-  /** Session history list. */
+  /** Local session list of earlier versions (read once by the dashboard import). */
   sessions: 'sp:sessions',
-  /** Legacy ID to encrypted link; independent of the history registry. */
-  legacyMigrations: 'sp:legacy-migrations',
-  /** Per-locale workshop template library. */
+  /** Per-locale workshop templates of earlier versions (now on the server). */
   templates: (locale: string) => `sp:templates:${locale}`,
-  /** Per-locale block library. */
+  /** Per-locale block library of earlier versions (now on the server). */
   lib: (locale: string) => `sp:lib:${locale}`,
-  /** Per-locale library initialised flag. */
+  /** Per-locale "default library seeded" flag of earlier versions. */
   libInit: (locale: string) => `sp:lib-init:${locale}`,
-  /** UI preferences. */
+  /** Device-local UI state (`sidebarCollapsed`; earlier versions also planner preferences). */
   prefs: 'sp:prefs',
   /** Theme preference (`light` / `dark` / `system`), managed by next-themes. */
   theme: 'sp:theme',
   /** Migration guard. */
   migrated: 'sp:_migrated_v1',
-  /** Until when (ms timestamp) the session history skips server status checks after a 429. */
-  historyStatusBackoff: 'sp:history-status-backoff',
 } as const;
-
-const getLocale = () => (window.location.pathname.startsWith('/en') ? 'en' : 'de');
 
 // ── Storage migration (legacy → sp: keys) ────────────────────────────────────
 
@@ -94,15 +77,13 @@ export const migrateStorageKeys = (): void => {
 
     localStorage.removeItem('temp-current-workshop');
 
-    // Migrate UI prefs.
+    // Migrate UI prefs (taken over into the account later, see takeLegacyPlannerPrefs).
     const sidebarOld = localStorage.getItem('sidebarCollapsed');
     const previewOld = localStorage.getItem('showFullPreviewText');
     if (sidebarOld !== null || previewOld !== null) {
-      const prefs: UIPrefs = {
-        ...DEFAULT_PREFS,
-        sidebarCollapsed: sidebarOld === null ? true : sidebarOld === 'true',
-        showFullPreviewText: previewOld === null ? true : previewOld === 'true',
-      };
+      const prefs: Record<string, boolean> = {};
+      if (sidebarOld !== null) prefs.sidebarCollapsed = sidebarOld === 'true';
+      if (previewOld !== null) prefs.showFullPreviewText = previewOld === 'true';
       localStorage.setItem(KEYS.prefs, JSON.stringify(prefs));
       localStorage.removeItem('sidebarCollapsed');
       localStorage.removeItem('showFullPreviewText');
@@ -114,360 +95,93 @@ export const migrateStorageKeys = (): void => {
   }
 };
 
-// ── Session history ───────────────────────────────────────────────────────────
+// ── Library of earlier versions (device-local) ────────────────────────────────
 
-const THREE_MONTHS_MS = 3 * 30 * 24 * 60 * 60 * 1000;
+export type { BlockTemplate, DeletedEntry, WorkshopTemplate } from './libraryApi';
 
-const pruneExpiredSessions = (entries: SessionHistoryEntry[]): SessionHistoryEntry[] => {
-  const cutoff = Date.now() - THREE_MONTHS_MS;
-  return entries.filter((e) => e.lastOpenedAt >= cutoff);
-};
+const LOCALES_STORED = ['de', 'en'] as const;
 
-export const getSessionHistory = (): SessionHistoryEntry[] => {
+const readJsonArray = (key: string): unknown[] => {
   try {
-    const stored = localStorage.getItem(KEYS.sessions);
-    const entries: SessionHistoryEntry[] = stored ? JSON.parse(stored) : [];
-    const pruned = pruneExpiredSessions(entries);
-    if (pruned.length !== entries.length) {
-      localStorage.setItem(KEYS.sessions, JSON.stringify(pruned));
-    }
-    return pruned;
+    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 };
 
-export const upsertSessionToHistory = (entry: SessionHistoryEntry): void => {
-  try {
-    const sessions = getSessionHistory();
-    const idx = sessions.findIndex((s) => s.id === entry.id);
-    if (idx >= 0) {
-      sessions[idx] = entry;
-    } else {
-      sessions.unshift(entry);
-    }
-    localStorage.setItem(KEYS.sessions, JSON.stringify(sessions));
-  } catch (error) {
-    console.error('Failed to upsert session to history:', error);
-  }
-};
+/**
+ * Block and session templates that earlier versions kept on this device
+ * (both languages, unvalidated). The settings offer to take them over into
+ * the account library; see {@link clearLegacyLibrary}.
+ */
+export const readLegacyLibrary = (): { blocks: unknown[]; templates: unknown[] } => ({
+  blocks: LOCALES_STORED.flatMap((locale) => readJsonArray(KEYS.lib(locale))),
+  templates: LOCALES_STORED.flatMap((locale) => readJsonArray(KEYS.templates(locale))),
+});
 
-export const removeSessionFromHistory = (id: string): void => {
-  try {
-    const sessions = getSessionHistory().filter((s) => s.id !== id);
-    localStorage.setItem(KEYS.sessions, JSON.stringify(sessions));
-  } catch (error) {
-    console.error('Failed to remove session from history:', error);
-  }
-};
-
-export const updateSessionLastOpened = (id: string): void => {
-  try {
-    const sessions = getSessionHistory();
-    const idx = sessions.findIndex((s) => s.id === id);
-    if (idx >= 0) {
-      sessions[idx] = { ...sessions[idx], lastOpenedAt: Date.now() };
-      localStorage.setItem(KEYS.sessions, JSON.stringify(sessions));
-    }
-  } catch (error) {
-    console.error('Failed to update session lastOpenedAt:', error);
-  }
-};
-
-/** Remember that this browser knows `version` of the dynamic link `serverKey`. */
-export const markSessionVersionSeen = (serverKey: string, version: number): void => {
-  try {
-    const sessions = getSessionHistory();
-    let changed = false;
-    for (let i = 0; i < sessions.length; i++) {
-      const entry = sessions[i];
-      if (entry.serverKey === serverKey && (entry.seenVersion ?? -1) < version) {
-        sessions[i] = { ...entry, seenVersion: version };
-        changed = true;
-      }
-    }
-    if (changed) localStorage.setItem(KEYS.sessions, JSON.stringify(sessions));
-  } catch (error) {
-    console.error('Failed to update session seenVersion:', error);
-  }
-};
-
-/** Timestamp (ms) until which history status checks pause; 0 when none is set. */
-export const getHistoryStatusBackoffUntil = (): number => {
-  try {
-    const value = Number(localStorage.getItem(KEYS.historyStatusBackoff));
-    return Number.isFinite(value) ? value : 0;
-  } catch {
-    return 0;
-  }
-};
-
-export const setHistoryStatusBackoffUntil = (until: number): void => {
-  try {
-    localStorage.setItem(KEYS.historyStatusBackoff, String(until));
-  } catch (error) {
-    console.error('Failed to store history status backoff:', error);
-  }
-};
-
-/** Secrets stay in this browser, just like the session history's serverHash. */
-export interface LegacyMigrationTarget {
-  serverKey: string;
-  serverHash: string;
-}
-
-export const getLegacyMigration = (legacyKey: string): LegacyMigrationTarget | null => {
-  try {
-    const entry = JSON.parse(localStorage.getItem(KEYS.legacyMigrations) ?? '{}')[legacyKey];
-    if (!/^[a-f0-9]{12}$/.test(legacyKey) || !entry ||
-        !/^[A-Za-z0-9_-]{22}$/.test(entry.serverKey) || typeof entry.serverHash !== 'string') return null;
-    const params = new URLSearchParams(entry.serverHash.slice(1));
-    if (!entry.serverHash.startsWith('#') ||
-        !/^[A-Za-z0-9_-]{43}$/.test(params.get('k') ?? '') ||
-        !/^[A-Za-z0-9_-]{43}$/.test(params.get('w') ?? '')) return null;
-    return { serverKey: entry.serverKey, serverHash: entry.serverHash };
-  } catch {
-    return null;
-  }
-};
-
-export const saveLegacyMigration = (legacyKey: string, target: LegacyMigrationTarget): void => {
-  let entries: Record<string, LegacyMigrationTarget> = {};
-  try {
-    const stored = JSON.parse(localStorage.getItem(KEYS.legacyMigrations) ?? '{}');
-    if (stored && typeof stored === 'object' && !Array.isArray(stored)) entries = stored;
-  } catch { /* Replace corrupt metadata without affecting the sessions. */ }
-  // Propagate storage failures: callers retain an in-memory mapping as well.
-  localStorage.setItem(KEYS.legacyMigrations, JSON.stringify({ ...entries, [legacyKey]: target }));
-};
-
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-export interface WorkshopTemplate {
-  id: string;
-  name: string;
-  createdAt: string;
-  data: WorkshopData;
-  isDefault?: boolean;
-}
-
-export interface BlockTemplate {
-  id: string;
-  name: string;
-  createdAt: string;
-  item: WorkshopItem;
-  isDefault?: boolean;
-}
-
-// ── Library & templates ───────────────────────────────────────────────────────
-
-const initializeLibraryIfNeeded = async (): Promise<void> => {
-  try {
-    const locale = getLocale();
-    const initKey = KEYS.libInit(locale);
-    const initialized = localStorage.getItem(initKey);
-    if (!initialized) {
-      const defaultLibraryData = await loadDefaultLibrary();
-
-      const defaultBlocks = defaultLibraryData.blocks.map((block: BlockTemplate) => ({
-        ...block,
-        createdAt: new Date().toISOString(),
-      }));
-      localStorage.setItem(KEYS.lib(locale), JSON.stringify(defaultBlocks));
-
-      const defaultTemplates = defaultLibraryData.templates.map((template: WorkshopTemplate) => ({
-        ...template,
-        createdAt: new Date().toISOString(),
-      }));
-      localStorage.setItem(KEYS.templates(locale), JSON.stringify(defaultTemplates));
-
-      localStorage.setItem(initKey, 'true');
-    }
-  } catch (error) {
-    console.error('Failed to initialize library:', error);
-  }
-};
-
-export const getTemplates = async (): Promise<WorkshopTemplate[]> => {
-  await initializeLibraryIfNeeded();
-  try {
-    const stored = localStorage.getItem(KEYS.templates(getLocale()));
-    return stored ? JSON.parse(stored) : [];
-  } catch {
-    return [];
-  }
-};
-
-export const saveTemplate = async (name: string, data: WorkshopData): Promise<WorkshopTemplate> => {
-  const templates = await getTemplates();
-  const template: WorkshopTemplate = {
-    id: generateId(),
-    name,
-    createdAt: new Date().toISOString(),
-    data,
-  };
-  templates.push(template);
-  localStorage.setItem(KEYS.templates(getLocale()), JSON.stringify(templates));
-  return template;
-};
-
-/** A deleted library entry and its position, for putting it back. */
-export interface DeletedEntry<T> {
-  entry: T;
-  index: number;
-}
-
-/** Takes the entry with this ID out of the list; null when there is none. */
-const takeOut = <T extends { id: string }>(list: T[], id: string): DeletedEntry<T> | null => {
-  const index = list.findIndex((entry) => entry.id === id);
-  if (index === -1) return null;
-  const [entry] = list.splice(index, 1);
-  return { entry, index };
-};
-
-/** Puts a deleted entry back at its old position, unless it is there again already. */
-const putBack = <T extends { id: string }>(list: T[], { entry, index }: DeletedEntry<T>): boolean => {
-  if (list.some((existing) => existing.id === entry.id)) return false;
-  list.splice(Math.min(index, list.length), 0, entry);
-  return true;
-};
-
-export const deleteTemplate = async (id: string): Promise<DeletedEntry<WorkshopTemplate> | null> => {
-  const templates = await getTemplates();
-  const deleted = takeOut(templates, id);
-  if (deleted) localStorage.setItem(KEYS.templates(getLocale()), JSON.stringify(templates));
-  return deleted;
-};
-
-export const restoreTemplate = async (deleted: DeletedEntry<WorkshopTemplate>): Promise<void> => {
-  const templates = await getTemplates();
-  if (putBack(templates, deleted)) localStorage.setItem(KEYS.templates(getLocale()), JSON.stringify(templates));
-};
-
-export const getBlockLibrary = async (): Promise<BlockTemplate[]> => {
-  await initializeLibraryIfNeeded();
-  try {
-    const stored = localStorage.getItem(KEYS.lib(getLocale()));
-    return stored ? JSON.parse(stored) : [];
-  } catch {
-    return [];
-  }
-};
-
-export const saveBlockToLibrary = async (name: string, item: WorkshopItem): Promise<BlockTemplate> => {
-  const library = await getBlockLibrary();
-  const template: BlockTemplate = {
-    id: generateId(),
-    name,
-    createdAt: new Date().toISOString(),
-    item: { ...item, id: generateId() },
-  };
-  library.push(template);
-  localStorage.setItem(KEYS.lib(getLocale()), JSON.stringify(library));
-  return template;
-};
-
-export const deleteBlockFromLibrary = async (id: string): Promise<DeletedEntry<BlockTemplate> | null> => {
-  const library = await getBlockLibrary();
-  const deleted = takeOut(library, id);
-  if (deleted) localStorage.setItem(KEYS.lib(getLocale()), JSON.stringify(library));
-  return deleted;
-};
-
-export const restoreBlockToLibrary = async (deleted: DeletedEntry<BlockTemplate>): Promise<void> => {
-  const library = await getBlockLibrary();
-  if (putBack(library, deleted)) localStorage.setItem(KEYS.lib(getLocale()), JSON.stringify(library));
-};
-
-export const clearAllData = async (): Promise<void> => {
-  for (const locale of ['de', 'en']) {
-    localStorage.removeItem(KEYS.templates(locale));
+/** Removes the device-local library of earlier versions (after taking it over or declining). */
+export const clearLegacyLibrary = (): void => {
+  for (const locale of LOCALES_STORED) {
     localStorage.removeItem(KEYS.lib(locale));
+    localStorage.removeItem(KEYS.templates(locale));
     localStorage.removeItem(KEYS.libInit(locale));
   }
-  localStorage.removeItem(KEYS.sessions);
-  localStorage.removeItem(KEYS.legacyMigrations);
-  localStorage.removeItem(KEYS.prefs);
-  localStorage.removeItem(KEYS.theme);
-  await initializeLibraryIfNeeded();
 };
 
-// ── UI Preferences ────────────────────────────────────────────────────────────
+// ── Device-local UI state ─────────────────────────────────────────────────────
 
-interface UIPrefs {
-  sidebarCollapsed: boolean;
-  showFullPreviewText: boolean;
-  playModeSounds: boolean;
-  /** Off by default — opt-in to render the slim time-distribution strip on
-   *  the right edge of the planner. */
-  timeVisualizationStrip: boolean;
-  keyboardShortcutsEnabled: boolean;
+/** Planner preferences earlier versions stored on the device (now `prefs.planner` in the account). */
+export interface LegacyPlannerPrefs {
+  showFullPreviewText?: boolean;
+  playModeSounds?: boolean;
+  timeVisualizationStrip?: boolean;
+  keyboardShortcutsEnabled?: boolean;
 }
 
-const DEFAULT_PREFS: UIPrefs = {
-  sidebarCollapsed: true,
-  showFullPreviewText: true,
-  playModeSounds: false,
-  timeVisualizationStrip: false,
-  keyboardShortcutsEnabled: true,
-};
+const LEGACY_PLANNER_FIELDS = ['showFullPreviewText', 'playModeSounds', 'timeVisualizationStrip', 'keyboardShortcutsEnabled'] as const;
 
-export const getDefaultPrefs = (): UIPrefs => DEFAULT_PREFS;
-
-const getPrefs = (): UIPrefs => {
+const readDevicePrefs = (): Record<string, unknown> => {
   try {
-    const stored = localStorage.getItem(KEYS.prefs);
-    if (stored) return { ...DEFAULT_PREFS, ...JSON.parse(stored) } as UIPrefs;
+    const parsed: unknown = JSON.parse(localStorage.getItem(KEYS.prefs) ?? '{}');
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   } catch {
-    /* ignore */
-  }
-  return DEFAULT_PREFS;
-};
-
-const savePrefs = (patch: Partial<UIPrefs>): void => {
-  const prefs = { ...getPrefs(), ...patch };
-  localStorage.setItem(KEYS.prefs, JSON.stringify(prefs));
-};
-
-export const getSidebarCollapsed = (): boolean => getPrefs().sidebarCollapsed;
-
-export const hasSidebarPreference = (): boolean => {
-  try {
-    const stored = localStorage.getItem(KEYS.prefs);
-    if (!stored) return false;
-    const parsed = JSON.parse(stored) as Partial<UIPrefs>;
-    return parsed.sidebarCollapsed !== undefined;
-  } catch {
-    return false;
+    return {};
   }
 };
+
+/**
+ * Returns the planner preferences earlier versions stored on this device
+ * (null if there are none) and removes them, keeping only device-local state.
+ */
+export const takeLegacyPlannerPrefs = (): LegacyPlannerPrefs | null => {
+  const stored = readDevicePrefs();
+  const legacy: LegacyPlannerPrefs = {};
+  for (const field of LEGACY_PLANNER_FIELDS) {
+    if (typeof stored[field] === 'boolean') legacy[field] = stored[field] as boolean;
+  }
+  if (!LEGACY_PLANNER_FIELDS.some((field) => field in stored)) return null;
+  const rest = Object.fromEntries(Object.entries(stored).filter(([key]) => !(LEGACY_PLANNER_FIELDS as readonly string[]).includes(key)));
+  try {
+    localStorage.setItem(KEYS.prefs, JSON.stringify(rest));
+  } catch {
+    // Storage unavailable: the values are adopted again next time, which is harmless.
+  }
+  return Object.keys(legacy).length > 0 ? legacy : null;
+};
+
+/** Whether the sidebar starts collapsed on this device (default: collapsed). */
+export const getSidebarCollapsed = (): boolean => readDevicePrefs().sidebarCollapsed !== false;
+
+/** True once the person collapsed or expanded the sidebar on this device. */
+export const hasSidebarPreference = (): boolean => typeof readDevicePrefs().sidebarCollapsed === 'boolean';
 
 export const setSidebarCollapsed = (collapsed: boolean): void => {
-  savePrefs({ sidebarCollapsed: collapsed });
-};
-
-export const getShowFullPreviewText = (): boolean => getPrefs().showFullPreviewText;
-
-export const setShowFullPreviewText = (value: boolean): void => {
-  savePrefs({ showFullPreviewText: value });
-};
-
-export const getPlayModeSounds = (): boolean => getPrefs().playModeSounds;
-
-export const setPlayModeSounds = (value: boolean): void => {
-  savePrefs({ playModeSounds: value });
-};
-
-export const getTimeVisualizationStrip = (): boolean => getPrefs().timeVisualizationStrip;
-
-export const setTimeVisualizationStrip = (value: boolean): void => {
-  savePrefs({ timeVisualizationStrip: value });
-};
-
-export const getKeyboardShortcutsEnabled = (): boolean => getPrefs().keyboardShortcutsEnabled;
-
-export const setKeyboardShortcutsEnabled = (value: boolean): void => {
-  savePrefs({ keyboardShortcutsEnabled: value });
+  try {
+    localStorage.setItem(KEYS.prefs, JSON.stringify({ ...readDevicePrefs(), sidebarCollapsed: collapsed }));
+  } catch {
+    // Storage unavailable: the state applies until the page is reloaded.
+  }
 };
 
 // ── Export / Import ───────────────────────────────────────────────────────────

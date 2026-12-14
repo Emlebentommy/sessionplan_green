@@ -1,0 +1,120 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { Loader2 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { usePageTitle } from '@/hooks/usePageTitle';
+import { Button } from '@/components/primitives/button';
+import { AuthLayout } from '@/components/auth/AuthLayout';
+import { FormField, FormMessage, PasswordField } from '@/components/auth/AuthFormFields';
+import { describeAuthError, validateAccountFields, type FieldErrors } from '@/components/auth/authFormUtils';
+import { AuthUnavailable } from '@/components/auth/RequireAuth';
+import { LoadingScreen } from '@/components/states/LoadingScreen';
+import { ROUTES, safeNextPath } from '@/lib/routes';
+
+/** `/login?next=<path>` – e-mail and password; afterwards back to `next` (internal paths only) or the overview. */
+export default function LoginPage() {
+  const { t } = useTranslation('auth');
+  const { status, user, setupRequired, registration, signOutReason, login } = useAuth();
+  const [searchParams] = useSearchParams();
+  const next = safeNextPath(searchParams.get('next')) ?? ROUTES.dashboard;
+  usePageTitle(t('login.title'));
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+
+  if (status === 'loading') return <LoadingScreen />;
+  if (status === 'error') return <AuthUnavailable />;
+  if (setupRequired) return <Navigate to={ROUTES.setup} replace />;
+  if (user) return <Navigate to={next} replace />;
+
+  const focusFirstProblem = (errors: FieldErrors) => {
+    if (errors.email) emailRef.current?.focus();
+    else if (errors.password) passwordRef.current?.focus();
+    else alertRef.current?.focus();
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const errors = validateAccountFields(t, { email, passwordForLogin: password });
+    setFieldErrors(errors);
+    setFormError(null);
+    if (Object.keys(errors).length > 0) {
+      focusFirstProblem(errors);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await login(email.trim(), password);
+      // The page re-renders with the user and redirects to `next`.
+    } catch (error) {
+      const described = describeAuthError(error, t, {
+        shownFields: ['email', 'password'],
+        unauthenticatedMessage: t('login.invalidCredentials'),
+      });
+      setFieldErrors(described.fields);
+      setFormError(described.message);
+      setSubmitting(false);
+      requestAnimationFrame(() => focusFirstProblem(described.fields));
+    }
+  };
+
+  return (
+    <AuthLayout
+      title={t('login.title')}
+      showLoginMessage
+      footer={
+        <>
+          {registration.mode === 'open' && (
+            <p>
+              {t('login.noAccount')}{' '}
+              <Link to={ROUTES.register} className="ui-focus rounded-sm font-medium text-primary-text underline underline-offset-4">
+                {t('login.toRegister')}
+              </Link>
+            </p>
+          )}
+          <p>{t('login.forgotPassword')}</p>
+        </>
+      }
+    >
+      <form noValidate onSubmit={handleSubmit} className="space-y-5" aria-busy={submitting}>
+        {signOutReason === 'expired' && !formError && <FormMessage tone="info">{t('login.expired')}</FormMessage>}
+        {formError && <FormMessage ref={alertRef}>{formError}</FormMessage>}
+        <FormField
+          ref={emailRef}
+          id="login-email"
+          label={t('fields.email')}
+          type="email"
+          autoComplete="email"
+          inputMode="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          error={fieldErrors.email}
+        />
+        <PasswordField
+          ref={passwordRef}
+          id="login-password"
+          label={t('fields.password')}
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          error={fieldErrors.password}
+        />
+        <Button type="submit" className="w-full" disabled={submitting}>
+          {submitting && <Loader2 className="animate-spin" aria-hidden="true" />}
+          {submitting ? t('login.submitting') : t('login.submit')}
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}

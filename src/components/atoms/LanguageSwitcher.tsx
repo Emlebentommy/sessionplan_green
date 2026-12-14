@@ -1,16 +1,17 @@
-import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Locale } from '@/lib/i18n';
+import { LOCALES, type Locale } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { setSessionLanguageChoice } from '@/lib/languageHintStorage';
+import { useLocale } from '@/contexts/LocaleContext';
 
-type LanguageSwitcherVariant = 'sidebar' | 'header' | 'footer' | 'collapsed';
+type LanguageSwitcherVariant = 'sidebar' | 'header' | 'collapsed';
 
 interface LanguageSwitcherProps {
-  locale: Locale;
-  getTargetUrl: (target: Locale) => string;
   variant?: LanguageSwitcherVariant;
+  className?: string;
 }
+
+/** Native names: each option reads in its own language. */
+const LANGUAGE_NAMES: Record<Locale, string> = { de: 'Deutsch', en: 'English' };
 
 const variantStyles: Record<
   Exclude<LanguageSwitcherVariant, 'collapsed'>,
@@ -18,65 +19,54 @@ const variantStyles: Record<
 > = {
   sidebar: {
     container: 'flex items-center gap-1 px-3 border-l shrink-0',
-    option: 'inline-flex h-6 items-center justify-center px-2 rounded text-xs leading-none font-medium transition-colors',
+    option: 'ui-focus inline-flex h-6 items-center justify-center px-2 rounded text-xs leading-none font-medium transition-colors',
     active: 'bg-primary text-primary-foreground',
     inactive: 'hover:bg-accent active:bg-accent-active',
   },
   header: {
-    container: 'flex items-center gap-1 pl-3',
-    option: 'inline-flex h-6 items-center justify-center rounded px-2 text-xs leading-none font-medium transition-colors',
-    active: 'bg-primary text-primary-foreground',
-    inactive: 'hover:bg-accent active:bg-accent-active',
-  },
-  footer: {
     container: 'flex items-center gap-1',
-    option: 'inline-flex h-6 items-center justify-center rounded px-2 text-xs leading-none transition-colors',
-    active: 'bg-primary font-semibold text-primary-foreground',
-    inactive: 'text-muted-foreground hover:bg-accent active:bg-accent-active hover:text-foreground',
+    option: 'ui-focus inline-flex h-7 items-center justify-center rounded px-2 text-xs leading-none font-medium transition-colors',
+    active: 'bg-primary text-primary-foreground',
+    inactive: 'text-muted-foreground hover:bg-accent hover:text-foreground active:bg-accent-active',
   },
 };
 
-/** Shared DE/EN navigation used by the sidebar, content headers and footer. */
-export const LanguageSwitcher = ({
-  locale,
-  getTargetUrl,
-  variant = 'header',
-}: LanguageSwitcherProps) => {
-  const { t } = useTranslation('common');
+/** DE/EN switch; the choice is stored as personal preference via `useLocale().setLocale`. */
+export const LanguageSwitcher = ({ variant = 'header', className }: LanguageSwitcherProps) => {
+  const { t } = useTranslation('app');
+  const { locale, setLocale } = useLocale();
 
   if (variant === 'collapsed') {
-    const targetLocale = locale === 'de' ? 'en' : 'de';
+    const target: Locale = locale === 'de' ? 'en' : 'de';
     return (
-      <Link
-        to={getTargetUrl(targetLocale)}
-        onClick={() => setSessionLanguageChoice(targetLocale)}
-        className="icon-button text-xs font-semibold"
-        title={locale === 'de' ? 'Switch to English' : 'Zu Deutsch wechseln'}
+      <button
+        type="button"
+        onClick={() => setLocale(target)}
+        className={cn('icon-button ui-focus text-xs font-semibold', className)}
+        title={LANGUAGE_NAMES[target]}
+        aria-label={`${t('language.label')}: ${LANGUAGE_NAMES[target]}`}
+        lang={target}
       >
-        <span>{locale.toUpperCase()}</span>
-      </Link>
+        <span aria-hidden="true">{locale.toUpperCase()}</span>
+      </button>
     );
   }
 
   const styles = variantStyles[variant];
-
   return (
-    <div className={styles.container} aria-label={t('footer.language')}>
-      {(['de', 'en'] as Locale[]).map((targetLocale) => (
-        <Link
-          key={targetLocale}
-          to={getTargetUrl(targetLocale)}
-          onClick={() => setSessionLanguageChoice(targetLocale)}
-          className={cn(
-            styles.option,
-            locale === targetLocale
-              ? styles.active
-              : styles.inactive,
-          )}
-          aria-current={locale === targetLocale ? 'true' : undefined}
+    <div role="group" aria-label={t('language.label')} className={cn(styles.container, className)}>
+      {LOCALES.map((option) => (
+        <button
+          key={option}
+          type="button"
+          onClick={() => setLocale(option)}
+          className={cn(styles.option, locale === option ? styles.active : styles.inactive)}
+          aria-pressed={locale === option}
+          aria-label={LANGUAGE_NAMES[option]}
+          lang={option}
         >
-          <span>{targetLocale.toUpperCase()}</span>
-        </Link>
+          <span aria-hidden="true">{option.toUpperCase()}</span>
+        </button>
       ))}
     </div>
   );

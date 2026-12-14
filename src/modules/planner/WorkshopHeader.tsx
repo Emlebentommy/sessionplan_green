@@ -10,12 +10,14 @@ import { DayControls } from '@/modules/planner/DayControls';
 import { cn } from '@/lib/utils';
 import { blurOnEnter } from '@/lib/domUtils';
 import { useShortcutLabels } from '@/hooks/useShortcutLabels';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface WorkshopHeaderProps {
   metadata: WorkshopMetadata;
   totalDuration: number;
   onUpdate: (updates: Partial<WorkshopMetadata>) => void;
-  onMenuClick: () => void;
+  /** Opens the sidebar; absent when there is none (read-only plan). */
+  onMenuClick?: () => void;
   isSidebarCollapsed?: boolean;
   startTimePopoverOpen?: boolean;
   onStartTimePopoverOpenChange?: (open: boolean) => void;
@@ -46,9 +48,9 @@ export const WorkshopHeader = ({
 }: WorkshopHeaderProps) => {
   const { t } = useTranslation('common');
   const { withHint, hintAttrs } = useShortcutLabels();
+  const readOnly = usePlannerReadOnly();
   const TitleWrapper = asHeading ? 'h1' : 'div';
   const displayTitle = getWorkshopTitle(metadata.title, t);
-
 
   return (
     <>
@@ -66,53 +68,62 @@ export const WorkshopHeader = ({
       <div className="planner-header-content">
         <div className="flex items-stretch flex-row justify-between gap-0 print:w-full">
           <div className="flex min-w-0 items-center gap-1 md:gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onMenuClick}
-              className={cn('hidden md:flex shrink-0 print:hidden h-8 w-8 -ml-1', !isSidebarCollapsed && 'lg:hidden')}
-            >
-              <PanelLeft className="h-5 w-5" />
-            </Button>
-            <TitleWrapper
-              aria-label={asHeading ? (displayTitle || t('planner.titlePlaceholder')) : undefined}
-              className="inline-grid self-center md:min-w-[8ch] md:max-w-[100ch] -m-1 p-1 overflow-hidden whitespace-nowrap text-ellipsis relative"
-            >
-              <input
-                type="text"
-                value={displayTitle}
-                onChange={(e) => onUpdate({ title: e.target.value })}
-                onKeyDown={blurOnEnter}
-                className={cn(
-                  'session-title-input editable-field col-start-1 row-start-1 text-lg font-semibold bg-transparent border-none min-w-0 rounded px-1 overflow-hidden whitespace-nowrap text-ellipsis',
-                  // Next to the day boxes the card hugs the title instead of the input's default width.
-                  titleOnly && 'w-0 min-w-full',
-                )}
-                placeholder={t('planner.titlePlaceholder')}
-                title={withHint(t('planner.titlePlaceholder'), 'focusTitle')}
-                data-session-title-input
-                {...hintAttrs('focusTitle')}
-              />
-              {/* Invisible sizer mirroring the title text, carrying the hover
-                  pencil right after the text end (visibility restored on the
-                  pencil). Must stay AFTER the input for the
-                  `.editable-field:hover ~` CSS hook; pointer-events-none keeps
-                  the input clickable underneath. The input's intrinsic width
-                  dominates the grid track, so the field size is unchanged.
-                  This span is the ONLY place the title exists as a DOM text
-                  node inside the h1 — the previous sr-only span was removed
-                  because SEO tools read the h1's textContent (ignoring
-                  aria-hidden/sr-only) and saw the title duplicated. The h1's
-                  accessible name (incl. placeholder fallback when empty) now
-                  comes from aria-label on the TitleWrapper instead. */}
-              <span
-                aria-hidden
-                className="editable-field-sizer invisible pointer-events-none col-start-1 row-start-1 text-lg font-semibold px-1 whitespace-pre overflow-hidden whitespace-nowrap text-ellipsis"
+            {onMenuClick && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onMenuClick}
+                className={cn('hidden md:flex shrink-0 print:hidden h-8 w-8 -ml-1', !isSidebarCollapsed && 'lg:hidden')}
+                aria-label={t('planner.menu')}
               >
+                <PanelLeft className="h-5 w-5" />
+              </Button>
+            )}
+            {readOnly ? (
+              <TitleWrapper className="min-w-0 self-center truncate px-1 text-lg font-semibold">
                 {displayTitle || t('planner.titlePlaceholder')}
-                <EditableFieldPencil className="ml-1 visible" />
-              </span>
-            </TitleWrapper>
+              </TitleWrapper>
+            ) : (
+              <TitleWrapper
+                aria-label={asHeading ? (displayTitle || t('planner.titlePlaceholder')) : undefined}
+                className="inline-grid self-center md:min-w-[8ch] md:max-w-[100ch] -m-1 p-1 overflow-hidden whitespace-nowrap text-ellipsis relative"
+              >
+                <input
+                  type="text"
+                  value={displayTitle}
+                  onChange={(e) => onUpdate({ title: e.target.value })}
+                  onKeyDown={blurOnEnter}
+                  className={cn(
+                    'session-title-input editable-field col-start-1 row-start-1 text-lg font-semibold bg-transparent border-none min-w-0 rounded px-1 overflow-hidden whitespace-nowrap text-ellipsis',
+                    // Next to the day boxes the card hugs the title instead of the input's default width.
+                    titleOnly && 'w-0 min-w-full',
+                  )}
+                  placeholder={t('planner.titlePlaceholder')}
+                  title={withHint(t('planner.titlePlaceholder'), 'focusTitle')}
+                  data-session-title-input
+                  {...hintAttrs('focusTitle')}
+                />
+                {/* Invisible sizer mirroring the title text, carrying the hover
+                    pencil right after the text end (visibility restored on the
+                    pencil). Must stay AFTER the input for the
+                    `.editable-field:hover ~` CSS hook; pointer-events-none keeps
+                    the input clickable underneath. The input's intrinsic width
+                    dominates the grid track, so the field size is unchanged.
+                    This span is the ONLY place the title exists as a DOM text
+                    node inside the h1 — the previous sr-only span was removed
+                    because SEO tools read the h1's textContent (ignoring
+                    aria-hidden/sr-only) and saw the title duplicated. The h1's
+                    accessible name (incl. placeholder fallback when empty) now
+                    comes from aria-label on the TitleWrapper instead. */}
+                <span
+                  aria-hidden
+                  className="editable-field-sizer invisible pointer-events-none col-start-1 row-start-1 text-lg font-semibold px-1 whitespace-pre overflow-hidden whitespace-nowrap text-ellipsis"
+                >
+                  {displayTitle || t('planner.titlePlaceholder')}
+                  <EditableFieldPencil className="ml-1 visible" />
+                </span>
+              </TitleWrapper>
+            )}
             {printDayLabel && (
               <span className="hidden shrink-0 text-lg font-semibold print:inline">· {printDayLabel}</span>
             )}

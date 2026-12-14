@@ -1,88 +1,4 @@
 {
-  "nav": {
-    "toTool": "Zum Tool"
-  },
-  "feedback": {
-    "report": "Fehler melden",
-    "give": "Feedback geben",
-    "cardText": "Plan fertig? Hilf mit zwei Klicks, Sessionplan besser zu machen.",
-    "later": "Später",
-    "promptTitle": "Wie gefällt dir Sessionplan?",
-    "promptDescription": "Eine schnelle Bewertung hilft ungemein — optional kannst du noch etwas ergänzen.",
-    "satisfaction": "Bewertung",
-    "starsOf": "{{value}} von 5 Sternen",
-    "textPlaceholder": "Was funktioniert gut, was nicht? (optional)",
-    "textLabel": "Kommentar",
-    "emailPlaceholder": "E-Mail für Rückfragen (optional)",
-    "emailLabel": "E-Mail für Rückfragen (optional)",
-    "emailHint": "Nur für Rückfragen zu deinem Feedback. Ohne Eingabe bleibt es anonym.",
-    "error": "Dein Feedback konnte gerade nicht gesendet werden. Bitte versuche es später noch einmal.",
-    "notNow": "Jetzt nicht",
-    "submit": "Feedback senden",
-    "thanks": "Danke, das hilft uns weiter.",
-    "sentToast": "Danke für dein Feedback!",
-    "errorToast": "Senden fehlgeschlagen — bitte erneut versuchen.",
-    "website": "Website"
-  },
-  "languageHint": {
-    "regionLabel": "Language suggestion",
-    "message": "This page is in German. Prefer English?",
-    "primary": "View this page in English",
-    "secondary": "Stay in German",
-    "close": "Close language suggestion"
-  },
-  "blog": {
-    "title": "Blog",
-    "description": "Tipps, Tricks und Einblicke rund um Session-Planung, Moderation und effektive Trainingsmethoden.",
-    "subtitle": "Tipps, Tricks und Einblicke rund um Session-Planung und Moderation",
-    "readArticle": "Artikel lesen →",
-    "noPosts": "Noch keine Blogartikel vorhanden.",
-    "allPosts": "Alle",
-    "filterLabel": "Blog-Themen",
-    "backToBlog": "Alle Blogartikel anzeigen →",
-    "moreOnTopic": "Mehr zum Thema {{hub}}",
-    "updated": "Aktualisiert: {{date}}"
-  },
-  "templates": {
-    "title": "Session Templates",
-    "description": "Vorgefertigte Ablauf-Templates und Agendas für verschiedene Formate – sofort einsatzbereit und individuell anpassbar.",
-    "subtitle": "Vorgefertigte Abläufe und Agendas für verschiedene Formate – sofort einsatzbereit",
-    "openTemplate": "Template öffnen →",
-    "noTemplates": "Noch keine Templates vorhanden.",
-    "backToTemplates": "Alle Templates anzeigen →",
-    "allTemplates": "Alle",
-    "filterLabel": "Template-Kategorien"
-  },
-  "footer": {
-    "mode": "Planungstools",
-    "templates": "Templates",
-    "blog": "Blog",
-    "enterprise": "Enterprise",
-    "imprint": "Impressum",
-    "privacy": "Datenschutz",
-    "language": "Sprache",
-    "tagline": "Kostenloser Ablaufplaner für Workshops, Trainings und Events — Geschützt und ohne Account.",
-    "gdprCompliant": "DSGVO-konform",
-    "hostedInEu": "Hosting in der EU",
-    "social": "Sessionplan in sozialen Netzwerken",
-    "linkedin": "Sessionplan auf LinkedIn",
-    "youtube": "Sessionplan auf YouTube",
-    "product": "Produkt",
-    "planner": "Ablaufplaner",
-    "resources": "Ressourcen",
-    "project": "Projekt",
-    "videoTutorials": "Video-Tutorials",
-    "sourceCode": "Quellcode",
-    "github": "Sessionplan auf GitHub",
-    "openSourceShort": "Open Source",
-    "support": "Unterstützen",
-    "supportDescription": "Sessionplan ist kostenlos und wird ohne Gewinnabsicht betrieben – und das ist großartig! Wenn du helfen möchtest, die Server am Laufen zu halten, kannst du mir hier einen Kaffee spendieren.",
-    "supportLink": "Auf Ko-fi unterstützen",
-    "trustHeading": "Warum du Sessionplan vertrauen kannst",
-    "gdprCompliantText": "Deine Daten bleiben standardmäßig bei Dir.",
-    "hostedInEuText": "Die Server von Sessionplan stehen in DE.",
-    "openSourceText": "Der Quellcode ist öffentlich auf GitHub einsehbar."
-  },
   "shortcuts": {
     "title": "Tastenkürzel",
     "description": "Damit planst du schneller, ohne die Hände von der Tastatur zu nehmen.",
@@ -204,12 +120,6 @@
       "block": "Block",
       "all": "alle"
     }
-  },
-  "author": {
-    "about": "Über den Autor",
-    "bio1": "Autorenbeschreibung 1",
-    "bio2": "Autorenbeschreibung 2",
-    "learnMore": "Mehr über [Autor] erfahren →"
   },
   "sidebar": {
     "blockTypes": "Kategorien",
@@ -494,17 +404,10 @@
     "indicatorValue": "Sichtbarer Bereich: {{start}}–{{end}}"
   },
   "errors": {
-    "notFound": "Diese Seite gibt es nicht",
-    "notFoundDesc": "Vielleicht hat sich ein Tippfehler in die Adresse geschlichen, oder die Seite ist umgezogen. Dein nächster Workshop muss deshalb nicht warten.",
-    "somethingWrong": "Da ist etwas schiefgelaufen",
-    "reload": "Seite neu laden",
     "toHome": "Zur Startseite",
-    "stackTrace": "Stack Trace (nur in Entwicklungsumgebung)",
-    "hintsTitle": "Woran es liegen kann",
     "createPlan": "Plan erstellen",
     "myPlans": "Meine Pläne",
     "retry": "Erneut versuchen",
-    "somethingWrongDesc": "Das tut uns leid. Ein unerwarteter Fehler hat die Seite gestoppt. Lade sie neu, meistens ist danach alles wieder da.",
     "link": {
       "openStored": "Gespeicherten Link öffnen",
       "storedAvailable": "Gute Nachricht: Dieser Browser kennt den vollständigen Link aus „Meine Pläne“.",
@@ -563,24 +466,6 @@
       }
     }
   },
-  "loading": "Lädt...",
-  "emptyState": {
-    "freeTier": "Komplett Kostenlos",
-    "noRegistration": "Ohne Registrierung",
-    "privateByDesign": "Private by Design",
-    "openExample": "Beispiel öffnen",
-    "learnMore": "Mehr erfahren",
-    "scrollLabel": "Zu den Inhalten scrollen",
-    "devWarning": "Inhalte werden normalerweise aus der zugehörigen JSON geladen.",
-    "socialProof": {
-      "rating": "{{value}}/5",
-      "ratingCount_one": "{{count}} Bewertung",
-      "ratingCount_other": "{{count}} Bewertungen",
-      "monthlyUsers": "{{value}}+ Nutzer pro Monat",
-      "disclosureLabel": "Hinweis zu den Bewertungen",
-      "disclosure": "Die Bewertungen werden anonym über das Feedback-Formular im Planer abgegeben. Eine Prüfung findet nicht statt."
-    }
-  },
   "sessionHistory": {
     "title": "Deine Sessions",
     "lastEdited": "Zuletzt bearbeitet",
@@ -633,16 +518,6 @@
     "itemsCount_other": "{{count}} Blöcke",
     "daysCount_one": "{{count}} Tag",
     "daysCount_other": "{{count}} Tage"
-  },
-  "landingPages": {
-    "title": "Alle Ablauf-Planungstools – Sessionplan",
-    "description": "Übersicht aller spezialisierten Planungs-Tools für Workshops, Events, Unterricht und mehr.",
-    "heading": "Alle Ablauf-Planungstools",
-    "subheading": "Entdecke alle spezialisierten Planungs-Tools für unterschiedliche Anwendungsfälle",
-    "learnMore": "Mehr erfahren",
-    "allPages": "Alle",
-    "filterLabel": "Tool-Kategorien",
-    "backToOverview": "Alle Ablauf-Planungstools anzeigen →"
   },
   "blockTypes": {
     "input": "🎤 Vortrag/Input",

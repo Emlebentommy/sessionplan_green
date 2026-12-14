@@ -1,88 +1,4 @@
 {
-  "nav": {
-    "toTool": "Open tool"
-  },
-  "feedback": {
-    "report": "Report an issue",
-    "give": "Give feedback",
-    "cardText": "Plan done? Help make Sessionplan better with two quick clicks.",
-    "later": "Later",
-    "promptTitle": "Your feedback would mean a lot to me!",
-    "promptDescription": "How did Sessionplan work for you? Sprinkle some stars or optionally add a comment.",
-    "satisfaction": "Rating",
-    "starsOf": "{{value}} out of 5 stars",
-    "textPlaceholder": "What works well, what doesn't? (optional)",
-    "textLabel": "Comment",
-    "emailPlaceholder": "Email for follow-up questions (optional)",
-    "emailLabel": "Email for follow-up questions (optional)",
-    "emailHint": "Only used for follow-up questions about your feedback. Leave it empty to stay anonymous.",
-    "error": "Your feedback could not be sent right now. Please try again later.",
-    "notNow": "Not now",
-    "submit": "Send feedback",
-    "thanks": "Thanks, this really helps.",
-    "sentToast": "Thanks for your feedback!",
-    "errorToast": "Sending failed — please try again.",
-    "website": "Website"
-  },
-  "languageHint": {
-    "regionLabel": "Sprachhinweis",
-    "message": "Dies ist die englische Seite. Lieber zu Deutsch wechseln?",
-    "primary": "Zur deutschen Version",
-    "secondary": "Bei Englisch bleiben",
-    "close": "Sprachhinweis schließen"
-  },
-  "blog": {
-    "title": "Blog",
-    "description": "Tips, tricks and insights on session planning, facilitation and effective training methods.",
-    "subtitle": "Tips, tricks and insights on session planning and facilitation",
-    "readArticle": "Read article →",
-    "noPosts": "No blog articles yet.",
-    "allPosts": "All",
-    "filterLabel": "Blog topics",
-    "backToBlog": "View all blog articles →",
-    "moreOnTopic": "More on {{hub}}",
-    "updated": "Updated: {{date}}"
-  },
-  "templates": {
-    "title": "Session Templates",
-    "description": "Ready-made agenda templates for various workshop formats – immediately usable and individually customisable.",
-    "subtitle": "Ready-made agendas for various formats – ready to use",
-    "openTemplate": "Open template →",
-    "noTemplates": "No templates available yet.",
-    "backToTemplates": "View all templates →",
-    "allTemplates": "All",
-    "filterLabel": "Template categories"
-  },
-  "footer": {
-    "mode": "Planning tools",
-    "templates": "Templates",
-    "blog": "Blog",
-    "enterprise": "Enterprise",
-    "imprint": "Imprint",
-    "privacy": "Privacy",
-    "language": "Language",
-    "tagline": "Free agenda planner for workshops, trainings and events — privacy-first without an account.",
-    "gdprCompliant": "GDPR-compliant",
-    "hostedInEu": "Hosted in the EU",
-    "social": "Sessionplan on social media",
-    "linkedin": "Sessionplan on LinkedIn",
-    "youtube": "Sessionplan on YouTube",
-    "product": "Product",
-    "planner": "Agenda planner",
-    "resources": "Resources",
-    "project": "Project",
-    "videoTutorials": "Video tutorials",
-    "sourceCode": "Source code",
-    "github": "Sessionplan on GitHub",
-    "openSourceShort": "Open source",
-    "support": "Support",
-    "supportDescription": "Sessionplan is free to use and run without profit – and that is great! If you would like to help keep the servers running, you can buy me a coffee here.",
-    "supportLink": "Support on Ko-fi",
-    "trustHeading": "Why you can trust Sessionplan",
-    "gdprCompliantText": "Your data stay with you by default.",
-    "hostedInEuText": "Sessionplan’s servers are located in Germany.",
-    "openSourceText": "The source code is publicly available on GitHub."
-  },
   "shortcuts": {
     "title": "Keyboard shortcuts",
     "description": "Plan faster without taking your hands off the keyboard.",
@@ -204,12 +120,6 @@
       "block": "Block",
       "all": "all"
     }
-  },
-  "author": {
-    "about": "About the Author",
-    "bio1": "Author description 1",
-    "bio2": "Author description 2",
-    "learnMore": "Learn more about [Author] →"
   },
   "sidebar": {
     "blockTypes": "Categories",
@@ -494,17 +404,10 @@
     "indicatorValue": "Visible range: {{start}}–{{end}}"
   },
   "errors": {
-    "notFound": "This page doesn't exist",
-    "notFoundDesc": "Maybe the address has a typo, or the page has moved. Your next workshop doesn't have to wait.",
-    "somethingWrong": "Something went wrong",
-    "reload": "Reload page",
     "toHome": "Go to home",
-    "stackTrace": "Stack trace (development only)",
-    "hintsTitle": "Possible reasons",
     "createPlan": "Create plan",
     "myPlans": "My plans",
     "retry": "Try again",
-    "somethingWrongDesc": "Sorry about that. An unexpected error stopped the page. Reload it – usually everything is back afterwards.",
     "link": {
       "openStored": "Open saved link",
       "storedAvailable": "Good news: this browser knows the full link from “My plans”.",
@@ -563,24 +466,6 @@
       }
     }
   },
-  "loading": "Loading...",
-  "emptyState": {
-    "freeTier": "Free Forever",
-    "noRegistration": "No Account Needed",
-    "privateByDesign": "Private by Design",
-    "openExample": "Open example",
-    "learnMore": "Learn more",
-    "scrollLabel": "Scroll to content",
-    "devWarning": "Content is normally loaded from the corresponding JSON.",
-    "socialProof": {
-      "rating": "{{value}}/5",
-      "ratingCount_one": "{{count}} rating",
-      "ratingCount_other": "{{count}} ratings",
-      "monthlyUsers": "{{value}}+ monthly users",
-      "disclosureLabel": "About these ratings",
-      "disclosure": "Ratings are submitted anonymously through the feedback form in the planner. I do not verify them."
-    }
-  },
   "sessionHistory": {
     "title": "Your sessions",
     "lastEdited": "Last edited",
@@ -633,16 +518,6 @@
     "itemsCount_other": "{{count}} blocks",
     "daysCount_one": "{{count}} day",
     "daysCount_other": "{{count}} days"
-  },
-  "landingPages": {
-    "title": "All Planning Tools – Sessionplan",
-    "description": "Overview of all specialised planning tools for workshops, events, teaching and more.",
-    "heading": "All planning tools",
-    "subheading": "Explore all specialised planning tools for different use cases",
-    "learnMore": "Learn more",
-    "allPages": "All",
-    "filterLabel": "Tool categories",
-    "backToOverview": "View all planning tools →"
   },
   "blockTypes": {
     "input": "🎤 Lecture/Input",

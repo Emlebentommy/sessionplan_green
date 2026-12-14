@@ -1,13 +1,13 @@
 /**
- * workshopStorage — Barrel re-export for all workshop persistence modules.
+ * workshopStorage — Barrel re-export of the browser-side plan helpers.
  *
- * Role: Backward-compatible entry point. Actual implementation is split into
- *       workshopUrl.ts, workshopLocalStorage.ts, and workshopServer.ts.
+ * Role: Backward-compatible entry point for workshopUrl.ts (snapshot links,
+ *       `?day=`) and workshopLocalStorage.ts (library, JSON import/export).
+ *       The server transport lives in workshopServer.ts.
  */
 // Re-export all sub-modules
 export * from './workshopUrl';
 export * from './workshopLocalStorage';
-export * from './workshopServer';
 export { calculateTotalDuration, calculateBlockTime, calculateEffectiveDuration } from './workshopUtils';
 
 // ── Duration formatting (kept here — used by Timeline and WorkshopPlanner) ────

@@ -15,7 +15,8 @@
     <!-- Body font (latin subset, used on every page): start the download
          before the stylesheet that declares it has been parsed. -->
     <link rel="preload" href="/assets/archivo-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-    <title>Workshop Agenda – Session Ablauf Planer</title>
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Sessionplan</title>
     <script>
       (function () {
         try {
@@ -24,6 +25,33 @@
           var isDark = stored === 'dark' || ((stored === null || stored === 'system') && prefersDark);
           if (isDark) document.documentElement.classList.add('dark');
           document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+        } catch (e) {}
+        // Personal design (accent, font size, density, radius, font) and the
+        // branding logo, cached by src/lib/theme/design.ts and branding.ts.
+        try {
+          var design = JSON.parse(localStorage.getItem('sp:design') || 'null');
+          if (design && design.v === 1) {
+            var style = document.documentElement.style;
+            var vars = design.vars || {};
+            for (var name in vars) {
+              if (/^--[a-z0-9-]+$/.test(name) && typeof vars[name] === 'string') style.setProperty(name, vars[name]);
+            }
+            if (typeof design.fontSize === 'string') style.fontSize = design.fontSize;
+            if (design.density === 'compact') document.documentElement.setAttribute('data-density', 'compact');
+          }
+        } catch (e) {}
+        try {
+          var branding = JSON.parse(localStorage.getItem('sp:branding') || 'null');
+          var logo = branding && branding.logoDataUrl;
+          if (typeof logo === 'string' && /^data:image\/(png|jpeg|webp|svg\+xml);base64,/.test(logo)) {
+            var icons = document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]');
+            for (var i = 0; i < icons.length; i++) {
+              icons[i].setAttribute('data-sp-original-href', icons[i].getAttribute('href') || '');
+              icons[i].setAttribute('data-sp-original-type', icons[i].getAttribute('type') || '');
+              icons[i].setAttribute('href', logo);
+              if (icons[i].hasAttribute('type')) icons[i].setAttribute('type', logo.slice(5, logo.indexOf(';')));
+            }
+          }
         } catch (e) {}
         // Keep the browser/PWA status bar in step with the app theme. next-themes
         // toggles the `dark` class on <html>; the colors match --background in

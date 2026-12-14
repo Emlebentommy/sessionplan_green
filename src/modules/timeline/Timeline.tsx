@@ -15,6 +15,7 @@ import { DropZone } from './DropZone';
 import { TimelineFooter } from './TimelineFooter';
 import { TimelineItemRow } from './TimelineItemRow';
 import { WorkshopDescription } from './WorkshopDescription';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 // The edit dialog (with Radix Select, its only user) is not needed for the
 // first paint: it is warmed in idle time and loaded at the latest on first edit.
@@ -81,6 +82,7 @@ export const Timeline = ({
   onEditFormUnsavedChange,
 }: TimelineProps) => {
   const sortingStrategy = useSortingStrategy();
+  const readOnly = usePlannerReadOnly();
   // Keep editingItem in sync when server data refreshes
   useEffect(() => {
     if (!editingItem) return;
@@ -89,10 +91,12 @@ export const Timeline = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
+  // A read-only plan shows everything on the cards: there is no dialog to edit.
   const openEditDialog = useCallback((item: WorkshopItem) => {
+    if (readOnly) return;
     onOpenDialog?.();
     onEditingItemChange(item);
-  }, [onOpenDialog, onEditingItemChange]);
+  }, [readOnly, onOpenDialog, onEditingItemChange]);
 
   // Only top-level IDs: nested items have sortable contexts of their own.
   const topLevelItemIds = useMemo(() => items.map((item) => item.id), [items]);

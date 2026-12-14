@@ -13,7 +13,8 @@ interface PlayModeBarProps {
   elapsedInCurrentBlock: number;
   currentBlockDuration: number;
   soundPulse: number;
-  onExtendBlock: () => void;
+  /** Adds five minutes to the running block; absent in a read-only plan. */
+  onExtendBlock?: () => void;
   soundsEnabled: boolean;
   onToggleSounds: () => void;
   onDeactivate: () => void;
@@ -138,7 +139,7 @@ export const PlayModeBar = ({
           >
             {soundsEnabled ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5" />}
           </Button>
-          {!isSessionEnded && (
+          {!isSessionEnded && onExtendBlock && (
             <Button
               variant="outline"
               size="sm"

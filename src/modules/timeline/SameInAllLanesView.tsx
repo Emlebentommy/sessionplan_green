@@ -10,6 +10,7 @@ import { useIsLg } from '@/hooks/use-lg';
 import { cn } from '@/lib/utils';
 import type { PlayState } from '@/lib/playModeUtils';
 import { bindChildBlockActions, type ChildItemCallbacks } from '@/lib/timelineItemProps';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface SameInAllLanesViewProps extends ChildItemCallbacks {
   item: WorkshopItem;
@@ -33,6 +34,7 @@ export const SameInAllLanesView = ({
   const { activeId } = useDragDropContext();
   const sortingStrategy = useSortingStrategy();
   const isLg = useIsLg();
+  const readOnly = usePlannerReadOnly();
 
   const isAnyBlockBeingDragged = activeId !== null;
   const lane0Children =
@@ -105,7 +107,7 @@ export const SameInAllLanesView = ({
       ) : (
         <div className="text-center py-8 text-muted-foreground text-sm flex flex-col items-center justify-center min-h-[80px]">
           <p>{t('block.noBlocksInBreakout')}</p>
-          <p className="text-xs mt-1 opacity-70">{t('block.dragHereOrClick')}</p>
+          {!readOnly && <p className="text-xs mt-1 opacity-70">{t('block.dragHereOrClick')}</p>}
         </div>
       )}
 

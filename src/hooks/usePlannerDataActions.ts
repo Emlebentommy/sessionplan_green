@@ -1,36 +1,32 @@
 /**
  * usePlannerDataActions — Exchanging plan data with files and the personal
  * library: exports, imports, block library and templates.
+ *
+ * Imports and templates always become a new session (useCreateSessionFromPlan),
+ * so they never overwrite the open one.
  */
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useLibrary } from '@/contexts/LibraryContext';
-import { armFeedbackValuableAction } from '@/hooks/useFeedbackPrompt';
-import type { CsvColumnLabels } from '@/lib/workshop-csv';
-import { handleChunkLoadError } from '@/lib/lazyRoute';
-import {
-  exportWorkshopAsJson,
-  importWorkshopFromJson,
-  parseWorkshopJson,
-  saveBlockToLibrary,
-  saveTemplate,
-  type WorkshopTemplate,
-} from '@/lib/workshopStorage';
-import { withDisplayNames } from '@/lib/workshopUtils';
+import { importWorkshopFromJson, parseWorkshopJson, type WorkshopTemplate } from '@/lib/workshopStorage';
 import type { WorkshopData, WorkshopItem } from '@/types/workshop';
+import { usePlanExports } from './usePlanExports';
+import { useCreateSessionFromPlan } from './useCreateSessionFromPlan';
 
 interface UsePlannerDataActionsArgs {
   plan: WorkshopData;
-  loadWorkshop: (data: WorkshopData) => void;
 }
 
 interface PlannerDataActions {
   handleExport: () => void;
   handleExportCsv: () => void;
+  /** Imports a JSON file as a new session. */
   handleImport: (file: File) => Promise<void>;
+  /** Imports pasted JSON (AI import) as a new session; rejects when the text is no valid plan. */
   handleImportText: (text: string) => Promise<void>;
   handleSaveToLibrary: (item: WorkshopItem) => Promise<void>;
+  /** Starts a new session from a template. */
   handleLoadTemplate: (template: WorkshopTemplate) => void;
   saveTemplateDialogOpen: boolean;
   setSaveTemplateDialogOpen: (open: boolean) => void;
@@ -39,85 +35,61 @@ interface PlannerDataActions {
   handleSaveAsTemplate: () => Promise<void>;
 }
 
-export const usePlannerDataActions = ({ plan, loadWorkshop }: UsePlannerDataActionsArgs): PlannerDataActions => {
-  const { t, i18n } = useTranslation('common');
-  const { refreshBlocks, refreshTemplates } = useLibrary();
+export const usePlannerDataActions = ({ plan }: UsePlannerDataActionsArgs): PlannerDataActions => {
+  const { t } = useTranslation('common');
+  const { saveBlock, saveTemplate } = useLibrary();
+  const { exportJson, exportCsv } = usePlanExports();
+  const { createSessionFromPlan } = useCreateSessionFromPlan();
   const [saveTemplateDialogOpen, setSaveTemplateDialogOpen] = useState(false);
   const [templateName, setTemplateName] = useState('');
 
+  const importAsSession = async (data: WorkshopData) => {
+    await createSessionFromPlan(data, { successMessage: t('planner.importSuccess') });
+  };
+
   return {
-    handleExport: () => {
-      exportWorkshopAsJson(plan);
-      armFeedbackValuableAction('json-export');
-      toast.success(t('planner.exportSuccess'));
-    },
-    handleExportCsv: () => {
-      const labels: CsvColumnLabels = {
-        nr: t('settings.csv.nr'),
-        from: t('settings.csv.from'),
-        to: t('settings.csv.to'),
-        duration: t('settings.csv.duration'),
-        type: t('settings.csv.type'),
-        title: t('settings.csv.title'),
-        breakoutGroup: t('settings.csv.breakoutGroup'),
-        people: t('settings.csv.people'),
-        material: t('settings.csv.material'),
-        notes: t('settings.csv.notes'),
-        total: t('settings.csv.total'),
-        dayTotal: t('settings.csv.dayTotal'),
-        day: (index) => t('days.label', { index }),
-        group: t('settings.csv.group'),
-        breakout: t('settings.csv.breakout'),
-        block: t('settings.csv.block'),
-        all: t('settings.csv.all'),
-      };
-      const displayed = withDisplayNames(plan, t);
-      const locale = i18n.language === 'de' ? 'de' : 'en';
-      // The CSV builder is only needed for this rare action.
-      void import('@/lib/workshop-csv').then(
-        ({ buildWorkshopCsv, downloadWorkshopCsv }) => {
-          downloadWorkshopCsv(displayed.workshop.title, buildWorkshopCsv(displayed, labels, locale));
-          armFeedbackValuableAction('csv-export');
-          toast.success(t('planner.exportSuccess'));
-        },
-        (error: unknown) => {
-          if (!handleChunkLoadError(error)) throw error;
-        },
-      );
-    },
+    handleExport: () => exportJson(plan),
+    handleExportCsv: () => exportCsv(plan),
     handleImport: async (file) => {
+      let data: WorkshopData;
       try {
-        loadWorkshop(await importWorkshopFromJson(file));
-        toast.success(t('planner.importSuccess'));
+        data = await importWorkshopFromJson(file);
       } catch {
         toast.error(t('planner.importFailed'));
+        return;
       }
+      await importAsSession(data);
     },
     handleImportText: async (text) => {
-      loadWorkshop(parseWorkshopJson(text));
-      toast.success(t('planner.importSuccess'));
+      await importAsSession(parseWorkshopJson(text));
     },
     handleSaveToLibrary: async (item) => {
-      await saveBlockToLibrary(item.title, item);
-      refreshBlocks();
-      toast.success(t('dialog.savedToLibrary'));
+      try {
+        await saveBlock(item.title, item);
+        toast.success(t('dialog.savedToLibrary'));
+      } catch {
+        toast.error(t('dialog.librarySaveFailed'));
+      }
     },
     handleLoadTemplate: (template) => {
-      loadWorkshop(template.data);
-      toast.success(t('dialog.templateLoaded'));
+      void createSessionFromPlan(template.data, { successMessage: t('dialog.templateLoaded') });
     },
     saveTemplateDialogOpen,
     setSaveTemplateDialogOpen,
     templateName,
     setTemplateName,
     handleSaveAsTemplate: async () => {
-      if (templateName.trim()) {
-        await saveTemplate(templateName.trim(), plan);
-        refreshTemplates();
-        toast.success(t('dialog.templateSaved'));
-        setTemplateName('');
-        setSaveTemplateDialogOpen(false);
+      const name = templateName.trim();
+      if (!name) return;
+      try {
+        await saveTemplate(name, plan);
+      } catch {
+        toast.error(t('dialog.librarySaveFailed'));
+        return;
       }
+      toast.success(t('dialog.templateSaved'));
+      setTemplateName('');
+      setSaveTemplateDialogOpen(false);
     },
   };
 };

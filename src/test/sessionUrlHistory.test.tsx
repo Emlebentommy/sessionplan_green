@@ -8,7 +8,6 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useWorkshop } from '@/hooks/useWorkshop';
-import { useLanguageSwitcher } from '@/hooks/useLanguageSwitcher';
 import { LocaleProvider } from '@/contexts/LocaleContext';
 import {
   encodeWorkshopToUrl,
@@ -282,20 +281,5 @@ describe('Dynamic Links', () => {
 
     expect(hook.result.current.serverKey).toBeNull();
     expect(hook.result.current.workshop.workshop.title).toBe('Lokal');
-  });
-
-  it('closing removes the ID, also from language links of a stale router location', async () => {
-    openUrl(`/?id=${DYNAMIC_KEY}#k=secret&w=write`);
-    const hook = renderHook(() => ({ ws: useWorkshop(), lang: useLanguageSwitcher() }), { wrapper });
-    await waitFor(() => expect(hook.result.current.ws.isServerSessionLoaded).toBe(true));
-    expect(hook.result.current.lang.getTargetUrl('en')).toBe(`/en?id=${DYNAMIC_KEY}#k=secret&w=write`);
-
-    act(() => {
-      hook.result.current.ws.resetSyncState();
-      hook.result.current.ws.resetWorkshop();
-    });
-
-    expect(window.location.search).toBe('');
-    expect(hook.result.current.lang.getTargetUrl('en')).toBe('/en');
   });
 });

@@ -18,7 +18,6 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-family: 'Archivo', system-ui, sans-serif;
     /* viewport-fit=cover lets the page draw behind the Android navigation bar
        (so it takes the theme background instead of staying white); keep the
        last content clear of the system bars and display cutouts. */
@@ -48,14 +47,8 @@
 
   .dialog-field-label { min-height: 1.75rem; }
 
-  .navigation-card:focus-visible { border-radius: var(--radius); }
-
   .inline-link {
     @apply text-primary-text underline underline-offset-4 hover:decoration-2 active:text-foreground;
-  }
-
-  .nav-link {
-    @apply underline-offset-4 hover:underline active:text-primary-text transition-colors;
   }
 
   .is-past { @apply grayscale text-muted-foreground; }
@@ -70,17 +63,6 @@
   }
 
   .selection-outline:focus-visible { outline-width: 3px; outline-offset: 4px; }
-
-  .content-table {
-    max-width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-  }
-
-  .content-table:focus-visible {
-    outline: 2px solid hsl(var(--ring));
-    outline-offset: 2px;
-  }
 
   @media (hover: hover) and (pointer: fine) {
     .sidebar-action { opacity: 0; }
@@ -168,7 +150,7 @@
   }
 
   .sidebar-section {
-    @apply mt-3 space-y-1 bg-[rgb(60,90,160,0.04)] dark:bg-black/15 -mx-4 pl-4 py-2 border-b border-sidebar-border;
+    @apply mt-3 space-y-1 bg-primary/[0.04] dark:bg-black/15 -mx-4 pl-4 py-2 border-b border-sidebar-border;
   }
 
   /* Collapsed panels sit close together; an expanded panel keeps a larger gap
@@ -362,13 +344,13 @@
   }
 
   /* Time Visualization Strip — diagonal hatch for breakout segments. The
-     stripe color comes from the CSS custom property --strip-color, falling
-     back to the app's breakout pink (matches `--block-breakout` in :root).
+     stripe color comes from the CSS custom property --strip-color, the
+     app's breakout pink (`--block-breakout`).
      The base layer is a translucent tint of the same color so the track
      still reads behind the stripes, and the stripes themselves are drawn at
      full opacity. */
   .time-strip-segment--breakout {
-    --strip-color: hsl(330 81% 60%);
+    --strip-color: hsl(var(--block-breakout));
     background-color: color-mix(in srgb, var(--strip-color) 58%, transparent);
     background-image: repeating-linear-gradient(
       135deg,
@@ -379,7 +361,7 @@
     );
   }
   .dark .time-strip-segment--breakout {
-    --strip-color: hsl(330 81% 60%);
+    --strip-color: hsl(var(--block-breakout));
     background-color: color-mix(in srgb, var(--strip-color) 22%, transparent);
     background-image: repeating-linear-gradient(
       135deg,
@@ -406,148 +388,28 @@
   .time-card-highlight {
     outline: 2px solid hsl(var(--primary) / 0.45);
     outline-offset: 3px;
-    border-radius: 0.5rem;
+    border-radius: var(--radius);
   }
+}
 
-  .prose :where(a):not(.cta-button):not(.cta-box a:not(.minor)) {
-    @apply text-primary-text underline underline-offset-4 hover:decoration-2 active:text-foreground;
-  }
+/* Compact density (design setting, `data-density` on <html>, see
+   src/lib/theme/design.ts): less vertical padding in cards, lists and the
+   planner header. Outside @layer so the rules are always emitted; the
+   touch-target minimums for coarse pointers above stay untouched. */
+:root[data-density='compact'] :is(.block-card, [data-item-id]) > .p-4,
+:root[data-density='compact'] .group-title-area {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
 
-  .prose table { @apply text-foreground; }
-  .prose thead { @apply bg-muted text-foreground; }
-  .prose tbody tr:nth-child(even) { @apply bg-muted/50; }
-  .prose :where(th, td) { @apply border-border; }
+:root[data-density='compact'] .item-header-meta { margin-bottom: 0.25rem; }
 
-  /* Blog Content Boxes - must work within prose */
-  .prose .cta-box {
-    @apply -mx-6 my-6 mt-10 p-6 md:pr-10 md:rounded-md bg-primary/10 md:border-2 border-primary/30 shadow-sm;
-  }
-
-  .prose .cta-box > *:first-child {
-    margin-top: 0 !important;
-  }
-
-  .prose .cta-box > *:last-child {
-    margin-bottom: 0 !important;
-  }
-
-  .prose .cta-box p {
-    font-weight: 500;
-    margin-top: 0.5rem;
-    margin-bottom: 0.5rem;
-  }
-
-  .prose .cta-box p:first-child {
-    margin-top: 0;
-  }
-
-  .prose .cta-box p:last-child {
-    margin-bottom: 0;
-  }
-
-  .prose .cta-box a:not(.minor) {
-    @apply inline-flex min-h-10 items-center justify-center rounded-md bg-primary px-4 py-2 my-2 mt-4 text-sm font-medium text-primary-foreground no-underline transition-colors;
-  }
-
-  .prose .cta-box a:not(.minor):hover {
-    @apply bg-primary-hover text-primary-foreground no-underline;
-  }
-
-  .prose .cta-box a:not(.minor):active {
-    @apply bg-primary-active;
-  }
-
-  .prose .at-a-glance-box {
-    @apply my-6 p-6 rounded-lg bg-card border-2 border-border shadow-sm prose-sm;
-  }
-
-  .prose .at-a-glance-box > *:first-child {
-    margin-top: 0 !important;
-  }
-
-  .prose .at-a-glance-box > *:last-child {
-    margin-bottom: 0 !important;
-  }
-
-  .prose .at-a-glance-box p,
-  .prose .at-a-glance-box h3,
-  .prose .at-a-glance-box h4 {
-    margin-top: 0.5rem;
-    margin-bottom: 0.5rem;
-  }
-
-  .prose .at-a-glance-box p:first-child,
-  .prose .at-a-glance-box h3:first-child,
-  .prose .at-a-glance-box h4:first-child {
-    margin-top: 0;
-  }
-
-  .prose .at-a-glance-box ul {
-    margin-top: 0.75rem !important;
-    @apply space-y-1 list-disc sm:max-w-[85%];
-  }
-
-  .prose .at-a-glance-box li {
-    margin-left: -.68rem !important;
-  }
-
-  .prose .tldr-box {
-    @apply my-6 p-6 md:pr-10 rounded-lg bg-muted/50 border-l-4 border-primary;
-  }
-
-  .prose .tldr-box > *:first-child {
-    margin-top: 0 !important;
-  }
-
-  .prose .tldr-box > *:last-child {
-    margin-bottom: 0 !important;
-  }
-
-  .prose h2 {
-    @apply mt-16 mb-8;
-  }
-
-  .prose .tldr-box p,
-  .prose .tldr-box h3,
-  .prose .tldr-box h4 {
-    margin-top: 0.5rem;
-    margin-bottom: 0.5rem;
-  }
-
-  .prose .tldr-box p:first-child,
-  .prose .tldr-box h3:first-child,
-  .prose .tldr-box h4:first-child {
-    margin-top: 0;
-  }
-
-  .prose .tldr-box p:last-child {
-    margin-bottom: 0;
-  }
-
-  .prose .cta-button {
-    @apply inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-8 py-2 my-6 text-sm font-medium text-primary-foreground no-underline transition-colors;
-  }
-
-  .prose .cta-button:hover {
-    @apply bg-primary-hover text-primary-foreground no-underline;
-  }
-
-  .prose .cta-button:active {
-    @apply bg-primary-active;
-  }
-
-  /* Dark mode adjustments for blog boxes */
-  .dark .prose .cta-box {
-    @apply bg-primary/20 border-primary/40;
-  }
-
-  .dark .prose .at-a-glance-box {
-    @apply bg-card/80 border-border/60;
-  }
-
-  .dark .prose .tldr-box {
-    @apply bg-muted/30 border-primary/80;
-  }
+@media not all and (pointer: coarse) {
+  :root[data-density='compact'] .sidebar-item { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+  :root[data-density='compact'] .sidebar-panel { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+  :root[data-density='compact'] .sidebar-section { margin-top: 0.5rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+  :root[data-density='compact'] .sidebar-panel:has(> .sidebar-section) { padding-bottom: 1rem; }
+  :root[data-density='compact'] .planner-header-content { padding-top: 0.25rem; padding-bottom: 0.5rem; }
 }
 
 @layer utilities {
@@ -582,21 +444,6 @@
     to {
       opacity: 1;
       transform: translateY(0);
-    }
-  }
-
-  .slide-in-right {
-    animation: slideInRight 0.25s ease-out;
-  }
-
-  @keyframes slideInRight {
-    from {
-      opacity: 0;
-      transform: translateX(16px);
-    }
-    to {
-      opacity: 1;
-      transform: translateX(0);
     }
   }
 }

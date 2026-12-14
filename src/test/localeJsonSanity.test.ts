@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MAX_DEPTH = 10;
@@ -36,17 +36,29 @@ const collectDepth = (node: unknown): number => {
   return 1;
 };
 
-describe('locale JSON sanity (public/locales)', () => {
-  const de = JSON.parse(
-    readFileSync(join(process.cwd(), 'public/locales/de/common.json'), 'utf-8'),
-  ) as unknown;
-  const en = JSON.parse(
-    readFileSync(join(process.cwd(), 'public/locales/en/common.json'), 'utf-8'),
-  ) as unknown;
+const localeDir = (locale: string) => join(process.cwd(), 'public/locales', locale);
+const readNamespace = (locale: string, file: string) =>
+  JSON.parse(readFileSync(join(localeDir(locale), file), 'utf-8')) as unknown;
 
-  it('both locale files parse as valid JSON', () => {
+/** Leaf key paths; arrays count as one leaf (their length may differ per language). */
+const leafKeys = (node: unknown, prefix = ''): string[] => {
+  if (node === null || typeof node !== 'object' || Array.isArray(node)) return [prefix];
+  return Object.entries(node as LocaleNode).flatMap(([key, value]) => leafKeys(value, prefix ? `${prefix}.${key}` : key));
+};
+
+const namespaceFiles = readdirSync(localeDir('de')).filter((file) => file.endsWith('.json')).sort();
+
+describe.each(namespaceFiles)('locale JSON sanity (public/locales/*/%s)', (file) => {
+  const de = readNamespace('de', file);
+  const en = readNamespace('en', file);
+
+  it('both locale files parse as valid JSON objects', () => {
     expect(de).toBeTypeOf('object');
     expect(en).toBeTypeOf('object');
+  });
+
+  it('German and English have the same keys', () => {
+    expect(leafKeys(en).sort()).toEqual(leafKeys(de).sort());
   });
 
   it('values are restricted to strings / objects / arrays (no functions, numbers, etc.)', () => {
@@ -97,4 +109,9 @@ describe('locale JSON sanity (public/locales)', () => {
     }
     expect(offenders).toEqual([]);
   });
+});
+
+it('every namespace exists in both languages', () => {
+  const english = readdirSync(localeDir('en')).filter((file) => file.endsWith('.json')).sort();
+  expect(english).toEqual(namespaceFiles);
 });

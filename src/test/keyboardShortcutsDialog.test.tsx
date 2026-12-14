@@ -3,18 +3,17 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { KeyboardShortcutsDialog } from '@/components/sections/KeyboardShortcutsDialog';
-import { refreshKeyboardShortcutsEnabled, updateKeyboardShortcutsEnabled } from '@/hooks/useKeyboardShortcutsEnabled';
+import { updateKeyboardShortcutsEnabled } from '@/hooks/useKeyboardShortcutsEnabled';
 import { useShortcutLabels } from '@/hooks/useShortcutLabels';
 import { SHORTCUT_GROUPS, SHORTCUTS } from '@/lib/keyboard-shortcuts';
-import { getKeyboardShortcutsEnabled } from '@/lib/workshopLocalStorage';
+import { getPrefs, resetPrefs } from '@/lib/userPrefsStore';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 beforeEach(() => {
-  localStorage.clear();
-  refreshKeyboardShortcutsEnabled();
+  resetPrefs();
 });
 
 describe('KeyboardShortcutsDialog', () => {
@@ -34,7 +33,7 @@ describe('KeyboardShortcutsDialog', () => {
 
     expect(row('addBlock').className).toContain('opacity-50');
     expect(row('undo').className).not.toContain('opacity-50');
-    expect(getKeyboardShortcutsEnabled()).toBe(false);
+    expect(getPrefs().planner?.keyboardShortcutsEnabled).toBe(false);
   });
 });
 

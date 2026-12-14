@@ -61,7 +61,7 @@ export function handleChunkLoadError(error: unknown): boolean {
 
 /**
  * React Router `lazy` wrapper with chunk-load recovery. Use as:
- *   lazy: lazyPage(() => import("./pages/Index"))
+ *   lazy: lazyPage(() => import("./pages/DashboardPage"))
  *
  * React Router expects a route-property subset (e.g. `{ Component }`) — it does
  * NOT map a module's `default` export automatically, so we do the mapping here.

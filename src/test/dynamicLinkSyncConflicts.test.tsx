@@ -5,9 +5,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBlockFormState } from '@/hooks/useBlockFormState';
-import { useLanguageSwitcher } from '@/hooks/useLanguageSwitcher';
 import { useWorkshop } from '@/hooks/useWorkshop';
-import { LocaleProvider } from '@/contexts/LocaleContext';
 import { createDynamicSecret, decryptWorkshop, encryptWorkshop, type EncryptedWorkshopEnvelope } from '@/lib/dynamicLinkCrypto';
 import { DEBOUNCE_TIMES, POLLING_INTERVALS, SERVER_PUT_RETRY_MS } from '@/lib/timing';
 import { getSessionHistory } from '@/lib/workshopLocalStorage';
@@ -652,36 +650,6 @@ describe('legacy sessions without commit IDs', () => {
     await tick(SERVER_PUT_RETRY_MS);
     expect(putBodies).toHaveLength(2);
     expect(hook.result.current.incomingUpdate).not.toBeNull();
-  });
-});
-
-describe('language switch', () => {
-  const secrets = `#k=${encryptionKey}&w=${writeCapability}`;
-  const render = (entry: string) => renderHook(() => useLanguageSwitcher(), {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <MemoryRouter initialEntries={[entry]}><LocaleProvider>{children}</LocaleProvider></MemoryRouter>
-    ),
-  });
-
-  afterEach(() => window.history.replaceState(null, '', '/'));
-
-  it('keeps the secrets of an open Dynamic Link', () => {
-    window.history.replaceState(null, '', `/?id=${key}${secrets}`);
-    const { result } = render(`/?id=${key}`);
-    expect(result.current.getTargetUrl('en')).toBe(`/en?id=${key}${secrets}`);
-    expect(result.current.getTargetUrl('de')).toBe(`/?id=${key}${secrets}`);
-  });
-
-  it('reads the session from the live URL when the router has not seen it yet', () => {
-    window.history.replaceState(null, '', `/?id=${key}${secrets}`);
-    const { result } = render('/');
-    expect(result.current.getTargetUrl('en')).toBe(`/en?id=${key}${secrets}`);
-  });
-
-  it('does not carry a local session hash or add anything without a session', () => {
-    window.history.replaceState(null, '', '/#data=abc');
-    const { result } = render('/');
-    expect(result.current.getTargetUrl('en')).toBe('/en');
   });
 });
 

@@ -6,33 +6,19 @@ import {
   removeSessionFromHistory,
   updateSessionLastOpened,
   markSessionVersionSeen,
-  getTemplates,
-  saveTemplate,
-  deleteTemplate,
-  getBlockLibrary,
-  saveBlockToLibrary,
-  deleteBlockFromLibrary,
-  restoreBlockToLibrary,
-  restoreTemplate,
-  clearAllData,
+  readLegacyLibrary,
+  clearLegacyLibrary,
+  takeLegacyPlannerPrefs,
   getSidebarCollapsed,
   hasSidebarPreference,
   setSidebarCollapsed,
-  getShowFullPreviewText,
-  setShowFullPreviewText,
-  getPlayModeSounds,
-  setPlayModeSounds,
-  getTimeVisualizationStrip,
-  setTimeVisualizationStrip,
   exportWorkshopAsJson,
   importWorkshopFromJson,
   parseWorkshopJson,
   cleanImportedJson,
   normalizeImportedWorkshop,
-  BlockTemplate,
-  WorkshopTemplate,
 } from '@/lib/workshopLocalStorage';
-import { makeWorkshop, makeBlock } from './test-helpers';
+import { makeWorkshop } from './test-helpers';
 import { vi } from 'vitest';
 import { MAX_DAYS, type WorkshopData } from '@/types/workshop';
 
@@ -109,15 +95,11 @@ describe('migrateStorageKeys', () => {
 
     migrateStorageKeys();
 
-    // Migrated prefs inherit DEFAULT_PREFS for fields that didn't exist in
-    // the legacy store (e.g. playModeSounds, timeVisualizationStrip), so
-    // missing keys gracefully fall back to their defaults.
+    // Only the stored fields move; the planner switch is later taken over
+    // into the account (takeLegacyPlannerPrefs), the rest keeps its default.
     expect(JSON.parse(localStorage.getItem('sp:prefs')!)).toEqual({
       sidebarCollapsed: false,
       showFullPreviewText: false,
-      playModeSounds: false,
-      timeVisualizationStrip: false,
-      keyboardShortcutsEnabled: true,
     });
     expect(localStorage.getItem('sidebarCollapsed')).toBeNull();
     expect(localStorage.getItem('showFullPreviewText')).toBeNull();
@@ -269,98 +251,38 @@ describe('session history', () => {
   });
 });
 
-// ── Templates and library ─────────────────────────────────────────────────────
+// ── Library of earlier versions ───────────────────────────────────────────────
 
-describe('templates & library', () => {
-  beforeEach(() => {
-    // Reset the libInit flag so initializeLibraryIfNeeded() loads the default
-    // library (which fetch()s from /data/defaultLibrary*.json in jsdom).
-    // For these tests we explicitly populate the storage to avoid fetch.
-    localStorage.setItem('sp:lib-init:de', 'true');
-    localStorage.setItem('sp:templates:de', '[]');
-    localStorage.setItem('sp:lib:de', '[]');
-  });
+describe('library of earlier versions', () => {
+  it('reads blocks and templates of both languages and ignores broken entries', () => {
+    localStorage.setItem('sp:lib:de', JSON.stringify([{ id: 'b-de', name: 'Block' }]));
+    localStorage.setItem('sp:lib:en', '{not json');
+    localStorage.setItem('sp:templates:en', JSON.stringify([{ id: 't-en', name: 'Template' }]));
 
-  it('saves and lists templates', async () => {
-    const tpl = await saveTemplate('My Template', makeWorkshop());
-    expect(tpl.name).toBe('My Template');
-    expect(tpl.id).toBeTruthy();
-    const all = await getTemplates();
-    expect(all.find((t) => t.id === tpl.id)).toBeTruthy();
-  });
-
-  it('deletes templates by id', async () => {
-    const tpl = await saveTemplate('Doomed', makeWorkshop());
-    await deleteTemplate(tpl.id);
-    const all = await getTemplates();
-    expect(all.find((t) => t.id === tpl.id)).toBeUndefined();
-  });
-
-  it('saves a block to the library with a fresh id', async () => {
-    const block = makeBlock({ title: 'Original' });
-    const saved = await saveBlockToLibrary('My Block', block);
-    expect(saved.name).toBe('My Block');
-    expect(saved.item.id).not.toBe(block.id);
-    const all = await getBlockLibrary();
-    expect(all.find((b) => b.id === saved.id)).toBeTruthy();
-  });
-
-  it('deletes blocks from the library', async () => {
-    const saved = await saveBlockToLibrary('Doomed', makeBlock());
-    await deleteBlockFromLibrary(saved.id);
-    const all = await getBlockLibrary();
-    expect(all.find((b) => b.id === saved.id)).toBeUndefined();
-  });
-
-  it('puts a deleted template back at its old position, once', async () => {
-    const first = await saveTemplate('First', makeWorkshop());
-    await saveTemplate('Second', makeWorkshop());
-    const before = (await getTemplates()).map((t) => t.id);
-
-    const deleted = await deleteTemplate(first.id);
-    expect(deleted?.entry.id).toBe(first.id);
-    await restoreTemplate(deleted!);
-    await restoreTemplate(deleted!);
-    expect((await getTemplates()).map((t) => t.id)).toEqual(before);
-    expect(await deleteTemplate('missing')).toBeNull();
-  });
-
-  it('puts a deleted library block back at its old position, once', async () => {
-    const first = await saveBlockToLibrary('First', makeBlock());
-    await saveBlockToLibrary('Second', makeBlock());
-    const before = (await getBlockLibrary()).map((b) => b.id);
-
-    const deleted = await deleteBlockFromLibrary(first.id);
-    expect(deleted?.entry.id).toBe(first.id);
-    await restoreBlockToLibrary(deleted!);
-    await restoreBlockToLibrary(deleted!);
-    expect((await getBlockLibrary()).map((b) => b.id)).toEqual(before);
-  });
-
-  it('clearAllData wipes everything and re-initialises the library', async () => {
-    const tpl = await saveTemplate('Keep me', makeWorkshop());
-    const block = await saveBlockToLibrary('Block', makeBlock());
-    upsertSessionToHistory({
-      id: 's1', title: 'X', createdAt: Date.now(), updatedAt: Date.now(),
-      lastOpenedAt: Date.now(), itemCount: 1, totalDuration: 1, type: 'local',
+    expect(readLegacyLibrary()).toEqual({
+      blocks: [{ id: 'b-de', name: 'Block' }],
+      templates: [{ id: 't-en', name: 'Template' }],
     });
-    setSidebarCollapsed(false);
+  });
 
-    await clearAllData();
+  it('is empty when nothing is stored', () => {
+    expect(readLegacyLibrary()).toEqual({ blocks: [], templates: [] });
+  });
 
-    expect(getSessionHistory()).toEqual([]);
-    // Note: clearAllData re-initialises the library, so the keys may be present
-    // again, but user-created entries must be gone.
-    const tpls = await getTemplates();
-    const blocks = await getBlockLibrary();
-    expect(tpls.find((t) => t.id === tpl.id)).toBeUndefined();
-    expect(blocks.find((b) => b.id === block.id)).toBeUndefined();
+  it('clearLegacyLibrary removes the lists and the seed flags', () => {
+    for (const locale of ['de', 'en']) {
+      localStorage.setItem(`sp:lib:${locale}`, '[]');
+      localStorage.setItem(`sp:templates:${locale}`, '[]');
+      localStorage.setItem(`sp:lib-init:${locale}`, 'true');
+    }
+    clearLegacyLibrary();
+    expect(localStorage.length).toBe(0);
   });
 });
 
-// ── UI prefs ──────────────────────────────────────────────────────────────────
+// ── Device-local UI state ─────────────────────────────────────────────────────
 
-describe('UI prefs', () => {
+describe('device-local UI state', () => {
   it('uses the default (sidebarCollapsed=true) when nothing is stored', () => {
     expect(getSidebarCollapsed()).toBe(true);
   });
@@ -375,23 +297,24 @@ describe('UI prefs', () => {
     expect(hasSidebarPreference()).toBe(false);
   });
 
-  it('persists and reads showFullPreviewText', () => {
-    setShowFullPreviewText(false);
-    expect(getShowFullPreviewText()).toBe(false);
+  it('hands out planner switches of earlier versions once and keeps the sidebar state', () => {
+    localStorage.setItem('sp:prefs', JSON.stringify({
+      sidebarCollapsed: false,
+      showFullPreviewText: false,
+      playModeSounds: true,
+      timeVisualizationStrip: 'yes',
+    }));
+
+    expect(takeLegacyPlannerPrefs()).toEqual({ showFullPreviewText: false, playModeSounds: true });
+    expect(JSON.parse(localStorage.getItem('sp:prefs')!)).toEqual({ sidebarCollapsed: false });
+    expect(takeLegacyPlannerPrefs()).toBeNull();
+    expect(getSidebarCollapsed()).toBe(false);
   });
 
-  it('defaults play mode sounds to disabled and persists the setting', () => {
-    expect(getPlayModeSounds()).toBe(false);
-    setPlayModeSounds(false);
-    expect(getPlayModeSounds()).toBe(false);
-  });
-
-  it('defaults the time-visualization strip to disabled and persists the setting', () => {
-    expect(getTimeVisualizationStrip()).toBe(false);
-    setTimeVisualizationStrip(true);
-    expect(getTimeVisualizationStrip()).toBe(true);
-    setTimeVisualizationStrip(false);
-    expect(getTimeVisualizationStrip()).toBe(false);
+  it('has no planner switches to hand out on a fresh device', () => {
+    expect(takeLegacyPlannerPrefs()).toBeNull();
+    setSidebarCollapsed(true);
+    expect(takeLegacyPlannerPrefs()).toBeNull();
   });
 });
 

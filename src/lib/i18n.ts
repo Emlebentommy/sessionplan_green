@@ -1,61 +1,55 @@
 /**
- * i18n — Initialises i18next with HTTP backend for lazy-loading translations.
+ * i18n — initialises i18next with the HTTP backend.
  *
- * Role: Defines the Locale type, configures i18next with the HTTP backend so
- *       each language bundle is only fetched when needed (no DE strings in EN
- *       bundle and vice versa). The `common` namespace covers all shared UI
- *       strings (nav, footer, blog, templates, settings).
+ * German is the default; English is a personal preference (`prefs.locale`),
+ * there are no language prefixes in URLs. Until the prefs are known the last
+ * choice on this device (`localStorage['sp:lang']`) is used, and every change
+ * of language updates `<html lang>` and that cache.
  *
- * Translation files live in public/locales/{lng}/common.json so they are
- * served as static assets and cached by the browser.
+ * Strings are split into namespaces so parallel features do not edit the same
+ * file: `common` (planner), `app` (shell, navigation, error pages), `auth`
+ * (login, registration, setup, password reset), `dashboard`, `share` and
+ * `account` (settings, design, administration). Each lives in
+ * `public/locales/{de,en}/<namespace>.json` with identical keys.
  */
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import HttpBackend from 'i18next-http-backend';
+
 export type Locale = 'de' | 'en';
 
 export const LOCALES: Locale[] = ['de', 'en'];
 
-/** Maps locale to BCP-47 language tag used in <html lang> and hreflang */
-export const LOCALE_LANG_TAG: Record<Locale, string> = {
-  de: 'de',
-  en: 'en',
-};
+export const DEFAULT_LOCALE: Locale = 'de';
 
-/** Maps locale to Open Graph locale string */
-export const LOCALE_OG: Record<Locale, string> = {
-  de: 'de_DE',
-  en: 'en_US',
-};
+/** Device-local cache of the last UI language. */
+export const LOCALE_STORAGE_KEY = 'sp:lang';
 
-/** URL prefix for each locale. DE has no prefix (root). */
-export const LOCALE_PREFIX: Record<Locale, string> = {
-  de: '',
-  en: '/en',
-};
+export const NAMESPACES = ['common', 'app', 'auth', 'dashboard', 'share', 'account'] as const;
+export type Namespace = (typeof NAMESPACES)[number];
 
-/**
- * Derives the locale from a URL pathname.
- * /en → 'en'  |  /en/anything → 'en'  |  everything else → 'de'
- */
-export function getLocaleFromPathname(pathname: string): Locale {
-  if (pathname === '/en' || pathname.startsWith('/en/')) {
-    return 'en';
+export const isLocale = (value: unknown): value is Locale => value === 'de' || value === 'en';
+
+/** The cached UI language of this device, or German. */
+export const getStoredLocale = (): Locale => {
+  try {
+    const stored = localStorage.getItem(LOCALE_STORAGE_KEY);
+    return isLocale(stored) ? stored : DEFAULT_LOCALE;
+  } catch {
+    return DEFAULT_LOCALE;
   }
-  return 'de';
-}
+};
 
-/**
- * Returns the content-data directory prefix for a given locale and content type.
- * DE paths: /data/blog/  — EN paths: /data/blog/en/
- */
-export function getContentDataPath(
-  type: 'landing' | 'blog' | 'templates',
-  locale: Locale
-): string {
-  const base = `/data/${type}/`;
-  return locale === 'en' ? `${base}en/` : base;
-}
+/** Mirrors the active language into `<html lang>` and the device cache. */
+export const applyLanguageSideEffects = (language: string): void => {
+  const locale = isLocale(language) ? language : DEFAULT_LOCALE;
+  document.documentElement.lang = locale;
+  try {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // Storage unavailable (private mode): the language still applies for this visit.
+  }
+};
 
 const reportedMissingKeys = new Set<string>();
 
@@ -74,19 +68,22 @@ export const handleMissingTranslation = (namespace: string, key: string, lng?: s
   reportedMissingKeys.add(id);
 };
 
+i18next.on('languageChanged', applyLanguageSideEffects);
+
 i18next
   .use(HttpBackend)
   .use(initReactI18next)
   .init({
-    lng: 'de',
-    fallbackLng: 'de',
+    lng: getStoredLocale(),
+    fallbackLng: DEFAULT_LOCALE,
+    supportedLngs: LOCALES,
     defaultNS: 'common',
-    ns: ['common'],
+    ns: [...NAMESPACES],
     backend: {
       loadPath: '/locales/{{lng}}/{{ns}}.json',
       // Build number ties the translation file to the JS bundle that asks
-      // for it, so a cached common.json from an older deploy is never paired
-      // with newer code. The service worker ignores `v` (see vite.config.ts).
+      // for it, so a cached file from an older deploy is never paired with
+      // newer code. The service worker ignores `v` (see vite.config.ts).
       queryStringParams: { v: String(__APP_BUILD__) },
     },
     saveMissing: true,
