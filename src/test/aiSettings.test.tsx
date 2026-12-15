@@ -136,7 +136,10 @@ describe('AiSettings', () => {
     const api = setup();
     renderSettings(api);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Token erstellen' }));
+    // Opened with the keyboard: the button has the focus (fireEvent.click alone does not focus it).
+    const opener = await screen.findByRole('button', { name: 'Token erstellen' });
+    opener.focus();
+    fireEvent.click(opener);
     let dialog = within(await screen.findByRole('dialog', { name: 'Persönliches Zugriffstoken erstellen' }));
 
     // Name is required.
@@ -149,7 +152,11 @@ describe('AiSettings', () => {
     expect(dialog.getByRole('radio', { name: /^Lesen & bearbeiten/ })).toHaveAttribute('aria-checked', 'true');
     expect(dialog.getByRole('radio', { name: '90 Tage' })).toHaveAttribute('aria-checked', 'true');
     fireEvent.change(name, { target: { value: '  Laptop – Claude Code  ' } });
-    fireEvent.click(dialog.getByRole('radio', { name: /^Lesen Sessions ansehen$/ }));
+    // Both options say whose sessions are affected (own and shared ones, "in deinem Namen").
+    expect(dialog.getByRole('radio', { name: /^Lesen & bearbeiten/ })).toHaveAccessibleName(
+      expect.stringContaining('alle Sessions, die du bearbeiten darfst, ändern oder komplett ersetzen – in deinem Namen'),
+    );
+    fireEvent.click(dialog.getByRole('radio', { name: /^Lesen Deine eigenen und mit dir geteilten Sessions ansehen$/ }));
     fireEvent.click(dialog.getByRole('radio', { name: '1 Jahr' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Token erstellen' }));
 
@@ -169,9 +176,16 @@ describe('AiSettings', () => {
     fireEvent.click(dialog.getAllByRole('button', { name: 'Kopieren' })[0]);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(stored.secret));
 
+    // The secret is shown only once: Escape does not throw it away and there is no "×" – only "Fertig".
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Token erstellt' }), { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Token erstellt' })).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: deCommon.dialog.close })).toBeNull();
+
     fireEvent.click(dialog.getByRole('button', { name: 'Fertig' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByDisplayValue(stored.secret)).toBeNull();
+    // The keyboard is back on the button that opened the dialog.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Token erstellen' })).toHaveFocus());
 
     const row = within(within(screen.getByRole('list', { name: 'Persönliche Zugriffstoken' })).getByRole('listitem'));
     expect(row.getByText('Laptop – Claude Code')).toBeInTheDocument();
@@ -215,6 +229,118 @@ describe('AiSettings', () => {
     await waitFor(() => expect(list.queryByText('Alt')).toBeNull());
     expect(api.mcpTokens.map((token) => token.name)).toEqual(['Laptop']);
     expect(toast.success).toHaveBeenCalledWith('Token „Alt“ widerrufen');
+    // The row and its button are gone: the focus moves to "Token erstellen", not to <body>.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Token erstellen' })).toHaveFocus());
+  });
+
+  it('asks for the password when the login is older than 10 minutes', async () => {
+    const api = setup();
+    api.mcpReauthRequired = true;
+    renderSettings(api);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Token erstellen' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Persönliches Zugriffstoken erstellen' }));
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Laptop' } });
+    const password = dialog.getByLabelText('Aktuelles Passwort');
+    expect(password).toHaveAccessibleDescription(expect.stringContaining('mehr als 10 Minuten'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Token erstellen' }));
+    await waitFor(() => expect(password).toHaveFocus());
+    expect(password).toHaveAccessibleDescription(expect.stringContaining('Bitte gib dein aktuelles Passwort ein.'));
+    expect(api.requestsTo('POST', '/me/mcp/tokens')).toHaveLength(0);
+
+    fireEvent.change(password, { target: { value: 'falsch' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Token erstellen' }));
+    await waitFor(() => expect(password).toHaveAccessibleDescription(expect.stringContaining('Das Passwort ist falsch.')));
+    expect(api.mcpTokens).toHaveLength(0);
+
+    fireEvent.change(password, { target: { value: api.users.get(1)!.password } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Token erstellen' }));
+    await screen.findByRole('dialog', { name: 'Token erstellt' });
+    expect(api.requestsTo('POST', '/me/mcp/tokens').at(-1)!.body).toMatchObject({ name: 'Laptop', currentPassword: api.users.get(1)!.password });
+  });
+
+  it('shows the password field when the login got too old while the dialog was open', async () => {
+    const api = setup();
+    renderSettings(api);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Token erstellen' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Persönliches Zugriffstoken erstellen' }));
+    expect(dialog.queryByLabelText('Aktuelles Passwort')).toBeNull();
+    api.mcpReauthRequired = true;
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Laptop' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Token erstellen' }));
+    const password = await dialog.findByLabelText('Aktuelles Passwort');
+    await waitFor(() => expect(password).toHaveFocus());
+    expect(password).toHaveAccessibleDescription(expect.stringContaining('Bitte bestätige dein Passwort.'));
+  });
+
+  it('moves the focus to the heading after disconnecting the last app', async () => {
+    const api = setup();
+    api.addMcpConnection(1, { name: 'Claude (Anthropic)' });
+    renderSettings(api);
+
+    const list = within(await screen.findByRole('list', { name: 'Verbundene Apps' }));
+    fireEvent.click(list.getByRole('button', { name: '„Claude (Anthropic)“ trennen' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Trennen' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Verbundene Apps' })).toHaveFocus());
+  });
+
+  it('lists only tokens that have not expired, like the server', async () => {
+    const api = setup();
+    api.addMcpToken(1, { name: 'Abgelaufen', expiresAt: '2026-01-01T00:00:00Z' });
+    for (let i = 0; i < 19; i += 1) api.addMcpToken(1, { name: `Token ${i}`, expiresAt: '2027-06-01T00:00:00Z' });
+    renderSettings(api);
+
+    const list = within(await screen.findByRole('list', { name: 'Persönliche Zugriffstoken' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(19);
+    expect(list.queryByText('Abgelaufen')).toBeNull();
+    // 19 active tokens: one more is allowed.
+    expect(screen.getByRole('button', { name: 'Token erstellen' })).toBeEnabled();
+  });
+
+  it('builds the Claude Code commands with an optional --scope user and a login command', async () => {
+    const api = setup();
+    renderSettings(api);
+
+    const tablist = await screen.findByRole('tablist', { name: 'Anleitung für' });
+    const howTo = group('So verbindest du deine KI');
+    // Two rows of tabs on narrow screens instead of a row that cuts the last tab off.
+    expect(tablist).toHaveClass('grid', 'grid-cols-2', 'sm:flex');
+    fireEvent.click(howTo.getByRole('tab', { name: 'Claude Code' }));
+    const panel = within(howTo.getByRole('tabpanel', { name: 'Claude Code' }));
+    expect(panel.getByLabelText('Befehl')).toHaveValue(`claude mcp add --transport http sessionplan ${SERVER_URL}`);
+    expect(panel.getByLabelText('Befehl zum Anmelden')).toHaveValue('claude mcp login sessionplan');
+    expect(panel.getByText('/mcp').tagName).toBe('CODE');
+    expect(panel.getByText('.mcp.json').tagName).toBe('CODE');
+
+    fireEvent.click(panel.getByRole('switch', { name: 'Für alle deine Projekte einrichten' }));
+    expect(panel.getByLabelText('Befehl')).toHaveValue(`claude mcp add --transport http --scope user sessionplan ${SERVER_URL}`);
+    expect(panel.getByLabelText('Befehl mit Token')).toHaveValue(
+      `claude mcp add --transport http --scope user sessionplan ${SERVER_URL} --header "Authorization: Bearer DEIN_TOKEN"`,
+    );
+
+    fireEvent.click(howTo.getByRole('tab', { name: 'Claude' }));
+    const link = within(howTo.getByRole('tabpanel', { name: 'Claude' })).getByRole('link', { name: 'claude.ai/customize/connectors' });
+    expect(link).toHaveAttribute('href', 'https://claude.ai/customize/connectors');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    fireEvent.click(howTo.getByRole('tab', { name: 'ChatGPT' }));
+    expect(within(howTo.getByRole('tabpanel', { name: 'ChatGPT' })).getByRole('link', { name: 'chatgpt.com/plugins' })).toHaveAttribute(
+      'href',
+      'https://chatgpt.com/plugins',
+    );
+  });
+
+  it('asks to select the text by hand when copying a command fails', async () => {
+    writeText = installClipboardMock(async () => {
+      throw new Error('denied');
+    });
+    const api = setup();
+    renderSettings(api);
+
+    await screen.findByLabelText('Server-Adresse (MCP)');
+    fireEvent.click(group('Server-Adresse').getByRole('button', { name: 'Kopieren' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Kopieren hat nicht geklappt. Bitte markiere den Text und kopiere ihn selbst.'));
   });
 
   it('keeps tokens beyond the limit from being created', async () => {

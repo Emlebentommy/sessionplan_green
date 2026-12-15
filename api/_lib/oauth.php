@@ -30,6 +30,10 @@ const OAUTH_REFRESH_REUSE_GRACE = 30;
 const OAUTH_GRANT_IDLE_TTL = 90 * 86400;
 /** DCR-Clients ohne Verbindung werden nach so vielen Sekunden ohne Nutzung entfernt. */
 const OAUTH_DCR_IDLE_TTL = 30 * 86400;
+/** DCR-Clients, die nie einen Code eingelöst haben, werden nach einem Tag entfernt. */
+const OAUTH_DCR_UNUSED_TTL = 86400;
+/** Höchstzahl nie genutzter DCR-Clients insgesamt (Speicherschutz; Registrierung ist offen). */
+const OAUTH_DCR_UNUSED_MAX = 2000;
 const OAUTH_AUDIT_TTL = 90 * 86400;
 const OAUTH_BODY_LIMIT = 16 * 1024;
 const OAUTH_CIMD_MAX_BYTES = 5120;
@@ -38,7 +42,9 @@ const OAUTH_CIMD_TTL_MIN = 300;
 const OAUTH_CIMD_TTL_MAX = 86400;
 /** Bei vorübergehenden Abruffehlern darf ein CIMD-Dokument so lange alt sein. */
 const OAUTH_CIMD_STALE_MAX = 7 * 86400;
-const OAUTH_REDIRECT_URI_MAX = 2000;
+const OAUTH_REDIRECT_URI_MAX = 512;
+/** Alle Weiterleitungen eines DCR-Clients zusammen (Zeichen). */
+const OAUTH_REDIRECT_URIS_TOTAL_MAX = 4096;
 const OAUTH_REDIRECT_URIS_MAX = 10;
 const OAUTH_STATE_MAX = 2048;
 const OAUTH_CLIENT_NAME_MAX = 100;
@@ -197,18 +203,22 @@ function oauth_is_loopback_host(string $host): bool
 }
 
 /**
- * Erlaubte Weiterleitung: druckbares ASCII ohne Leerzeichen, ≤ 2000 Zeichen,
- * absolut, ohne Fragment und Zugangsdaten; https (beliebiger Host) oder http
- * nur für 127.0.0.1, [::1] und localhost (RFC 8252). Eigene Schemata
- * (cursor://…) sind nicht erlaubt (MCP: „HTTPS oder localhost“).
+ * Erlaubte Weiterleitung: nur Zeichen aus RFC 3986 (kein Leerzeichen, kein
+ * Backslash, keine < > " { } | ^ `), ≤ 512 Zeichen, absolut, ohne Fragment und
+ * Zugangsdaten; https (beliebiger Host) oder http nur für 127.0.0.1, [::1]
+ * und localhost (RFC 8252). Eigene Schemata (cursor://…) sind nicht erlaubt
+ * (MCP: „HTTPS oder localhost“). Der Host muss ein DNS-Name, eine
+ * IPv4-Adresse in Punktschreibweise oder eine IPv6-Adresse in [] sein – so
+ * lesen PHP und Browser (WHATWG-URL) denselben Host, und die Freigabeseite
+ * zeigt den Host, zu dem der Browser wirklich geht.
  */
 function oauth_redirect_uri_valid(mixed $uri): bool
 {
     if (!is_string($uri) || $uri === '' || strlen($uri) > OAUTH_REDIRECT_URI_MAX
-        || !preg_match('/^[\x21-\x7E]+$/D', $uri) || str_contains($uri, '#')) {
+        || !preg_match("/^[A-Za-z0-9\\-._~:\\/?\\[\\]@!$&'()*+,;=%]+$/D", $uri) || str_contains($uri, '#')) {
         return false;
     }
-    if (!preg_match('#^[A-Za-z][A-Za-z0-9+.-]*://#', $uri)) {
+    if (!preg_match('#^[A-Za-z][A-Za-z0-9+.-]*://([^/?]*)#', $uri, $m) || oauth_uri_authority_host($m[1]) === null) {
         return false;
     }
     $parts = parse_url($uri);
@@ -251,6 +261,36 @@ function oauth_redirect_uri_matches(string $registered, string $actual): bool
         && ($a['path'] ?? '') === ($b['path'] ?? '')
         && ($a['query'] ?? null) === ($b['query'] ?? null)
         && !isset($a['user'], $b['user']) && !isset($a['fragment']) && !isset($b['fragment']);
+}
+
+/**
+ * Host aus dem Authority-Teil einer URI (ohne Zugangsdaten): DNS-Name aus
+ * Buchstaben, Ziffern, "-" und "_" (Punycode für IDN), IPv4 in kanonischer
+ * Punktschreibweise oder IPv6 in []; optional ":Port". Endet der letzte
+ * Label auf eine Zahl (0x1f, 2130706433), liest der Browser eine
+ * IPv4-Adresse daraus – solche Hosts sind nur als echte Punktschreibweise
+ * erlaubt. Liefert den Host kleingeschrieben oder null.
+ */
+function oauth_uri_authority_host(string $authority): ?string
+{
+    if (!preg_match('/^(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9_.-]{1,253})(?::[0-9]{1,5})?$/D', $authority, $m)) {
+        return null;
+    }
+    $host = strtolower($m[1]);
+    if ($host[0] === '[') {
+        return filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? $host : null;
+    }
+    $labels = explode('.', $host);
+    foreach ($labels as $label) {
+        if ($label === '' || strlen($label) > 63 || str_starts_with($label, '-') || str_ends_with($label, '-')) {
+            return null;
+        }
+    }
+    $last = $labels[count($labels) - 1];
+    if (ctype_digit($last) || preg_match('/^0x[0-9a-f]*$/D', $last)) {
+        return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false ? $host : null;
+    }
+    return $host;
 }
 
 /** Host einer Weiterleitung (ohne Port), kleingeschrieben. */
@@ -694,13 +734,19 @@ function oauth_cimd_validate_document(string $url, mixed $doc): array
 function oauth_dcr_register(stdClass $body): array
 {
     $uris = $body->redirect_uris ?? null;
-    if (!is_array($uris) || $uris === [] || count($uris) > OAUTH_REDIRECT_URIS_MAX) {
+    if (!is_array($uris) || $uris === [] || !array_is_list($uris) || count($uris) > OAUTH_REDIRECT_URIS_MAX) {
         oauth_fail(400, 'invalid_redirect_uri', 'redirect_uris must contain 1 to ' . OAUTH_REDIRECT_URIS_MAX . ' URIs.');
     }
+    $total = 0;
     foreach ($uris as $uri) {
         if (!oauth_redirect_uri_valid($uri)) {
-            oauth_fail(400, 'invalid_redirect_uri', 'Every redirect URI must be an absolute https URI or http on 127.0.0.1, [::1] or localhost, without fragment.');
+            oauth_fail(400, 'invalid_redirect_uri', 'Every redirect URI must be an absolute https URI or http on 127.0.0.1, [::1] or localhost, '
+                . 'without fragment, at most ' . OAUTH_REDIRECT_URI_MAX . ' characters long and with a plain host name or IP address.');
         }
+        $total += strlen($uri);
+    }
+    if ($total > OAUTH_REDIRECT_URIS_TOTAL_MAX) {
+        oauth_fail(400, 'invalid_redirect_uri', 'redirect_uris may have at most ' . OAUTH_REDIRECT_URIS_TOTAL_MAX . ' characters in total.');
     }
     $uris = array_values(array_unique($uris));
     $grantTypes = $body->grant_types ?? ['authorization_code', 'refresh_token'];
@@ -726,6 +772,7 @@ function oauth_dcr_register(stdClass $body): array
     $logoUri = is_string($logoUri) && strlen($logoUri) <= 500 && preg_match('#^https://[\x21-\x7E]+$#D', $logoUri) ? $logoUri : null;
 
     $grantTypes = array_values(array_intersect(['authorization_code', 'refresh_token'], $grantTypes));
+    oauth_dcr_budget_check();
     $now = time();
     for ($attempt = 0; ; $attempt++) {
         $clientId = 'dcr_' . random_base62(24);
@@ -764,6 +811,35 @@ function oauth_dcr_register(stdClass $body): array
         $out['logo_uri'] = $logoUri;
     }
     return $out;
+}
+
+/**
+ * Speicherschutz für die offene Registrierung: Gibt es schon
+ * OAUTH_DCR_UNUSED_MAX nie genutzte DCR-Clients, werden zuerst die über einen
+ * Tag alten entfernt; reicht das nicht, gibt es 429 (bestehende Clients und
+ * CIMD funktionieren weiter).
+ */
+function oauth_dcr_budget_check(): void
+{
+    $unused = static fn (): int => (int) q_val("SELECT COUNT(*) FROM oauth_clients WHERE kind = 'dcr' AND last_used_at IS NULL");
+    if ($unused() < OAUTH_DCR_UNUSED_MAX) {
+        return;
+    }
+    oauth_dcr_purge_unused();
+    if ($unused() >= OAUTH_DCR_UNUSED_MAX) {
+        oauth_log('client registration refused: ' . OAUTH_DCR_UNUSED_MAX . ' unused registrations');
+        oauth_fail(429, 'rate_limited', 'Too many unused client registrations on this server. Retry later.', ['Retry-After' => '3600']);
+    }
+}
+
+/** Entfernt DCR-Clients, die seit über einem Tag registriert, aber nie genutzt sind (ohne Codes und Verbindungen). */
+function oauth_dcr_purge_unused(): int
+{
+    return q("DELETE FROM oauth_clients
+              WHERE kind = 'dcr' AND last_used_at IS NULL AND created_at < ?
+                AND NOT EXISTS (SELECT 1 FROM mcp_grants g WHERE g.client_ref = oauth_clients.id)
+                AND NOT EXISTS (SELECT 1 FROM oauth_codes c WHERE c.client_ref = oauth_clients.id)",
+        [now_iso(time() - OAUTH_DCR_UNUSED_TTL)])->rowCount();
 }
 
 // ── Autorisierungsanfrage (Freigabeseite) ────────────────────────────────────
@@ -1312,7 +1388,8 @@ function mcp_token_out(array $row): array
 /**
  * Entfernt abgelaufene Codes und Tokens, abgelaufene PATs, ungenutzte
  * Verbindungen (90 Tage), Verbindungen ohne gültiges Token, verwaiste
- * DCR-Clients (30 Tage) und CIMD-Cacheeinträge, alte Audit-Einträge.
+ * DCR-Clients (30 Tage ohne Nutzung, nie genutzte nach einem Tag) und
+ * CIMD-Cacheeinträge, alte Audit-Einträge.
  *
  * @return array<string,int>
  */
@@ -1333,7 +1410,8 @@ function oauth_cleanup(): array
                 OR (kind = 'cimd' AND COALESCE(fetched_at, created_at) < ?))
               AND NOT EXISTS (SELECT 1 FROM mcp_grants g WHERE g.client_ref = oauth_clients.id)
               AND NOT EXISTS (SELECT 1 FROM oauth_codes c WHERE c.client_ref = oauth_clients.id)",
-        [now_iso($now - OAUTH_DCR_IDLE_TTL), now_iso($now - OAUTH_CIMD_STALE_MAX)])->rowCount();
+        [now_iso($now - OAUTH_DCR_IDLE_TTL), now_iso($now - OAUTH_CIMD_STALE_MAX)])->rowCount()
+        + oauth_dcr_purge_unused();
     $counts['audit'] = q('DELETE FROM mcp_audit WHERE created_at < ?', [now_iso($now - OAUTH_AUDIT_TTL)])->rowCount();
     return $counts;
 }

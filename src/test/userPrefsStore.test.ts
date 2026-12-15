@@ -67,6 +67,13 @@ describe('merging', () => {
     expect(normalizePrefs(null)).toEqual({ v: 1 });
     expect(normalizePrefs({ design: { accentColor: null } })).toEqual({ v: 1, design: { accentColor: null } });
   });
+
+  it('keeps the font choices archivo, ptsans and system and drops unknown fonts', () => {
+    for (const fontFamily of ['archivo', 'ptsans', 'system']) {
+      expect(normalizePrefs({ design: { fontFamily } })).toEqual({ v: 1, design: { fontFamily } });
+    }
+    expect(normalizePrefs({ design: { fontFamily: 'comic-sans', radius: 'sm' } })).toEqual({ v: 1, design: { radius: 'sm' } });
+  });
 });
 
 describe('without login', () => {

@@ -2,9 +2,11 @@
 
 Sessionplan besteht aus einer Single-Page-App (React, Vite, PWA) und einer JSON-API in PHP.
 Beide laufen auf demselben Origin: Die SPA liegt in der Webroot, die API unter `/api/`.
-Personen melden sich mit einem Konto an; Sessions, Freigaben, Einstellungen, die Bibliothek und
-der geteilte Live-Zustand liegen in der Datenbank des Servers, Anhänge als Dateien im
-Datenverzeichnis.
+Personen melden sich mit einem Konto an (Passwort, zusätzlich optional Passkeys); Sessions,
+Freigaben, Einstellungen, die Bibliothek und der geteilte Live-Zustand liegen in der Datenbank
+des Servers, Anhänge und Profilbilder als Dateien im Datenverzeichnis. KI-Assistenten greifen
+über das Model Context Protocol (`POST /api/mcp`, OAuth 2.1 oder persönliche Zugriffstoken) auf
+Sessions zu.
 
 - API-Vertrag (Pfade, Statuscodes, JSON-Formen, Datenmodell): [`docs/API.md`](./docs/API.md)
 - Aufbau, Konfiguration, Deployment und Backups der API: [`api/README.md`](./api/README.md)
@@ -16,44 +18,48 @@ sessionplan/
 ├── api/                  # PHP-API (Front-Controller index.php, _lib/, cli.php, dev-router.php)
 ├── docs/API.md           # API-Vertrag
 ├── public/               # Statische Dateien, werden unverändert nach dist/ kopiert
-│   ├── .htaccess         # Apache: SPA-Fallback, /api/ → api/index.php, HTTPS, Sicherheits-Header
-│   ├── assets/           # Schrift, Töne, ui-theme.css (Design-Tokens), pre-paint.js
-│   ├── data/             # Standard-Bibliothek (de/en) und JSON-Schema für den KI-Import
+│   ├── .htaccess         # Apache: SPA-Fallback, /api/ und /.well-known/oauth-* → api/index.php,
+│   │                     # Authorization-Header an PHP, HTTPS, Sicherheits-Header
+│   ├── assets/           # Schriften (Archivo, PT Sans) mit Lizenzen, Töne, ui-theme.css, pre-paint.js
+│   ├── data/             # Standard-Bibliothek (de/en) und JSON-Schema des Plans (prüft MCP-Schreibzugriffe)
 │   ├── locales/{de,en}/  # i18next-Namespaces
 │   └── pwa/              # Icons
 ├── scripts/e2e-smoke.cjs # End-to-End-Smoke-Test (Playwright)
 ├── src/
 │   ├── App.tsx           # Provider und Routen
 │   ├── components/
-│   │   ├── atoms/        # Kleine Bausteine (Eingaben, Marke, Sprachumschalter …)
+│   │   ├── ai/           # „Mit KI verbinden (MCP)“: Dialog, Anleitungen je KI-App
+│   │   ├── atoms/        # Kleine Bausteine (Eingaben, Marke, Sprachumschalter, UserAvatar …)
 │   │   ├── auth/         # RequireAuth, Formularfelder und Layout der Anmeldeseiten
 │   │   ├── dashboard/    # Sessions-Übersicht: Liste, Werkzeugleiste, Dialoge, Datenhooks
 │   │   ├── layout/       # AppShell (Kopfleiste für Übersicht/Einstellungen), Header, Footer
 │   │   ├── primitives/   # shadcn/ui-Komponenten (Radix)
 │   │   ├── sections/     # Größere Bereiche (Fehlerseite für Links, Tastenkürzel-Dialog)
-│   │   ├── settings/     # Einstellungs-Tabs inkl. admin/; PreferencesSync
+│   │   ├── settings/     # Einstellungs-Tabs inkl. admin/ (Profilbild, Passkeys, KI & MCP …); PreferencesSync
 │   │   ├── share/        # Teile des Teilen-Dialogs (Personen, Links, Übertragen)
 │   │   └── states/       # Planer (WorkshopPlanner), Lade- und Fehlerzustände
 │   ├── contexts/         # AuthContext, LocaleContext, LibraryContext
-│   ├── hooks/            # Planer-, Sync-, Teilen- und UI-Hooks
+│   ├── hooks/            # Planer-, Sync-, Teilen- und UI-Hooks, Passkey-Autofill
 │   ├── lib/
 │   │   ├── api/          # Typisierter API-Client und eine Datei je Endpunktgruppe
+│   │   ├── webauthn.ts   # Passkeys: Umwandlung der WebAuthn-Optionen, Zeremonien, Fehler
 │   │   ├── theme/        # Akzentfarben, Design anwenden, Branding, Gruppen-/Breakout-Farben
 │   │   └── …             # Planer-Logik, Snapshot-Links, Zeitberechnung, Export, Routen
 │   ├── modules/          # Bereiche des Planers
 │   │   ├── planner/      # Kopfzeile, Tage, Live-Modus (Leiste, Countdown, Präsentation),
 │   │   │                 # Banner, Teilen-Dialog, Kontexte (Teams, Felder, Live, Nur-Lesen)
 │   │   ├── sidebar/      # Blocktypen, Mitwirkende und Teams, Felder, Bibliothek,
-│   │   │                 # Planer-Einstellungen, KI-Import
+│   │   │                 # Planer-Einstellungen, „Mit KI bearbeiten“
 │   │   └── timeline/     # Zeitleiste und ihre Bedienelemente; fields/ = Feldwerte und Feldzeile
 │   ├── pages/            # Eine Datei je Route (per lazy import geladen)
 │   ├── test/             # Vitest (jsdom) inkl. Fake-API
 │   └── types/            # Datentypen des Plans
 ├── tests/
-│   ├── api/              # Integrationstests der API (`npm run test:api`)
+│   ├── api/              # Integrationstests der API (`npm run test:api`), inkl. MCP-SDK-Clients,
+│   │                     # WebAuthn-Testvektoren und Upgrade-Test der Migrationen
 │   └── e2e/router.php    # Router für `php -S` im End-to-End-Test
 ├── index.html            # Einstieg; lädt public/assets/pre-paint.js vor dem ersten Rendern
-└── vite.config.ts        # Vite, Dev-Proxy /api/, PWA, Spiegelung von api/ nach dist/api/
+└── vite.config.ts        # Vite, Dev-Proxy /api/ und /.well-known/oauth-*, PWA, Spiegelung von api/ nach dist/api/
 ```
 
 ## Routen
@@ -65,12 +71,14 @@ sessionplan/
 | `/snapshot#data=…` | öffentlich | Snapshot mit eingebettetem Plan, nur lesend, „In meine Sessions übernehmen“ |
 | `/` | angemeldet | Sessions-Übersicht |
 | `/s/:sessionId` | angemeldet | Planer (Vollbild mit Seitenleiste) |
-| `/settings/:tab?` | angemeldet | Einstellungen: `profile`, `design`, `planner`, `library`; für Admins `users`, `invites`, `registration`, `branding` |
+| `/settings/:tab?` | angemeldet | Einstellungen: `profile` (inkl. Profilbild und Passkeys), `design`, `planner`, `library`, `ai` (nur wenn MCP an ist); für Admins `users`, `invites`, `registration`, `branding` |
 | `/join/:token` | angemeldet | Bearbeiten-per-Link einlösen, weiter zu `/s/:id` |
+| `/oauth/authorize?…` | angemeldet | Freigabeseite der KI-Verbindung (OAuth-`authorization_endpoint`), ohne AppShell |
 
 `App.tsx` definiert die Routen mit `createBrowserRouter`; jede Seite wird per `lazyPage` erst bei
 Bedarf geladen. `RequireAuth` ist eine Layout-Route: Sie zeigt beim Start einen Ladebildschirm,
-leitet ohne Konto auf `/setup` und ohne Anmeldung auf `/login?next=<pfad>` um. `AppShell` ist die
+leitet ohne Konto auf `/setup` und ohne Anmeldung auf `/login?next=<pfad>` um (bei
+`/oauth/authorize` samt unverändertem Query-String). `AppShell` ist die
 Kopfleiste von Übersicht, Einstellungen und Beitritt; der Planer hat sein eigenes Layout. Alte
 Snapshot-Links (`/#data=…`) leitet `RootLayout` auf `/snapshot` um. Es gibt kein Sprachpräfix
 in URLs.
@@ -85,19 +93,46 @@ Router. `LibraryProvider` sitzt innerhalb von `RequireAuth`.
   Fehler werden zu `ApiError { status, code, message, fields, retryAfterMs }`; ohne Antwort
   (offline, Timeout, Netzwerk) mit `status 0`. Ein 401 außerhalb von `/auth/` meldet die
   abgelaufene Anmeldung an den `AuthContext`.
-- `src/lib/api/{auth,me,users,sessions,shares,publicLinks,admin,attachments,live}.ts` – eine
-  dünne, typisierte Funktion je Endpunkt; Typen in `types.ts`. Uploads (`FormData`) sendet
+- `src/lib/api/{auth,me,users,sessions,shares,publicLinks,admin,attachments,live,passkeys,mcp,avatar}.ts`
+  – eine dünne, typisierte Funktion je Endpunkt; Typen in `types.ts`. Uploads (`FormData`) sendet
   `apiFetch` ohne JSON-Content-Type und mit längerem Timeout.
 - `AuthContext` lädt beim Start einmal `GET /api/auth/state` (Person, CSRF-Token, Branding,
   Registrierung, `setupRequired`, persönliche Einstellungen, `limits.attachmentMaxBytes` –
-  `0` = Uploads aus) und stellt `login`, `logout`, `register`, `setup`, `resetPassword` bereit.
+  `0` = Uploads aus –, `passkeys.enabled`, `mcp.enabled`) und stellt `login`,
+  `loginWithPasskey`, `logout`, `register`, `setup`, `resetPassword` bereit.
+
+### Passkeys
+
+Passkeys sind eine zusätzliche Anmeldemethode; das Passwort bleibt. Der Server
+(`api/_lib/webauthn.php`, `passkeys.php`) prüft WebAuthn selbst (ES256, RS256, Ed25519;
+`attestation: none`, Benutzerprüfung Pflicht, auffindbare Schlüssel) und ist nur aktiv, wenn
+`SP_PUBLIC_URL` gilt – daraus folgen Relying-Party-ID und erlaubter Origin (in
+`SP_ENV=development` aus dem `Host`; IP-Adressen gehen nicht, lokal also `localhost`).
+
+- `src/lib/webauthn.ts` wandelt die JSON-Optionen des Servers in die Browser-Formate und zurück,
+  startet die Zeremonien und ordnet Browserfehler ein; dazu die Signal-API (bekannte
+  Passkeys, geänderter Name), soweit der Browser sie kennt.
+- `LoginPage`: Ist Passkey-Autofill (Conditional Mediation) verfügbar, startet
+  `usePasskeyAutofill` im Hintergrund eine Anfrage (`autocomplete="username webauthn"` am
+  E-Mail-Feld) und erneuert sie alle 8 Minuten; der Knopf „Mit Passkey anmelden“ bricht sie ab
+  und fragt ausdrücklich. Ein Passwort-Login bricht sie ebenfalls ab.
+- `PasskeySettings` (Profil): Liste (synchronisiert / nur ein Gerät), hinzufügen (frische
+  Anmeldung < 10 min oder aktuelles Passwort), umbenennen, entfernen. Admins sehen die Zahl je
+  Person und können alle Passkeys eines Kontos entfernen.
 
 ## Datenmodell (Kurzfassung)
 
 Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodell).
 
-- **Personen** (`users`) mit Rolle `admin` oder `user`, persönlichen Einstellungen (`prefs`)
-  und einer Bibliothek (`user_library`). Anmeldungen sind Cookies mit serverseitigem Token.
+- **Personen** (`users`) mit Rolle `admin` oder `user`, persönlichen Einstellungen (`prefs`),
+  einer Bibliothek (`user_library`) und optional einem Profilbild (`avatar_sha256`, Datei unter
+  `SP_DATA_DIR/blobs/`). Anmeldungen sind Cookies mit serverseitigem Token. **Passkeys**
+  (`passkeys`: öffentlicher Schlüssel, Zähler, Flags) und einmalige Challenges
+  (`webauthn_challenges`, nur als Hash) gehören zu einer Person.
+- **KI-Verbindungen**: `oauth_clients` (per Metadatendokument/CIMD oder Registrierung/DCR
+  bekannte Apps), `mcp_grants` (eine OAuth-Verbindung oder ein persönliches Zugriffstoken einer
+  Person), `mcp_tokens` (nur SHA-256-Hashes), `oauth_codes` und `mcp_audit` (Werkzeugaufrufe ohne
+  Inhalte).
 - **Sessions** gehören einer Person. `data` ist der Plan als JSON (`WorkshopData`, siehe
   unten), dazu Titel, Kennzahlen für die Übersicht, `version` (optimistisches Speichern) und
   `commitId` (Kennung des letzten Schreibvorgangs).
@@ -113,7 +148,11 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 - **Live-Zustand** (`session_live`): ein `LiveRunState` je Session mit eigener `version`, getrennt
   vom Plan – Live-Aktionen ändern weder `data` noch dessen `version`. Der Server behandelt den
   Zustand als undurchsichtiges JSON (höchstens 8 KB).
-- **Administration**: Einladungen, Reset-Links, `app_settings` mit `registration` und `branding`.
+- **Administration**: Einladungen, Reset-Links, `app_settings` mit `registration` und `branding`
+  (inkl. Standardschrift `fontFamily`).
+- **Migrationen** (`api/_lib/migrations.php`): 1–5 Grundschema bis Live-Zustand, 6 Passkeys,
+  7 MCP/OAuth, 8 Profilbilder; sie laufen beim ersten Request nach einem Update von selbst
+  (`tests/api/migrations.test.ts` prüft das Upgrade einer Datenbank auf Stand 5).
 
 ### Der Plan (`WorkshopData`)
 
@@ -164,8 +203,35 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   schaltet Bearbeitung, Drag & drop, Mutations-Tastenkürzel, Datei-Drop, leere Feld-Platzhalter
   und „+ Block“ ab; Live-Modus (folgen oder auf dem eigenen Gerät), Tageswechsel, Druck und
   Export bleiben.
-- Import (Datei, Drop, KI-Text), Vorlage und „Als Kopie speichern“ legen immer eine neue Session
-  an (`useCreateSessionFromPlan`) und öffnen sie.
+- Import (Datei, Drop), Vorlage und „Als Kopie speichern“ legen immer eine neue Session
+  an (`useCreateSessionFromPlan`) und öffnen sie. Änderungen einer KI über MCP kommen wie die
+  anderer Personen per Versions-Polling an.
+
+## KI-Verbindung (MCP)
+
+Statt Prompt kopieren und JSON einfügen verbinden Personen ihre KI-App (Claude, ChatGPT,
+Claude Code, MCP Inspector …) mit ihrem Konto. Vertrag: [`docs/API.md`](./docs/API.md#ki-verbindung-mcp).
+
+- **Server** (`api/_lib/mcp/`, `oauth.php`, `handlers/{mcp,oauth,me_mcp}.php`): `POST /api/mcp`
+  spricht zustandslos JSON-RPC in beiden Protokoll-Ären (2025-03-26 bis 2025-11-25 mit
+  `initialize`, 2026-07-28 mit `server/discover`, nie SSE) und bietet sechs Werkzeuge:
+  `get_session_format`, `list_sessions`, `get_session`, `create_session`, `update_session`
+  (vollständiges Ersetzen mit `baseVersion`, gleiches optimistisches Speichern wie der Planer),
+  `rename_session` – kein Löschen, kein Teilen. Schreibzugriffe prüft
+  `mcp/session_validator.php` gegen `public/data/sessionplan.schema.json` plus Semantik
+  (IDs, Verweise, Felder, nur vorhandene Anhänge). Rechte wie im Planer (ansehen/bearbeiten).
+- **Anmeldung der App** nur per `Authorization: Bearer`: OAuth 2.1 mit PKCE (S256), Client-ID-
+  Metadatendokumenten (CIMD) oder dynamischer Registrierung (DCR), Ressourcen-Bindung (RFC 8707),
+  rotierenden Refresh-Tokens, oder ein persönliches Zugriffstoken (PAT). Ohne Token antwortet
+  `/api/mcp` mit 401 und `WWW-Authenticate: Bearer resource_metadata=…`; die Metadaten liegen
+  unter `/.well-known/oauth-*` an der Wurzel der Domain.
+- **Frontend**: `OAuthAuthorizePage` (`/oauth/authorize`) zeigt App (geprüfter Name oder
+  „Nicht verifiziert“), Weiterleitungsziel und Berechtigung und leitet nach „Erlauben“/„Abbrechen“
+  per `window.location.assign` zurück (nur https oder Loopback). `AiSettings` (`/settings/ai`)
+  zeigt die Server-Adresse, Anleitungen je App (`components/ai/McpClientInstructions`),
+  verbundene Apps (trennen) und PATs (`CreateTokenDialog`: Geheimnis nur einmal sichtbar).
+  `AiConnectDialog` öffnet sich aus „Neue Session“ → „Mit KI erstellen …“ und im Planer aus
+  „Mit KI bearbeiten …“. Ist MCP aus, ist all das ausgeblendet.
 
 ## Live-Modus
 
@@ -220,14 +286,30 @@ je eigenem Feld, sofern vorhanden) und PDF über die Druckansicht.
   der Seite mit `keepalive`) und spiegelt sie in `localStorage['sp:prefs-cache']`.
 - `PreferencesSync` wendet Design und Branding auf das Dokument an. Akzentfarben leitet
   `src/lib/theme/deriveAccent.ts` so ab, dass Kontraste (WCAG) in Hell und Dunkel stimmen.
-  Vorrang: Person → Branding der Organisation → Standard. Die Design-Tokens stehen in
-  `public/assets/ui-theme.css`.
+  Vorrang (Akzentfarbe und Schrift): Person → Branding der Organisation → Standard. Die
+  Design-Tokens stehen in `public/assets/ui-theme.css`.
+- Schriften: Archivo (variabel, Standard) und PT Sans (statisch 400/700, latin + latin-ext,
+  unverändert aus `@fontsource/pt-sans@5.3.1`, OFL mit Reserved Font Names) liegen mit ihren
+  Lizenzen in `public/assets/`; `--font-sans` wählt die aktive Schrift (`FONT_FAMILY_VALUES` in
+  `src/lib/theme/design.ts`). PT Sans hat bewusst keine Kursiv-Schnitte: Der Browser neigt die
+  aufrechte Schrift dann künstlich, mit denselben Zeichenbreiten, auf die
+  `FormattedTextField` angewiesen ist. `font-medium` (500) erscheint in PT Sans wie 400,
+  `font-semibold` (600) wie 700.
 - `public/assets/pre-paint.js` setzt Farbschema, Design (`sp:design`) und Logo-Favicon
-  (`sp:branding`) vor dem ersten Rendern. Es ist eine eigene Datei, weil die
+  (`sp:branding`) vor dem ersten Rendern und lädt nur die Dateien der aktiven Schrift vorab
+  (`<link rel="preload" as="font" crossorigin>`; Archivo ohne Cache, keine bei der
+  Systemschrift; `DesignSnapshot.font`). Es ist eine eigene Datei, weil die
   Content-Security-Policy in `public/.htaccess` keine Inline-Skripte erlaubt.
+- Profilbilder: `UserAvatar` (`src/components/atoms/`) zeigt `avatarUrl` aus User-Objekten
+  (nur Pfade `/api/users/{id}/avatar?v=…` werden geladen) über den Initialen auf einer festen
+  Farbe je Person (`src/lib/userAvatar.ts`); lädt das Bild nicht, bleiben die Initialen.
+  `AvatarSettings` und `AvatarCropDialog` (Profil) schneiden zu, `src/lib/imageResize.ts`
+  verkleinert auf 256 px und kodiert als WebP bzw. PNG neu (keine Metadaten). Personen eines
+  Plans (Mitwirkende/Teams) nutzen weiter `PersonAvatar`.
 - i18next mit den Namespaces `common` (Planer), `app` (Rahmen, Fehlerseiten), `auth`,
-  `dashboard`, `share`, `account` (Einstellungen, Administration), `fields` (eigene Felder,
-  Anhänge) und `live` (Live-Modus); Deutsch ist Standard, Englisch eine persönliche Einstellung
+  `dashboard`, `share`, `account` (Einstellungen, Administration, Profilbild, Passkeys),
+  `fields` (eigene Felder, Anhänge), `live` (Live-Modus) und `ai` (KI-Verbindung, Freigabeseite);
+  Deutsch ist Standard, Englisch eine persönliche Einstellung
   (`prefs.locale`, vor der Anmeldung `localStorage['sp:lang']`).
   Deutsch und Englisch haben dieselben Schlüssel (`src/test/localeJsonSanity.test.ts`).
 
@@ -261,9 +343,10 @@ Zweittasten haben (`altKeys`, z. B. Bild ab neben →).
 ## PWA
 
 `vite-plugin-pwa` erzeugt einen Service Worker, der die App-Hülle, Übersetzungen und die
-Standard-Bibliothek vorab speichert. API-Antworten (auch Anhänge) werden nie zwischengespeichert,
-und Navigationen unter `/api/` und `/data/` bekommen nie die App-Hülle
-(`navigateFallbackDenylist`).
+Standard-Bibliothek vorab speichert. API-Antworten (auch Anhänge und Profilbilder) werden nie
+vom Service Worker zwischengespeichert, und Navigationen unter `/api/`, `/data/`,
+`/.well-known/` und `/oauth/` bekommen nie die App-Hülle aus dem Cache
+(`navigateFallbackDenylist`; die Freigabeseite lädt so immer die aktuelle Hülle vom Server).
 
 ## Build und Tests
 
@@ -271,8 +354,13 @@ und Navigationen unter `/api/` und `/data/` bekommen nie die App-Hülle
   `dev-router.php`, `README.md` und `.env*`). Deployment: siehe [README](./README.md#deployment).
 - `npm test` – Vitest; `src/test/fake-api.ts` bildet alle Endpunkte aus `docs/API.md` nach
   (CSRF, Versionen, Fehlerformen, Fehlerinjektion).
-- `npm run test:api` – Integrationstests der echten API mit `php -S`.
+- `npm run test:api` – Integrationstests der echten API mit `php -S` (SQLite; mit
+  `SP_DB_DSN=mysql:…` gegen MySQL/MariaDB), darunter `mcp-sdk.test.ts` mit den offiziellen
+  MCP-SDKs (`@modelcontextprotocol/sdk` und `@modelcontextprotocol/client`, exakte Versionen als
+  devDependencies) und `webauthn.test.ts` mit den W3C-Testvektoren.
 - `npm run e2e` – Build und `scripts/e2e-smoke.cjs`: Chromium gegen `dist/` und die echte API,
   mit der Content-Security-Policy aus `.htaccess` und den Upload-Grenzen der php.ini – von der
-  Ersteinrichtung über Teams, Gruppenfarben, eigene Felder und Anhänge bis zum Live-Modus, dem
-  der öffentliche Lese-Link folgt (Ablauf: siehe [README](./README.md#tests-und-prüfungen)).
+  Ersteinrichtung über Teams, Gruppenfarben, eigene Felder und Anhänge, Profilbild, PT Sans,
+  Passkey (virtueller Authenticator über CDP), Zugriffstoken und OAuth-Freigabe mit MCP-Aufrufen
+  bis zum Live-Modus, dem der öffentliche Lese-Link folgt (Ablauf: siehe
+  [README](./README.md#tests-und-prüfungen)).

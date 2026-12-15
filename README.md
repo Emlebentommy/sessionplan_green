@@ -28,7 +28,14 @@ Servers und lassen sich mit anderen teilen.
   (`?present=1`), eigene Tastenkürzel. Wer die Session bearbeiten darf, steuert einen gemeinsamen
   Lauf auf dem Server; alle anderen Geräte – auch der öffentliche Lese-Link – folgen ihm.
 - **Sessions-Übersicht:** eigene und geteilte Sessions suchen, filtern und sortieren;
-  anlegen (leer, aus Vorlage, aus JSON, mit KI-Hilfe), umbenennen, duplizieren, löschen.
+  anlegen (leer, aus Vorlage, aus JSON, mit KI), umbenennen, duplizieren, löschen.
+- **KI-Verbindung (MCP):** Claude, ChatGPT, Claude Code und andere MCP-fähige Assistenten
+  verbinden sich mit dem eigenen Konto (Anmeldung per OAuth mit Freigabeseite oder mit einem
+  persönlichen Zugriffstoken) und können Sessions lesen, anlegen, bearbeiten und umbenennen –
+  nicht löschen und nicht teilen. Jede Änderung wird gegen das Schema des Plans geprüft.
+  Verbundene Apps und Tokens lassen sich unter Einstellungen → KI & MCP widerrufen.
+- **Anmelden mit Passkey:** zusätzlich zum Passwort per Fingerabdruck, Gesichtserkennung oder
+  Geräte-PIN (auch über das Autofill des Browsers); Passkeys werden im Profil verwaltet.
 - **Teilen:**
   - mit Nutzer\*innen der Instanz zum Ansehen oder Bearbeiten,
   - öffentlicher Lese-Link ohne Anmeldung (immer der aktuelle Stand samt verwendeter Anhänge,
@@ -39,10 +46,16 @@ Servers und lassen sich mit anderen teilen.
 - **Gemeinsames Bearbeiten:** Änderungen werden automatisch gespeichert; Änderungen anderer
   erscheinen ohne Neuladen, Konflikte werden erkannt.
 - **Bibliothek:** eigene Bausteine und Vorlagen, mit dem Konto gespeichert.
-- **Einstellungen pro Person:** Hell/Dunkel/System, Akzentfarbe, Schriftgröße, Dichte, Ecken,
-  Schrift, Sprache (Deutsch/Englisch), Planer-Optionen.
-- **Administration:** Nutzer\*innen verwalten, Einladungslinks, offene Registrierung (optional
-  auf E-Mail-Domains begrenzt), Branding (App-Name, Logo, Standard-Akzentfarbe, Login-Hinweis).
+- **Einstellungen pro Person:** Profilbild, Hell/Dunkel/System, Akzentfarbe, Schriftgröße,
+  Dichte, Ecken, Schrift (Archivo, PT Sans oder Systemschrift), Sprache (Deutsch/Englisch),
+  Planer-Optionen.
+- **Profilbilder:** freiwillig; das Bild wird im Browser quadratisch zugeschnitten, auf
+  256 × 256 Pixel verkleinert und neu kodiert (ohne Metadaten wie Standort). Sichtbar nur für
+  angemeldete Personen der Instanz (Kontomenü, Teilen, Übersicht, Nutzer\*innen-Liste), nie
+  über öffentliche Links; sonst erscheinen Initialen. Admins können Bilder entfernen.
+- **Administration:** Nutzer\*innen verwalten (inkl. Passkeys und Profilbild entfernen),
+  Einladungslinks, offene Registrierung (optional auf E-Mail-Domains begrenzt), Branding
+  (App-Name, Logo, Standard-Akzentfarbe, Standardschrift, Login-Hinweis).
 - **Tastenkürzel** mit Hilfedialog und Einblendungen; Zeichentasten lassen sich abschalten.
 
 ## Technik
@@ -64,9 +77,12 @@ npm run dev:full
 ```
 
 `dev:full` startet den Vite-Dev-Server auf <http://localhost:8080> und die API mit PHPs
-eingebautem Server auf Port 8081; Vite leitet `/api/` dorthin weiter. Die Daten (SQLite)
-liegen in `.dev-data/` (per `.gitignore` ausgeschlossen). Beim ersten Aufruf führt die App
-durch die Ersteinrichtung des Admin-Kontos.
+eingebautem Server auf Port 8081; Vite leitet `/api/` und `/.well-known/oauth-*` dorthin
+weiter. Die Daten (SQLite) liegen in `.dev-data/` (per `.gitignore` ausgeschlossen). Beim
+ersten Aufruf führt die App durch die Ersteinrichtung des Admin-Kontos. Passkeys und die
+KI-Verbindung funktionieren lokal unter `http://localhost:…` (nicht unter `127.0.0.1`: Passkeys
+brauchen einen Domainnamen); in der Entwicklung leitet der Server die öffentliche Adresse aus
+dem `Host` ab.
 
 Einzeln: `npm run dev` (Frontend) und `npm run dev:api` (API). `npm run preview` liefert einen
 Build aus `dist/` aus und leitet `/api/` ebenfalls an `dev:api` weiter.
@@ -78,23 +94,30 @@ Build aus `dist/` aus und leitet `/api/` ebenfalls an `dev:api` weiter.
 | `npm test` | Vitest-Suite des Frontends (jsdom; die API wird durch `src/test/fake-api.ts` nachgebildet) |
 | `npm run lint` | ESLint |
 | `npx tsc -p tsconfig.app.json --noEmit` | Typprüfung |
-| `npm run test:api` | Integrationstests der PHP-API; jede Datei startet eigene `php -S`-Server mit frischen Datenverzeichnissen (MySQL: siehe `api/README.md`) |
+| `npm run test:api` | Integrationstests der PHP-API; jede Datei startet eigene `php -S`-Server mit frischen Datenverzeichnissen (MySQL: siehe `api/README.md`). Dazu gehören die offiziellen MCP-SDKs als Clients (`tests/api/mcp-sdk.test.ts`), WebAuthn-Testvektoren und ein Upgrade-Test der Datenbank-Migrationen |
 | `npm run e2e` | Baut die App und führt `scripts/e2e-smoke.cjs` aus: Chromium (Playwright) gegen `dist/` und die echte API |
 
 Der End-to-End-Test braucht PHP 8.3 und Playwright mit Chromium. Playwright ist keine
 Abhängigkeit dieses Repositorys: entweder global installieren und per `NODE_PATH`
 bereitstellen oder lokal mit `npm i --no-save playwright && npx playwright install chromium`.
 Nach einem Build genügt `node scripts/e2e-smoke.cjs`. Er bedient `dist/` mit
-`php -S … -t dist tests/e2e/router.php` in einem temporären Datenverzeichnis und spielt durch:
-Ersteinrichtung, neue Session bearbeiten und speichern, Standard-Kategorien, ein Team mit
-einer Person, eine eingefärbte Gruppe und „+ Block“ beim Überfahren, eigene Felder (Text über
-die Feldzeile der Karte, Upload und Download eines PDF-Anhangs), Darstellung (Dunkel,
-Akzentfarbe), Einladung und Registrierung einer zweiten Person, Teilen zum Ansehen (Feldwerte
-und Anhang sichtbar) und Bearbeiten, Übernahme fremder Änderungen per Polling, öffentlichen
-Lese-Link (Feldwerte, Download), Live-Modus (Start, „Weiter“, +1/+5 ohne
-„überschritten“-Meldung, Springen; der öffentliche Lese-Link folgt mit seiner nächsten Abfrage,
-auch dem Beenden) und Abmelden. Er schlägt bei Seitenfehlern, Konsolenfehlern und 5xx-Antworten
-fehl. `E2E_HEADED=1` zeigt den Browser,
+`php -S … -t dist tests/e2e/router.php` in einem temporären Datenverzeichnis unter
+`http://localhost:<port>` und spielt durch: Ersteinrichtung, neue Session bearbeiten und
+speichern, Standard-Kategorien, ein Team mit einer Person, eine eingefärbte Gruppe und
+„+ Block“ beim Überfahren, eigene Felder (Text über die Feldzeile der Karte, Upload und Download
+eines PDF-Anhangs), Darstellung (Dunkel, Akzentfarbe), Profilbild hochladen (im Kontomenü
+sichtbar), PT Sans als Schrift, Passkey hinzufügen (virtueller Authenticator über das
+Chrome-DevTools-Protokoll) und damit wieder anmelden (Autofill und „Mit Passkey anmelden“),
+persönliches Zugriffstoken erstellen und damit per MCP eine Session anlegen, die in der
+Übersicht erscheint (und den im Planer gebauten Plan per `get_session` → `update_session`
+unverändert zurückschreiben), OAuth mit PKCE über die echte Freigabeseite (Code-Tausch, `tools/list`,
+Trennen in den Einstellungen macht das Token ungültig), Einladung und Registrierung einer
+zweiten Person, Standardschrift im Branding (gilt für die zweite Person, nicht für die eigene
+Wahl), Teilen zum Ansehen (Feldwerte, Anhang und Profilbild sichtbar) und Bearbeiten, Übernahme
+fremder Änderungen per Polling, öffentlichen Lese-Link (Feldwerte, Download, keine
+Profilbilder), Live-Modus (Start, „Weiter“, +1/+5 ohne „überschritten“-Meldung, Springen; der
+öffentliche Lese-Link folgt mit seiner nächsten Abfrage, auch dem Beenden) und Abmelden. Er
+schlägt bei Seitenfehlern, Konsolenfehlern und 5xx-Antworten fehl. `E2E_HEADED=1` zeigt den Browser,
 `E2E_KEEP=1` behält Datenverzeichnis und Screenshots.
 
 ## Deployment
@@ -110,14 +133,23 @@ Kopie der API (ohne Tests und Entwicklungs-Router). Apache-Regeln liegen in `dis
   `php:8.3-apache` aus – siehe
   [`api/README.md` → Deployment mit Docker](./api/README.md#deployment-mit-docker).
 
-Anhänge liegen als Dateien im Datenverzeichnis (`SP_DATA_DIR/blobs/`, auch bei MySQL) und
-gehören deshalb mit ins Backup. Uploads brauchen die PHP-Erweiterung `fileinfo` und passende
+**Öffentliche Adresse:** In Produktion muss `SP_PUBLIC_URL` gesetzt sein (z. B.
+`SP_PUBLIC_URL=https://sessionplan.example.org`, ohne Pfad und ohne `/` am Ende). Ohne sie sind
+Passkeys und die KI-Verbindung (MCP/OAuth) aus – die Adresse wird in Produktion nie aus dem
+`Host`-Header abgeleitet. Die App muss an der Wurzel der Domain liegen (die OAuth-Metadaten
+stehen unter `/.well-known/`). Hinter einem Reverse Proxy (z. B. Dokploy/Traefik) zusätzlich
+`SP_TRUSTED_PROXY_HEADER` setzen, damit Rate-Limits je Client-IP greifen. Details:
+[`api/README.md` → Konfiguration](./api/README.md#konfiguration).
+
+Anhänge und Profilbilder liegen als Dateien im Datenverzeichnis (`SP_DATA_DIR/blobs/`, auch bei
+MySQL) und gehören deshalb mit ins Backup. Uploads brauchen die PHP-Erweiterung `fileinfo` und passende
 PHP-Grenzen (`upload_max_filesize = 12M`, `post_max_size = 16M`; Docker setzt sie, auf Shared
 Hosting mit PHP-FPM gilt `api/.user.ini`). Nicht mehr verwendete Anhänge räumt ein täglicher
 Cronjob mit `php api/cli.php gc-attachments` zuverlässig auf.
 
-Konfiguration (Datenbank, Datenverzeichnis, Setup-Token, Proxy, Cookies, Grenzen für Anhänge)
-und Backups: [`api/README.md`](./api/README.md#konfiguration).
+Konfiguration (Datenbank, Datenverzeichnis, Setup-Token, öffentliche Adresse, Passkeys,
+KI-Verbindung, Proxy, Cookies, Grenzen für Anhänge) und Backups:
+[`api/README.md`](./api/README.md#konfiguration).
 
 ## Erstes Admin-Konto
 
@@ -138,6 +170,16 @@ Danach lädt die Administration (Einstellungen → Einladungen) weitere Personen
 Sessionplan steht unter der **GNU Affero General Public License v3.0 (AGPL-3.0)**: Wer eine
 veränderte Fassung als Netzwerkdienst anbietet, muss deren Quelltext ebenfalls offenlegen.
 Volltext: [LICENSE](./LICENSE).
+
+Mitgelieferte Schriften (selbst gehostet, keine Anfragen an Dritte):
+
+- **Archivo** – SIL Open Font License 1.1, [`public/assets/archivo-LICENSE.txt`](./public/assets/archivo-LICENSE.txt).
+- **PT Sans** (ParaType) – SIL Open Font License 1.1 mit den Reserved Font Names „PT Sans“ und
+  „ParaType“, [`public/assets/pt-sans-LICENSE.txt`](./public/assets/pt-sans-LICENSE.txt)
+  (aus google/fonts). Die vier WOFF2-Dateien (latin und latin-ext, 400 und 700) stammen
+  unverändert aus `@fontsource/pt-sans@5.3.1`; sie werden weder neu kodiert noch verkleinert,
+  sonst wären sie eine „Modified Version“ und dürften den Namen nicht tragen. Kursiv und
+  Kyrillisch sind bewusst nicht enthalten (siehe `public/assets/ui-theme.css`).
 
 ## Mitarbeit und Sicherheit
 

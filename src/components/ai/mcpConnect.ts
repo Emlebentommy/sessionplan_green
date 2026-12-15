@@ -8,12 +8,16 @@ export const CLAUDE_CODE_SERVER_NAME = 'sessionplan';
 
 /**
  * The `claude mcp add` command for this server: with OAuth (no token) or
- * with a personal access token sent as `Authorization` header.
+ * with a personal access token sent as `Authorization` header. `userScope`
+ * adds `--scope user` (available in all projects instead of only the current one).
  */
-export const claudeCodeCommand = (serverUrl: string, token?: string): string =>
-  token === undefined
-    ? `claude mcp add --transport http ${CLAUDE_CODE_SERVER_NAME} ${serverUrl}`
-    : `claude mcp add --transport http ${CLAUDE_CODE_SERVER_NAME} ${serverUrl} --header "Authorization: Bearer ${token}"`;
+export const claudeCodeCommand = (serverUrl: string, token?: string, { userScope = false }: { userScope?: boolean } = {}): string => {
+  const base = `claude mcp add --transport http${userScope ? ' --scope user' : ''} ${CLAUDE_CODE_SERVER_NAME} ${serverUrl}`;
+  return token === undefined ? base : `${base} --header "Authorization: Bearer ${token}"`;
+};
+
+/** Starts the OAuth login of the server entry in Claude Code (opens the consent page). */
+export const CLAUDE_CODE_LOGIN_COMMAND = `claude mcp login ${CLAUDE_CODE_SERVER_NAME}`;
 
 /** Longest token name the server accepts. */
 export const TOKEN_NAME_MAX_LENGTH = 100;

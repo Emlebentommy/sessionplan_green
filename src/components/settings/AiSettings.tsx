@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/primitives/badge';
 import { Button } from '@/components/primitives/button';
 import { FormMessage } from '@/components/auth/AuthFormFields';
+import { AiRichText } from '@/components/ai/AiRichText';
 import { McpClientInstructions } from '@/components/ai/McpClientInstructions';
 import { useBranding } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
@@ -75,15 +76,32 @@ export function AiSettings() {
   const [creating, setCreating] = useState(false);
   const [toDisconnect, setToDisconnect] = useState<McpConnection | null>(null);
   const [toRevoke, setToRevoke] = useState<McpToken | null>(null);
+  // After a row is removed its button is gone: the focus moves to a stable place instead of <body>.
+  const [refocus, setRefocus] = useState<'connections' | 'tokens' | null>(null);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  const connectionsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const tokensHeadingRef = useRef<HTMLHeadingElement>(null);
   const now = Date.now();
+
+  useEffect(() => {
+    if (!refocus) return;
+    if (refocus === 'connections') connectionsHeadingRef.current?.focus();
+    else if (createButtonRef.current && !createButtonRef.current.disabled) createButtonRef.current.focus();
+    else tokensHeadingRef.current?.focus();
+    setRefocus(null);
+  }, [refocus, data]);
 
   const date = (iso: string | null) => formatDateTime(iso, dateLocale);
   const dateTime = (iso: string | null) => formatDateTime(iso, dateLocale, true);
 
-  const removeConnection = (id: number) =>
+  const removeConnection = (id: number) => {
     setData((current) => (current ? { ...current, connections: current.connections.filter((entry) => entry.id !== id) } : current));
-  const removeToken = (id: number) =>
+    setRefocus('connections');
+  };
+  const removeToken = (id: number) => {
     setData((current) => (current ? { ...current, tokens: current.tokens.filter((entry) => entry.id !== id) } : current));
+    setRefocus('tokens');
+  };
 
   const confirmDisconnect = async () => {
     const connection = toDisconnect;
@@ -148,7 +166,7 @@ export function AiSettings() {
             <McpClientInstructions serverUrl={data.serverUrl} />
           </SettingsCard>
 
-          <SettingsCard title={t('connections.title')} description={t('connections.description')}>
+          <SettingsCard title={t('connections.title')} description={t('connections.description')} headingRef={connectionsHeadingRef}>
             {data.connections.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t('connections.empty')}</p>
             ) : (
@@ -190,10 +208,11 @@ export function AiSettings() {
             )}
           </SettingsCard>
 
-          <SettingsCard title={t('tokens.title')} description={t('tokens.description')}>
+          <SettingsCard title={t('tokens.title')} description={<AiRichText i18nKey="tokens.description" />} headingRef={tokensHeadingRef}>
             <div className="space-y-4">
               <div className="space-y-2">
                 <Button
+                  ref={createButtonRef}
                   onClick={() => setCreating(true)}
                   disabled={limitReached}
                   aria-describedby={limitReached ? 'mcp-token-limit' : undefined}
@@ -249,10 +268,15 @@ export function AiSettings() {
 
           <CreateTokenDialog
             open={creating}
-            onOpenChange={setCreating}
+            onOpenChange={(open) => {
+              setCreating(open);
+              // The 20th token disables "Token erstellen": the dialog cannot return the focus there.
+              if (!open && createButtonRef.current?.disabled) setRefocus('tokens');
+            }}
             serverUrl={data.serverUrl}
             expiryOptions={data.limits?.expiresInDays ?? DEFAULT_TOKEN_EXPIRY_DAYS}
             defaultExpiry={data.limits?.defaultExpiresInDays}
+            reauthRequired={data.reauthRequired ?? false}
             onCreated={(token) => setData((current) => (current ? { ...current, tokens: [token, ...current.tokens] } : current))}
           />
         </>

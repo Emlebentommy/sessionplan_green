@@ -400,7 +400,6 @@ function sp_migrations(): array
                 )$mysqlTable",
             ],
         ],
-        // WAVE3:P
         // 7: MCP-Verbindungen (OAuth 2.1 und persönliche Zugriffstoken).
         //    oauth_clients: registrierte (DCR) und per Metadatendokument (CIMD)
         //    bekannte Apps; client_id_hash = sha256(client_id) ist der
@@ -567,7 +566,6 @@ function sp_migrations(): array
                 )$mysqlTable",
             ],
         ],
-        // WAVE3:M
         // 8: Profilbilder. Die Datei liegt inhaltsadressiert in
         //    SP_DATA_DIR/blobs (blobs.php, Registry SP_BLOB_REFERENCES);
         //    users.avatar_sha256 verweist darauf, avatar_mime ist der vom
@@ -586,7 +584,6 @@ function sp_migrations(): array
                     ADD KEY idx_users_avatar (avatar_sha256)",
             ],
         ],
-        // WAVE3:FA
     ];
 }
 
@@ -618,10 +615,14 @@ function migrate_if_needed(): void
     sp_run_migrations();
 }
 
-/** Führt ausstehende Migrationen unter Lock aus und liefert die neue Version. */
-function sp_run_migrations(): int
+/**
+ * Führt ausstehende Migrationen unter Lock aus und liefert die neue Version.
+ * $upTo begrenzt die Zielversion (nur für Upgrade-Tests, die eine Datenbank
+ * auf einem älteren Stand brauchen); null = bis zur neuesten.
+ */
+function sp_run_migrations(?int $upTo = null): int
 {
-    return sp_with_migration_lock(static function (): int {
+    return sp_with_migration_lock(static function () use ($upTo): int {
         $driver = db_driver();
         if ($driver === 'mysql') {
             q("CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -637,6 +638,9 @@ function sp_run_migrations(): int
         foreach (sp_migrations() as $version => $statements) {
             if ($version <= $current) {
                 continue;
+            }
+            if ($upTo !== null && $version > $upTo) {
+                break;
             }
             $apply = static function () use ($statements, $driver, $version): void {
                 foreach ($statements[$driver] as $sql) {

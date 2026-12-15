@@ -151,6 +151,8 @@ function oauthError(res: RawRes, status: number, error: string) {
 }
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+/** Like now_iso() on the server: seconds, "Z" (fits VARCHAR(20)). */
+const isoNow = () => `${new Date().toISOString().slice(0, 19)}Z`;
 
 // ── Metadata ─────────────────────────────────────────────────────────────────
 
@@ -257,6 +259,13 @@ describe("configuration", () => {
     const prm = await rawRequest(configured, "GET", "/.well-known/oauth-protected-resource/api/mcp", { headers: { Host: "evil.example" } });
     expect(prm.body.resource).toBe("https://sessionplan.example.org/api/mcp");
     expect(prm.body.authorization_servers).toEqual(["https://sessionplan.example.org"]);
+    // Scheme and host in upper case are fine too (normalised to lower case).
+    const upper = await startServer({ SP_ENV: "production", SP_PUBLIC_URL: "HTTPS://Sessionplan.Example.org:443/" });
+    started.push(upper);
+    expect((await rawRequest(upper, "GET", "/api/auth/state")).body.mcp).toEqual({ enabled: true });
+    expect((await rawRequest(upper, "GET", "/.well-known/oauth-protected-resource/api/mcp")).body.resource).toBe(
+      "https://sessionplan.example.org/api/mcp",
+    );
     const challenge = await rawRequest(configured, "POST", "/api/mcp", { body: "{}" });
     expect(challenge.status).toBe(401);
     expect(challenge.headers.get("www-authenticate")).toContain(
@@ -303,11 +312,27 @@ describe("dynamic client registration", () => {
       ["/relative"],
       ["https://user:pw@a.example/cb"],
       ["https://a.example/c b"],
+      // Hosts that a browser (WHATWG URL) reads differently than PHP's parse_url:
+      ["https://attacker.example\\.claude.ai/api/mcp/auth_callback"],
+      ["https://attacker.example\\@claude.ai/cb"],
+      ["https://0x7f.1/cb"],
+      ["https://2130706433/cb"],
+      ["https://evil.example%2eclaude.ai/cb"],
+      ["https://a^b.example/cb"],
+      ["https://a.example/cb?x=<script>"],
+      ["https://-a.example/cb"],
+      ["https://a..example/cb"],
+      [`https://a.example/${"x".repeat(500)}`],
       Array.from({ length: 11 }, (_, i) => `https://a.example/${i}`),
+      // ≤ 512 characters each, but more than 4096 together
+      Array.from({ length: 9 }, (_, i) => `https://a.example/${i}/${"y".repeat(480)}`),
       [],
     ];
     for (const uris of bad) {
-      oauthError(await register(server, { redirect_uris: uris }), 400, "invalid_redirect_uri");
+      server.sql("DELETE FROM rate_limits"); // every registration request counts
+      const res = await register(server, { redirect_uris: uris });
+      expect(res.status, JSON.stringify(uris).slice(0, 120)).toBe(400);
+      oauthError(res, 400, "invalid_redirect_uri");
     }
     oauthError(await register(server, { redirect_uris: "https://a.example/cb" }), 400, "invalid_redirect_uri");
   });
@@ -319,6 +344,20 @@ describe("dynamic client registration", () => {
     oauthError(await register(server, "not json"), 400, "invalid_request");
   });
 
+  it("accepts plain host names, IPv4, IPv6 and loopback hosts with ports", async () => {
+    const ok = [
+      "https://app.example:8443/cb?mode=x&y=%20",
+      "https://xn--bcher-kva.example/cb",
+      "https://my_app.example/cb",
+      "https://192.0.2.10/cb",
+      "https://[2001:db8::1]/cb",
+      "http://[::1]:5173/callback",
+    ];
+    const res = await register(server, { redirect_uris: ok });
+    expect(res.status, res.text).toBe(201);
+    expect(res.body.redirect_uris).toEqual(ok);
+  });
+
   it("rate-limits registrations per IP", async () => {
     const ip = { "X-Forwarded-For": "203.0.113.7" };
     for (let i = 0; i < 10; i++) {
@@ -328,6 +367,45 @@ describe("dynamic client registration", () => {
     oauthError(res, 429, "rate_limited");
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
     expect((await register(server, { redirect_uris: [REDIRECT] }, { "X-Forwarded-For": "203.0.113.8" })).status).toBe(201);
+  });
+
+  it("rate-limits IPv6 registrations per /48, not per /64", async () => {
+    for (let i = 0; i < 10; i++) {
+      // a different /64 each time, all in 2001:db8:1::/48
+      expect((await register(server, { redirect_uris: [REDIRECT] }, { "X-Forwarded-For": `2001:db8:1:${i}::5` })).status).toBe(201);
+    }
+    oauthError(await register(server, { redirect_uris: [REDIRECT] }, { "X-Forwarded-For": "2001:db8:1:ff::9" }), 429, "rate_limited");
+    expect((await register(server, { redirect_uris: [REDIRECT] }, { "X-Forwarded-For": "2001:db8:2::5" })).status).toBe(201);
+  });
+
+  it("removes never-used clients after a day and caps their number", async () => {
+    const before = Number(server.sql("SELECT COUNT(*) AS n FROM oauth_clients").rows[0].n);
+    const unused = await registerClient(server);
+    const used = await registerClient(server);
+    await connect(server, alice, used);
+    server.sql("UPDATE oauth_clients SET created_at = '2000-01-01T00:00:00Z' WHERE client_id IN (?, ?)", unused, used);
+    server.sql("UPDATE oauth_clients SET last_used_at = ? WHERE client_id = ?", isoNow(), used);
+    expect(server.cli("mcp-cleanup")).toMatch(/Aufgeräumt: /);
+    const left = server.sql("SELECT client_id FROM oauth_clients WHERE client_id IN (?, ?)", unused, used).rows.map((r: Json) => r.client_id);
+    expect(left).toEqual([used]);
+
+    // Global budget: 2000 unused registrations at most. Fill it with fresh rows …
+    const now = isoNow();
+    const missing = 2000 - Number(server.sql("SELECT COUNT(*) AS n FROM oauth_clients WHERE kind = 'dcr' AND last_used_at IS NULL").rows[0].n);
+    const values = Array.from({ length: missing }, (_, i) =>
+      `('dcr_budget${String(i).padStart(14, "0")}', '${sha256(`budget${i}`)}', 'dcr', 'x', '["${REDIRECT}"]', '{}', '${now}')`);
+    for (let i = 0; i < values.length; i += 500) {
+      server.sql(`INSERT INTO oauth_clients (client_id, client_id_hash, kind, name, redirect_uris_json, metadata_json, created_at)
+                  VALUES ${values.slice(i, i + 500).join(", ")}`);
+    }
+    const full = await register(server, { redirect_uris: [REDIRECT] }, { "X-Forwarded-For": "198.51.100.1" });
+    oauthError(full, 429, "rate_limited");
+    expect(full.headers.get("retry-after")).toBe("3600");
+    // … stale ones are purged on demand, then registration works again.
+    server.sql("UPDATE oauth_clients SET created_at = '2000-01-01T00:00:00Z' WHERE client_id LIKE 'dcr_budget%'");
+    expect((await register(server, { redirect_uris: [REDIRECT] }, { "X-Forwarded-For": "198.51.100.1" })).status).toBe(201);
+    expect(Number(server.sql("SELECT COUNT(*) AS n FROM oauth_clients WHERE client_id LIKE 'dcr_budget%'").rows[0].n)).toBe(0);
+    expect(Number(server.sql("SELECT COUNT(*) AS n FROM oauth_clients").rows[0].n)).toBeLessThanOrEqual(before + 2);
   });
 });
 
@@ -361,6 +439,7 @@ describe("authorization request and consent", () => {
       ],
       resource: `${server.base}/api/mcp`,
       user: { id: aliceId, name: "Alice", email: "alice@example.org" },
+      reauthRequired: false,
     });
     const readOnly = await consent(alice, q({ scope: "sessions:read" }));
     expect(readOnly.body.scopes).toEqual([
@@ -464,6 +543,29 @@ describe("authorization request and consent", () => {
     expect((await decide(alice, q(), "allow", ["sessions:delete"])).status).toBe(422);
     // All checks are repeated: a manipulated query is refused.
     expect((await decide(alice, q({ redirect_uri: "https://evil.example/cb" }), "allow")).status).toBe(400);
+  });
+
+  it("asks for the password when the login is older than 10 minutes (no silent grant from a stolen login)", async () => {
+    const user = await createUser(server, admin, "stale");
+    const token = user.client.cookies.get("sp_session")!;
+    server.sql("UPDATE logins SET created_at = ? WHERE token_hash = ?", "2000-01-01T00:00:00Z", sha256(token));
+    expect((await consent(user.client, q())).body.reauthRequired).toBe(true);
+    const codes = () => Number(server.sql("SELECT COUNT(*) AS n FROM oauth_codes WHERE user_id = ?", user.id).rows[0].n);
+    const missing = await decide(user.client, q(), "allow");
+    expect(missing.status).toBe(422);
+    expect(Object.keys(missing.body.fields)).toEqual(["currentPassword"]);
+    const wrong = await user.client.post("/api/oauth/consent", { query: q(), decision: "allow", scopes: SCOPES, currentPassword: "wrong-password" });
+    expect(wrong.status).toBe(422);
+    expect(wrong.body.fields.currentPassword).toMatch(/falsch/);
+    expect(codes()).toBe(0);
+    // Denying never needs the password.
+    expect((await decide(user.client, q(), "deny")).status).toBe(200);
+    const right = await user.client.post("/api/oauth/consent", { query: q(), decision: "allow", scopes: SCOPES, currentPassword: PW });
+    expect(right.status, JSON.stringify(right.body)).toBe(200);
+    expect(new URL(right.body.redirectTo).searchParams.get("code")).toMatch(/^sp_ac_/);
+    // Failures count in the person's password bucket (shared with /me/password).
+    const bucket = server.sql("SELECT hits FROM rate_limits WHERE bucket = ?", rateLimitBucket("password", "user", String(user.id))).rows;
+    expect(Number(bucket[0].hits)).toBe(2);
   });
 
   it("returns access_denied on deny without issuing a code", async () => {
@@ -768,12 +870,18 @@ describe("account events revoke connections and tokens", () => {
     expect(await mcpStatus(server, pat)).toBe(401);
   });
 
-  it("a voluntary password change keeps them", async () => {
-    const user = await createUser(server, admin, "keeper");
+  it("a voluntary password change (e.g. after a stolen login) revokes them", async () => {
+    const user = await createUser(server, admin, "changer");
     const { access, pat } = await equip(user.client);
+    const pending = await authorize(server, user.client, clientId);
     expect((await user.client.post("/api/me/password", { currentPassword: PW, newPassword: "other-password-1" })).status).toBe(200);
-    expect(await mcpStatus(server, access)).toBe(200);
-    expect(await mcpStatus(server, pat)).toBe(200);
+    expect(await mcpStatus(server, access)).toBe(401);
+    expect(await mcpStatus(server, pat)).toBe(401);
+    oauthError(await exchange(server, clientId, pending.code, pending.verifier), 400, "invalid_grant");
+    expect(Number(server.sql("SELECT COUNT(*) AS n FROM mcp_grants WHERE user_id = ?", user.id).rows[0].n)).toBe(0);
+    // The login that changed the password stays and can connect again.
+    expect((await user.client.get("/api/me/mcp")).body.tokens).toEqual([]);
+    expect(await mcpStatus(server, (await connect(server, user.client, clientId)).access_token)).toBe(200);
   });
 
   it("CLI reset-password, mcp-revoke and mcp-cleanup", async () => {

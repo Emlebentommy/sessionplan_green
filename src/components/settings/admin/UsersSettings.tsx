@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FingerprintPattern, KeyRound, Loader2, MoreHorizontal, Pencil, Power, Trash2, UserPlus } from 'lucide-react';
+import { FingerprintPattern, ImageOff, KeyRound, Loader2, MoreHorizontal, Pencil, Power, Trash2, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/primitives/badge';
 import { Button } from '@/components/primitives/button';
@@ -33,6 +33,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import * as adminApi from '@/lib/api/admin';
 import { deleteUserPasskeys } from '@/lib/api/passkeys';
+import { removeUserAvatar } from '@/lib/api/avatar';
+import { UserAvatar } from '@/components/atoms/UserAvatar';
 import type { AdminUser, Role } from '@/lib/api/types';
 import { absoluteUrl, resetPath } from '@/lib/routes';
 import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
@@ -181,6 +183,7 @@ export function UsersSettings() {
   const [toDelete, setToDelete] = useState<AdminUser | null>(null);
   const [resetLink, setResetLink] = useState<ResetLinkState | null>(null);
   const [passkeysToRemove, setPasskeysToRemove] = useState<AdminUser | null>(null);
+  const [avatarToRemove, setAvatarToRemove] = useState<AdminUser | null>(null);
 
   const replace = (updated: AdminUser) =>
     setUsers((current) => {
@@ -222,6 +225,20 @@ export function UsersSettings() {
     }
   };
 
+  const confirmRemoveAvatar = async () => {
+    const user = avatarToRemove;
+    setAvatarToRemove(null);
+    if (!user) return;
+    try {
+      const updated = await removeUserAvatar(user.id);
+      replace(updated);
+      if (updated.id === me?.id) setUser(updated);
+      toast.success(t('avatar.admin.removed', { name: user.name }));
+    } catch (error) {
+      toast.error(errorMessage(error, tAuth));
+    }
+  };
+
   const confirmDelete = async () => {
     const user = toDelete;
     setToDelete(null);
@@ -253,6 +270,7 @@ export function UsersSettings() {
             const isSelf = user.id === me?.id;
             return (
               <li key={user.id} className="flex items-start gap-3 p-4">
+                <UserAvatar user={user} size="lg" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="truncate font-medium">{user.name}</span>
@@ -289,6 +307,12 @@ export function UsersSettings() {
                       <KeyRound className="h-4 w-4" aria-hidden="true" />
                       {t('users.resetLink')}
                     </DropdownMenuItem>
+                    {user.avatarUrl && (
+                      <DropdownMenuItem className="gap-2" onSelect={() => setAvatarToRemove(user)}>
+                        <ImageOff className="h-4 w-4" aria-hidden="true" />
+                        {t('avatar.admin.remove')}
+                      </DropdownMenuItem>
+                    )}
                     {(user.passkeyCount ?? 0) > 0 && (
                       <DropdownMenuItem className="gap-2" onSelect={() => setPasskeysToRemove(user)}>
                         <FingerprintPattern className="h-4 w-4" aria-hidden="true" />
@@ -326,6 +350,16 @@ export function UsersSettings() {
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={avatarToRemove !== null}
+        onOpenChange={(open) => !open && setAvatarToRemove(null)}
+        title={t('avatar.admin.removeTitle', { name: avatarToRemove?.name ?? '' })}
+        description={t('avatar.admin.removeDescription', { name: avatarToRemove?.name ?? '' })}
+        confirmLabel={t('avatar.admin.remove')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => void confirmRemoveAvatar()}
+      />
 
       <ConfirmDialog
         open={passkeysToRemove !== null}

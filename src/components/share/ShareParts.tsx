@@ -1,6 +1,6 @@
 /**
- * Building blocks of the share dialog: section frame, copyable link field,
- * permission menu and the initials badge of a person.
+ * Building blocks of the share dialog: section frame, copyable link field
+ * and permission menu (people are shown with `UserAvatar`).
  * Used by: src/modules/planner/ShareDialog.tsx and the other files in this folder.
  */
 import { useId, type ReactNode } from 'react';
@@ -21,9 +21,7 @@ import {
 } from '@/components/primitives/dropdown-menu';
 import { useCopiedState } from '@/hooks/useCopiedState';
 import { copyToClipboard } from '@/lib/clipboard';
-import { getInitials } from '@/lib/people';
 import type { SharePermission } from '@/lib/api/types';
-import { cn } from '@/lib/utils';
 
 const SHARE_PERMISSIONS: readonly SharePermission[] = ['view', 'edit'];
 
@@ -45,21 +43,6 @@ export function ShareSection({ title, aside, children }: ShareSectionProps) {
       </div>
       {children}
     </section>
-  );
-}
-
-/** Round badge with the initials of a person (decorative; the name is always written next to it). */
-export function PersonInitials({ name, className }: { name: string; className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground',
-        className,
-      )}
-    >
-      {getInitials(name) || '?'}
-    </span>
   );
 }
 

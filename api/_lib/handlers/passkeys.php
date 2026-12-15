@@ -126,18 +126,7 @@ function h_me_passkeys_options(Request $request): ApiResponse
     $userId = $request->userId();
     $body = $request->json(SP_AUTH_BODY_LIMIT);
 
-    if (!login_is_recent($request)) {
-        // Wie beim Passwortwechsel: Fehlversuche zählen je Person.
-        rl_guard([rl_bucket('password', 'user', (string) $userId)], static function () use ($request, $body): void {
-            $password = prop($body, 'currentPassword');
-            if (!is_string($password) || $password === '') {
-                fail_validation(['currentPassword' => 'Bitte bestätige dein Passwort.'], 'Bitte bestätige dein Passwort.');
-            }
-            if (!password_verify($password, (string) $request->user['password_hash'])) {
-                fail_validation(['currentPassword' => 'Das Passwort ist falsch.'], 'Das Passwort ist falsch.');
-            }
-        });
-    }
+    reauth_require($request, $body);
     if (passkey_count_for_user($userId) >= SP_PASSKEYS_MAX) {
         fail_validation([], 'Du kannst höchstens ' . SP_PASSKEYS_MAX . ' Passkeys hinterlegen. Bitte entferne zuerst einen.');
     }

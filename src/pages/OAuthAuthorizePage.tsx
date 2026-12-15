@@ -15,7 +15,7 @@
  *   app metadata unavailable / rate limit / network (retry), MCP off.
  * - The page refuses to work inside a frame (consent must not be clickjacked).
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -31,7 +31,8 @@ import {
 import { Badge } from '@/components/primitives/badge';
 import { Button } from '@/components/primitives/button';
 import { AuthLayout } from '@/components/auth/AuthLayout';
-import { FormMessage } from '@/components/auth/AuthFormFields';
+import { FormMessage, PasswordField } from '@/components/auth/AuthFormFields';
+import { describeAuthError } from '@/components/auth/authFormUtils';
 import { OptionGroup } from '@/components/settings/SettingsParts';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePageTitle } from '@/hooks/usePageTitle';
@@ -79,7 +80,8 @@ const hostOf = (url: string): string => {
 
 export default function OAuthAuthorizePage() {
   const { t } = useTranslation('ai');
-  const { branding, mcp } = useAuth();
+  const { t: tAuth } = useTranslation('auth');
+  const { branding, mcp, user } = useAuth();
   const appName = branding.appName;
   const location = useLocation();
   const query = authorizeQuery(location.search);
@@ -91,7 +93,12 @@ export default function OAuthAuthorizePage() {
   const [submitting, setSubmitting] = useState<'allow' | 'deny' | null>(null);
   const [redirectingTo, setRedirectingTo] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Allowing needs a login younger than 10 minutes or the current password (like adding a passkey).
+  const [needPassword, setNeedPassword] = useState(false);
+  const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
   const alertRef = useRef<HTMLDivElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isFramed()) {
@@ -113,6 +120,7 @@ export default function OAuthAuthorizePage() {
         if (controller.signal.aborted) return;
         const writeRequested = info.scopes.some((entry) => entry.scope === 'sessions:write' && entry.requested);
         setAccess(writeRequested ? 'write' : 'read');
+        setNeedPassword(info.reauthRequired === true);
         setState({ status: 'ready', info });
       },
       (error: unknown) => {
@@ -137,13 +145,20 @@ export default function OAuthAuthorizePage() {
 
   const decide = async (decision: 'allow' | 'deny') => {
     if (submitting || redirectingTo) return;
-    setSubmitting(decision);
     setSubmitError(null);
+    setPasswordError(undefined);
+    if (decision === 'allow' && needPassword && password === '') {
+      setPasswordError(t('consent.passwordRequired'));
+      passwordRef.current?.focus();
+      return;
+    }
+    setSubmitting(decision);
     try {
       const redirectTo = await postConsent({
         query,
         decision,
         ...(decision === 'allow' ? { scopes: SCOPES[access] } : {}),
+        ...(decision === 'allow' && needPassword ? { currentPassword: password } : {}),
       });
       if (!isSafeRedirect(redirectTo)) throw new Error('unsafe redirect');
       setRedirectingTo(redirectTo);
@@ -162,7 +177,17 @@ export default function OAuthAuthorizePage() {
           setState({ status: 'problem', problem });
           return;
         }
-        if (problem.kind === 'rateLimited') {
+        if (fieldError) {
+          const described = describeAuthError(error, tAuth, { shownFields: ['currentPassword'] });
+          if (described.fields.currentPassword) {
+            // Also when the login got older than 10 minutes while the page was open.
+            setNeedPassword(true);
+            setPasswordError(described.fields.currentPassword);
+            requestAnimationFrame(() => passwordRef.current?.focus());
+            return;
+          }
+          if (described.message) message = described.message;
+        } else if (problem.kind === 'rateLimited') {
           message = problem.minutes
             ? t('consent.errors.rateLimited.textMinutes', { count: problem.minutes })
             : t('consent.errors.rateLimited.text');
@@ -195,6 +220,10 @@ export default function OAuthAuthorizePage() {
   const canWrite = requested('sessions:write');
   const displayName = info.client.verifiedLabel ?? info.client.name;
   const busy = submitting !== null || redirectingTo !== null;
+  const handleAllow = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void decide('allow');
+  };
 
   return (
     <AuthLayout
@@ -271,24 +300,44 @@ export default function OAuthAuthorizePage() {
           <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{info.redirect.uri}</p>
         </div>
 
-        {submitError && <FormMessage ref={alertRef}>{submitError}</FormMessage>}
-        {redirectingTo && (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            {t('consent.redirecting', { host: hostOf(redirectingTo) })}
-          </p>
-        )}
+        <form noValidate onSubmit={handleAllow} className="space-y-5">
+          {needPassword && (
+            <>
+              {/* Lets password managers fill in the password of this account. */}
+              <input type="text" name="username" autoComplete="username" value={user?.email ?? ''} readOnly hidden />
+              <PasswordField
+                ref={passwordRef}
+                id="consent-password"
+                label={t('consent.password')}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="current-password"
+                hint={t('consent.passwordHint')}
+                error={passwordError}
+                disabled={busy}
+              />
+            </>
+          )}
 
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="outline" disabled={busy} aria-busy={submitting === 'deny' || undefined} onClick={() => void decide('deny')}>
-            {submitting === 'deny' && <Loader2 className="animate-spin" aria-hidden="true" />}
-            {t('consent.deny')}
-          </Button>
-          <Button type="button" disabled={busy} aria-busy={submitting === 'allow' || undefined} onClick={() => void decide('allow')}>
-            {submitting === 'allow' && <Loader2 className="animate-spin" aria-hidden="true" />}
-            {t('consent.allow')}
-          </Button>
-        </div>
+          {submitError && <FormMessage ref={alertRef}>{submitError}</FormMessage>}
+          {redirectingTo && (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              {t('consent.redirecting', { host: hostOf(redirectingTo) })}
+            </p>
+          )}
+
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" disabled={busy} aria-busy={submitting === 'deny' || undefined} onClick={() => void decide('deny')}>
+              {submitting === 'deny' && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {t('consent.deny')}
+            </Button>
+            <Button type="submit" disabled={busy} aria-busy={submitting === 'allow' || undefined}>
+              {submitting === 'allow' && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {t('consent.allow')}
+            </Button>
+          </div>
+        </form>
       </div>
     </AuthLayout>
   );
@@ -330,7 +379,7 @@ function ConsentProblemView({
       title = t('consent.errors.requestError.title');
       const known = ['invalid_request', 'unsupported_response_type', 'invalid_target'];
       text = t(`consent.errors.requestError.${known.includes(problem.oauthError) ? problem.oauthError : 'other'}`, { appName });
-      if (problem.redirectTo) extra = t('consent.errors.requestError.backHint');
+      if (problem.redirectTo) extra = t('consent.errors.requestError.backHint', { host: hostOf(problem.redirectTo) });
       break;
     }
     case 'rateLimited':
@@ -375,7 +424,7 @@ function ConsentProblemView({
           {backTo && (
             <Button type="button" onClick={() => navigateToExternalUrl(backTo)}>
               <ArrowLeft aria-hidden="true" />
-              {t('consent.backToApp')}
+              <span className="[overflow-wrap:anywhere]">{t('consent.backToHost', { host: hostOf(backTo) })}</span>
             </Button>
           )}
         </div>

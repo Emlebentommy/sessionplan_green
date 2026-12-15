@@ -2,7 +2,7 @@
  * Building blocks shared by the settings tabs: section and card frames,
  * option groups (radio cards), switch rows and a copyable link field.
  */
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 import { Check, ClipboardCopy } from 'lucide-react';
@@ -45,10 +45,12 @@ interface SettingsCardProps {
   description?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Makes the heading focusable by script (e.g. after the last entry of the card was removed). */
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 /** A group of related settings inside a tab (h3). */
-export function SettingsCard({ title, description, children, className }: SettingsCardProps) {
+export function SettingsCard({ title, description, children, className, headingRef }: SettingsCardProps) {
   const headingId = useId();
   return (
     <div
@@ -58,7 +60,16 @@ export function SettingsCard({ title, description, children, className }: Settin
     >
       {(title || description) && (
         <div className="mb-4 space-y-1">
-          {title && <h3 id={headingId} className="text-base font-semibold">{title}</h3>}
+          {title && (
+            <h3
+              id={headingId}
+              ref={headingRef}
+              tabIndex={headingRef ? -1 : undefined}
+              className="ui-focus rounded-sm text-base font-semibold"
+            >
+              {title}
+            </h3>
+          )}
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
       )}

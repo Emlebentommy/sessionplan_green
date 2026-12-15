@@ -8,12 +8,12 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Search } from 'lucide-react';
+import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { Input } from '@/components/primitives/input';
 import { Label } from '@/components/primitives/label';
 import { useUserSearch } from '@/hooks/useSessionSharing';
 import type { UserSearchResult } from '@/lib/api/types';
 import { cn } from '@/lib/utils';
-import { PersonInitials } from './ShareParts';
 
 interface UserSearchFieldProps {
   label: string;
@@ -152,7 +152,7 @@ export function UserSearchField({ label, placeholder, unavailable, onPick, disab
                   note !== undefined && 'cursor-default opacity-60',
                 )}
               >
-                <PersonInitials name={user.name} className="h-7 w-7" />
+                <UserAvatar user={user} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{user.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{user.email}</span>

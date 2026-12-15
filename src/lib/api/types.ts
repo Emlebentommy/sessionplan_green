@@ -394,6 +394,8 @@ export interface McpOverview {
   connections: McpConnection[];
   tokens: McpToken[];
   limits?: McpLimits;
+  /** The login is older than 10 minutes: creating a token needs `currentPassword`. */
+  reauthRequired?: boolean;
 }
 
 /** `POST /api/me/mcp/tokens` input. */
@@ -403,6 +405,8 @@ export interface McpTokenInput {
   scopes: McpScope[];
   /** One of {@link McpLimits.expiresInDays} (30, 90, 180, 365). */
   expiresInDays: number;
+  /** Needed when the login is older than 10 minutes ({@link McpOverview.reauthRequired}). */
+  currentPassword?: string;
 }
 
 /** `POST /api/me/mcp/tokens` (201). */
@@ -435,6 +439,8 @@ export interface OAuthConsentInfo {
   scopes: { scope: McpScope; requested: boolean }[];
   resource: string;
   user: { id: number; name: string; email: string };
+  /** The login is older than 10 minutes: allowing needs `currentPassword`. */
+  reauthRequired?: boolean;
 }
 
 /** `POST /api/oauth/consent` input. */
@@ -444,4 +450,6 @@ export interface OAuthConsentInput {
   decision: 'allow' | 'deny';
   /** Granted scopes (only for `allow`). */
   scopes?: McpScope[];
+  /** Needed for `allow` when the login is older than 10 minutes ({@link OAuthConsentInfo.reauthRequired}). */
+  currentPassword?: string;
 }

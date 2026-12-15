@@ -44,11 +44,11 @@
     var files = fontFiles[font];
     for (var f = 0; f < files.length; f++) {
       var preload = document.createElement('link');
-      preload.rel = 'preload';
-      preload.as = 'font';
-      preload.type = 'font/woff2';
-      preload.crossOrigin = 'anonymous';
-      preload.href = files[f];
+      preload.setAttribute('rel', 'preload');
+      preload.setAttribute('as', 'font');
+      preload.setAttribute('type', 'font/woff2');
+      preload.setAttribute('crossorigin', 'anonymous');
+      preload.setAttribute('href', files[f]);
       preload.setAttribute('data-sp-font', font);
       document.head.appendChild(preload);
     }

@@ -23,6 +23,7 @@ import {
 import type { SessionSummary } from '@/lib/api/types';
 import { sessionPath } from '@/lib/routes';
 import { formatDuration } from '@/lib/workshopStorage';
+import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { Button } from '@/components/primitives/button';
 import {
   DropdownMenu,
@@ -125,7 +126,12 @@ export function SessionRow({
         </p>
 
         <p className="text-xs text-muted-foreground">
-          {!isOwner && <>{t('row.ownedBy', { name: session.owner.name })} · </>}
+          {!isOwner && (
+            <>
+              <UserAvatar user={session.owner} size="xs" className="mr-1 align-middle" />
+              {t('row.ownedBy', { name: session.owner.name })} ·{' '}
+            </>
+          )}
           <time dateTime={session.updatedAt} title={formatTimestamp(session.updatedAt, dateLocale)}>
             {changed}
           </time>

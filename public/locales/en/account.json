@@ -24,7 +24,7 @@
     "close": "Close",
     "copy": "Copy",
     "copied": "Copied",
-    "copyFailed": "Copying didn't work. Please select the link and copy it yourself.",
+    "copyFailed": "Copying didn't work. Please select the text and copy it yourself.",
     "loading": "Loading …",
     "loadFailed": "The data could not be loaded.",
     "retry": "Try again"
@@ -46,7 +46,7 @@
     },
     "password": {
       "title": "Change password",
-      "description": "After the change you are signed out on all other devices.",
+      "description": "After the change you are logged out on all other devices. Connected AI apps and access tokens are revoked.",
       "current": "Current password",
       "new": "New password",
       "repeat": "Repeat new password",
@@ -54,7 +54,7 @@
       "currentRequired": "Please enter your current password.",
       "mismatch": "The two passwords don't match.",
       "submit": "Change password",
-      "changed": "Password changed. Other devices have been signed out."
+      "changed": "Password changed. Other devices have been logged out, AI connections and access tokens revoked."
     },
     "language": {
       "label": "Language",
@@ -122,7 +122,11 @@
     "fontFamily": {
       "label": "Font",
       "archivo": "Archivo",
-      "system": "System font"
+      "system": "System font",
+      "ptsans": "PT Sans",
+      "builtInDefault": "Default",
+      "organisationDefault": "Your organisation's default",
+      "organisationHint": "As long as you don't choose your own font, your organisation's default font applies."
     },
     "preview": {
       "title": "Preview",
@@ -205,8 +209,8 @@
     "inactive": "Deactivated",
     "sessionCount_one": "{{count}} session",
     "sessionCount_other": "{{count}} sessions",
-    "lastLogin": "Last signed in on {{date}}",
-    "neverLoggedIn": "Never signed in",
+    "lastLogin": "Last logged in on {{date}}",
+    "neverLoggedIn": "Never logged in",
     "actions": "Actions for {{name}}",
     "create": "Add person",
     "createTitle": "Add person",
@@ -225,7 +229,7 @@
     "activate": "Activate",
     "deactivate": "Deactivate",
     "activated": "{{name}} is active again.",
-    "deactivated": "{{name}} is deactivated and has been signed out everywhere.",
+    "deactivated": "{{name}} is deactivated and has been logged out everywhere.",
     "resetLink": "Password reset link",
     "resetLinkTitle": "Password link for {{name}}",
     "resetLinkDescription": "Pass this link on to the person. It works once; older links stop working.",
@@ -304,7 +308,7 @@
   },
   "branding": {
     "title": "Branding",
-    "description": "Name, logo and colour of this instance. Applies to everyone, including the sign-in page.",
+    "description": "Name, logo, colour and font of this instance. Applies to everyone, including the login page.",
     "appName": "App name",
     "appNamePlaceholder": "App name",
     "appNameRequired": "Please enter a name.",
@@ -324,18 +328,22 @@
       "description": "Used by everyone who hasn't chosen their own accent colour."
     },
     "loginMessage": {
-      "label": "Notice on the sign-in page",
+      "label": "Notice on the login page",
       "hint": "{{count}} of {{max}} characters. Line breaks are kept."
     },
     "discard": "Discard changes",
     "saved": "Branding saved.",
     "preview": {
       "title": "Preview",
-      "hint": "How the header and the sign-in page look with these settings.",
+      "hint": "How the header and the login page look with these settings.",
       "nav": "Sessions",
-      "login": "Sign in",
-      "submit": "Sign in",
+      "login": "Log in",
+      "submit": "Log in",
       "link": "Create account"
+    },
+    "fontFamily": {
+      "label": "Default font",
+      "description": "Used by everyone who hasn't chosen their own font – also on the login page."
     }
   },
   "sidebar": {
@@ -345,11 +353,11 @@
   },
   "passkeys": {
     "title": "Passkeys",
-    "description": "Sign in without a password – with your fingerprint, face recognition or your device's PIN. Your password stays as well.",
+    "description": "Log in without a password – with your fingerprint, face recognition or your device's PIN. Your password stays as well.",
     "listLabel": "Your passkeys",
     "empty": "You have not added a passkey yet.",
     "disabled": "Passkeys are not set up on this server. You can still rename or remove existing passkeys.",
-    "unsupported": "This browser does not support passkeys. You can keep signing in with your password.",
+    "unsupported": "This browser does not support passkeys. You can keep logging in with your password.",
     "limitReached": "You have reached the maximum of {{max}} passkeys. Remove one to add a new one.",
     "synced": "Synced",
     "syncedHint": "Available on all your devices, e.g. via iCloud Keychain or Google Password Manager.",
@@ -371,7 +379,7 @@
       "name": "Name (optional)",
       "nameHint": "For example “Laptop” or “Phone”. Without a name, the password manager is named if known.",
       "password": "Current password",
-      "passwordHint": "For your security: you signed in more than 10 minutes ago.",
+      "passwordHint": "For your security: you logged in more than 10 minutes ago.",
       "passwordRequired": "Please enter your current password.",
       "submit": "Continue",
       "submitting": "Setting up …"
@@ -385,7 +393,7 @@
     },
     "deleteDialog": {
       "title": "Remove passkey “{{name}}”?",
-      "description": "You will no longer be able to sign in with this passkey. Please also remove it from your password manager or your device settings."
+      "description": "You will no longer be able to log in with this passkey. Please also remove it from your password manager or your device settings."
     },
     "errors": {
       "cancelled": "Setting up the passkey was cancelled or took too long.",
@@ -402,9 +410,49 @@
       "count_other": "{{count}} passkeys",
       "remove": "Remove passkeys",
       "removeTitle": "Remove all passkeys of {{name}}?",
-      "removeDescription": "{{name}} will then only be able to sign in with their password. Useful for lost devices or suspected misuse.",
+      "removeDescription": "{{name}} will then only be able to log in with their password. Useful for lost devices or suspected misuse.",
       "removed_one": "Removed {{count}} passkey of {{name}}.",
       "removed_other": "Removed {{count}} passkeys of {{name}}."
+    }
+  },
+  "avatar": {
+    "title": "Profile picture",
+    "description": "Signed-in people see it next to your name, e.g. when sharing and in the session overview. Public links never show it.",
+    "current": "Your profile picture",
+    "placeholder": "No profile picture yet – your initials are shown",
+    "choose": "Choose picture …",
+    "change": "Change picture …",
+    "remove": "Remove profile picture",
+    "hint": "You then choose a square section. A 256 × 256 pixel picture is stored – without metadata such as camera or location.",
+    "saved": "Profile picture saved.",
+    "removed": "Profile picture removed.",
+    "removeConfirm": {
+      "title": "Remove profile picture?",
+      "description": "Your initials are shown instead. You can upload a new picture at any time."
+    },
+    "errors": {
+      "notImage": "Please choose an image file.",
+      "tooLarge": "The picture is too large. Please choose a file of at most {{max}} MB.",
+      "decodeFailed": "Your browser cannot open this picture. Please choose a JPEG, PNG or WebP image.",
+      "encodeFailed": "The picture could not be converted. Please try another one.",
+      "uploadFailed": "The profile picture could not be saved. Please try again.",
+      "removeFailed": "The profile picture could not be removed. Please try again."
+    },
+    "crop": {
+      "title": "Choose section",
+      "description": "Move and zoom the picture until the part you want is inside the circle.",
+      "stage": "Picture section",
+      "keyboardHint": "Drag or use the arrow keys to move the picture, plus and minus to zoom.",
+      "zoom": "Zoom",
+      "apply": "Apply",
+      "applying": "Saving …",
+      "cancel": "Cancel"
+    },
+    "admin": {
+      "remove": "Remove profile picture",
+      "removeTitle": "Remove {{name}}'s profile picture?",
+      "removeDescription": "The picture is deleted and replaced by the initials everywhere. {{name}} can upload a new one afterwards.",
+      "removed": "Removed {{name}}'s profile picture."
     }
   }
 }

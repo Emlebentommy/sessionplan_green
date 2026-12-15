@@ -76,8 +76,8 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
   Deaktivierung, Passwort-Reset und CLI-Reset löschen alle Logins der Person, ein
   Passwortwechsel (`/api/me/password`) alle außer dem aktuellen. Passwortwechsel, Passwort-Reset,
   CLI-Reset und Deaktivierung löschen außerdem alle offenen Reset-Links der Person.
-  Passwort-Reset (Link), CLI-Reset und Deaktivierung widerrufen zusätzlich alle KI-Verbindungen
-  und persönlichen Zugriffstoken (MCP); ein Passwortwechsel nicht.
+  Passwortwechsel, Passwort-Reset (Link), CLI-Reset und Deaktivierung widerrufen zusätzlich alle
+  KI-Verbindungen und persönlichen Zugriffstoken (MCP) samt offener Autorisierungscodes.
 - **CSRF:** Jeder Login hat ein eigenes `csrfToken`. Alle Anfragen außer `GET`/`HEAD`/`OPTIONS`
   an angemeldete Endpunkte brauchen den Header `X-CSRF-Token: <csrfToken>`. Öffentliche
   Endpunkte ohne Login (Login, Registrierung, Setup, Passwort-Reset) brauchen stattdessen
@@ -125,7 +125,8 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
 
 ```
 users          id, email (unique, lowercase), name, password_hash, role ('admin'|'user'),
-               is_active, prefs_json, created_at, updated_at, last_login_at
+               is_active, prefs_json, created_at, updated_at, last_login_at,
+               webauthn_user_id (unique, null), avatar_sha256 (null), avatar_mime (null)
 logins         token_hash (PK), user_id, csrf_token, created_at, last_seen_at, expires_at,
                user_agent, ip
 sessions       id (PK, 12 Zeichen base62), owner_id, title, data_json, version,
@@ -174,6 +175,8 @@ Version 7 legt die Tabellen der KI-Verbindung an (`oauth_clients`, `mcp_grants`,
 `oauth_codes`, `mcp_audit`): Grants, Codes und Audit hängen per `ON DELETE CASCADE` an der Person,
 Tokens am Grant, Grants und Codes am Client; `oauth_codes.grant_id` und `mcp_audit.grant_id`
 werden beim Löschen des Grants `NULL`. Tokens und Codes liegen nur als SHA-256-Hash vor.
+Version 8 ergänzt `users.avatar_sha256` (Verweis auf die Datei des Profilbilds, siehe unten) und
+`users.avatar_mime` (vom Server erkannter Typ `image/png|jpeg|webp`), beide `NULL` ohne Bild.
 
 Dateien von Anhängen liegen nicht in der Datenbank, sondern inhaltsadressiert unter
 `SP_DATA_DIR/blobs/<erste 2 Hex-Zeichen>/<sha256>` (Verzeichnisse `0700`, Dateien `0600`,
@@ -181,6 +184,10 @@ Nutzer-Dateinamen kommen in Pfaden nie vor; `blobs/tmp/` nimmt laufende Uploads 
 Inhalt wird nur einmal gespeichert; eine Datei wird gelöscht, sobald keine Zeile mehr auf ihren
 Hash verweist (`api/_lib/blobs.php`, Verweis-Tabellen als Registry `SP_BLOB_REFERENCES`).
 `attachments.created_by` und `session_live.updated_by` werden beim Löschen der Person `NULL`.
+Profilbilder liegen in derselben Ablage (`users.avatar_sha256` steht in der Registry, der
+Abgleich `gc-attachments --full` löscht sie also nie); Ersetzen, Entfernen und das Löschen der
+Person geben die alte Datei frei, sobald nichts anderes mehr auf sie verweist. Backups müssen
+deshalb neben der Datenbank auch `SP_DATA_DIR/blobs` enthalten.
 
 Details: `sessions.owner_id` hat kein Cascade (beim Löschen einer Person werden ihre Sessions
 vorher übertragen); `updated_by`, `invites.created_by/used_by`, `password_resets.created_by` und
@@ -196,8 +203,24 @@ Tokens `ascii_bin` (Groß-/Kleinschreibung zählt), E-Mails `utf8mb4_bin`, `data
 ### User
 ```json
 { "id": 1, "name": "Tom", "email": "tom@example.org", "role": "admin",
-  "isActive": true, "createdAt": "…", "lastLoginAt": "…" }
+  "isActive": true, "createdAt": "…", "lastLoginAt": "…",
+  "avatarUrl": "/api/users/1/avatar?v=3f9a0c1b2d4e5f60" }   // null ohne Profilbild
 ```
+
+### UserRef (Kurzreferenz auf eine Person)
+```json
+{ "id": 2, "name": "Alex", "avatarUrl": null }
+```
+Steht in `owner`/`updatedBy` von Sessions (auch in `/version` und im 409-Body), in
+`LiveEnvelope.updatedBy`, `AttachmentInfo.createdBy` und `Invite.createdBy/usedBy`. Die
+Personensuche (`/api/users`) und Freigaben (`shares[].user`) liefern `{ id, name, email,
+avatarUrl }`.
+
+`avatarUrl` ist der Pfad des Profilbilds (`GET /api/users/{id}/avatar`, siehe „Profilbilder“)
+mit der Version als `?v=` (die ersten 16 Hex-Zeichen des SHA-256 der Datei; ändert sich mit dem
+Bild, daher lange cachebar), oder `null`. Clients verwenden ihn unverändert als `<img src>`
+(gleiche Origin, das Login-Cookie authentifiziert) und zeigen sonst Initialen. Öffentliche
+Endpunkte (`/api/public/*`) und Snapshot-Links enthalten nie Personen und damit nie Profilbilder.
 
 ### SessionSummary (Listeneintrag)
 ```json
@@ -205,9 +228,9 @@ Tokens `ascii_bin` (Groß-/Kleinschreibung zählt), E-Mails `utf8mb4_bin`, `data
   "id": "a1B2c3D4e5F6",
   "title": "Klausurtagung",
   "permission": "owner",            // "owner" | "edit" | "view"
-  "owner": { "id": 1, "name": "Tom" },
+  "owner": { "id": 1, "name": "Tom", "avatarUrl": null },   // UserRef
   "createdAt": "…", "updatedAt": "…",
-  "updatedBy": { "id": 2, "name": "Alex" },   // null, wenn unbekannt
+  "updatedBy": { "id": 2, "name": "Alex", "avatarUrl": null },   // UserRef, null, wenn unbekannt
   "version": 7,
   "date": "2027-01-20",             // workshop.date der Session oder null
   "itemCount": 12, "totalDuration": 360, "dayCount": 2,   // dayCount null bei einem Tag
@@ -236,7 +259,7 @@ Gilt für jede Antwort mit einer Session im Detail (GET, Anlegen, Duplizieren, U
 {
   "version": 3,                     // 0 = noch nie gesetzt
   "updatedAt": "…",                 // null bei version 0
-  "updatedBy": { "id": 2, "name": "Alex" },  // null bei version 0 oder gelöschter Person
+  "updatedBy": { "id": 2, "name": "Alex", "avatarUrl": null },  // null bei version 0 oder gelöschter Person
   "state": { /* LiveRunState (src/lib/liveRun.ts) */ }   // oder null
 }
 ```
@@ -251,7 +274,7 @@ Server-Millisekunden).
 ```
 `AttachmentRef` ist genau die Form, die der Client als Wert eines Datei-Feldes in `data`
 speichert (`WorkshopItem.fieldValues[<feldId>]: AttachmentRef[]`). `AttachmentInfo` (Liste) =
-`AttachmentRef` plus `createdAt`, `createdBy` (`{ id, name }` oder null) und `referenced`
+`AttachmentRef` plus `createdAt`, `createdBy` (UserRef oder null) und `referenced`
 (Boolean: `data` erwähnt den Anhang gerade).
 
 ## Endpunkte
@@ -276,7 +299,7 @@ speichert (`WorkshopItem.fieldValues[<feldId>]: AttachmentRef[]`). `AttachmentIn
   "setupTokenRequired": true,       // SP_SETUP_TOKEN gesetzt
   "registration": { "mode": "invite", "allowedDomains": [] },  // mode: "invite" | "open"
   "branding": { "appName": "Sessionplan", "logoDataUrl": null, "accentColor": null,
-                "loginMessage": "" },
+                "loginMessage": "", "fontFamily": null },   // fontFamily: "archivo"|"ptsans"|"system"|null
   "user": null,                     // oder User
   "csrfToken": null,                // oder Token des aktuellen Logins
   "prefs": null,                    // oder gespeicherte prefs der Person (Objekt)
@@ -316,11 +339,14 @@ Gleichzeitige Setups werden serialisiert, nur das erste gelingt.
 |---|---|---|
 | GET   | `/api/me` | `{ user, prefs }` |
 | PATCH | `/api/me` | `{ name?, email? }` → `{ user }` |
-| POST  | `/api/me/password` | `{ currentPassword, newPassword }` → `{ ok: true }`, andere Logins und offene Reset-Links werden beendet |
+| POST  | `/api/me/password` | `{ currentPassword, newPassword }` → `{ ok: true }`, andere Logins, offene Reset-Links, KI-Verbindungen und Zugriffstoken (MCP) werden beendet |
 | PUT   | `/api/me/prefs` | Beliebiges JSON-Objekt ≤ 64 KB (der Body selbst, nicht umhüllt) → `{ prefs }` |
 | GET   | `/api/me/library` | `{ library, updatedAt }`, `library` ist `null`, solange nie gespeichert |
 | PUT   | `/api/me/library` | `{ library }` (JSON-Objekt ≤ 1 MB) → `{ updatedAt }` |
-| GET   | `/api/users?q=` | Aktive Personen für die Freigabe-Auswahl: `{ users: [{ id, name, email }] }`, max. 20, Suche in Name und E-Mail |
+| GET   | `/api/users?q=` | Aktive Personen für die Freigabe-Auswahl: `{ users: [{ id, name, email, avatarUrl }] }`, max. 20, Suche in Name und E-Mail |
+| POST  | `/api/me/avatar` | Eigenes Profilbild setzen/ersetzen (multipart, Feld `file`) → `{ user }` (siehe „Profilbilder“) |
+| DELETE | `/api/me/avatar` | Eigenes Profilbild entfernen (idempotent) → `{ user }` |
+| GET   | `/api/users/{id}/avatar?v=…` | Profilbild einer Person (Datei, siehe „Profilbilder“) |
 
 `PATCH /api/me`: vergebene E-Mail → 422 `fields.email`. `POST /api/me/password`: falsches
 aktuelles Passwort → 422 `fields.currentPassword`, neues Passwort ungültig → 422
@@ -330,6 +356,49 @@ sucht ohne Beachtung der Groß-/Kleinschreibung (Unicode, also auch „Ö“/„
 werden wörtlich genommen) und liefert ohne `q` die ersten 20 nach Name. Hinweis: Damit sieht
 jede angemeldete Person Namen und E-Mail-Adressen aller aktiven Personen – bei offener
 Registrierung sollte `allowedDomains` gesetzt sein.
+
+### Profilbilder
+
+Jede Person kann ein Profilbild hinterlegen. Das Frontend schneidet das gewählte Bild im Browser
+quadratisch zu, verkleinert es auf 256 × 256 Pixel und kodiert es neu (WebP, PNG wo der Browser
+kein WebP erzeugen kann) – dabei fallen alle Metadaten weg. Der Server vertraut dem nicht und
+prüft jede Datei selbst; es wird nichts dekodiert (keine Dekompressionsbomben, kein GD nötig).
+
+- `POST /api/me/avatar` (Login, CSRF): `multipart/form-data` mit dem Feld `file` (Dateiname und
+  Content-Type des Clients werden ignoriert) → 200 `{ user }` mit neuem `avatarUrl`. Ein
+  vorhandenes Bild wird ersetzt und seine Datei freigegeben.
+  - Erlaubt sind nur PNG, JPEG und WebP bis **512 KB** und mit **16–1024 px** je Seite
+    (quadratisch wird nicht erzwungen). Typ per `finfo` und `getimagesizefromstring` (müssen
+    übereinstimmen) plus Signatur.
+  - Der Aufbau muss sauber sein: PNG mit gültigen Chunks und CRCs, `IHDR` zuerst, nichts nach
+    `IEND`; JPEG mit gültigen Segmenten und `EOI` genau am Dateiende; WebP mit passender
+    RIFF-Größe und lückenlosen Chunks. Abgelehnt werden außerdem animierte Bilder (APNG
+    `acTL`/`fcTL`/`fdAT`, WebP-Animation), EXIF/XMP-Metadaten (PNG `eXIf`/XMP-`iTXt`, JPEG
+    APP1 `Exif`/XMP, WebP `EXIF`/`XMP `-Chunks bzw. VP8X-Flags) und Dateien mit HTML-/Skript-
+    Markern (`<script`, `<html`, `<svg`, `<?php`, `javascript:` …), also Polyglot-Dateien. SVG,
+    GIF, HTML usw. werden nie angenommen.
+  - Fehler: 413 `payload_too_large` mit `fields.file` (über 512 KB bzw. über `post_max_size`),
+    422 `validation` mit `fields.file` (keine Datei, falscher Typ, beschädigt/zusätzliche Daten,
+    animiert, Metadaten, Maße), 400 bei unvollständigem Upload, 429 nach 30 Uploads je Person in
+    15 Minuten.
+- `DELETE /api/me/avatar` (Login, CSRF) → 200 `{ user }` (`avatarUrl: null`), idempotent.
+- `GET` (und `HEAD`) `/api/users/{id}/avatar?v=<Version>` – jede angemeldete Person (wie die
+  Personensuche; ohne Login 401). Ungültige ID → 400, Person unbekannt oder ohne Bild → 404.
+  Deaktivierte Personen behalten ihr Bild (ihr Name erscheint weiter als Owner).
+  Antwort: die Datei mit `Content-Type` des erkannten Typs, `Content-Disposition: inline;
+  filename="avatar.webp|png|jpg"`, `X-Content-Type-Options: nosniff`,
+  `Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'`,
+  `Cross-Origin-Resource-Policy: same-origin`, `ETag: "<sha256>"` (304 bei passendem
+  `If-None-Match`). `Cache-Control: private, max-age=31536000, immutable`, wenn `v` der
+  aktuellen Version entspricht (so wie `avatarUrl` sie liefert), sonst `private, no-cache`.
+- `DELETE /api/admin/users/{id}/avatar` (Admin, CSRF) → 200 `{ user }` (AdminUser), idempotent;
+  unbekannte Person → 404. Zum Entfernen unpassender Bilder; die Person wird nicht benachrichtigt.
+- Beim Löschen einer Person (`DELETE /api/admin/users/{id}`) wird ihr Bild freigegeben.
+
+Datenschutz: Profilbilder sind freiwillig und jederzeit löschbar. Sichtbar sind sie nur für
+angemeldete Personen derselben Instanz (dieselbe Reichweite wie die Personensuche, d. h. jede
+angemeldete Person kann sie abrufen), nie über öffentliche Links, Snapshot-Links oder die
+KI-Verbindung (MCP).
 
 ### Passkeys
 
@@ -476,7 +545,7 @@ Wurzel der Domain liegen (Metadaten unter `/.well-known/`).
 | POST   | `/api/oauth/revoke` | – | Widerruf (RFC 7009, Formular) |
 | GET    | `/oauth/authorize` | (SPA) | `authorization_endpoint`: Freigabeseite im Frontend |
 | GET    | `/api/oauth/consent?<Anfrage>` | Login | Anfrage prüfen, Angaben für die Freigabeseite |
-| POST   | `/api/oauth/consent` | Login | `{ query, decision, scopes }` → `{ redirectTo }` |
+| POST   | `/api/oauth/consent` | Login | `{ query, decision, scopes, currentPassword? }` → `{ redirectTo }` |
 | POST   | `/api/mcp` | Bearer | MCP-Endpunkt (Streamable HTTP, nur JSON) |
 | GET    | `/api/me/mcp` | Login | Server-Adresse, verbundene Apps, eigene PATs |
 | DELETE | `/api/me/mcp/connections/{id}` | Login | Verbindung (OAuth) trennen → `{ ok: true }` |
@@ -558,10 +627,14 @@ Nur öffentliche Clients (`token_endpoint_auth_method: "none"`), PKCE S256 ist P
   `http://127.0.0.1:<port>/…` (bzw. `localhost`, `[::1]`) erlaubt (Tests).
 - **DCR** (Rückfall): `POST /api/oauth/register`, JSON ≤ 16 KB:
   `{ client_name?, redirect_uris, grant_types?, response_types?, token_endpoint_auth_method?,
-  application_type?, client_uri?, logo_uri? }`. `redirect_uris`: 1–10 absolute URIs aus
-  druckbarem ASCII (≤ 2000 Zeichen), ohne Fragment und Zugangsdaten, `https://` (beliebiger
-  Host) oder `http://` nur für `127.0.0.1`, `[::1]`, `localhost`; eigene Schemata
-  (`cursor://…`) werden abgelehnt → 400 `invalid_redirect_uri`. `grant_types` ⊆
+  application_type?, client_uri?, logo_uri? }`. `redirect_uris`: 1–10 absolute URIs (je
+  ≤ 512, zusammen ≤ 4096 Zeichen) nur aus Zeichen von RFC 3986 (kein Leerzeichen, kein `\`,
+  keine `<>"{}|^` und Backticks), ohne Fragment und Zugangsdaten, `https://` (beliebiger
+  Host) oder `http://` nur für `127.0.0.1`, `[::1]`, `localhost`. Der Host muss ein DNS-Name
+  (Buchstaben, Ziffern, `-`, `_`; IDN als Punycode), eine IPv4-Adresse in Punktschreibweise
+  oder eine IPv6-Adresse in `[]` sein – so lesen Server und Browser denselben Host
+  (`https://attacker.example\.claude.ai/…` oder `https://0x7f.1/…` werden abgelehnt).
+  Eigene Schemata (`cursor://…`) werden abgelehnt → 400 `invalid_redirect_uri`. `grant_types` ⊆
   {`authorization_code`, `refresh_token`} mit `authorization_code` (Standard: beide),
   `response_types` = `["code"]`, `application_type` `web` (Standard) oder `native`, sonst 400
   `invalid_client_metadata`. Jede angefragte Authentifizierungsmethode wird durch `"none"`
@@ -573,7 +646,10 @@ Nur öffentliche Clients (`token_endpoint_auth_method: "none"`), PKCE S256 ist P
     "redirect_uris": ["…"], "grant_types": ["authorization_code", "refresh_token"],
     "response_types": ["code"], "token_endpoint_auth_method": "none", "application_type": "native" }
   ```
-  Rate-Limit 10 Registrierungen je IP und 15 Minuten (jede Anfrage zählt). `SP_OAUTH_DCR=0` → 404.
+  Rate-Limit 10 Registrierungen je IPv4-Adresse bzw. IPv6-/48 und 15 Minuten (jede Anfrage
+  zählt). Nie genutzte Clients (kein Code eingelöst) werden nach einem Tag entfernt; gibt es
+  danach noch 2000 nie genutzte Clients, antwortet der Endpunkt 429 `rate_limited` mit
+  `Retry-After: 3600` (bestehende Clients und CIMD funktionieren weiter). `SP_OAUTH_DCR=0` → 404.
 - **Geprüfte Namen.** Der Name eines Clients ist frei wählbar und gilt nie als geprüft.
   `verified`/`verifiedLabel` kommen bei CIMD aus der Client-ID
   (`https://claude.ai/oauth/mcp-oauth-client-metadata` → „Claude (Anthropic)“,
@@ -620,19 +696,24 @@ Antwort 200:
   "redirect": { "uri": "https://claude.ai/api/mcp/auth_callback", "host": "claude.ai", "loopback": false },
   "scopes": [{ "scope": "sessions:read", "requested": true }, { "scope": "sessions:write", "requested": true }],
   "resource": "https://sessionplan.example.org/api/mcp",
-  "user": { "id": 1, "name": "Tom", "email": "tom@example.org" } }
+  "user": { "id": 1, "name": "Tom", "email": "tom@example.org" },
+  "reauthRequired": false }
 ```
 `client.host` ist bei CIMD der Host der Client-ID, bei DCR der Host der Weiterleitung;
 `verifiedLabel` ist `null`, wenn nicht geprüft; `registration` ist `"cimd"` oder `"dcr"`.
+`reauthRequired: true` heißt: Der Login ist älter als 10 Minuten, „Erlauben“ braucht das
+aktuelle Passwort.
 Rate-Limit 60 Aufrufe je Person und 15 Minuten.
 
 `POST /api/oauth/consent` (Login + CSRF, Body ≤ 16 KB):
 `{ "query": "<Query-String von /oauth/authorize, ohne oder mit ?>", "decision": "allow" | "deny",
-"scopes": ["sessions:read", "sessions:write"] }`. Alle Prüfungen laufen erneut (nichts aus dem
+"scopes": ["sessions:read", "sessions:write"], "currentPassword"?: "…" }`. Alle Prüfungen laufen erneut (nichts aus dem
 GET wird übernommen), gleiche Fehler. `decision` ungültig → 422 `fields.decision`.
 - `deny` → `{ redirectTo }` mit `error=access_denied`, `state`, `iss`.
 - `allow` → gewährte Scopes = angefragte ∩ `scopes` (`sessions:write` schließt
-  `sessions:read` ein); leer → 422 `fields.scopes`. Antwort `{ redirectTo }` mit
+  `sessions:read` ein); leer → 422 `fields.scopes`. Ist der Login älter als 10 Minuten, muss
+  `currentPassword` stimmen, sonst 422 `fields.currentPassword` (wie beim Erstellen eines
+  PATs). Antwort `{ redirectTo }` mit
   `code=sp_ac_…`, `state` und `iss` (an eine vorhandene Query der Weiterleitung angehängt).
   Der Code gilt 120 Sekunden und einmal.
 - Rate-Limit 30 je Person und 15 Minuten.
@@ -681,12 +762,12 @@ wirkungslos). Ein PAT widerruft sich selbst ohne `client_id`. Unbekannte `client
 rotiert), `sp_pat_` PAT (30/90/180/365 Tage). Jedes Token ist an die Ressource
 `<SP_PUBLIC_URL>/api/mcp` gebunden (RFC 8707): Ein Wechsel von `SP_PUBLIC_URL` macht alle Tokens
 ungültig. Verbindungen ohne Nutzung werden nach 90 Tagen entfernt, DCR-Clients ohne Verbindung
-nach 30 Tagen, Audit-Einträge nach 90 Tagen (Aufräumen bei etwa jeder 50. OAuth-/MCP-Anfrage
+nach 30 Tagen (nie genutzte nach einem Tag), Audit-Einträge nach 90 Tagen (Aufräumen bei etwa jeder 50. OAuth-/MCP-Anfrage
 oder per `php api/cli.php mcp-cleanup`).
 
-**Kontoereignisse.** Deaktivierung, Passwort-Reset per Link und CLI-`reset-password` widerrufen
-alle Verbindungen und PATs der Person (auch offene Codes); eine Reaktivierung stellt sie nicht
-wieder her. Ein freiwilliger Passwortwechsel (`/api/me/password`) lässt sie bestehen. Löschen
+**Kontoereignisse.** Deaktivierung, Passwort-Reset per Link, CLI-`reset-password` und ein
+freiwilliger Passwortwechsel (`/api/me/password`) widerrufen alle Verbindungen und PATs der
+Person (auch offene Codes); eine Reaktivierung stellt sie nicht wieder her. Löschen
 der Person löscht alles (Cascade). `php api/cli.php mcp-revoke --email=…` widerruft gezielt.
 
 #### Eigenes Konto: Verbindungen und Zugriffstoken
@@ -703,19 +784,24 @@ der Person löscht alles (Cascade). `php api/cli.php mcp-revoke --email=…` wid
   "tokens": [{ "id": 13, "name": "Laptop – Claude Code", "hint": "sp_pat_Ab3x",
                "scopes": ["sessions:read", "sessions:write"], "createdAt": "…",
                "expiresAt": "…", "lastUsedAt": null }],
-  "limits": { "maxTokens": 20, "expiresInDays": [30, 90, 180, 365], "defaultExpiresInDays": 90 } }
+  "limits": { "maxTokens": 20, "expiresInDays": [30, 90, 180, 365], "defaultExpiresInDays": 90 },
+  "reauthRequired": false }
 ```
 `connections` = OAuth-Verbindungen (neueste zuerst; `name` ist der geprüfte Name oder der Name
 des Clients, `clientHost` bei CIMD der Host der Client-ID, sonst der Weiterleitung), `tokens` =
 nicht abgelaufene PATs (`hint` = die ersten 11 Zeichen). `lastUsedAt` wird höchstens alle
-5 Minuten aktualisiert.
+5 Minuten aktualisiert. `reauthRequired: true` heißt: Der Login ist älter als 10 Minuten, zum
+Erstellen eines Tokens muss `currentPassword` mitgeschickt werden (siehe unten).
 
 - `DELETE /api/me/mcp/connections/{id}` → `{ ok: true }`; 404, wenn es keine eigene
   OAuth-Verbindung ist; 400 bei ungültiger ID. Die App muss sich danach neu verbinden.
-- `POST /api/me/mcp/tokens` `{ name, scopes, expiresInDays? }`: `name` getrimmt 1–100 Zeichen ohne
-  Steuerzeichen, `scopes` nicht leer und nur bekannte Scopes, `expiresInDays` 30, 90 (Standard),
-  180 oder 365 → 422 `fields.name|scopes|expiresInDays`. Höchstens 20 aktive PATs → 422 ohne
-  `fields`. Rate-Limit 10 je Person und 15 Minuten (jede Anfrage zählt). 201
+- `POST /api/me/mcp/tokens` `{ name, scopes, expiresInDays?, currentPassword? }`: `name` getrimmt
+  1–100 Zeichen ohne Steuerzeichen, `scopes` nicht leer und nur bekannte Scopes, `expiresInDays`
+  30, 90 (Standard), 180 oder 365 → 422 `fields.name|scopes|expiresInDays`. Danach wie beim
+  Hinzufügen eines Passkeys: Ist der Login älter als 10 Minuten, muss `currentPassword` stimmen,
+  sonst 422 `fields.currentPassword` („Bitte bestätige dein Passwort.“ bzw. „Das Passwort ist
+  falsch.“; Fehlversuche im Bucket von `POST /api/me/password`). Höchstens 20 aktive PATs → 422
+  ohne `fields`. Rate-Limit 10 je Person und 15 Minuten (jede Anfrage zählt). 201
   `{ token: <wie in tokens>, secret: "sp_pat_…" }` – das Geheimnis gibt es nur in dieser Antwort.
 - `DELETE /api/me/mcp/tokens/{id}` → `{ ok: true }` oder 404.
 
@@ -1026,7 +1112,7 @@ keine Plan-Konflikte und erscheinen nicht in der Liste.
 
 | Methode | Pfad | Beschreibung |
 |---|---|---|
-| GET    | `/api/sessions/{id}/shares` | `{ shares: [{ user: {id,name,email}, permission, createdAt }], publicToken, editToken }` |
+| GET    | `/api/sessions/{id}/shares` | `{ shares: [{ user: {id,name,email,avatarUrl}, permission, createdAt }], publicToken, editToken }` |
 | PUT    | `/api/sessions/{id}/shares/{userId}` | `{ permission: "view"\|"edit" }` → `{ shares… }` (wie GET) |
 | DELETE | `/api/sessions/{id}/shares/{userId}` | Freigabe entziehen → wie GET |
 | DELETE | `/api/sessions/{id}/shares/me` | **Jede geteilte Person:** Session aus der eigenen Liste entfernen |
@@ -1069,7 +1155,8 @@ Link zusätzlich neu erzeugen oder deaktivieren (das Frontend sollte darauf hinw
 | DELETE | `/api/admin/users/{id}` | Sessions der Person gehen an die ausführende Admin-Person über |
 | POST   | `/api/admin/users/{id}/reset-link` | → `{ token, expiresAt }` (gültig 7 Tage, ersetzt ältere) |
 | DELETE | `/api/admin/users/{id}/passkeys` | Alle Passkeys der Person entfernen → `{ ok: true, deleted: <Anzahl> }` |
-| GET    | `/api/admin/invites` | `{ invites: [{ id, email, role, createdAt, expiresAt, usedAt, createdBy:{id,name}, usedBy }] }` |
+| DELETE | `/api/admin/users/{id}/avatar` | Profilbild der Person entfernen → `{ user }` (siehe „Profilbilder“) |
+| GET    | `/api/admin/invites` | `{ invites: [{ id, email, role, createdAt, expiresAt, usedAt, createdBy: UserRef, usedBy: UserRef }] }` |
 | POST   | `/api/admin/invites` | `{ email?, role, expiresInDays? (1–90, Std. 14) }` → 201 `{ invite, token }` |
 | DELETE | `/api/admin/invites/{id}` | Einladung widerrufen |
 | GET    | `/api/admin/settings` | `{ registration, branding }` |
@@ -1095,10 +1182,16 @@ entziehen. Es muss immer mindestens eine aktive Admin-Person geben.
 - `PUT /api/admin/settings` ändert nur die übergebenen Felder (`null` löscht `logoDataUrl` bzw.
   `accentColor`). Feldfehler stehen in `fields` als `registration.mode`,
   `registration.allowedDomains`, `branding.appName`, `branding.accentColor`,
-  `branding.logoDataUrl`, `branding.loginMessage`.
+  `branding.logoDataUrl`, `branding.loginMessage`, `branding.fontFamily`.
 
 Branding: `appName` 1–60 Zeichen; `accentColor` `#rrggbb` oder null; `logoDataUrl` null oder
-`data:image/(png|jpeg|webp|svg+xml);base64,…` ≤ 256 KB; `loginMessage` ≤ 1000 Zeichen.
+`data:image/(png|jpeg|webp|svg+xml);base64,…` ≤ 256 KB; `loginMessage` ≤ 1000 Zeichen;
+`fontFamily` `"archivo"|"ptsans"|"system"` oder `null` (= eingebaute Standardschrift Archivo).
+`fontFamily` ist die Standardschrift der Organisation: Sie gilt für alle, die in ihren
+Einstellungen (`prefs.design.fontFamily`) keine eigene Schrift gewählt haben, auch auf der
+Anmeldeseite (Reihenfolge: Person → Branding → Archivo, wie bei `accentColor`). Andere Werte
+→ 422 `fields["branding.fontFamily"]`; unbekannte gespeicherte Werte werden als `null` gelesen.
+Wie das übrige Branding ist sie öffentlich (`GET /api/auth/state`).
 Registration: `mode` `"invite"|"open"`; `allowedDomains` max. 20 Domains, kleingeschrieben.
 
 Präzisierung: `appName` und `loginMessage` werden getrimmt (`loginMessage` darf Zeilenumbrüche
@@ -1147,6 +1240,12 @@ Das Frontend baut Links selbst aus `window.location.origin`:
 | `SP_ATTACHMENT_SESSION_QUOTA` | `100M` | Summe aller Anhänge einer Session, `0` = unbegrenzt |
 | `SP_ATTACHMENT_USER_QUOTA` | `500M` | Speicher für Anhänge je Owner-Person (gleiche Dateien einmal gezählt), `0` = unbegrenzt |
 | `SP_ATTACHMENT_GRACE_HOURS` | `168` | Stunden (auch mit Nachkommastellen), die ein nicht mehr verwendeter Anhang erhalten bleibt (Rückgängig, Konfliktkopien), bevor das Aufräumen ihn löscht. Nie verwendete Uploads: derselbe Wert, aber mindestens 1 und höchstens 24 Stunden |
+
+**Produktion.** Mindestens `SP_SETUP_TOKEN` und `SP_PUBLIC_URL` (genau die Adresse, unter der die
+App an der Wurzel der Domain erreichbar ist) setzen, hinter einem TLS-terminierenden Reverse Proxy
+(z. B. Dokploy mit Traefik) außerdem `SP_FORCE_SECURE_COOKIE=1` und
+`SP_TRUSTED_PROXY_HEADER=X-Forwarded-For`. Ohne `SP_PUBLIC_URL` laufen Konten, Sessions und
+Freigaben normal, aber Passkeys und die KI-Verbindung sind aus (`auth/state`: `enabled: false`).
 
 Nur für Apache (`public/.htaccess`, nicht die API): Die Seite leitet HTTP auf HTTPS um, außer
 bei `localhost`, bei `X-Forwarded-Proto: https` (TLS-terminierender Proxy) oder wenn die

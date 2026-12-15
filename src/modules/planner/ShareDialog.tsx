@@ -18,6 +18,7 @@ import type { TFunction } from 'i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Braces, FileSpreadsheet, Loader2, LogOut, Printer, RotateCw } from 'lucide-react';
+import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { Button } from '@/components/primitives/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/primitives/dialog';
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/primitives/drawer';
@@ -230,14 +231,17 @@ const SharedWithYouSection = ({ title, permission, owner, isLoadingOwner, onLeav
       {isLoadingOwner ? (
         <Loading label={t('sessionLoading')} />
       ) : (
-        <div className="space-y-1 text-sm">
-          <p>
-            {owner ? t('shared.ownedBy', { name: owner.name }) : t('shared.sharedWithYou')}{' '}
-            {t(`shared.yourPermission.${permission}`)}
-          </p>
-          <p className="text-muted-foreground">
-            {owner ? t('shared.ownerManages', { name: owner.name }) : t('shared.ownerManagesUnknown')}
-          </p>
+        <div className="flex items-start gap-3">
+          {owner && <UserAvatar user={owner} />}
+          <div className="min-w-0 space-y-1 text-sm">
+            <p>
+              {owner ? t('shared.ownedBy', { name: owner.name }) : t('shared.sharedWithYou')}{' '}
+              {t(`shared.yourPermission.${permission}`)}
+            </p>
+            <p className="text-muted-foreground">
+              {owner ? t('shared.ownerManages', { name: owner.name }) : t('shared.ownerManagesUnknown')}
+            </p>
+          </div>
         </div>
       )}
       <Button type="button" variant="outline" size="sm" className="gap-2" disabled={busy} aria-busy={busy} onClick={() => setConfirmOpen(true)}>

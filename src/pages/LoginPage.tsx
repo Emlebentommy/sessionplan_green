@@ -37,13 +37,16 @@ export default function LoginPage() {
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
+  const passkeyButtonRef = useRef<HTMLButtonElement>(null);
 
-  const showPasskeyError = useCallback((error: unknown) => {
+  const showPasskeyError = useCallback((error: unknown, fromButton = false) => {
     const message = describePasskeyLoginError(error, t);
     setFieldErrors({});
     setFormError(message?.text ?? null);
     setFormTone(message?.tone ?? 'error');
     if (message?.tone === 'error') requestAnimationFrame(() => alertRef.current?.focus());
+    // Cancelled: the keyboard stays on the button (the browser's passkey dialog may have taken the focus).
+    else if (fromButton) requestAnimationFrame(() => passkeyButtonRef.current?.focus());
   }, [t]);
 
   const showPasskeys = passkeys.enabled && browserSupportsPasskeys;
@@ -93,6 +96,7 @@ export default function LoginPage() {
   };
 
   const handlePasskeyLogin = async () => {
+    if (submitting || passkeyBusy) return;
     // Only one WebAuthn request may be pending: end the autofill request first.
     autofill.pause();
     setPasskeyBusy(true);
@@ -102,7 +106,7 @@ export default function LoginPage() {
       await runPasskeyLogin(loginWithPasskey);
       // The page re-renders with the user and redirects to `next`.
     } catch (error) {
-      showPasskeyError(error);
+      showPasskeyError(error, true);
       setPasskeyBusy(false);
       autofill.resume();
     }
@@ -168,10 +172,13 @@ export default function LoginPage() {
               <span className="h-px flex-1 bg-border" />
             </div>
             <Button
+              ref={passkeyButtonRef}
               type="button"
               variant="outline"
-              className="w-full"
-              disabled={busy}
+              // Not `disabled`: a disabled button loses the keyboard focus (to <body>) while the
+              // passkey request runs; aria-disabled keeps it here and the handler ignores clicks.
+              className="w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              aria-disabled={busy || undefined}
               aria-busy={passkeyBusy}
               onClick={() => void handlePasskeyLogin()}
             >

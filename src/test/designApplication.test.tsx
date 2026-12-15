@@ -66,7 +66,19 @@ describe('resolveDesign', () => {
       density: 'comfortable',
       radius: 'md',
       fontFamily: 'archivo',
+      fontSource: 'default',
     });
+  });
+
+  it('takes the font from the person, else from the branding, else Archivo', () => {
+    expect(resolveDesign({ fontFamily: 'system' }, { accentColor: null, fontFamily: 'ptsans' })).toMatchObject({ fontFamily: 'system', fontSource: 'person' });
+    expect(resolveDesign({}, { accentColor: null, fontFamily: 'ptsans' })).toMatchObject({ fontFamily: 'ptsans', fontSource: 'branding' });
+    expect(resolveDesign({ fontFamily: 'ptsans' }, null)).toMatchObject({ fontFamily: 'ptsans', fontSource: 'person' });
+    // Unknown values (older/newer server or client) fall back to the next level.
+    const unknown = 'comic' as unknown as 'ptsans';
+    expect(resolveDesign({ fontFamily: unknown }, { accentColor: null, fontFamily: 'system' })).toMatchObject({ fontFamily: 'system', fontSource: 'branding' });
+    expect(resolveDesign({}, { accentColor: null, fontFamily: unknown })).toMatchObject({ fontFamily: 'archivo', fontSource: 'default' });
+    expect(resolveDesign({}, { accentColor: null, fontFamily: null })).toMatchObject({ fontFamily: 'archivo', fontSource: 'default' });
   });
 
   it('prefers the personal accent over the branding and the branding over the default', () => {
@@ -93,6 +105,19 @@ describe('design snapshot', () => {
 
   it('is empty for the defaults, so the stylesheet values apply', () => {
     expect(buildDesignSnapshot(resolveDesign({}, null))).toEqual({ v: 1, vars: {}, fontSize: null, density: null });
+    expect(buildDesignSnapshot(resolveDesign({ fontFamily: 'archivo' }, null))).toEqual({ v: 1, vars: {}, fontSize: null, density: null });
+  });
+
+  it('sets PT Sans as --font-sans and names the font for the pre-paint preload', () => {
+    const snapshot = buildDesignSnapshot(resolveDesign({ fontFamily: 'ptsans' }, null));
+    expect(snapshot.vars['--font-sans']).toMatch(/^'PT Sans', /);
+    expect(snapshot.font).toBe('ptsans');
+    expect(buildDesignSnapshot(resolveDesign({}, { accentColor: null, fontFamily: 'ptsans' })).font).toBe('ptsans');
+    expect(buildDesignSnapshot(resolveDesign({ fontFamily: 'system' }, null)).font).toBe('system');
+
+    applyDesign(resolveDesign({}, { accentColor: null, fontFamily: 'ptsans' }));
+    expect(root.style.getPropertyValue('--font-sans')).toMatch(/^'PT Sans'/);
+    expect(JSON.parse(localStorage.getItem(DESIGN_CACHE_KEY)!)).toMatchObject({ v: 1, font: 'ptsans' });
   });
 
   it('removes what an earlier design set', () => {
@@ -147,7 +172,7 @@ describe('pre-paint script', () => {
     localStorage.setItem(BRANDING_CACHE_KEY, JSON.stringify({ logoDataUrl: PNG_LOGO }));
 
     runPrePaint();
-    const icons = [...document.head.querySelectorAll('link')];
+    const icons = [...document.head.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
     expect(icons.every((link) => link.getAttribute('href') === PNG_LOGO)).toBe(true);
     expect(icons[0].getAttribute('type')).toBe('image/png');
 
@@ -161,6 +186,49 @@ describe('pre-paint script', () => {
     localStorage.setItem(DESIGN_CACHE_KEY, '{"vars":{"color":"red"}}');
     runPrePaint();
     expect(root.getAttribute('style') ?? '').not.toContain('red');
+  });
+
+  const preloads = () =>
+    [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]')].map((link) => ({
+      href: link.getAttribute('href'),
+      as: link.getAttribute('as'),
+      type: link.getAttribute('type'),
+      crossOrigin: link.crossOrigin,
+    }));
+
+  it('preloads only the Archivo file without a cache (and index.html has no static font preload)', () => {
+    expect(readFileSync('index.html', 'utf8')).not.toMatch(/rel="preload"[^>]*woff2/);
+    runPrePaint();
+    expect(preloads()).toEqual([
+      { href: '/assets/archivo-latin-wght-normal.woff2', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' },
+    ]);
+  });
+
+  it('preloads the PT Sans files when PT Sans is active', () => {
+    localStorage.setItem(DESIGN_CACHE_KEY, JSON.stringify(buildDesignSnapshot(resolveDesign({ fontFamily: 'ptsans' }, null))));
+    runPrePaint();
+    expect(preloads().map((link) => link.href)).toEqual([
+      '/assets/pt-sans-latin-400-normal.woff2',
+      '/assets/pt-sans-latin-700-normal.woff2',
+    ]);
+    expect(preloads().every((link) => link.as === 'font' && link.crossOrigin === 'anonymous')).toBe(true);
+    expect(root.style.getPropertyValue('--font-sans')).toMatch(/^'PT Sans'/);
+  });
+
+  it('preloads no font for the system font and Archivo for unknown values', () => {
+    localStorage.setItem(DESIGN_CACHE_KEY, JSON.stringify(buildDesignSnapshot(resolveDesign({ fontFamily: 'system' }, null))));
+    runPrePaint();
+    expect(preloads()).toEqual([]);
+
+    document.head.innerHTML = '';
+    localStorage.setItem(DESIGN_CACHE_KEY, JSON.stringify({ v: 1, vars: {}, font: '__proto__' }));
+    runPrePaint();
+    expect(preloads().map((link) => link.href)).toEqual(['/assets/archivo-latin-wght-normal.woff2']);
+
+    document.head.innerHTML = '';
+    localStorage.setItem(DESIGN_CACHE_KEY, JSON.stringify({ v: 1, vars: {}, font: 'toString' }));
+    runPrePaint();
+    expect(preloads().map((link) => link.href)).toEqual(['/assets/archivo-latin-wght-normal.woff2']);
   });
 });
 
@@ -202,6 +270,17 @@ describe('PreferencesSync', () => {
     api.install();
     return api;
   };
+
+  it('applies the organisation font when the person has none, and the own font over it', () => {
+    const api = loggedIn(null, { fontFamily: 'ptsans' });
+    renderSync(api.authState());
+    expect(root.style.getPropertyValue('--font-sans')).toMatch(/^'PT Sans'/);
+    act(() => setPrefs({ design: { fontFamily: 'system' } }));
+    expect(root.style.getPropertyValue('--font-sans')).toContain('system-ui');
+    expect(root.style.getPropertyValue('--font-sans')).not.toContain('PT Sans');
+    act(() => setPrefs({ design: { fontFamily: 'archivo' } }));
+    expect(root.style.getPropertyValue('--font-sans')).toBe('');
+  });
 
   it('applies the organisation accent when the person has none', () => {
     const api = loggedIn(null);

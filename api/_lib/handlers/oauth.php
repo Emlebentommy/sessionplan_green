@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 /** Fehlversuche am Token-Endpunkt je IP und 15 Minuten. */
 const OAUTH_TOKEN_FAILURES_MAX = 60;
-const OAUTH_REGISTER_MAX = 10;        // je IP und 15 Minuten, jede Anfrage zählt
+const OAUTH_REGISTER_MAX = 10;        // je IPv4-Adresse bzw. IPv6-/48 und 15 Minuten, jede Anfrage zählt
 const OAUTH_REVOKE_MAX = 60;          // je IP und Minute
 const OAUTH_CONSENT_GET_MAX = 60;     // je Person und 15 Minuten (CIMD-Abrufe)
 const OAUTH_CONSENT_POST_MAX = 30;    // je Person und 15 Minuten
@@ -98,7 +98,8 @@ function h_oauth_register(Request $request): ApiResponse
         fail_not_found('Die dynamische Client-Registrierung ist auf diesem Server abgeschaltet.');
     }
     return oauth_endpoint(static function () use ($request): ApiResponse {
-        $retry = rl_hit(rl_ip_bucket('oauth-register'), OAUTH_REGISTER_MAX, RL_WINDOW);
+        // IPv6 je /48 (statt /64): Ein Anschluss hat meist ein ganzes /48 oder /56.
+        $retry = rl_hit(rl_bucket('oauth-register', 'ip', sp_rate_limit_ip_key(sp_client_ip(), 48)), OAUTH_REGISTER_MAX, RL_WINDOW);
         if ($retry !== null) {
             oauth_rate_limited($retry);
         }
@@ -166,6 +167,8 @@ function h_oauth_consent_get(Request $request): ApiResponse
         ], OAUTH_SCOPES),
         'resource' => $authz['resource'],
         'user' => ['id' => (int) $user['id'], 'name' => (string) $user['name'], 'email' => (string) $user['email']],
+        // Erlauben verlangt eine frische Anmeldung (< 10 min) oder currentPassword.
+        'reauthRequired' => !login_is_recent($request),
     ]);
 }
 
@@ -199,6 +202,9 @@ function h_oauth_consent_post(Request $request): ApiResponse
     if ($granted === []) {
         fail_validation(['scopes' => 'Bitte wähle mindestens eine Berechtigung aus.']);
     }
+    // Eine Freigabe wirkt wie ein langlebiges Token (Refresh-Rotation, 90 Tage
+    // ungenutzt): nur mit frischer Anmeldung oder Passwort.
+    reauth_require($request, $body);
     $code = oauth_code_issue($authz['client'], $request->userId(), $authz['redirectUri'], $granted, $authz['resource'], $authz['challenge']);
     oauth_cleanup_opportunistic();
     return ok(['redirectTo' => oauth_redirect_with($authz['redirectUri'], ['code' => $code, 'state' => $authz['state']])]);

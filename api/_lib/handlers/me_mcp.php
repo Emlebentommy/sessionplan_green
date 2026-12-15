@@ -25,6 +25,8 @@ function h_me_mcp_get(Request $request): ApiResponse
         'connections' => array_map('mcp_connection_out', $connections),
         'tokens' => array_map('mcp_token_out', $tokens),
         'limits' => ['maxTokens' => MCP_PAT_MAX_ACTIVE, 'expiresInDays' => MCP_PAT_EXPIRY_DAYS, 'defaultExpiresInDays' => MCP_PAT_DEFAULT_DAYS],
+        // Token erstellen verlangt eine frische Anmeldung (< 10 min) oder currentPassword.
+        'reauthRequired' => !login_is_recent($request),
     ]);
 }
 
@@ -66,6 +68,9 @@ function h_me_mcp_token_create(Request $request): ApiResponse
         $errors['expiresInDays'] = 'Die Gültigkeit muss 30, 90, 180 oder 365 Tage betragen.';
     }
     throw_if_errors($errors);
+    // Ein Token gilt bis zu einem Jahr und überlebt das Abmelden: wie beim
+    // Hinzufügen eines Passkeys nur mit frischer Anmeldung oder Passwort.
+    reauth_require($request, $body);
 
     $created = db_locked('mcp-pat-' . $userId, static function () use ($userId, $name, $normalized, $days): array {
         if (mcp_pat_active_count($userId) >= MCP_PAT_MAX_ACTIVE) {

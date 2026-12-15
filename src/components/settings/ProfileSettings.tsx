@@ -19,6 +19,7 @@ import { changePassword, updateMe, type ProfilePatch } from '@/lib/api/me';
 import { LOCALES, type Locale } from '@/lib/i18n';
 import { OptionGroup, SettingsCard, SettingsSection } from './SettingsParts';
 import { PasskeySettings } from './PasskeySettings';
+import { AvatarSettings } from './AvatarSettings';
 
 /** Native names: each option reads in its own language. */
 const LANGUAGE_NAMES: Record<Locale, string> = { de: 'Deutsch', en: 'English' };
@@ -205,6 +206,7 @@ export function ProfileSettings() {
   const { locale, setLocale } = useLocale();
   return (
     <SettingsSection title={t('profile.title')} description={t('profile.description')}>
+      <AvatarSettings />
       <ProfileForm />
       <PasswordForm />
       <PasskeySettings />

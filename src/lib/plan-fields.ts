@@ -154,19 +154,27 @@ const withFieldValues = <T extends WorkshopItem>(item: T, values: Record<string,
 // ── Links and files ───────────────────────────────────────────────────────────
 
 /**
- * A URL as typed: trimmed, `https://` added when no scheme is given. Null
- * unless the result is an http(s) URL of at most {@link MAX_URL_LENGTH} characters.
+ * `HTTPS://…` → `https://…`: the scheme in lower case, as the canonical
+ * schema (`^https?://`) and the MCP validator expect; the rest stays as typed.
+ */
+const lowerCaseScheme = (url: string): string => url.replace(/^https?:/i, (scheme) => scheme.toLowerCase());
+
+/**
+ * A URL as typed: trimmed, `https://` added when no scheme is given, scheme in
+ * lower case. Null unless the result is an http(s) URL of at most
+ * {@link MAX_URL_LENGTH} characters.
  */
 export const normalizeUrlInput = (input: string): string | null => {
   let url = input.trim();
   if (!url) return null;
   if (!/^[a-z][a-z\d+.-]*:/i.test(url)) url = `https://${url}`;
+  url = lowerCaseScheme(url);
   return url.length <= MAX_URL_LENGTH && isValidHttpUrl(url) ? url : null;
 };
 
-/** A link with a valid URL and a trimmed, clamped label (none when empty); null if unusable. */
+/** A link with a valid URL (scheme in lower case) and a trimmed, clamped label (none when empty); null if unusable. */
 export const normalizeLinkValue = (link: LinkValue): LinkValue | null => {
-  const url = link.url.trim();
+  const url = lowerCaseScheme(link.url.trim());
   if (url.length > MAX_URL_LENGTH || !isValidHttpUrl(url)) return null;
   const label = (link.label ?? '').trim().slice(0, MAX_LINK_LABEL_LENGTH);
   return label ? { url, label } : { url };

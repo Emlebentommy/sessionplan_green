@@ -161,10 +161,11 @@ function sp_parse_ip(string $entry): ?string
 
 /**
  * Schlüssel für IP-Rate-Limits: IPv4 unverändert, IPv6 als /64-Präfix (ein
- * Anschluss bekommt meist ein ganzes /64 und könnte sonst beliebig wechseln),
+ * Anschluss bekommt meist ein ganzes /64 und könnte sonst beliebig wechseln;
+ * $v6PrefixBits wählt ein anderes Präfix, z. B. 48),
  * IPv4-gemappte IPv6-Adressen als IPv4.
  */
-function sp_rate_limit_ip_key(string $ip): string
+function sp_rate_limit_ip_key(string $ip, int $v6PrefixBits = 64): string
 {
     if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
         return $ip;
@@ -176,7 +177,13 @@ function sp_rate_limit_ip_key(string $ip): string
     if (str_starts_with($bin, str_repeat("\0", 10) . "\xFF\xFF")) {
         return (string) inet_ntop(substr($bin, 12));
     }
-    return inet_ntop(substr($bin, 0, 8) . str_repeat("\0", 8)) . '/64';
+    $bits = max(8, min(128, $v6PrefixBits));
+    $bytes = intdiv($bits, 8);
+    $prefix = substr($bin, 0, $bytes);
+    if ($bits % 8 !== 0) {
+        $prefix .= chr(ord($bin[$bytes]) & (0xFF << (8 - $bits % 8)) & 0xFF);
+    }
+    return (string) inet_ntop(str_pad($prefix, 16, "\0")) . '/' . $bits;
 }
 
 /** Höchstzahl eigener Sessions je Person (SP_MAX_SESSIONS_PER_USER, 0 = unbegrenzt). */
@@ -293,7 +300,7 @@ function sp_normalize_public_url(string $value): ?string
     if (str_ends_with($value, '/')) {
         $value = substr($value, 0, -1);
     }
-    if (!preg_match('#^(https?)://(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9.-]{1,253})(?::([0-9]{1,5}))?$#D', $value, $m)) {
+    if (!preg_match('#^(https?)://(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9.-]{1,253})(?::([0-9]{1,5}))?$#Di', $value, $m)) {
         return null;
     }
     $scheme = strtolower($m[1]);
@@ -483,7 +490,7 @@ function sp_origin_normalize(string $value): ?string
     if (str_ends_with($value, '/')) {
         $value = substr($value, 0, -1);
     }
-    if (!preg_match('#^(https?)://(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9.-]{1,253})(?::([0-9]{1,5}))?$#D', $value, $m)) {
+    if (!preg_match('#^(https?)://(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9.-]{1,253})(?::([0-9]{1,5}))?$#Di', $value, $m)) {
         return null;
     }
     $scheme = strtolower($m[1]);

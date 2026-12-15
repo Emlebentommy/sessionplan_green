@@ -14,29 +14,52 @@
  * the default categories in the sidebar → a team with a person → a coloured
  * group, a block added into it through the hover edge → own fields (text and
  * files): text filled through the card's hover row, a PDF uploaded and
- * downloaded → dark mode and accent colour → invitation → second account →
- * sharing for viewing (read-only, sees the field values and the file) → edit
- * permission → the second person's change reaches the owner by polling →
- * public read link without login (field values, file download) → Live Mode:
- * start, "Weiter", +1/+5 on the countdown without an "überschritten" message
- * and without changing the plan, jump to a block; the public link follows the
- * jump and the stop with its next poll → logout, protected routes go to /login.
+ * downloaded → dark mode and accent colour → profile picture (a generated PNG,
+ * cropped in the browser) shown in the account menu → PT Sans as own font →
+ * passkey added in Settings → Profil through a CDP virtual authenticator, then
+ * log out and back in with the passkey (autofill, and the button "Mit Passkey
+ * anmelden") → personal access token created in Settings → KI & MCP, used from
+ * Node to create a session over MCP that appears in the overview, and to send
+ * the plan made in the planner through get_session → update_session (the
+ * validator accepts it and nothing changes) → OAuth from
+ * Node (dynamic client registration, PKCE) through the real consent page, code
+ * exchange, tools/list with the access token; the connection is disconnected
+ * in the settings and the token is rejected → invitation → second account →
+ * the admin sets the default font (branding), which the second person gets
+ * while the owner keeps PT Sans → sharing for viewing (read-only, sees the
+ * field values and the file, the owner's profile picture in the overview) →
+ * edit permission → the second person's change reaches the owner by polling →
+ * public read link without login (field values, file download, branding font,
+ * no profile pictures) → Live Mode: start, "Weiter", +1/+5 on the countdown
+ * without an "überschritten" message and without changing the plan, jump to a
+ * block; the public link follows the jump and the stop with its next poll →
+ * logout, protected routes go to /login.
+ *
+ * The app is opened at http://localhost:<port> (the PHP server listens on
+ * 127.0.0.1): passkeys need a domain as relying party ID, browsers reject IP
+ * addresses. In SP_ENV=development the server derives SP_PUBLIC_URL from the
+ * Host header, so passkeys and MCP are on.
  *
  * Environment: E2E_PORT (default: a free port), E2E_HEADED=1 to watch,
  * E2E_KEEP=1 to keep the data directory and screenshots.
  *
  * E2E_BASE_URL runs the flow against an already running, EMPTY instance
- * instead (e.g. the Docker image: `docker run -p 8089:80 -e SP_SETUP_TOKEN=…`),
- * with E2E_SETUP_TOKEN as its setup token. It creates accounts and sessions,
- * so never point it at a production instance.
+ * instead (e.g. the Docker image: `docker run -p 8089:80 -e SP_SETUP_TOKEN=…
+ * -e SP_PUBLIC_URL=http://localhost:8089`), with E2E_SETUP_TOKEN as its setup
+ * token. Passkeys and MCP must be on there (SP_PUBLIC_URL = the URL the test
+ * opens). It creates accounts and sessions, so never point it at a production
+ * instance.
  */
 'use strict';
 
 const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -81,6 +104,42 @@ const ATTACHMENT = {
     ].join('\n'),
   ),
 };
+const PASSKEY_NAME = 'E2E-Laptop';
+const TOKEN_NAME = 'E2E – Skript';
+const MCP_SESSION_TITLE = 'Per MCP angelegt';
+const OAUTH_CLIENT_NAME = 'E2E-KI-App';
+const MCP_TOOLS = ['get_session_format', 'list_sessions', 'get_session', 'create_session', 'update_session', 'rename_session'];
+
+/** A 320×240 PNG with a colour gradient, as a photo picked for the profile picture would be. */
+const pngImage = (width = 320, height = 240) => {
+  const chunk = (type, data = Buffer.alloc(0)) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // truecolour
+  const rows = [];
+  for (let y = 0; y < height; y++) {
+    const row = Buffer.alloc(1 + width * 3);
+    for (let x = 0; x < width; x++) row.set([(x * 255) / width, (y * 255) / height, 160], 1 + x * 3);
+    rows.push(row);
+  }
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    chunk('IHDR', header),
+    chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))),
+    chunk('IEND'),
+  ]);
+};
+const AVATAR = { name: 'portrait.png', mimeType: 'image/png', buffer: pngImage() };
+
 /** Upload limits of the PHP server, as in Docker, api/.user.ini and `npm run dev:api`. */
 const PHP_UPLOAD_INI = ['-d', 'upload_max_filesize=12M', '-d', 'post_max_size=16M', '-d', 'max_file_uploads=5'];
 
@@ -125,6 +184,70 @@ const waitFor = async (check, { timeout = STEP_TIMEOUT_MS, interval = 250, what 
   }
 };
 
+/** POST /api/mcp from Node, as an AI app sends it (Bearer token, no cookies). */
+const mcpRequest = async (base, token, method, params) => {
+  const res = await fetch(`${base}/api/mcp`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': '2025-11-25',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) }),
+  });
+  const text = await res.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text;
+  }
+  return { status: res.status, wwwAuthenticate: res.headers.get('www-authenticate'), body };
+};
+
+/** A tool call over MCP; fails unless the tool succeeded. Returns structuredContent. */
+const mcpTool = async (base, token, name, args) => {
+  const res = await mcpRequest(base, token, 'tools/call', { name, arguments: args });
+  if (res.status !== 200 || res.body?.result?.isError !== false) {
+    throw new SmokeFailure(`MCP ${name} failed: HTTP ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
+  }
+  return res.body.result.structuredContent;
+};
+
+/** Form POST from Node (OAuth token endpoint). */
+const postForm = async (url, params) => {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(params).toString(),
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+
+/**
+ * The redirect target of an OAuth app on this machine (like Claude Code's
+ * loopback listener): resolves with the query of the first /callback request.
+ */
+const startCallbackServer = async () => {
+  let resolveQuery;
+  const received = new Promise((resolve) => {
+    resolveQuery = resolve;
+  });
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname !== '/callback') {
+      res.writeHead(204).end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html lang="de"><head><link rel="icon" href="data:,"><title>Verbunden</title></head><body><p>Verbindung hergestellt.</p></body></html>');
+    resolveQuery(url.searchParams);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { redirectUri: `http://127.0.0.1:${server.address().port}/callback`, received, close: () => server.close() };
+};
+
 const startServer = async (port, dataDir) => {
   const env = {
     ...process.env,
@@ -136,6 +259,12 @@ const startServer = async (port, dataDir) => {
     SP_DB_PASSWORD: '',
     SP_SETUP_TOKEN: '',
     SP_TRUSTED_PROXY_HEADER: '',
+    // Passkeys and MCP on, with the public URL taken from the Host header.
+    SP_PUBLIC_URL: '',
+    SP_WEBAUTHN_RP_ID: '',
+    SP_PASSKEYS: '',
+    SP_MCP_ENABLED: '',
+    SP_OAUTH_DCR: '',
   };
   const log = fs.openSync(path.join(dataDir, 'php.log'), 'a');
   const php = spawn('php', [...PHP_UPLOAD_INI, '-S', `127.0.0.1:${port}`, '-t', DIST, ROUTER], { env, stdio: ['ignore', log, log] });
@@ -143,7 +272,8 @@ const startServer = async (port, dataDir) => {
     console.error(`Could not start PHP: ${error.message}`);
     process.exit(2);
   });
-  const base = `http://127.0.0.1:${port}`;
+  // localhost, not 127.0.0.1: passkeys need a domain as relying party ID.
+  const base = `http://localhost:${port}`;
   await waitFor(
     async () => {
       try {
@@ -551,6 +681,314 @@ async function main() {
     );
     ok('design is saved with the account');
 
+    const ownerState = (await apiGet(owner, '/auth/state')).body;
+    const ownerId = ownerState.user.id;
+    if (!ownerState.passkeys?.enabled || !ownerState.mcp?.enabled) {
+      throw new SmokeFailure(
+        `passkeys (${ownerState.passkeys?.enabled}) and MCP (${ownerState.mcp?.enabled}) must be on: set SP_PUBLIC_URL to ${base}`,
+      );
+    }
+
+    // ── Profile picture ───────────────────────────────────────────────
+    step('Profile picture: upload in Settings → Profil, shown in the account menu');
+    await owner.goto(`${base}/settings/profile`);
+    await owner.getByRole('heading', { name: 'Profilbild', exact: true }).waitFor();
+    const [avatarChooser] = await Promise.all([
+      owner.waitForEvent('filechooser'),
+      owner.getByRole('button', { name: 'Bild auswählen …', exact: true }).click(),
+    ]);
+    await avatarChooser.setFiles(AVATAR);
+    const cropDialog = owner.getByRole('dialog', { name: 'Bildausschnitt wählen' });
+    await cropDialog.waitFor();
+    ok('the crop dialog opens');
+    await cropDialog.getByRole('button', { name: 'Übernehmen', exact: true }).click();
+    await cropDialog.waitFor({ state: 'detached' });
+    await owner.locator('[data-sonner-toast]', { hasText: 'Profilbild gespeichert.' }).waitFor();
+    const avatarUrl = await waitFor(
+      async () => {
+        const { body } = await apiGet(owner, '/auth/state');
+        return body?.user?.avatarUrl ?? null;
+      },
+      { what: 'the profile picture to be saved' },
+    );
+    expect(new RegExp(`^/api/users/${ownerId}/avatar\\?v=[0-9a-f]{16}$`).test(avatarUrl), `avatarUrl ${avatarUrl}`);
+    const avatarFile = await fetchFile(owner, avatarUrl);
+    expect(
+      avatarFile.status === 200 && ['image/webp', 'image/png'].includes(avatarFile.type),
+      `the picture is re-encoded in the browser (${avatarFile.type}, ${avatarFile.bytes.length} bytes)`,
+    );
+    const accountButton = owner.getByRole('button', { name: `Kontomenü von ${OWNER.name}` });
+    const menuAvatar = accountButton.locator('[data-avatar="image"] img');
+    await menuAvatar.waitFor();
+    await waitFor(() => menuAvatar.evaluate((img) => img.complete && img.naturalWidth > 0), { what: 'the account menu picture to load' });
+    expect((await menuAvatar.getAttribute('src')) === avatarUrl, 'the account menu shows the profile picture');
+
+    // ── Own font: PT Sans ─────────────────────────────────────────────
+    step('Settings → Darstellung: PT Sans as own font');
+    await owner.goto(`${base}/settings/design`);
+    await owner.getByRole('radiogroup', { name: 'Schrift', exact: true }).getByRole('radio', { name: /^PT Sans/ }).click();
+    const bodyFont = (page) => page.evaluate(() => getComputedStyle(document.body).fontFamily);
+    await waitFor(async () => /^"?PT Sans"?,/.test(await bodyFont(owner)), { what: 'the body to use PT Sans' });
+    ok(`body font-family: ${await bodyFont(owner)}`);
+    const ptSansLoaded = (page) =>
+      page.evaluate(async () => {
+        await document.fonts.ready;
+        return [...document.fonts].some((face) => face.family.replace(/["']/g, '') === 'PT Sans' && face.status === 'loaded');
+      });
+    await waitFor(() => ptSansLoaded(owner), { what: 'the PT Sans font file to load' });
+    ok('the PT Sans font file is loaded (served from /assets, allowed by the CSP)');
+    await waitFor(
+      async () => (await apiGet(owner, '/auth/state')).body?.prefs?.design?.fontFamily === 'ptsans',
+      { what: 'the font to be saved with the account' },
+    );
+    ok('the font is saved with the account');
+
+    // ── Passkey ───────────────────────────────────────────────────────
+    step('Passkey: added in Settings → Profil, then log out and back in with it');
+    // A virtual platform authenticator (like Touch ID / Windows Hello) with
+    // user verification, attached to the owner's page.
+    const cdp = await owner.context().newCDPSession(owner);
+    await cdp.send('WebAuthn.enable');
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        transport: 'internal',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    });
+    await owner.goto(`${base}/settings/profile`);
+    await owner.getByRole('button', { name: 'Passkey hinzufügen', exact: true }).click();
+    const passkeyDialog = owner.getByRole('dialog', { name: 'Passkey hinzufügen' });
+    await passkeyDialog.getByLabel('Name (optional)').fill(PASSKEY_NAME);
+    await passkeyDialog.getByRole('button', { name: 'Weiter', exact: true }).click();
+    await passkeyDialog.waitFor({ state: 'detached' });
+    await owner.getByRole('list', { name: 'Deine Passkeys' }).getByText(PASSKEY_NAME, { exact: true }).waitFor();
+    ok(`passkey "${PASSKEY_NAME}" is listed`);
+    const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+    expect(
+      credentials.length === 1 && credentials[0].isResidentCredential && credentials[0].rpId === new URL(base).hostname,
+      `the authenticator holds a discoverable credential for ${credentials[0]?.rpId}`,
+    );
+    const passkeysBefore = (await apiGet(owner, '/me/passkeys')).body.passkeys;
+    expect(passkeysBefore.length === 1 && passkeysBefore[0].lastUsedAt === null, 'the server stores the passkey (not used yet)');
+
+    const logout = async () => {
+      await owner.getByRole('button', { name: `Kontomenü von ${OWNER.name}` }).click();
+      await owner.getByRole('menuitem', { name: 'Abmelden' }).click();
+      await owner.waitForURL(/\/login$/);
+    };
+    // Autofill (conditional mediation): the login page asks quietly in the
+    // background; the virtual authenticator answers at once.
+    await owner.goto(`${base}/`);
+    const autofillLogin = owner.waitForResponse((res) => new URL(res.url()).pathname === '/api/auth/passkey/login');
+    await logout();
+    ok('logged out');
+    expect(
+      (await owner.getByLabel('E-Mail-Adresse').getAttribute('autocomplete')) === 'username webauthn',
+      'the e-mail field offers passkeys in the autofill',
+    );
+    expect((await autofillLogin).status() === 200, 'autofill: the passkey login is accepted');
+    await owner.waitForURL(`${base}/`);
+    await accountButton.waitFor();
+    ok('autofill: logged in again with the passkey');
+
+    // The button: Chromium's virtual authenticator would answer the pending
+    // autofill request at once, so this part runs with autofill switched off
+    // (as in browsers without passkey autofill) and the presence check paused
+    // until the page has loaded.
+    await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false });
+    await owner.context().addInitScript(() => {
+      const PKC = window.PublicKeyCredential;
+      if (!PKC) return;
+      PKC.isConditionalMediationAvailable = async () => false;
+      if (typeof PKC.getClientCapabilities === 'function') {
+        const original = PKC.getClientCapabilities.bind(PKC);
+        PKC.getClientCapabilities = async () => ({ ...(await original()), conditionalGet: false });
+      }
+    });
+    await logout();
+    await owner.goto(`${base}/login`);
+    await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: true });
+    await owner.getByRole('heading', { name: 'Anmelden' }).waitFor();
+    const passkeyButton = owner.getByRole('button', { name: 'Mit Passkey anmelden', exact: true });
+    await passkeyButton.click();
+    await owner.waitForURL(`${base}/`);
+    await accountButton.waitFor();
+    ok('"Mit Passkey anmelden": logged in with the passkey');
+    const passkeysAfter = (await apiGet(owner, '/me/passkeys')).body.passkeys;
+    expect(passkeysAfter[0]?.lastUsedAt !== null, 'the passkey shows when it was last used');
+    // The rest of the flow logs out and stays out: remove the authenticator.
+    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+    await cdp.send('WebAuthn.disable');
+
+    // ── Personal access token and MCP ─────────────────────────────────
+    step('Settings → KI & MCP: personal access token; a session created over MCP appears in the overview');
+    await owner.goto(`${base}/settings/ai`);
+    const serverUrl = await owner.getByLabel('Server-Adresse (MCP)').inputValue();
+    expect(serverUrl === `${base}/api/mcp`, `server address ${serverUrl}`);
+    await owner.getByRole('button', { name: 'Token erstellen', exact: true }).click();
+    const tokenDialog = owner.getByRole('dialog', { name: 'Persönliches Zugriffstoken erstellen' });
+    await tokenDialog.getByLabel('Name', { exact: true }).fill(TOKEN_NAME);
+    await tokenDialog.getByRole('radio', { name: /^Lesen & bearbeiten/ }).click();
+    await tokenDialog.getByRole('button', { name: 'Token erstellen', exact: true }).click();
+    const createdDialog = owner.getByRole('dialog', { name: 'Token erstellt', exact: true });
+    const pat = await createdDialog.getByLabel('Dein Token').inputValue();
+    expect(/^sp_pat_[A-Za-z0-9_-]{43}$/.test(pat), 'the token is shown once');
+    expect(
+      (await createdDialog.getByLabel('Befehl für Claude Code').inputValue()).includes(`Authorization: Bearer ${pat}`),
+      'with a ready-to-use command for Claude Code',
+    );
+    await createdDialog.getByRole('button', { name: 'Fertig', exact: true }).click();
+    await createdDialog.waitFor({ state: 'detached' });
+    await owner.getByRole('list', { name: 'Persönliche Zugriffstoken' }).getByText(TOKEN_NAME, { exact: true }).waitFor();
+    ok('the token is listed (without its secret)');
+
+    const initialize = await mcpRequest(base, pat, 'initialize', {
+      protocolVersion: '2025-11-25',
+      capabilities: {},
+      clientInfo: { name: 'e2e-smoke', version: '1.0.0' },
+    });
+    expect(
+      initialize.status === 200 && initialize.body?.result?.serverInfo?.name === 'sessionplan',
+      `MCP initialize: protocol ${initialize.body?.result?.protocolVersion}`,
+    );
+    const created = await mcpTool(base, pat, 'create_session', {
+      data: {
+        workshop: { title: MCP_SESSION_TITLE },
+        items: [
+          { type: 'block', title: 'Ankommen', duration: 15 },
+          { type: 'block', title: 'Arbeitsphase', duration: 45 },
+        ],
+      },
+    });
+    expect(created.url === `${base}/s/${created.sessionId}` && created.itemCount === 2, `create_session over MCP: ${created.url}`);
+    await owner.goto(`${base}/`);
+    await owner.getByRole('link', { name: MCP_SESSION_TITLE }).waitFor();
+    ok(`"${MCP_SESSION_TITLE}" appears in the overview`);
+    const mcpData = await sessionData(owner, created.sessionId);
+    expect(
+      JSON.stringify(mcpData.items.map((item) => item.title)) === JSON.stringify(['Ankommen', 'Arbeitsphase']) && mcpData.blockTypes.length > 0,
+      'the planner gets the plan with its blocks and the default categories',
+    );
+    // The planner's own output (team, fields with a file, a coloured group)
+    // passes the MCP validator: get_session → update_session keeps it as it is.
+    const plannerPlan = await mcpTool(base, pat, 'get_session', { session: `${base}/s/${sessionId}` });
+    const roundTrip = await mcpTool(base, pat, 'update_session', {
+      sessionId,
+      baseVersion: plannerPlan.version,
+      data: plannerPlan.data,
+    });
+    expect(
+      roundTrip.version === plannerPlan.version + 1 && roundTrip.warnings.length === 0,
+      `update_session accepts the plan made in the planner (version ${plannerPlan.version} → ${roundTrip.version})`,
+    );
+    const withoutTimestamp = (data) => JSON.stringify({ ...data, workshop: { ...data.workshop, lastModified: null } });
+    const storedAfterRoundTrip = await sessionData(owner, sessionId);
+    expect(withoutTimestamp(storedAfterRoundTrip) === withoutTimestamp(plannerPlan.data), 'and stores it unchanged');
+
+    // ── OAuth ─────────────────────────────────────────────────────────
+    step('OAuth: an app registers, the person allows it on the consent page, the app uses MCP; disconnecting revokes it');
+    const protectedResource = await (await fetch(`${base}/.well-known/oauth-protected-resource/api/mcp`)).json();
+    expect(
+      protectedResource.resource === `${base}/api/mcp` && protectedResource.authorization_servers[0] === base,
+      'protected resource metadata under /.well-known',
+    );
+    const authServer = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json();
+    expect(authServer.issuer === base && authServer.authorization_endpoint === `${base}/oauth/authorize`, 'authorization server metadata');
+    const callback = await startCallbackServer();
+    try {
+      const registration = await fetch(authServer.registration_endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_name: OAUTH_CLIENT_NAME, redirect_uris: [callback.redirectUri], application_type: 'native' }),
+      });
+      const client = await registration.json();
+      expect(registration.status === 201 && /^dcr_/.test(client.client_id), `client registered (${client.client_id})`);
+      const verifier = crypto.randomBytes(32).toString('base64url');
+      const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+      const state = crypto.randomBytes(16).toString('base64url');
+      const authorizeUrl = new URL(authServer.authorization_endpoint);
+      authorizeUrl.search = new URLSearchParams({
+        response_type: 'code',
+        client_id: client.client_id,
+        redirect_uri: callback.redirectUri,
+        state,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        scope: 'sessions:read sessions:write',
+        resource: protectedResource.resource,
+      }).toString();
+
+      await owner.goto(authorizeUrl.href);
+      await owner.getByRole('heading', { name: 'Zugriff auf Sessionplan erlauben?' }).waitFor();
+      await owner.getByText(OAUTH_CLIENT_NAME, { exact: true }).first().waitFor();
+      await owner.getByText('Nicht verifiziert', { exact: true }).first().waitFor();
+      ok('the consent page names the app, marked as not verified');
+      await owner.getByText(`Angemeldet als ${OWNER.name} (${OWNER.email})`).waitFor();
+      ok('and says who is logged in');
+      await owner.getByRole('button', { name: 'Erlauben', exact: true }).click();
+      const redirect = await callback.received;
+      await owner.waitForURL((url) => url.href.startsWith(callback.redirectUri));
+      expect(redirect.get('state') === state && redirect.get('iss') === base, 'the app gets its state back and the issuer (iss)');
+      const code = redirect.get('code');
+      expect(/^sp_ac_/.test(code ?? ''), 'and an authorization code');
+
+      const exchange = await postForm(authServer.token_endpoint, {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: callback.redirectUri,
+        client_id: client.client_id,
+        code_verifier: verifier,
+        resource: protectedResource.resource,
+      });
+      expect(
+        exchange.status === 200 && /^sp_at_/.test(exchange.body?.access_token ?? '') && exchange.body.scope === 'sessions:read sessions:write',
+        'code exchanged with the PKCE verifier for an access token',
+      );
+      const accessToken = exchange.body.access_token;
+      const tools = await mcpRequest(base, accessToken, 'tools/list');
+      expect(
+        tools.status === 200 && JSON.stringify(tools.body.result.tools.map((tool) => tool.name)) === JSON.stringify(MCP_TOOLS),
+        `tools/list with the access token: ${tools.body?.result?.tools?.length} tools`,
+      );
+
+      await owner.goto(`${base}/settings/ai`);
+      const connections = owner.getByRole('list', { name: 'Verbundene Apps' });
+      await connections.getByText(OAUTH_CLIENT_NAME, { exact: true }).waitFor();
+      ok('the app is listed under "Verbundene Apps"');
+      await connections.getByRole('button', { name: `„${OAUTH_CLIENT_NAME}“ trennen`, exact: true }).click();
+      const confirmDisconnect = owner.getByRole('alertdialog');
+      await confirmDisconnect.getByRole('button', { name: 'Trennen', exact: true }).click();
+      await confirmDisconnect.waitFor({ state: 'detached' });
+      await owner.getByText('Noch keine App verbunden.').waitFor();
+      ok('disconnected');
+      const rejected = await mcpRequest(base, accessToken, 'tools/list');
+      expect(
+        rejected.status === 401 && /error="invalid_token"/.test(rejected.wwwAuthenticate ?? ''),
+        'the access token is rejected (401 invalid_token)',
+      );
+      const refresh = await postForm(authServer.token_endpoint, {
+        grant_type: 'refresh_token',
+        refresh_token: exchange.body.refresh_token,
+        client_id: client.client_id,
+      });
+      expect(refresh.status === 400 && refresh.body?.error === 'invalid_grant', 'and so is the refresh token');
+      // Last: a replayed code is refused, and would revoke the connection it created.
+      const replay = await postForm(authServer.token_endpoint, {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: callback.redirectUri,
+        client_id: client.client_id,
+        code_verifier: verifier,
+      });
+      expect(replay.status === 400 && replay.body?.error === 'invalid_grant', 'the authorization code works only once');
+    } finally {
+      callback.close();
+    }
+
     // ── Invitation and second account ─────────────────────────────────
     step('Admin invites a second person, who registers');
     await owner.goto(`${base}/settings/invites`);
@@ -571,6 +1009,23 @@ async function main() {
     await guest.getByRole('heading', { name: 'Noch keine Sessions' }).waitFor();
     ok('second account registered and logged in');
 
+    // ── Default font (branding) ───────────────────────────────────────
+    step('Admin sets the default font (Branding); it applies to everyone without an own font');
+    expect(/^"?Archivo"?,/.test(await bodyFont(guest)), `the second person starts with the built-in font (${await bodyFont(guest)})`);
+    await owner.goto(`${base}/settings/branding`);
+    await owner.getByRole('radiogroup', { name: 'Standardschrift', exact: true }).getByRole('radio', { name: /^Systemschrift/ }).click();
+    await owner.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await waitFor(async () => (await apiGet(owner, '/auth/state')).body?.branding?.fontFamily === 'system', {
+      what: 'the default font to be saved',
+    });
+    ok('default font "Systemschrift" saved');
+    await guest.reload();
+    await waitFor(async () => /^system-ui,/.test(await bodyFont(guest)), { what: 'the second person to get the default font' });
+    ok(`the second person gets it: ${await bodyFont(guest)}`);
+    await owner.reload();
+    await owner.getByRole('radiogroup', { name: 'Standardschrift', exact: true }).waitFor();
+    expect(/^"?PT Sans"?,/.test(await bodyFont(owner)), 'the owner keeps the own choice PT Sans');
+
     // ── Sharing for viewing ───────────────────────────────────────────
     step('Owner shares the session for viewing');
     await owner.goto(`${base}/s/${sessionId}`);
@@ -587,6 +1042,12 @@ async function main() {
 
     step('The second person sees the session read-only');
     await guest.reload();
+    const ownerAvatar = guest.locator(`img[src="${avatarUrl}"]`).first();
+    await ownerAvatar.waitFor();
+    await waitFor(() => ownerAvatar.evaluate((img) => img.complete && img.naturalWidth > 0), {
+      what: 'the owner’s picture in the overview',
+    });
+    ok('the overview shows the owner’s profile picture next to the shared session');
     await guest.getByRole('link', { name: SESSION_TITLE }).click();
     await guest.waitForURL(`${base}/s/${sessionId}`);
     await guest.getByRole('heading', { level: 1, name: SESSION_TITLE }).waitFor();
@@ -651,6 +1112,8 @@ async function main() {
     expect((await anonymous.locator('input[data-session-title-input], input[data-block-id]').count()) === 0, 'read-only for anonymous visitors');
     await anonymous.getByText(TEXT_FIELD_VALUE, { exact: true }).waitFor();
     ok(`the field value "${TEXT_FIELD_VALUE}" is shown`);
+    expect((await anonymous.locator('img[src*="/avatar"], [data-avatar="image"]').count()) === 0, 'no profile pictures on the public link');
+    expect(/^system-ui,/.test(await bodyFont(anonymous)), 'the public link uses the default font of the branding');
     const publicFileUrl = await fileChip(anonymous).getAttribute('href');
     expect(publicFileUrl.startsWith('/api/public/'), `the file is linked through the public link (${publicFileUrl.replace(/public\/[^/]+/, 'public/…')})`);
     expectAttachmentResponse(await fetchFile(anonymous, publicFileUrl), 'public download');

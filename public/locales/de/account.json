@@ -24,7 +24,7 @@
     "close": "Schließen",
     "copy": "Kopieren",
     "copied": "Kopiert",
-    "copyFailed": "Kopieren hat nicht geklappt. Bitte markiere den Link und kopiere ihn selbst.",
+    "copyFailed": "Kopieren hat nicht geklappt. Bitte markiere den Text und kopiere ihn selbst.",
     "loading": "Lädt …",
     "loadFailed": "Die Daten konnten nicht geladen werden.",
     "retry": "Erneut versuchen"
@@ -46,7 +46,7 @@
     },
     "password": {
       "title": "Passwort ändern",
-      "description": "Nach der Änderung wirst du auf allen anderen Geräten abgemeldet.",
+      "description": "Nach der Änderung wirst du auf allen anderen Geräten abgemeldet. Verbundene KI-Apps und Zugriffstoken werden widerrufen.",
       "current": "Aktuelles Passwort",
       "new": "Neues Passwort",
       "repeat": "Neues Passwort wiederholen",
@@ -54,7 +54,7 @@
       "currentRequired": "Bitte gib dein aktuelles Passwort ein.",
       "mismatch": "Die beiden Passwörter stimmen nicht überein.",
       "submit": "Passwort ändern",
-      "changed": "Passwort geändert. Andere Geräte wurden abgemeldet."
+      "changed": "Passwort geändert. Andere Geräte wurden abgemeldet, KI-Verbindungen und Zugriffstoken widerrufen."
     },
     "language": {
       "label": "Sprache",
@@ -122,7 +122,11 @@
     "fontFamily": {
       "label": "Schrift",
       "archivo": "Archivo",
-      "system": "Systemschrift"
+      "system": "Systemschrift",
+      "ptsans": "PT Sans",
+      "builtInDefault": "Standard",
+      "organisationDefault": "Standard deiner Organisation",
+      "organisationHint": "Solange du keine eigene Schrift wählst, gilt die Standardschrift deiner Organisation."
     },
     "preview": {
       "title": "Vorschau",
@@ -304,7 +308,7 @@
   },
   "branding": {
     "title": "Branding",
-    "description": "Name, Logo und Farbe dieser Instanz. Gilt für alle, auch auf der Anmeldeseite.",
+    "description": "Name, Logo, Farbe und Schrift dieser Instanz. Gilt für alle, auch auf der Anmeldeseite.",
     "appName": "Name der App",
     "appNamePlaceholder": "Name der App",
     "appNameRequired": "Bitte gib einen Namen ein.",
@@ -336,6 +340,10 @@
       "login": "Anmelden",
       "submit": "Anmelden",
       "link": "Konto erstellen"
+    },
+    "fontFamily": {
+      "label": "Standardschrift",
+      "description": "Gilt für alle, die keine eigene Schrift gewählt haben – auch auf der Anmeldeseite."
     }
   },
   "sidebar": {
@@ -405,6 +413,46 @@
       "removeDescription": "{{name}} kann sich danach nur noch mit dem Passwort anmelden. Sinnvoll bei verlorenen Geräten oder Verdacht auf Missbrauch.",
       "removed_one": "{{count}} Passkey von {{name}} entfernt.",
       "removed_other": "{{count}} Passkeys von {{name}} entfernt."
+    }
+  },
+  "avatar": {
+    "title": "Profilbild",
+    "description": "Angemeldete Personen sehen es neben deinem Namen, z. B. beim Teilen und in der Session-Übersicht. Öffentliche Links zeigen es nie.",
+    "current": "Dein Profilbild",
+    "placeholder": "Noch kein Profilbild – deine Initialen werden angezeigt",
+    "choose": "Bild auswählen …",
+    "change": "Bild ändern …",
+    "remove": "Profilbild entfernen",
+    "hint": "Du wählst danach einen quadratischen Ausschnitt. Gespeichert wird ein Bild mit 256 × 256 Pixeln – ohne Metadaten wie Kamera oder Standort.",
+    "saved": "Profilbild gespeichert.",
+    "removed": "Profilbild entfernt.",
+    "removeConfirm": {
+      "title": "Profilbild entfernen?",
+      "description": "Statt des Bildes werden wieder deine Initialen angezeigt. Du kannst jederzeit ein neues Bild hochladen."
+    },
+    "errors": {
+      "notImage": "Bitte wähle eine Bilddatei aus.",
+      "tooLarge": "Das Bild ist zu groß. Bitte wähle eine Datei mit höchstens {{max}} MB.",
+      "decodeFailed": "Dein Browser kann dieses Bild nicht öffnen. Bitte wähle ein JPEG-, PNG- oder WebP-Bild.",
+      "encodeFailed": "Das Bild konnte nicht umgewandelt werden. Bitte versuche es mit einem anderen Bild.",
+      "uploadFailed": "Das Profilbild konnte nicht gespeichert werden. Bitte versuche es erneut.",
+      "removeFailed": "Das Profilbild konnte nicht entfernt werden. Bitte versuche es erneut."
+    },
+    "crop": {
+      "title": "Bildausschnitt wählen",
+      "description": "Verschiebe und vergrößere das Bild, bis der gewünschte Ausschnitt im Kreis liegt.",
+      "stage": "Bildausschnitt",
+      "keyboardHint": "Ziehen oder Pfeiltasten verschieben das Bild, Plus und Minus zoomen.",
+      "zoom": "Zoom",
+      "apply": "Übernehmen",
+      "applying": "Wird gespeichert …",
+      "cancel": "Abbrechen"
+    },
+    "admin": {
+      "remove": "Profilbild entfernen",
+      "removeTitle": "Profilbild von {{name}} entfernen?",
+      "removeDescription": "Das Bild wird gelöscht und überall durch die Initialen ersetzt. {{name}} kann danach ein neues Bild hochladen.",
+      "removed": "Profilbild von {{name}} entfernt."
     }
   }
 }

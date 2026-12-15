@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -21,7 +22,8 @@ const users: Record<string, { id: number; client: Client; pat: string }> = {};
 let rpcId = 0;
 
 beforeAll(async () => {
-  server = await startServer({ SP_TRUSTED_PROXY_HEADER: "X-Forwarded-For", SP_MCP_ALLOWED_ORIGINS: "http://localhost:6274" });
+  // Written in upper case on purpose: scheme and host are normalised (http://localhost:6274).
+  server = await startServer({ SP_TRUSTED_PROXY_HEADER: "X-Forwarded-For", SP_MCP_ALLOWED_ORIGINS: "HTTP://LocalHost:6274/" });
   admin = new Client(server);
   admin.adopt(await admin.post("/api/auth/setup", ADMIN));
   for (const key of ["owner", "editor", "viewer", "stranger"]) {
@@ -102,6 +104,8 @@ async function toolError(token: string, name: string, args: Json = {}): Promise<
   return result.content[0].text as string;
 }
 
+const sha256hex = (value: string) => createHash("sha256").update(value).digest("hex");
+
 function sessionCount(): number {
   return Number(server.sql("SELECT COUNT(*) AS n FROM sessions").rows[0].n);
 }
@@ -130,6 +134,31 @@ describe("personal access tokens (/api/me/mcp)", () => {
     expect(JSON.stringify(res.body)).not.toContain(users.owner.pat);
     // Only hashes are stored.
     expect(JSON.stringify(server.sql("SELECT * FROM mcp_tokens").rows)).not.toContain(users.owner.pat);
+  });
+
+  it("asks for the password when the login is older than 10 minutes", async () => {
+    const res = await admin.post("/api/admin/users", { name: "Stale", email: "stale@example.org", role: "user", password: PW });
+    expect(res.status).toBe(201);
+    const client = new Client(server);
+    await client.login("stale@example.org", PW);
+    expect((await client.get("/api/me/mcp")).body.reauthRequired).toBe(false);
+    const token = client.cookies.get("sp_session")!;
+    server.sql("UPDATE logins SET created_at = ? WHERE token_hash = ?", "2000-01-01T00:00:00Z", sha256hex(token));
+    expect((await client.get("/api/me/mcp")).body.reauthRequired).toBe(true);
+    const input = { name: "Gestohlen?", scopes: ["sessions:read", "sessions:write"], expiresInDays: 365 };
+    const missing = await client.post("/api/me/mcp/tokens", input);
+    expect(missing.status).toBe(422);
+    expect(Object.keys(missing.body.fields)).toEqual(["currentPassword"]);
+    const wrong = await client.post("/api/me/mcp/tokens", { ...input, currentPassword: "wrong-password" });
+    expect(wrong.status).toBe(422);
+    expect(wrong.body.fields.currentPassword).toMatch(/falsch/);
+    expect(Number(server.sql("SELECT COUNT(*) AS n FROM mcp_grants WHERE user_id = ?", res.body.user.id).rows[0].n)).toBe(0);
+    // Invalid fields are reported first, without using up a password attempt.
+    expect(Object.keys((await client.post("/api/me/mcp/tokens", { ...input, name: "" })).body.fields)).toEqual(["name"]);
+    const right = await client.post("/api/me/mcp/tokens", { ...input, currentPassword: PW });
+    expect(right.status, JSON.stringify(right.body)).toBe(201);
+    const bucket = server.sql("SELECT hits FROM rate_limits WHERE bucket = ?", rateLimitBucket("password", "user", String(res.body.user.id))).rows;
+    expect(Number(bucket[0].hits)).toBe(2);
   });
 
   it("validates name, scopes and expiry", async () => {
@@ -558,6 +587,7 @@ describe("tools", () => {
     const many = Array.from({ length: 501 }, (_, i) => item(`i${i}`, `Punkt ${i}`));
     const tooMany = await toolError(users.owner.pat, "create_session", { data: workshop("Viel", { items: many }) });
     expect(tooMany).toContain("data.items: must contain at most 500 entries");
+    expect(tooMany).toContain("contains 501 items in total");
     const spread = await toolError(users.owner.pat, "create_session", {
       data: workshop("Tage", {
         items: Array.from({ length: 300 }, (_, i) => item(`a${i}`, "x")),
@@ -567,6 +597,28 @@ describe("tools", () => {
     expect(spread).toContain("contains 501 items in total");
     expect(spread).toContain("data.days[0].items: must be omitted");
     expect(spread).toContain('duplicate day id "d2"');
+  });
+
+  it("refuses huge data early, as object and as JSON string (memory protection)", async () => {
+    const before = sessionCount();
+    // Far above the limit: rejected before normalising (no ids generated for 50 000 items).
+    const empties = Array.from({ length: 50_000 }, () => ({}));
+    const started = Date.now();
+    const asObject = await toolError(users.owner.pat, "create_session", { data: { workshop: { title: "x" }, items: empties } });
+    expect(asObject).toContain("contains 50000 items in total");
+    expect(asObject).not.toContain("ids were generated");
+    // The same as a string: the body's limits apply to the string as well.
+    const asString = await toolError(users.owner.pat, "create_session", { data: JSON.stringify({ workshop: { title: "x" }, items: empties }) });
+    expect(asString).toContain("contains 50000 items in total");
+    const deep = "[" + Array.from({ length: 150_000 }, () => "{}").join(",") + "]";
+    const containers = await toolError(users.owner.pat, "create_session", { data: `{"items":${deep}}` });
+    expect(containers).toContain("too deeply structured");
+    const big = await toolError(users.owner.pat, "create_session", { data: `{"workshop":{"title":"${"x".repeat(2 * 1024 * 1024)}"}}` });
+    expect(big).toContain("too large");
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(sessionCount()).toBe(before);
+    // The server is still fine.
+    expect((await toolOk(users.owner.pat, "list_sessions")).sessions).toBeDefined();
   });
 
   it("validates wave-2 data: teams, colours, custom fields and files", async () => {
@@ -619,6 +671,38 @@ describe("tools", () => {
     expect(bad).toContain('data.items[1].fieldValues.f2: must be an array');
     expect(bad).toContain('unknown file "AAAAAAAAAAAAAAAA"');
     expect(bad).toContain('data.items[1].fieldValues.f9: unknown field "f9"');
+  });
+
+  it("names the actual problem of an invalid link or file value", async () => {
+    const fields = [{ id: "fl", name: "Link", type: "link" }, { id: "ff", name: "Datei", type: "file" }];
+    const check = (fieldValues: Json) =>
+      toolError(users.owner.pat, "create_session", { data: workshop("Werte", { fields, items: [item("a", "A", { fieldValues })] }) });
+    const ftp = await check({ fl: [{ url: "ftp://example.org" }] });
+    expect(ftp).toContain("data.items[0].fieldValues.fl[0].url: has an invalid format");
+    expect(ftp).not.toContain("does not match any allowed form");
+    expect(ftp).not.toContain("must be string");
+    expect(await check({ fl: [{ url: "https://example.org", label: "x".repeat(201) }] })).toContain(
+      "data.items[0].fieldValues.fl[0].label: must have at most 200 characters",
+    );
+    expect(await check({ fl: [{ url: "https://example.org", title: "x" }] })).toContain("data.items[0].fieldValues.fl[0].title: unknown property");
+    // A file reference is recognised as such (and not reported as a broken link).
+    const file = await check({ ff: [{ attachmentId: "AAAAAAAAAAAAAAAA" }] });
+    expect(file).toContain("data.items[0].fieldValues.ff[0].name: is required");
+    expect(file).not.toContain(".url: is required");
+    expect(await check({ fl: { url: "https://example.org" } })).toContain("data.items[0].fieldValues.fl: must be string or array, got object");
+  });
+
+  it("accepts links with an upper-case scheme saved by older planners (get → update round trip)", async () => {
+    const doc = workshop("Großbuchstaben", {
+      fields: [{ id: "fl", name: "Link", type: "link" }],
+      items: [item("a", "A", { fieldValues: { fl: [{ url: "HTTPS://Example.org/Agenda" }] } })],
+    });
+    const id = (await users.owner.client.post("/api/sessions", { data: doc })).body.session.id;
+    const current = await toolOk(users.owner.pat, "get_session", { session: id });
+    const ok = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: current.version, data: current.data });
+    expect(ok.version).toBe(current.version + 1);
+    const stored = (await users.owner.client.get(`/api/sessions/${id}`)).body.session.data;
+    expect(stored.items[0].fieldValues.fl).toEqual([{ url: "https://Example.org/Agenda" }]);
   });
 
   it("validates the empty plan of the planner and a rich fixture", async () => {

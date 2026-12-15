@@ -13,8 +13,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/primitives/dropdown-menu';
 import { AppBrand } from '@/components/atoms/AppBrand';
+import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { useOptionalAuth } from '@/contexts/AuthContext';
-import { getInitials } from '@/lib/people';
 import { ROUTES, settingsPath } from '@/lib/routes';
 import { cn } from '@/lib/utils';
 
@@ -46,14 +46,7 @@ const UserChip = ({ compact }: { compact: boolean }) => {
     }
   };
 
-  const avatar = (
-    <span
-      aria-hidden="true"
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
-    >
-      {getInitials(user.name)}
-    </span>
-  );
+  const avatar = <UserAvatar user={user} size="sm" />;
 
   return (
     <DropdownMenu>

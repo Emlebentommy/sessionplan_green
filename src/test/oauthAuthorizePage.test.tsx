@@ -3,7 +3,7 @@
  * fake API: what it shows for verified, unverified and loopback clients, the
  * scope choice, Allow / Deny with the redirect back to the app (code or
  * error, `state`, `iss`), the error states (unknown app, unregistered
- * redirect, faulty request with "Zurück zur App", app metadata unavailable,
+ * redirect, faulty request with "Zurück zu <host>", app metadata unavailable,
  * MCP off, no request) and the round trip through the login page that keeps
  * the full query. Texts are the real German strings, so missing keys fail.
  */
@@ -241,7 +241,7 @@ describe('OAuthAuthorizePage error states', () => {
 
     expect(await screen.findByRole('heading', { name: 'Die Anfrage der App ist fehlerhaft' })).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Zurück zur App' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück zu claude.ai' }));
     expect(navigate).toHaveBeenCalledWith(back);
   });
 
@@ -250,7 +250,7 @@ describe('OAuthAuthorizePage error states', () => {
     renderAuthorize(api, authorizeQuery({ client_id: 'https://evil.example/client.json' }));
 
     expect(await screen.findByRole('heading', { name: 'Unbekannte App' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Zurück zur App' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Zurück zu/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Erlauben' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Zur Übersicht' })).toHaveAttribute('href', '/');
     expect(navigate).not.toHaveBeenCalled();
@@ -261,7 +261,7 @@ describe('OAuthAuthorizePage error states', () => {
     renderAuthorize(api, authorizeQuery({ redirect_uri: 'https://evil.example/callback' }));
 
     expect(await screen.findByRole('heading', { name: 'Weiterleitung nicht erlaubt' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Zurück zur App' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Zurück zu/ })).toBeNull();
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -271,7 +271,9 @@ describe('OAuthAuthorizePage error states', () => {
 
     expect(await screen.findByRole('heading', { name: 'Die Anfrage der App ist fehlerhaft' })).toBeInTheDocument();
     expect(screen.getByText('Die App hat eine unvollständige oder unsichere Anfrage geschickt.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Zurück zur App' }));
+    // Where the button goes is named, as on the consent page.
+    expect(screen.getByText('Über „Zurück zu claude.ai“ erfährt die App, dass ihre Anfrage fehlerhaft war.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück zu claude.ai' }));
 
     const target = redirectedTo();
     expect(`${target.origin}${target.pathname}`).toBe(CLAUDE_CALLBACK);

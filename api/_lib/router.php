@@ -81,7 +81,6 @@ function sp_routes(): array
         ['PATCH', 'me/passkeys/{id}', 'h_me_passkeys_patch', 'user'],
         ['DELETE', 'me/passkeys/{id}', 'h_me_passkeys_delete', 'user'],
         ['DELETE', 'admin/users/{id}/passkeys', 'h_admin_users_passkeys_delete', 'admin'],
-        // WAVE3:P
         // MCP/OAuth (docs/API.md „KI-Verbindung (MCP)“). Zugriffsstufen
         // wellknown/oauth/mcp: kein Login, kein X-Requested-With; die Handler
         // prüfen selbst (Bearer-Token, eigenes Fehlerformat, CORS).
@@ -98,13 +97,11 @@ function sp_routes(): array
         ['DELETE', 'me/mcp/connections/{id}', 'h_me_mcp_connection_delete', 'user'],
         ['POST', 'me/mcp/tokens', 'h_me_mcp_token_create', 'user'],
         ['DELETE', 'me/mcp/tokens/{id}', 'h_me_mcp_token_delete', 'user'],
-        // WAVE3:M
         // Profilbilder (docs/API.md „Profilbilder“)
         ['POST', 'me/avatar', 'h_me_avatar_upload', 'user'],
         ['DELETE', 'me/avatar', 'h_me_avatar_delete', 'user'],
         ['GET', 'users/{id}/avatar', 'h_user_avatar_get', 'user'],
         ['DELETE', 'admin/users/{id}/avatar', 'h_admin_user_avatar_delete', 'admin'],
-        // WAVE3:FA
     ];
 }
 

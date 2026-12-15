@@ -1,7 +1,7 @@
 # Sessionplan-API (PHP)
 
-JSON-API für Konten, gespeicherte Sessions, Freigaben, Anhänge, geteilten Live-Zustand und
-Administration.
+JSON-API für Konten (Passwort und Passkeys, Profilbilder), gespeicherte Sessions, Freigaben,
+Anhänge, geteilten Live-Zustand, Administration und die KI-Verbindung (MCP-Server mit OAuth 2.1).
 PHP 8.3, nur PDO (keine Composer-Abhängigkeiten), SQLite (Standard) oder MySQL/MariaDB.
 Der vollständige Vertrag (Pfade, Statuscodes, Fehlercodes, JSON-Formen) steht in
 [`docs/API.md`](../docs/API.md).
@@ -35,6 +35,9 @@ api/
     ├── attachments.php Anhänge: erlaubte Typen (finfo), Dateinamen, Kontingente,
     │                  Verweisabgleich mit data, Kopieren, Aufräumen (GC)
     ├── live.php       Geteilter Live-Zustand (session_live, eigene Version)
+    ├── avatars.php    Profilbilder: Prüfung ohne GD (Typ, Aufbau, keine Animation/
+    │                  Metadaten/Polyglots, Maße), Speichern/Entfernen über blobs.php,
+    │                  avatarUrl und UserRef-Darstellung (user_ref_out)
     ├── webauthn.php   WebAuthn-Prüfung ohne Composer: CBOR, Authenticator-Daten, COSE
     │                  (ES256/RS256 über openssl, Ed25519 über sodium), Registrierung, Assertion
     ├── passkeys.php   Passkeys: Challenges (Hash, einmalig, 10 min), Speicherung, Optionen
@@ -47,7 +50,7 @@ api/
     │                  Semantik)
     ├── router.php     Routing-Tabelle und Request-Lebenszyklus
     └── handlers/      Ein Handler pro Bereich: auth, me, sessions, shares, public, admin,
-                       attachments, live, passkeys, oauth, mcp, me_mcp
+                       attachments, live, passkeys, oauth, mcp, me_mcp, avatars
 ```
 
 Ablauf einer Anfrage (`router.php`): Basis-Header setzen → Pfad nach `/api/` bestimmen →
@@ -79,7 +82,7 @@ Wichtige Regeln im Code:
 - **SQL** nur als Prepared Statements mit `?`; Tabellen-/Spaltennamen kommen nur aus dem Code.
 - **Zeitstempel** sind Strings `YYYY-MM-DDTHH:MM:SSZ` (sortierbar, identisch in SQLite/MySQL);
   `serverTime` in Antworten trägt Millisekunden.
-- **Dateien** (Anhänge, später z. B. Profilbilder) liegen nur in der Blob-Ablage
+- **Dateien** (Anhänge, Profilbilder) liegen nur in der Blob-Ablage
   (`blobs.php`): gespeichert unter ihrem SHA-256, nie unter Nutzer-Dateinamen. Wer Blobs
   referenziert, trägt Tabelle und Spalte in `SP_BLOB_REFERENCES` ein; Anlegen von Verweisen und
   Freigeben laufen unter demselben Lock (`blob_locked()`), Freigeben erst nach dem Commit.
@@ -115,6 +118,13 @@ npm run test:api
 SP_DB_DSN='mysql:host=127.0.0.1;dbname=sp_test' SP_DB_USER=… SP_DB_PASSWORD=… npm run test:api
 ```
 
+Darunter: `mcp-sdk.test.ts` verbindet die offiziellen MCP-SDKs (`@modelcontextprotocol/sdk`,
+Ära mit `initialize`, und `@modelcontextprotocol/client`, Aushandlung → 2026-07-28) mit
+`/api/mcp` – per Zugriffstoken, über den OAuth-Ablauf des SDKs (DCR, PKCE) und ohne Token (401
+mit `resource_metadata`); `migrations.test.ts` bringt mit `tests/api/migrate-to.php` eine
+Datenbank auf Stand 5 (vor Passkeys, MCP und Profilbildern, mit Daten) und prüft das automatische Upgrade auf die
+neueste Version (bei MySQL auch das Wiederholen nach einem abgebrochenen Lauf).
+
 ## Konfiguration
 
 Über Umgebungsvariablen oder eine `.env`-Datei (gesucht wird zuerst **ein Verzeichnis über dem
@@ -136,7 +146,9 @@ Webroot**, dann `api/.env`; echte Umgebungsvariablen gewinnen). Vorlage: `.env.e
 | `SP_ATTACHMENT_SESSION_QUOTA` | Summe der Anhänge je Session (Standard `100M`, `0` = unbegrenzt) |
 | `SP_ATTACHMENT_USER_QUOTA` | Speicher für Anhänge je Owner-Person, gleiche Dateien einmal gezählt (Standard `500M`, `0` = unbegrenzt) |
 | `SP_ATTACHMENT_GRACE_HOURS` | Stunden, die nicht mehr verwendete Anhänge erhalten bleiben (Standard 168); nie verwendete Uploads mindestens 1, höchstens 24 Stunden |
-| `SP_PUBLIC_URL` | Öffentliche Basis-URL (z. B. `https://sessionplan.example.org`); Pflicht für Passkeys und die KI-Verbindung (MCP/OAuth) |
+| `SP_PUBLIC_URL` | Öffentliche Basis-URL (z. B. `https://sessionplan.example.org`, ohne Pfad); **in Produktion Pflicht** für Passkeys und die KI-Verbindung (MCP/OAuth) – ohne sie sind beide aus, der `Host`-Header wird nur mit `SP_ENV=development` verwendet |
+| `SP_WEBAUTHN_RP_ID` | Optional: Relying-Party-ID der Passkeys, nur um sie über Subdomains zu teilen (Host von `SP_PUBLIC_URL` oder eine übergeordnete Domain) |
+| `SP_PASSKEYS` | `0` schaltet die Anmeldung per Passkey ab (gespeicherte Passkeys lassen sich weiter verwalten) |
 | `SP_MCP_ENABLED` | `0` schaltet die KI-Verbindung ab (MCP, OAuth, persönliche Zugriffstoken) |
 | `SP_OAUTH_DCR`, `SP_OAUTH_CIMD` | `0` schaltet die dynamische Client-Registrierung bzw. Client-ID-Metadatendokumente ab |
 | `SP_OAUTH_CIMD_HOSTS` | Optionale Liste erlaubter CIMD-Hosts (z. B. `claude.ai,chatgpt.com`) |
@@ -165,13 +177,16 @@ meldet `GET /api/auth/state` als `limits.attachmentMaxBytes`. Ein vorgeschaltete
    SP_DB_USER=u123_sessionplan
    SP_DB_PASSWORD=…
    SP_SETUP_TOKEN=<lange Zufallszeichenkette>
+   SP_PUBLIC_URL=https://sessionplan.example.org
    ```
 
    Aus der App heraus immer `127.0.0.1` (oder `localhost`) verwenden, nicht den externen
-   Datenbank-Hostnamen. Ohne `SP_DB_DSN` wird SQLite in `../sessionplan-data/` neben dem
+   Datenbank-Hostnamen. `SP_PUBLIC_URL` ist die Adresse, unter der die App erreichbar ist
+   (an der Wurzel der Domain); ohne sie sind Passkeys und die KI-Verbindung aus. Ohne `SP_DB_DSN` wird SQLite in `../sessionplan-data/` neben dem
    Webroot angelegt (das Verzeichnis muss für PHP beschreibbar sein).
 5. PHP-Version im Panel auf 8.3 stellen; `pdo_mysql` (bzw. `pdo_sqlite`) muss aktiv sein, für
-   Anhänge außerdem `fileinfo` (ohne sie meldet die API Uploads als deaktiviert).
+   Anhänge außerdem `fileinfo` (ohne sie meldet die API Uploads als deaktiviert), für Passkeys
+   `openssl` und `sodium`, für Client-ID-Metadatendokumente der KI-Verbindung `curl`.
 6. HTTPS: `public_html/.htaccess` leitet HTTP auf HTTPS um (außer `localhost`) und sendet über
    HTTPS `Strict-Transport-Security`; dafür muss das Zertifikat im Panel aktiv sein.
 7. Seite öffnen und die Ersteinrichtung mit dem `SP_SETUP_TOKEN` durchführen – oder per SSH:
@@ -191,6 +206,7 @@ gc-attachments`.
 
 ```bash
 echo "SP_SETUP_TOKEN=$(openssl rand -hex 24)" >> .env   # einmalig; compose liest .env
+echo "SP_PUBLIC_URL=https://sessionplan.example.org" >> .env   # Passkeys und KI-Verbindung
 docker compose up -d --build                             # startet ohne SP_SETUP_TOKEN nicht
 # Erstes Admin-Konto alternativ per CLI:
 docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php create-admin --email=… --name=…
@@ -209,6 +225,29 @@ immer als `www-data` ausführen (`docker compose exec -u www-data …`), damit S
 `/var/lib/sessionplan/blobs`; die Grenzen `SP_ATTACHMENT_*` lassen sich über `.env` setzen
 (über 12 MB je Datei nur zusammen mit einer angepassten php.ini). Aufräumen per Cron auf dem Host:
 `docker compose exec -T -u www-data sessionplan php /var/www/html/api/cli.php gc-attachments`.
+
+**Dokploy** (Compose-Deployment hinter Traefik): Im Environment des Dienstes mindestens
+`SP_SETUP_TOKEN`, `SP_PUBLIC_URL=https://<domain>` (genau die Domain, unter der Traefik die App
+ausliefert, ohne `/` am Ende), `SP_FORCE_SECURE_COOKIE=1` und
+`SP_TRUSTED_PROXY_HEADER=X-Forwarded-For` setzen; `docker-compose.yml` reicht diese und die
+übrigen `SP_*`-Variablen (`SP_WEBAUTHN_RP_ID`, `SP_PASSKEYS`, `SP_MCP_ENABLED`, `SP_OAUTH_*`,
+`SP_MCP_ALLOWED_ORIGINS`) durch. Ohne `SP_PUBLIC_URL` startet die App, aber Passkeys und die
+KI-Verbindung bleiben aus (Hinweis im Fehlerprotokoll nur bei ungültigem Wert). Nach einem
+Wechsel der Domain sind Passkeys und KI-Verbindungen neu einzurichten.
+
+## Passkeys
+
+Die Anmeldung per Passkey (WebAuthn) ergänzt das Passwort. Voraussetzungen:
+
+- `SP_PUBLIC_URL` gesetzt; Origin der Passkeys ist genau diese Adresse, die Relying-Party-ID
+  ihr Host (oder `SP_WEBAUTHN_RP_ID`). IP-Adressen sind als RP-ID nicht möglich – lokal
+  `http://localhost:…` verwenden, nicht `127.0.0.1`.
+- PHP-Erweiterungen `openssl` (ES256, RS256) und `sodium` (Ed25519); fehlt eine, meldet
+  `auth/state` `passkeys.enabled = false`. Das Docker-Image prüft beide beim Build.
+- Ein Wechsel der Domain oder der RP-ID macht vorhandene Passkeys unbrauchbar (die Personen
+  melden sich mit dem Passwort an und legen neue an). Ein Passwort-Reset löscht keine Passkeys;
+  Admins können unter Einstellungen → Nutzer\*innen alle Passkeys einer Person entfernen
+  (verlorenes Gerät), deaktivierte Konten können sich auch per Passkey nicht anmelden.
 
 ## Erstes Admin-Konto
 
@@ -248,7 +287,7 @@ liegen, nicht in einem Unterverzeichnis). Voraussetzungen:
 ## Backups
 
 Zu sichern sind **die Datenbank und das Verzeichnis `SP_DATA_DIR/blobs/`** (Dateien der
-Anhänge, auch bei MySQL). Erst die Datenbank sichern, dann `blobs/` kopieren (z. B. `rsync -a`
+Anhänge und Profilbilder, auch bei MySQL). Erst die Datenbank sichern, dann `blobs/` kopieren (z. B. `rsync -a`
 oder `tar`): Dateien sind unveränderlich und werden nur hinzugefügt oder (nach Ablauf der
 Karenzzeit) gelöscht, so passt die Kopie zur Datenbank. Temporäre Dateien in `blobs/tmp/`
 müssen nicht mit. Beim Wiederherstellen beides zurückspielen; danach entfernt

@@ -92,6 +92,10 @@ function h_me_password(Request $request): ApiResponse
             logins_delete_for_user($userId, (string) $request->login['token_hash']);
             // Offene Reset-Links (z. B. von einer Admin-Person erzeugt) verfallen.
             q('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL', [$userId]);
+            // Wie andere Anmeldungen enden auch KI-Verbindungen und
+            // Zugriffstoken – sonst überlebt ein entwendetes Token den
+            // Passwortwechsel, den man nach einem Verdacht vornimmt.
+            mcp_grants_delete_for_user($userId);
         });
     });
     return ok(['ok' => true]);

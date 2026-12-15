@@ -207,6 +207,27 @@ describe('owner: people', () => {
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('shows profile pictures of the owner, the people and the search results, else initials', async () => {
+    const { api, sessionId } = setup({ shares: { [BEA]: 'edit' } });
+    const olgaPicture = api.setAvatar(OLGA)!;
+    const beaPicture = api.setAvatar(BEA)!;
+    const alexPicture = api.setAvatar(ALEX)!;
+    // The owner row uses the logged-in account of the auth state.
+    renderDialog(api, { sessionId, plan: twoDays() });
+
+    const ownerRow = (await screen.findByText('people.you Olga')).closest('li')!;
+    expect(ownerRow.querySelector('img')).toHaveAttribute('src', olgaPicture);
+    expect(peopleList().getByText('Bea').closest('li')!.querySelector('img')).toHaveAttribute('src', beaPicture);
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'people.add' }), { target: { value: 'a' } });
+    const alex = await screen.findByRole('option', { name: /Alex/ });
+    expect(alex.querySelector('img')).toHaveAttribute('src', alexPicture);
+    const carl = screen.getByRole('option', { name: /Carl/ });
+    expect(carl.querySelector('img')).toBeNull();
+    // Decorative: the option is still named by the person, not by an image.
+    expect(carl).toHaveAccessibleName(/^Carl/);
+  });
+
   it('says when nobody matches', async () => {
     const { api, sessionId } = setup();
     renderDialog(api, { sessionId, plan: twoDays() });
@@ -336,6 +357,7 @@ describe('shared with the caller', () => {
 
     expect(await screen.findByText(/shared\.ownedBy Olga/)).toHaveTextContent('shared.yourPermission.view');
     expect(screen.getByText('shared.ownerManages Olga')).toBeInTheDocument();
+    expect(screen.getByText('shared.ownerManages Olga').closest('section')!.querySelector('[data-avatar]')).toHaveTextContent('O');
     expect(screen.getByText('description.shared')).toBeInTheDocument();
     expect(screen.queryByText('people.title')).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();

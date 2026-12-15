@@ -80,7 +80,17 @@ function cleanEnv(): Record<string, string> {
 
 export async function startServer(
   extraEnv: Record<string, string> = {},
-  options: { anyStatus?: boolean; ini?: Record<string, string> } = {},
+  options: {
+    anyStatus?: boolean;
+    ini?: Record<string, string>;
+    /**
+     * Runs after the (empty) database is configured and before the server
+     * starts, e.g. to bring the database to an older schema version
+     * (tests/api/migrate-to.php). Gets a runner for PHP CLI scripts with the
+     * server's configuration; returns their stdout.
+     */
+    prepare?: (php: (script: string, ...args: string[]) => string) => void;
+  } = {},
 ): Promise<TestServer> {
   const instance = ++instanceCounter;
   const port = await freePort();
@@ -91,6 +101,9 @@ export async function startServer(
     ...databaseEnv(instance),
     ...extraEnv,
   };
+  options.prepare?.((script, ...args) =>
+    execFileSync("php", [join(repoRoot, script), ...args], { cwd: repoRoot, env: { ...cleanEnv(), ...env } }).toString(),
+  );
   // memory_limit as in production (PHP default, Dockerfile): the CLI default
   // is often unlimited and would hide memory problems.
   const ini = { ...PHP_INI, ...options.ini };

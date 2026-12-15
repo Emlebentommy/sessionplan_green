@@ -23,6 +23,8 @@
 declare(strict_types=1);
 
 const MCP_SESSION_MAX_ITEMS = 500;
+/** Ab hier wird gar nicht erst normalisiert/geprüft (Speicherschutz). */
+const MCP_SESSION_HARD_MAX_ITEMS = 2000;
 const MCP_SESSION_MAX_DAYS = 14;
 const MCP_SESSION_MAX_LANES = 10;
 const MCP_SESSION_DEFAULT_LANES = 2;
@@ -370,18 +372,42 @@ function mcp_schema_check(mixed $value, stdClass|bool $schema, stdClass $root, s
     if (isset($schema->anyOf) || isset($schema->oneOf)) {
         $options = (array) ($schema->anyOf ?? $schema->oneOf);
         $matching = 0;
-        $firstErrors = null;
+        $best = null; // [Typ passt, Schlüssel-Überlappung, -Fehlerzahl, Fehler]
+        $types = [];
         foreach ($options as $sub) {
             $scratch = [];
             mcp_schema_check($value, $sub, $root, $path, $scratch, $depth + 1);
             if ($scratch === []) {
                 $matching++;
-            } else {
-                $firstErrors ??= $scratch;
+                continue;
+            }
+            $resolved = mcp_schema_deref($sub, $root);
+            $optionTypes = $resolved instanceof stdClass && isset($resolved->type) ? (array) $resolved->type : [];
+            array_push($types, ...$optionTypes);
+            $typeMatches = $optionTypes === [] || array_filter($optionTypes, static fn ($t): bool => mcp_json_type_matches($value, (string) $t)) !== [];
+            $score = [$typeMatches ? 1 : 0, mcp_schema_key_overlap($value, $resolved, $root), -count($scratch), $scratch];
+            if ($best === null || array_slice($score, 0, 3) > array_slice($best, 0, 3)) {
+                $best = $score;
             }
         }
-        if ($matching === 0) {
-            $errors[] = $path . ': does not match any allowed form' . ($firstErrors !== null ? ' (e.g. ' . preg_replace('/^[^:]*: /', '', $firstErrors[0]) . ')' : '');
+        if ($matching === 0 && $best !== null) {
+            if ($best[0] === 1) {
+                // Die Meldungen der passendsten Form (gleicher Typ, die meisten
+                // bekannten Schlüssel, die wenigsten Fehler) mit vollem Pfad –
+                // z. B. "….fl[0].url: has an invalid format" statt eines Hinweises
+                // auf eine ganz andere Form.
+                foreach ($best[3] as $message) {
+                    if (count($errors) >= MCP_VALIDATION_MAX_ERRORS) {
+                        break;
+                    }
+                    $errors[] = $message;
+                }
+            } else {
+                $errors[] = $path . ': must be ' . implode(' or ', array_values(array_unique(array_map('strval', $types))))
+                    . ', got ' . mcp_json_type_of($value);
+            }
+        } elseif ($matching === 0) {
+            $errors[] = $path . ': does not match any allowed form';
         } elseif (isset($schema->oneOf) && !isset($schema->anyOf) && $matching > 1) {
             $errors[] = $path . ': matches more than one allowed form';
         }
@@ -405,6 +431,43 @@ function mcp_schema_check(mixed $value, stdClass|bool $schema, stdClass $root, s
                 : ': is not allowed in this form');
         }
     }
+}
+
+/** Folgt $ref-Verweisen (höchstens MCP_SCHEMA_MAX_DEPTH) bis zu einem Schema ohne $ref. */
+function mcp_schema_deref(stdClass|bool $schema, stdClass $root): stdClass|bool
+{
+    for ($i = 0; $schema instanceof stdClass && isset($schema->{'$ref'}) && $i < MCP_SCHEMA_MAX_DEPTH; $i++) {
+        $schema = mcp_schema_resolve($root, (string) $schema->{'$ref'});
+    }
+    return $schema;
+}
+
+/**
+ * Wie viele Schlüssel des Werts kennt die Form? Bei Objekten die eigenen
+ * Schlüssel, bei Listen die Schlüssel der (ersten 20) Einträge gegen `items`.
+ * Unterscheidet z. B. eine Link-Liste ({url}) von einer Datei-Liste ({attachmentId}).
+ */
+function mcp_schema_key_overlap(mixed $value, stdClass|bool $schema, stdClass $root): int
+{
+    if (!$schema instanceof stdClass) {
+        return 0;
+    }
+    if ($value instanceof stdClass) {
+        $properties = $schema->properties ?? null;
+        if (!$properties instanceof stdClass) {
+            return 0;
+        }
+        return count(array_filter(array_keys(get_object_vars($value)), static fn ($key): bool => property_exists($properties, (string) $key)));
+    }
+    if (is_array($value) && isset($schema->items)) {
+        $items = mcp_schema_deref($schema->items, $root);
+        $sum = 0;
+        foreach (array_slice(array_values($value), 0, 20) as $entry) {
+            $sum += mcp_schema_key_overlap($entry, $items, $root);
+        }
+        return $sum;
+    }
+    return 0;
 }
 
 /** Kurzer Hinweis auf das erwartete Format aus der Beschreibung des Schemas. */
@@ -439,7 +502,8 @@ function mcp_format_valid(string $format, string $value): bool
  * version, workshop.description/date/startTime, blockTypes (Standard),
  * persons, je Eintrag id, blockTypeId, notes, material. Setzt
  * workshop.lastModified. Entfernt teams/fields = null, Farben an Blöcken und
- * leere Feldwerte. Falsche Typen bleiben stehen (meldet die Schema-Prüfung).
+ * leere Feldwerte; schreibt das Schema von Link-URLs klein. Falsche Typen
+ * bleiben stehen (meldet die Schema-Prüfung).
  *
  * @param list<string> $warnings
  */
@@ -508,6 +572,14 @@ function mcp_session_normalize(stdClass $data, array &$warnings): stdClass
                 foreach (get_object_vars($item->fieldValues) as $key => $value) {
                     if ($value === '' || $value === []) {
                         unset($item->fieldValues->{$key});
+                        continue;
+                    }
+                    // "HTTPS://…" → "https://…": Der Planer hat Links früher so
+                    // gespeichert; das Schema verlangt ^https?:// klein.
+                    foreach (is_array($value) ? $value : [] as $entry) {
+                        if ($entry instanceof stdClass && is_string($entry->url ?? null) && preg_match('/^https?:/i', $entry->url, $m)) {
+                            $entry->url = strtolower($m[0]) . substr($entry->url, strlen($m[0]));
+                        }
                     }
                 }
                 if (get_object_vars($item->fieldValues) === []) {
@@ -675,9 +747,38 @@ function mcp_session_semantics(stdClass $data, ?array $attachments): array
         $checkItems($day->items ?? null, 'data.days[' . $d . '].items', null);
     }
     if ($count > MCP_SESSION_MAX_ITEMS) {
-        $add('limit-items', 'data: contains ' . $count . ' items in total (all days, all levels), at most ' . MCP_SESSION_MAX_ITEMS . ' are allowed');
+        $add('limit-items', mcp_session_item_limit_message($count));
     }
     return $violations;
+}
+
+function mcp_session_item_limit_message(int $count): string
+{
+    return 'data: contains ' . $count . ' items in total (all days, all levels), at most ' . MCP_SESSION_MAX_ITEMS . ' are allowed';
+}
+
+/**
+ * Zahl der Einträge wie in der Semantik (data.items und days[1..].items,
+ * alle Ebenen), ohne etwas zu verändern.
+ */
+function mcp_session_item_count(stdClass $data): int
+{
+    $count = 0;
+    $walk = static function (mixed $items) use (&$walk, &$count): void {
+        foreach (is_array($items) ? $items : [] as $item) {
+            if ($item instanceof stdClass) {
+                $count++;
+                $walk($item->children ?? null);
+            }
+        }
+    };
+    $walk($data->items ?? null);
+    foreach (is_array($data->days ?? null) ? array_values($data->days) : [] as $d => $day) {
+        if ($d > 0 && $day instanceof stdClass) {
+            $walk($day->items ?? null);
+        }
+    }
+    return $count;
 }
 
 /**
@@ -782,6 +883,15 @@ function mcp_session_apply_attachment_meta(stdClass $data, array $attachments): 
 function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $stored): array
 {
     $warnings = [];
+    // Speicherschutz: Weit mehr Einträge als erlaubt gar nicht erst
+    // normalisieren und prüfen (sonst kosten z. B. 100 000 leere Einträge
+    // mehr als 128 MB). Knapp darüber prüft die Semantik weiter, damit das
+    // Modell alle Probleme auf einmal sieht; ein gespeicherter Stand mit mehr
+    // Einträgen (über REST angelegt) darf so groß bleiben.
+    $count = mcp_session_item_count($data);
+    if ($count > MCP_SESSION_HARD_MAX_ITEMS && ($stored === null || $count > mcp_session_item_count($stored))) {
+        return ['data' => $data, 'errors' => [mcp_session_item_limit_message($count)], 'warnings' => []];
+    }
     $data = mcp_session_normalize($data, $warnings);
     $errors = [];
     $schema = mcp_schema();

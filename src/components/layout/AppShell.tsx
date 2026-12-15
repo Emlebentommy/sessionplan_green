@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { AppBrand } from '@/components/atoms/AppBrand';
+import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { Button } from '@/components/primitives/button';
 import {
   DropdownMenu,
@@ -16,13 +17,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/primitives/dropdown-menu';
 import { ROUTES } from '@/lib/routes';
-
-/** Up to two initials of a name, for the account button. */
-const initialsOf = (name: string): string => {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const letters = parts.length > 1 ? [parts[0], parts[parts.length - 1]] : parts.slice(0, 1);
-  return letters.map((part) => part[0]!.toUpperCase()).join('') || '?';
-};
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -59,18 +53,16 @@ function UserMenu() {
           aria-label={t('account.menu', { name: user.name })}
           disabled={busy}
         >
-          <span
-            aria-hidden="true"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
-          >
-            {initialsOf(user.name)}
-          </span>
+          <UserAvatar user={user} size="md" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuLabel className="font-normal">
-          <span className="block truncate font-medium">{user.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
+        <DropdownMenuLabel className="flex items-center gap-3 font-normal">
+          <UserAvatar user={user} size="lg" />
+          <span className="min-w-0">
+            <span className="block truncate font-medium">{user.name}</span>
+            <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
+          </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="gap-2" onSelect={() => navigate(ROUTES.settings)}>

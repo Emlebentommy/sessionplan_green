@@ -72,6 +72,28 @@ function login_is_recent(Request $request, int $seconds = SP_PASSKEY_REAUTH_WIND
     return $created > 0 && $created >= time() - $seconds;
 }
 
+/**
+ * Erneute Bestätigung für sicherheitskritische Aktionen (Passkey hinzufügen,
+ * Zugriffstoken erstellen, KI-App freigeben): Liegt die Anmeldung länger als
+ * 10 Minuten zurück, muss `currentPassword` im Body stimmen. Fehlversuche
+ * zählen wie beim Passwortwechsel je Person (Bucket "password").
+ */
+function reauth_require(Request $request, mixed $body): void
+{
+    if (login_is_recent($request)) {
+        return;
+    }
+    rl_guard([rl_bucket('password', 'user', (string) $request->userId())], static function () use ($request, $body): void {
+        $password = $body instanceof stdClass ? prop($body, 'currentPassword') : null;
+        if (!is_string($password) || $password === '') {
+            fail_validation(['currentPassword' => 'Bitte bestätige dein Passwort.'], 'Bitte bestätige dein Passwort.');
+        }
+        if (!password_verify($password, (string) $request->user['password_hash'])) {
+            fail_validation(['currentPassword' => 'Das Passwort ist falsch.'], 'Das Passwort ist falsch.');
+        }
+    });
+}
+
 // ── Challenges ───────────────────────────────────────────────────────────────
 
 /**

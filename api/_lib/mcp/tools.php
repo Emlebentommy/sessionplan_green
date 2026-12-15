@@ -268,12 +268,20 @@ function mcp_args_only(stdClass $args, array $allowed): void
 
 /**
  * `data`-Argument als Objekt. Ein String mit JSON (manche Modelle senden
- * das) wird dekodiert, ein Markdown-Codeblock darum entfernt.
+ * das) wird dekodiert, ein Markdown-Codeblock darum entfernt. Für den String
+ * gelten dieselben Grenzen wie für den Anfrage-Body (Größe der Session-Daten,
+ * Zahl der Objekte/Listen), sonst ließe sich der Speicherschutz umgehen.
  */
 function mcp_arg_session_data(mixed $value): stdClass
 {
     if (is_string($value)) {
+        if (strlen($value) > SP_SESSION_DATA_MAX) {
+            mcp_tool_fail('data is too large: a session may have at most ' . SP_SESSION_DATA_MAX . ' bytes of JSON.');
+        }
         $clean = trim(preg_replace(['/^\s*```(?:json)?\s*/i', '/\s*```\s*$/'], '', $value) ?? $value);
+        if (json_container_count($clean, SP_JSON_MAX_CONTAINERS + 1) > SP_JSON_MAX_CONTAINERS) {
+            mcp_tool_fail('data is too deeply structured: at most ' . SP_JSON_MAX_CONTAINERS . ' objects and arrays are allowed.');
+        }
         try {
             $value = json_decode($clean, false, 512, JSON_THROW_ON_ERROR);
         } catch (JsonException) {

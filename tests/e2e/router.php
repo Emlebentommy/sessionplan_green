@@ -5,8 +5,9 @@
  *
  *   php -S 127.0.0.1:8090 -t dist tests/e2e/router.php
  *
- * - /api/*: the PHP API (the repository's api/, else the copy the build put
- *   into the web root)
+ * - /api/* and the OAuth metadata under /.well-known/ (oauth-*,
+ *   openid-configuration): the PHP API (the repository's api/, else the copy
+ *   the build put into the web root), as public/.htaccess routes them
  * - files that exist in the web root (dist/): served as they are
  * - everything else: the SPA shell (index.html), like Apache's .htaccess does,
  *   with the Content-Security-Policy of that .htaccess, so the test notices
@@ -20,7 +21,8 @@ declare(strict_types=1);
 $root = rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
 $path = (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/');
 
-if ($path === '/api' || str_starts_with($path, '/api/')) {
+if ($path === '/api' || str_starts_with($path, '/api/')
+    || preg_match('#^/\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(/|$)#', $path)) {
     $repoApi = dirname(__DIR__, 2) . '/api/index.php';
     require is_file($repoApi) ? $repoApi : $root . '/api/index.php';
     return true;

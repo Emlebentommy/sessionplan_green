@@ -22,6 +22,7 @@ import {
   MAX_LINKS,
   MAX_TEXT_LENGTH,
   moveField,
+  normalizeLinkValue,
   normalizeUrlInput,
   removeField,
   sanitizePlanFields,
@@ -184,6 +185,11 @@ describe('field values', () => {
     expect(normalizeUrlInput('javascript:alert(1)')).toBeNull();
     expect(normalizeUrlInput('mailto:a@b.de')).toBeNull();
     expect(normalizeUrlInput('   ')).toBeNull();
+    // The scheme in lower case (canonical schema "^https?://", MCP round trip); the rest as typed.
+    expect(normalizeUrlInput('HTTPS://Example.org/Agenda')).toBe('https://Example.org/Agenda');
+    expect(normalizeUrlInput('Http://a.de')).toBe('http://a.de');
+    expect(normalizeLinkValue({ url: ' HTTPS://Example.org/x ', label: 'X' })).toEqual({ url: 'https://Example.org/x', label: 'X' });
+    expect(normalizeLinkValue({ url: 'FTP://example.org' })).toBeNull();
     expect(linkText({ url: 'https://www.example.org/x' })).toBe('example.org');
     expect(linkText({ url: 'https://example.org', label: 'Beispiel' })).toBe('Beispiel');
   });

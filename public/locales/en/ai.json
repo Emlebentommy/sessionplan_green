@@ -22,53 +22,56 @@
     "claude": {
       "tab": "Claude",
       "title": "Claude (web, desktop and app)",
-      "step1": "In Claude, open Settings → Connectors (claude.ai/customize/connectors) and choose “Add custom connector”. In Team and Enterprise organizations, a person with owner rights adds the connector under Organization settings → Connectors.",
+      "step1": "In Claude, open Settings → Connectors (<url>claude.ai/customize/connectors</url>) and choose “Add custom connector”. In Team and Enterprise organizations, a person with owner rights adds the connector under Organization settings → Connectors.",
       "step2": "Enter “{{appName}}” as the name, paste the server address and confirm with “Add”.",
-      "step3": "Choose “Connect”. The {{appName}} consent page opens: sign in if needed and choose “Allow”.",
+      "step3": "Choose “Connect”. The {{appName}} consent page opens: log in if needed and choose “Allow”.",
       "step4": "Turn the connector on in the chat via “+” → Connectors.",
-      "note": "Claude Desktop and the Claude apps pick up the connector automatically – you do not need the claude_desktop_config.json file for this. The free plan allows only one custom connector.",
-      "tokenNote": "Instead of signing in, you can also add a request header “Authorization: Bearer …” with a personal access token to the connector."
+      "note": "Claude Desktop and the Claude apps pick up the connector automatically – you do not need the <code>claude_desktop_config.json</code> file for this. The free plan allows only one custom connector.",
+      "tokenNote": "Instead of logging in, you can also add a request header <code>Authorization: Bearer …</code> with a personal access token to the connector."
     },
     "chatgpt": {
       "tab": "ChatGPT",
       "title": "ChatGPT",
       "step1": "If needed: turn on developer mode in ChatGPT under Settings → Apps.",
-      "step2": "Open chatgpt.com/plugins, choose “+” and then “Add custom MCP server”.",
+      "step2": "Open <url>chatgpt.com/plugins</url>, choose “+” and then “Add custom MCP server”.",
       "step3": "Enter “{{appName}}” as the name, paste the server address and choose “OAuth” as authentication.",
       "step4": "Confirm, create the connection (“Create”) and install it.",
-      "step5": "Sign in when asked and choose “Allow” on the consent page.",
+      "step5": "Log in when asked and choose “Allow” on the consent page.",
       "planNote": "Custom MCP servers are only available on suitable ChatGPT plans: according to OpenAI currently Business as well as Enterprise and Edu, web only. In Business, only admins and owners may create them. Check first whether your plan allows this.",
-      "tokenNote": "ChatGPT cannot use personal access tokens – signing in always goes through the consent page."
+      "tokenNote": "ChatGPT cannot use personal access tokens – logging in always goes through the consent page."
     },
     "claudeCode": {
       "tab": "Claude Code",
       "title": "Claude Code (terminal)",
       "step1": "Add the server in the terminal:",
-      "step2": "Start Claude Code, type /mcp, choose “sessionplan” and then “Authenticate” (or run claude mcp login sessionplan). The consent page opens in the browser – choose “Allow”.",
-      "scopeNote": "With --scope user the connection is available in all your projects.",
+      "step2": "Start Claude Code, type <code>/mcp</code>, choose “sessionplan” and then “Authenticate” – or log in directly in the terminal:",
       "tokenTitle": "Alternatively with a personal access token:",
       "tokenPlaceholder": "YOUR_TOKEN",
-      "tokenWarning": "Never store tokens in a .mcp.json that you commit. Use an environment variable such as ${SESSIONPLAN_TOKEN} there instead.",
+      "tokenWarning": "Never store tokens in a <code>.mcp.json</code> that you commit. Use an environment variable such as <code>${SESSIONPLAN_TOKEN}</code> there instead.",
       "commandLabel": "Command",
-      "tokenCommandLabel": "Command with token"
+      "tokenCommandLabel": "Command with token",
+      "step3": "The consent page opens in the browser – choose “Allow”.",
+      "scopeLabel": "Set up for all your projects",
+      "scopeHint": "Adds <code>--scope user</code> to the commands. Without it, the connection only applies to the current project folder.",
+      "loginCommandLabel": "Login command"
     },
     "other": {
       "tab": "Other",
       "title": "Other MCP clients",
-      "text": "Other MCP-capable programs (e.g. VS Code or the MCP Inspector) connect to the server address via “Streamable HTTP”. They either sign in via OAuth – then the consent page opens – or send a personal access token in the header “Authorization: Bearer …”."
+      "text": "Other MCP-capable programs (e.g. VS Code or the MCP Inspector) connect to the server address via “Streamable HTTP”. They either log in via OAuth – then the consent page opens – or send a personal access token in the header <code>Authorization: Bearer …</code>."
     }
   },
   "settings": {
     "title": "AI & MCP",
-    "description": "Connect AI assistants such as Claude or ChatGPT to your account. They can then read your sessions, create new ones and edit existing ones – but not delete or share anything.",
+    "description": "Connect AI assistants such as Claude or ChatGPT to your account. Depending on what you allow, they can read your own sessions and sessions shared with you, create new ones and change or fully replace any session you may edit, in your name – but not delete or share anything.",
     "howTo": "How to connect your AI",
     "disabled": "Connecting AI apps (MCP) is not set up on this server. Please contact the person who runs {{appName}}."
   },
   "scopes": {
     "read": "Read",
     "write": "Read & edit",
-    "readDescription": "View sessions",
-    "writeDescription": "View, create and edit sessions – no deleting, no sharing"
+    "readDescription": "View your own sessions and sessions shared with you",
+    "writeDescription": "Also create sessions and change or fully replace your own sessions and any session you may edit – in your name. No deleting, no sharing."
   },
   "connections": {
     "title": "Connected apps",
@@ -87,7 +90,7 @@
   },
   "tokens": {
     "title": "Personal access tokens",
-    "description": "For programs without OAuth sign-in, e.g. Claude Code with --header. Treat tokens like passwords: anyone who has a token can access your sessions on your behalf.",
+    "description": "For programs without OAuth login, e.g. Claude Code with <code>--header</code>. Treat tokens like passwords: anyone who has a token can access your sessions on your behalf.",
     "create": "Create token",
     "empty": "No tokens created yet.",
     "limitReached": "You have reached the maximum of {{max}} active tokens. Revoke a token you no longer need first.",
@@ -121,7 +124,10 @@
     "secretLabel": "Your token",
     "commandLabel": "Command for Claude Code",
     "commandHint": "Adds {{appName}} to Claude Code with this token. The command contains the token – do not share it with anyone.",
-    "done": "Done"
+    "done": "Done",
+    "password": "Current password",
+    "passwordHint": "For your security: you logged in more than 10 minutes ago.",
+    "passwordRequired": "Please enter your current password."
   },
   "consent": {
     "pageTitle": "Allow access",
@@ -131,12 +137,12 @@
     "verified": "Verified",
     "unverified": "Not verified",
     "selfDeclared": "Name given by the app: {{name}}",
-    "signedInAs": "Signed in as {{name}} ({{email}})",
+    "signedInAs": "Logged in as {{name}} ({{email}})",
     "permissions": "The app may:",
     "readLabel": "Read sessions",
     "readDescription": "View your own sessions and sessions shared with you",
     "writeLabel": "Read, create and edit sessions",
-    "writeDescription": "No deleting, no sharing",
+    "writeDescription": "Create sessions and change or fully replace your own sessions and any session you may edit – in your name. No deleting, no sharing.",
     "redirectTo": "Afterwards you go back to:",
     "unverifiedWarning": "{{appName}} does not know this app. The name “{{name}}” was given by the app itself. Only allow access if you just set up the connection yourself and trust the app.",
     "loopbackWarning": "The redirect goes to a program on your device ({{host}}). This is normal for Claude Code and other command-line programs. Only allow access if you just started the connection yourself.",
@@ -146,7 +152,6 @@
     "revokeHint": "You can revoke access at any time under Settings → AI & MCP.",
     "toSettings": "Go to settings",
     "toOverview": "Go to overview",
-    "backToApp": "Back to the app",
     "retry": "Try again",
     "framed": "For security reasons this page must not be shown embedded. Open it directly in the browser.",
     "submitFailed": "That did not work. Please try again.",
@@ -177,7 +182,7 @@
         "unsupported_response_type": "The app asks for a response type that {{appName}} does not support.",
         "invalid_target": "The app wants to access an address other than this {{appName}} server.",
         "other": "The app sent a request that {{appName}} cannot accept.",
-        "backHint": "“Back to the app” tells the app that its request was faulty."
+        "backHint": "“Back to {{host}}” tells the app that its request was faulty."
       },
       "clientUnavailable": {
         "title": "App currently unreachable",
@@ -194,6 +199,10 @@
         "text": "The server cannot be reached right now. Please try again.",
         "offline": "You are offline. It continues as soon as the connection is back."
       }
-    }
+    },
+    "backToHost": "Back to {{host}}",
+    "password": "Current password",
+    "passwordHint": "For your security: you logged in more than 10 minutes ago. Confirm with your password.",
+    "passwordRequired": "Please enter your current password."
   }
 }

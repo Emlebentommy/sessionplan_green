@@ -9,7 +9,8 @@ import { ArrowRightLeft, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import type { UserSearchResult } from '@/lib/api/types';
 import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
-import { PersonInitials, ShareSection } from './ShareParts';
+import { UserAvatar } from '@/components/atoms/UserAvatar';
+import { ShareSection } from './ShareParts';
 import { UserSearchField } from './UserSearchField';
 
 interface TransferSectionProps {
@@ -63,7 +64,7 @@ export function TransferSection({ title, ownerId, onTransfer }: TransferSectionP
       ) : target ? (
         <div className="space-y-3 rounded-md border p-3">
           <div className="flex items-center gap-3">
-            <PersonInitials name={target.name} />
+            <UserAvatar user={target} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">{target.name}</span>
               <span className="block truncate text-xs text-muted-foreground">{target.email}</span>

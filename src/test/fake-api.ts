@@ -52,6 +52,8 @@ export interface FakeUserSeed {
   password?: string;
   prefs?: UserPrefs | null;
   library?: Record<string, unknown> | null;
+  /** Profile picture URL (`/api/users/{id}/avatar?v=…`); default none. */
+  avatarUrl?: string | null;
 }
 
 export interface FakeUser extends User {
@@ -225,6 +227,8 @@ export interface FakeApi {
   /** CSRF token of the current login. */
   csrfToken: string | null;
   addUser(seed?: FakeUserSeed): FakeUser;
+  /** Sets a person's profile picture (a new versioned URL when omitted, null removes it); returns it. */
+  setAvatar(userId: number, avatarUrl?: string | null): string | null;
   addSession(seed: FakeSessionSeed): FakeSession;
   /** Starts a login (as if the cookie were set) and returns the CSRF token. */
   loginAs(userId: number): string;
@@ -262,6 +266,11 @@ export interface FakeApi {
   mcpEnabled: boolean;
   /** `serverUrl` of `GET /me/mcp` (default `http://localhost/api/mcp`); its origin is the issuer (`iss`). Mutable. */
   mcpServerUrl: string;
+  /**
+   * The login is older than 10 minutes (`reauthRequired` of `GET /me/mcp` and
+   * `GET /oauth/consent`): creating a token and allowing an app need the current password. Mutable.
+   */
+  mcpReauthRequired: boolean;
   /** Connected apps (OAuth grants) of all people, oldest first. */
   mcpConnections: FakeMcpConnection[];
   /** Personal access tokens of all people, oldest first. */
@@ -435,6 +444,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     passkeyReauthRequired: false,
     mcpEnabled: options.mcpEnabled ?? false,
     mcpServerUrl: 'http://localhost/api/mcp',
+    mcpReauthRequired: false,
     mcpConnections: [] as FakeMcpConnection[],
     mcpTokens: [] as FakeMcpToken[],
     oauthClients: new Map<string, FakeOAuthClient>(),
@@ -442,6 +452,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   } as FakeApi;
 
   // ── State helpers ──────────────────────────────────────────────────────────
+
+  // `avatarUrl` only when set, so tests that compare whole objects stay valid
+  // (the real server always sends it, null without a picture).
+  const avatarOf = (user: FakeUser) => (user.avatarUrl ? { avatarUrl: user.avatarUrl } : {});
 
   const publicUser = (user: FakeUser): User => ({
     id: user.id,
@@ -451,6 +465,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     isActive: user.isActive,
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
+    ...avatarOf(user),
   });
 
   const adminUser = (user: FakeUser): AdminUser => ({
@@ -461,7 +476,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
 
   const ref = (userId: number | null) => {
     const user = userId !== null ? api.users.get(userId) : undefined;
-    return user ? { id: user.id, name: user.name } : null;
+    return user ? { id: user.id, name: user.name, ...avatarOf(user) } : null;
   };
 
   const permissionOf = (session: FakeSession, userId: number | null): SessionPermission | 'none' => {
@@ -532,7 +547,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     shares: [...session.shares.entries()]
       .map(([userId, share]) => {
         const user = api.users.get(userId)!;
-        return { user: { id: user.id, name: user.name, email: user.email }, permission: share.permission, createdAt: share.createdAt };
+        return { user: { id: user.id, name: user.name, email: user.email, ...avatarOf(user) }, permission: share.permission, createdAt: share.createdAt };
       })
       .sort((a, b) => a.user.name.localeCompare(b.user.name)),
     publicToken: session.publicToken,
@@ -701,6 +716,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (next.length < 10 || next.length > 200) errors.newPassword = 'Das Passwort muss 10 bis 200 Zeichen lang sein.';
     if (Object.keys(errors).length > 0) throw validation(errors);
     user.password = next;
+    // Like the server: AI connections and access tokens of the person are revoked.
+    api.mcpConnections = api.mcpConnections.filter((c) => c.userId !== user.id);
+    api.mcpTokens = api.mcpTokens.filter((t) => t.userId !== user.id);
     return { ok: true };
   });
   route('PUT', '/me/prefs', 'user', (req) => {
@@ -726,7 +744,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       .filter((u) => u.isActive && u.id !== me() && (!q || u.name.toLowerCase().includes(q) || u.email.includes(q)))
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(0, 20)
-      .map((u) => ({ id: u.id, name: u.name, email: u.email }));
+      .map((u) => ({ id: u.id, name: u.name, email: u.email, ...avatarOf(u) }));
     return { users };
   });
 
@@ -1187,6 +1205,42 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     return passkey;
   };
 
+  // ── Profile pictures (docs/API.md "Profilbilder") ──────────────────────────
+  let avatarVersion = 0;
+  const avatarUrlFor = (userId: number) => {
+    avatarVersion += 1;
+    return `/api/users/${userId}/avatar?v=${avatarVersion.toString(16).padStart(16, '0')}`;
+  };
+  route('POST', '/me/avatar', 'user', (req) => {
+    const file = req.body instanceof FormData ? req.body.get('file') : null;
+    if (!(file instanceof Blob)) throw validation({ file: 'Bitte wähle eine Datei aus.' }, 'Bitte wähle eine Datei aus.');
+    if (file.size > 512 * 1024) {
+      throw new HttpError(413, 'payload_too_large', 'Die Datei ist zu groß (maximal 512 KB).', { file: 'Die Datei ist zu groß (maximal 512 KB).' });
+    }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      throw validation({ file: 'Erlaubt sind nur PNG-, JPEG- und WebP-Bilder.' }, 'Erlaubt sind nur PNG-, JPEG- und WebP-Bilder.');
+    }
+    const user = api.users.get(me())!;
+    user.avatarUrl = avatarUrlFor(user.id);
+    return { user: publicUser(user) };
+  });
+  route('DELETE', '/me/avatar', 'user', () => {
+    const user = api.users.get(me())!;
+    user.avatarUrl = null;
+    return { user: publicUser(user) };
+  });
+  route('DELETE', '/admin/users/{id}/avatar', 'admin', (_req, [idRaw]) => {
+    const user = adminTarget(idRaw);
+    user.avatarUrl = null;
+    return { user: adminUser(user) };
+  });
+  api.setAvatar = (userId, avatarUrl) => {
+    const user = api.users.get(userId);
+    if (!user) throw new Error(`fake-api: unknown user ${userId}`);
+    user.avatarUrl = avatarUrl === undefined ? avatarUrlFor(userId) : avatarUrl;
+    return user.avatarUrl;
+  };
+
   route('GET', '/admin/users', 'admin', () => ({ users: [...api.users.values()].map(adminUser) }));
   route('POST', '/admin/users', 'admin', (req) => {
     const b = body(req);
@@ -1305,6 +1359,14 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   };
   const connectionOut = ({ userId: _userId, ...connection }: FakeMcpConnection): McpConnection => structuredClone(connection);
   const tokenOut = ({ userId: _userId, secret: _secret, ...token }: FakeMcpToken): McpToken => structuredClone(token);
+  /** Like the server: only tokens that have not expired yet are listed and counted. */
+  const activeTokens = () => api.mcpTokens.filter((t) => t.userId === me() && Date.parse(t.expiresAt) > clock);
+  /** Like reauth_require() on the server (login older than 10 minutes). */
+  const requireRecentLoginOrPassword = (password: unknown) => {
+    if (!api.mcpReauthRequired) return;
+    if (typeof password !== 'string' || password === '') throw validation({ currentPassword: 'Bitte bestätige dein Passwort.' }, 'Bitte bestätige dein Passwort.');
+    if (password !== api.users.get(me())!.password) throw validation({ currentPassword: 'Das Passwort ist falsch.' }, 'Das Passwort ist falsch.');
+  };
   const ownMcpEntry = <T extends { id: number; userId: number }>(list: T[], raw: string, message: string): T => {
     if (!/^[1-9]\d*$/.test(raw)) throw new HttpError(400, 'bad_request', 'Ungültige ID.');
     const entry = list.find((item) => item.id === Number(raw) && item.userId === me());
@@ -1319,8 +1381,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       serverUrl: api.mcpServerUrl,
       scopes: [...MCP_SCOPES],
       connections: api.mcpConnections.filter((c) => c.userId === me()).reverse().map(connectionOut),
-      tokens: api.mcpTokens.filter((t) => t.userId === me()).reverse().map(tokenOut),
+      tokens: activeTokens().reverse().map(tokenOut),
       limits: { maxTokens: MCP_MAX_TOKENS, expiresInDays: [...MCP_EXPIRY_DAYS], defaultExpiresInDays: 90 },
+      reauthRequired: api.mcpReauthRequired,
     };
   });
   route('DELETE', '/me/mcp/connections/{id}', 'user', (_req, [idRaw]) => {
@@ -1343,7 +1406,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const days = b.expiresInDays === undefined ? 90 : b.expiresInDays;
     if (typeof days !== 'number' || !MCP_EXPIRY_DAYS.includes(days)) errors.expiresInDays = 'Die Gültigkeit muss 30, 90, 180 oder 365 Tage betragen.';
     if (Object.keys(errors).length > 0) throw validation(errors);
-    if (api.mcpTokens.filter((t) => t.userId === me()).length >= MCP_MAX_TOKENS) {
+    requireRecentLoginOrPassword(b.currentPassword);
+    if (activeTokens().length >= MCP_MAX_TOKENS) {
       throw validation({}, `Du hast bereits ${MCP_MAX_TOKENS} aktive Zugriffstoken. Widerrufe zuerst nicht mehr benötigte Token.`);
     }
     const token = api.addMcpToken(me(), { name, scopes, expiresAt: isoIn(Number(days) * 86_400_000) });
@@ -1429,6 +1493,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       scopes: MCP_SCOPES.map((scope) => ({ scope, requested: request.requested.includes(scope) })),
       resource: api.mcpServerUrl,
       user: { id: user.id, name: user.name, email: user.email },
+      reauthRequired: api.mcpReauthRequired,
     };
   });
   route('POST', '/oauth/consent', 'user', (req) => {
@@ -1440,6 +1505,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const given = Array.isArray(b.scopes) ? normalizeScopes(b.scopes) : [];
     const granted = normalizeScopes(given.filter((scope) => request.requested.includes(scope)));
     if (granted.length === 0) throw validation({ scopes: 'Bitte wähle mindestens eine Berechtigung aus.' });
+    requireRecentLoginOrPassword(b.currentPassword);
     const code = `sp_ac_${randomToken()}`;
     api.oauthCodes.push({ code, clientId: request.client.clientId, userId: me(), scopes: granted, redirectUri: request.redirectUri });
     return { redirectTo: request.redirectWith({ code, state: request.state }) };
@@ -1608,6 +1674,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       prefs: seed.prefs ?? null,
       library: seed.library ?? null,
       libraryUpdatedAt: seed.library ? now() : null,
+      avatarUrl: seed.avatarUrl ?? null,
     };
     api.users.set(id, user);
     return user;

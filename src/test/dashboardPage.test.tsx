@@ -184,6 +184,22 @@ describe('DashboardPage list', () => {
     expect(view.getByText(/^Geändert am \d{2}\.\d{2}\.\d{4} von Chris$/)).toBeInTheDocument();
   });
 
+  it('shows the profile picture of the person a session belongs to, else the initials', async () => {
+    const api = setup([
+      { id: 'shared000001', ownerId: 2, data: plan('Teamtag'), shares: { 1: 'edit' } },
+      { id: 'shared000002', ownerId: 3, data: plan('Leseprobe'), shares: { 1: 'view' } },
+    ]);
+    const beaPicture = api.setAvatar(2)!;
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Teamtag' });
+
+    const withPicture = rowOf('Teamtag').getByText(/Gehört Bea/).closest('p')!;
+    expect(withPicture.querySelector('img')).toHaveAttribute('src', beaPicture);
+    const withoutPicture = rowOf('Leseprobe').getByText(/Gehört Chris/).closest('p')!;
+    expect(withoutPicture.querySelector('img')).toBeNull();
+    expect(withoutPicture.querySelector('[data-avatar="initials"]')).toHaveTextContent('C');
+  });
+
   it('shows a skeleton while loading and a retry after a failed load', async () => {
     const api = setup([{ ownerId: 1, data: plan('Retro') }]);
     api.fail({ method: 'GET', path: '/sessions', status: 500 });
