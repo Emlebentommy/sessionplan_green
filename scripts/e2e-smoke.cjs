@@ -17,6 +17,11 @@
  *
  * Environment: E2E_PORT (default: a free port), E2E_HEADED=1 to watch,
  * E2E_KEEP=1 to keep the data directory and screenshots.
+ *
+ * E2E_BASE_URL runs the flow against an already running, EMPTY instance
+ * instead (e.g. the Docker image: `docker run -p 8089:80 -e SP_SETUP_TOKEN=…`),
+ * with E2E_SETUP_TOKEN as its setup token. It creates accounts and sessions,
+ * so never point it at a production instance.
  */
 'use strict';
 
@@ -117,16 +122,23 @@ const startServer = async (port, dataDir) => {
 };
 
 async function main() {
-  if (!fs.existsSync(path.join(DIST, 'index.html'))) {
+  const external = process.env.E2E_BASE_URL ? process.env.E2E_BASE_URL.replace(/\/+$/, '') : null;
+  if (!external && !fs.existsSync(path.join(DIST, 'index.html'))) {
     console.error('dist/ is missing: run `npm run build` first (or use `npm run e2e`).');
     process.exit(2);
   }
-  const port = process.env.E2E_PORT ? Number(process.env.E2E_PORT) : await freePort();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sessionplan-e2e-'));
   const shotsDir = path.join(dataDir, 'screenshots');
   fs.mkdirSync(shotsDir);
-  const { php, base } = await startServer(port, dataDir);
-  console.log(`Serving dist/ at ${base} (data: ${dataDir})`);
+  let php = null;
+  let base = external;
+  if (external) {
+    console.log(`Testing the running instance at ${base} (screenshots: ${shotsDir})`);
+  } else {
+    const port = process.env.E2E_PORT ? Number(process.env.E2E_PORT) : await freePort();
+    ({ php, base } = await startServer(port, dataDir));
+    console.log(`Serving dist/ at ${base} (data: ${dataDir})`);
+  }
 
   const browser = await playwright.chromium.launch({ headless: process.env.E2E_HEADED !== '1' });
   const problems = [];
@@ -186,6 +198,7 @@ async function main() {
     await owner.getByLabel('Name').fill(OWNER.name);
     await owner.getByLabel('E-Mail-Adresse').fill(OWNER.email);
     await owner.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
+    if (process.env.E2E_SETUP_TOKEN) await owner.getByLabel('Setup-Token').fill(process.env.E2E_SETUP_TOKEN);
     await owner.getByRole('button', { name: 'Admin-Konto anlegen' }).click();
     await owner.waitForURL(`${base}/`);
     await owner.getByRole('heading', { name: 'Noch keine Sessions' }).waitFor();
@@ -353,7 +366,7 @@ async function main() {
       await page.screenshot({ path: file, fullPage: true }).catch(() => {});
       console.error(`  screenshot: ${file} (${page.url()})`);
     }
-    console.error(`  PHP log: ${path.join(dataDir, 'php.log')}`);
+    if (php) console.error(`  PHP log: ${path.join(dataDir, 'php.log')}`);
     return 1;
   } finally {
     if (problems.length > 0) {
@@ -361,7 +374,7 @@ async function main() {
       for (const problem of problems) console.error(`  - ${problem}`);
     }
     await browser.close();
-    php.kill();
+    php?.kill();
     if (passed && process.env.E2E_KEEP !== '1') fs.rmSync(dataDir, { recursive: true, force: true });
   }
 }

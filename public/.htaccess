@@ -1,8 +1,6 @@
 # Apache configuration for Sessionplan (SPA + PHP API under /api/)
 # Adapt the domain-specific rules for your own deployment.
 
-ErrorDocument 404 /404/index.html
-
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /
