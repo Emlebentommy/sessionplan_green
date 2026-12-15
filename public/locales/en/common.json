@@ -72,6 +72,7 @@
       "title": "Title",
       "breakoutGroup": "Breakout group",
       "people": "Cast",
+      "teams": "Teams",
       "material": "Material",
       "notes": "Notes",
       "total": "Total: {{count}} min",
@@ -89,6 +90,16 @@
     "persons": "Cast",
     "addPerson": "Add person",
     "editPerson": "Edit person",
+    "addTeam": "Add team",
+    "editTeam": "Edit team",
+    "deleteTeam": "Delete team",
+    "team": "Team",
+    "noTeam": "No team",
+    "addPersonToTeam": "Add person to {{team}}",
+    "teamNamePlaceholder": "Team name",
+    "teamEmpty": "Nobody in this team yet",
+    "teamMembers_one": "{{count}} person",
+    "teamMembers_other": "{{count}} people",
     "library": "Library",
     "blockTemplates": "Block Templates",
     "sessionTemplates": "Session Templates",
@@ -109,6 +120,8 @@
     "editDetails": "Edit details",
     "duplicate": "Duplicate",
     "saveToLibrary": "Save to library",
+    "color": "Color",
+    "defaultColor": "Default",
     "delete": "Delete",
     "convert": {
       "block-to-group": "Convert to group",
@@ -136,7 +149,8 @@
       "libraryBlock": "Block removed from library",
       "template": "Template deleted",
       "blockType": "Category deleted",
-      "person": "Person deleted"
+      "person": "Person deleted",
+      "team": "Team deleted"
     }
   },
   "formatting": {
@@ -255,6 +269,9 @@
     "count_one": "{{count}} block",
     "count_other": "{{count}} blocks",
     "addBlock": "Add block",
+    "addBlockToGroup": "Add block to group",
+    "addBlockToRoom": "Add block to {{room}}",
+    "addBlockShort": "Block",
     "noBlocks": "No blocks yet",
     "dragHere": "Drag blocks here",
     "noBlocksInBreakout": "No blocks in this breakout yet",
@@ -285,6 +302,7 @@
       "breakout": "Breakout"
     },
     "title": "Title",
+    "color": "Color",
     "blockType": "Category",
     "selectType": "Select category",
     "rooms": "Number of rooms",
@@ -304,6 +322,8 @@
     "fixedStartTimeActive": "Fixed",
     "lockStartTime": "Set a fixed start time",
     "persons": "Cast",
+    "wholeTeam": "Whole team",
+    "wholeTeamOf": "Whole team {{team}}",
     "notes": "Notes",
     "notesPlaceholder": "Notes about this block...",
     "addNotes": "Add notes",
@@ -402,8 +422,31 @@
   "blockTypes": {
     "input": "🎤 Lecture/Input",
     "activity": "🏃 Exercise/Activity",
-    "break": "☕ Break",
+    "break": "Break",
     "discussion": "💬 Discussion",
-    "energizer": "⚡ Energizer"
+    "energizer": "⚡ Energizer",
+    "motion": "Motion",
+    "election": "Election",
+    "vote": "Vote",
+    "introduction": "Introduction",
+    "counter-speech": "Counter-speech",
+    "staging": "Staging",
+    "instruction": "Instruction"
+  },
+  "colors": {
+    "red": "Red",
+    "rose": "Raspberry",
+    "orange": "Orange",
+    "amber": "Amber",
+    "mustard": "Mustard",
+    "olive": "Olive",
+    "green": "Green",
+    "emerald": "Emerald",
+    "cyan": "Cyan",
+    "blue": "Blue",
+    "indigo": "Indigo",
+    "violet": "Violet",
+    "magenta": "Magenta",
+    "gray": "Gray"
   }
 }

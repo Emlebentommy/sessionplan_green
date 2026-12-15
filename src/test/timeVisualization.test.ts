@@ -286,7 +286,7 @@ describe('computeSegments', () => {
     expect(segs).toEqual([]);
   });
 
-  it('groups carry a neutral color (groups are rendered as decorative lines)', () => {
+  it('groups without an own colour carry the theme group colour (groups are rendered as decorative lines)', () => {
     const items = [
       makeGroup(
         [withType('a', null, { duration: 5 })],
@@ -295,7 +295,29 @@ describe('computeSegments', () => {
     ];
     const segs = computeSegments(items, '10:00', BLOCK_TYPES);
     const group = segs.find((s) => s.kind === 'group')!;
-    expect(group.color).toBe('#9CA3AF');
+    expect(group.color).toBe('hsl(var(--block-group))');
+  });
+
+  it('uses the own colour of a group or breakout before any other', () => {
+    const items = [
+      makeGroup([withType('a', 'input', { duration: 5 })], { id: 'g', color: '#16A34A' }),
+      makeBreakout([], { id: 'br', duration: 10, blockTypeId: 'input', color: '#C2410C' }),
+    ];
+    const segs = computeSegments(items, '10:00', BLOCK_TYPES);
+    expect(segs.find((s) => s.id === 'g')!.color).toBe('#16a34a');
+    expect(segs.find((s) => s.id === 'br')!.color).toBe('#c2410c');
+    // Its blocks keep their category colour.
+    expect(segs.find((s) => s.id === 'a')!.color).toBe('#2C8DFE');
+  });
+
+  it('ignores an invalid own colour and a colour on a block', () => {
+    const items = [
+      makeBreakout([], { id: 'br', duration: 10, color: 'url(evil)' }),
+      withType('b', 'input', { duration: 5, color: '#16A34A' }),
+    ];
+    const segs = computeSegments(items, '10:00', BLOCK_TYPES);
+    expect(segs.find((s) => s.id === 'br')!.color).toBe('hsl(330 81% 60%)');
+    expect(segs.find((s) => s.id === 'b')!.color).toBe('#2C8DFE');
   });
 });
 

@@ -35,6 +35,7 @@ import { SameInAllLanesView } from './SameInAllLanesView';
 import { ParallelLanesView } from './ParallelLanesView';
 import { useIsStripHighlighted, useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { containerColorAttributes } from '@/lib/theme/containerColor';
 
 interface BreakoutCardProps extends ChildItemCallbacks {
   item: WorkshopItem;
@@ -152,9 +153,12 @@ export const BreakoutCard = ({
   };
 
   const handleToggleDurationLock = () => onUpdate({ durationLocked: !item.durationLocked });
+  // Own colour: on the root, so the card, its rooms and pills all follow it.
+  const colorAttributes = containerColorAttributes(item.color, 'breakout');
 
   return (
     <div
+      {...colorAttributes}
       className={cn(
         'flex gap-4',
         playState === 'past' && 'is-past',
@@ -195,7 +199,7 @@ export const BreakoutCard = ({
         }}
         className={cn(
           // No `.block-card` here: its hover outline would cover the rooms; only the header reacts.
-          'relative overflow-hidden bg-block-breakout-bg rounded-lg border-2 border-dashed border-block-breakout/60 fade-in flex-1 transition-shadow',
+          'breakout-card relative overflow-hidden bg-block-breakout-bg rounded-lg border-2 border-dashed border-block-breakout/60 fade-in flex-1 transition-shadow',
           'print:border-solid print:border-gray-300 print:shadow-none',
           isDragging && 'shadow-xl ring-2 ring-primary/20 opacity-50',
           playState === 'current' && 'border-primary',
@@ -318,6 +322,7 @@ export const BreakoutCard = ({
                   conversions={onConvert ? getItemConversions(item, parentId !== null) : []}
                   onConvert={onConvert}
                   onDelete={onDelete}
+                  colorOptions={{ kind: 'breakout', value: item.color, onChange: (color) => onUpdate({ color }) }}
                 />
               }
               classNames={{ meta: 'sm:hidden' }}

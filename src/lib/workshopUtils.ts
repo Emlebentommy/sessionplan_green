@@ -15,12 +15,23 @@ import type { TFunction } from 'i18next';
 // existing plans and share links. These are not translations (those live in
 // public/locales), so changing a translation or adding a language leaves this
 // list untouched. Never change or remove existing entries.
+// English names are listed too, so templates and AI-generated plans in
+// English count as unchanged as well.
 const UNCUSTOMIZED_BLOCK_TYPE_NAMES = new Map<string, readonly string[]>([
+  // Defaults until 2026 (kept for older plans).
   ['input', ['🎤 Vortrag/Input', '🎤 Lecture/Input']],
   ['activity', ['🏃 Übung/Aktivität', '🏃 Exercise/Activity']],
   ['discussion', ['💬 Diskussion', '💬 Discussion']],
-  ['break', ['☕ Pause', '☕ Break']],
+  ['break', ['☕ Pause', '☕ Break', 'Pause', 'Break']],
   ['energizer', ['⚡ Energizer']],
+  // Current defaults (`DEFAULT_BLOCK_TYPES`).
+  ['motion', ['Antrag', 'Motion']],
+  ['election', ['Wahl', 'Election']],
+  ['vote', ['Abstimmung', 'Vote']],
+  ['introduction', ['Einbringung', 'Introduction']],
+  ['counter-speech', ['Gegenrede', 'Counter-speech']],
+  ['staging', ['Inszenierung', 'Staging']],
+  ['instruction', ['Anweisung', 'Instruction']],
 ]);
 
 /**

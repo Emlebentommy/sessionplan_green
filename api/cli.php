@@ -5,6 +5,7 @@
  *   php api/cli.php create-admin --email=… --name=… [--password=…]
  *   php api/cli.php reset-password --email=… [--password=…]
  *   php api/cli.php migrate
+ *   php api/cli.php gc-attachments [--full]
  *
  * Ohne --password wird im Terminal nach dem Passwort gefragt; ohne Terminal
  * wird ein zufälliges Passwort erzeugt und ausgegeben.
@@ -148,13 +149,31 @@ function cli_main(array $argv): int
             }
             return 0;
 
+        case 'gc-attachments':
+            sp_run_migrations();
+            $attachments = 0;
+            $blobs = 0;
+            do {
+                $result = attachments_gc(SP_ATTACHMENT_GC_BATCH);
+                $attachments += $result['attachments'];
+                $blobs += $result['blobs'];
+            } while ($result['attachments'] >= SP_ATTACHMENT_GC_BATCH);
+            cli_out('Abgelaufene Anhänge gelöscht: ' . $attachments . ', freigegebene Dateien: ' . $blobs . '.');
+            if (isset($options['full'])) {
+                $reconciled = blob_reconcile();
+                cli_out('Abgleich: ' . $reconciled['blobs'] . ' Dateien ohne Verweis und '
+                    . $reconciled['staging'] . ' verwaiste temporäre Dateien gelöscht.');
+            }
+            return 0;
+
         case 'help':
         case '--help':
         case '-h':
             cli_out("Sessionplan CLI\n\n"
                 . "  php api/cli.php create-admin --email=… --name=… [--password=…]\n"
                 . "  php api/cli.php reset-password --email=… [--password=…]\n"
-                . "  php api/cli.php migrate\n");
+                . "  php api/cli.php migrate\n"
+                . "  php api/cli.php gc-attachments [--full]   Abgelaufene Anhänge löschen (--full: auch Dateien ohne Verweis)\n");
             return 0;
 
         default:

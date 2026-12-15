@@ -5,6 +5,7 @@ import { WorkshopItem, BlockType } from '@/types/workshop';
 import { findItemById, getBlockTypeName } from '@/lib/workshopUtils';
 import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, GROUP_OVERLAY_COLOR, BREAKOUT_OVERLAY_COLOR } from '@/lib/workshopDefaults';
 import type { ActiveData } from '@/types/dnd';
+import { containerColorOf } from '@/lib/theme/containerColor';
 
 interface DragOverlayContentProps {
   activeId: string;
@@ -74,8 +75,9 @@ export const DragOverlayContent = ({
     if (activeData?.type === 'library') {
       const item = activeData.item;
       const blockType = blockTypes.find((bt) => bt.id === item.blockTypeId);
+      const ownColor = item.type === 'block' ? null : containerColorOf(item.color);
       return (
-        <OverlayCard color={blockType?.color} width="w-full max-w-3xl">
+        <OverlayCard color={ownColor ?? blockType?.color} width="w-full max-w-3xl">
           <div className="font-medium">{item.title}</div>
           <div className="text-sm text-muted-foreground mt-1">
             {t('units.minutes', { count: item.duration })}
@@ -121,18 +123,14 @@ export const DragOverlayContent = ({
 
     const blockType = blockTypes.find((bt) => bt.id === item.blockTypeId);
     const isContainer = item.type === 'group' || item.type === 'breakout';
+    // A group or breakout shows its own colour (only a valid one), else its default.
+    const containerColor = isContainer
+      ? containerColorOf(item.color) ?? (item.type === 'group' ? GROUP_OVERLAY_COLOR : BREAKOUT_OVERLAY_COLOR)
+      : undefined;
 
     return (
       <OverlayCard
-        color={
-          blockType && item.type === 'block'
-            ? blockType.color
-            : isContainer
-              ? item.type === 'group'
-                ? GROUP_OVERLAY_COLOR
-                : BREAKOUT_OVERLAY_COLOR
-              : undefined
-        }
+        color={blockType && item.type === 'block' ? blockType.color : containerColor}
         icon={isContainer ? (item.type === 'group' ? '📁' : '🔀') : undefined}
         isDuplicating={isDuplicating}
       >

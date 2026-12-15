@@ -3,7 +3,9 @@
  * templates, stored on the server (`/api/me/library`, see `src/lib/libraryApi.ts`).
  *
  * - Loads once per login; a library that was never saved is seeded with the
- *   built-in entries in the current language and stored.
+ *   built-in entries in the current language and stored. A library with
+ *   built-in entries of an older version is migrated once and stored
+ *   (`migrateDefaults` in `src/lib/libraryApi.ts`).
  * - Changes are optimistic: the lists update at once, then each change runs
  *   as read-modify-write (GET, apply, PUT) in a queue, so changes from other
  *   tabs or devices are not overwritten. A failed change is rolled back and
@@ -28,6 +30,8 @@ import {
   fetchLibrary,
   loadDefaultLibrary,
   mergeLibraries,
+  migrateDefaults,
+  needsDefaultsMigration,
   removeEntry,
   renameEntry,
   restoreEntry,
@@ -102,11 +106,21 @@ const currentLocale = () => (isLocale(i18next.language) ? i18next.language : DEF
 
 const isUnauthenticated = (error: unknown) => error instanceof ApiError && error.status === 401;
 
-/** The library as stored now; seeded (not yet stored) when the person never saved one. */
+/**
+ * The library as stored now; seeded when the person never saved one, and with
+ * current built-in entries when it holds older ones. `seeded` marks such a
+ * result that still needs to be stored. A failed migration is tried again on
+ * the next read.
+ */
 const readOrSeed = async (): Promise<{ library: LibraryDocument; seeded: boolean }> => {
   const { library } = await fetchLibrary();
-  if (library) return { library, seeded: false };
-  return { library: await loadDefaultLibrary(currentLocale()), seeded: true };
+  if (!library) return { library: await loadDefaultLibrary(currentLocale()), seeded: true };
+  if (!needsDefaultsMigration(library)) return { library, seeded: false };
+  try {
+    return { library: await migrateDefaults(library, currentLocale()), seeded: true };
+  } catch {
+    return { library, seeded: false };
+  }
 };
 
 export function LibraryProvider({ children }: { children: ReactNode }) {

@@ -48,9 +48,16 @@ function sp_routes(): array
         ['DELETE', 'sessions/{id}/shares/{userId}', 'h_share_delete', 'user'],
         ['POST', 'sessions/{id}/public-link', 'h_session_public_link', 'user'],
         ['POST', 'sessions/{id}/edit-link', 'h_session_edit_link', 'user'],
+        ['GET', 'sessions/{id}/attachments', 'h_attachments_list', 'user'],
+        ['POST', 'sessions/{id}/attachments', 'h_attachment_upload', 'user'],
+        ['GET', 'sessions/{id}/attachments/{attachmentId}', 'h_attachment_get', 'user'],
+        ['GET', 'sessions/{id}/live', 'h_session_live_get', 'user'],
+        ['PUT', 'sessions/{id}/live', 'h_session_live_put', 'user'],
 
         ['GET', 'public/{token}', 'h_public_get', 'public'],
         ['GET', 'public/{token}/version', 'h_public_version', 'public'],
+        ['GET', 'public/{token}/live', 'h_public_live', 'public'],
+        ['GET', 'public/{token}/attachments/{attachmentId}', 'h_public_attachment_get', 'public'],
         ['POST', 'join/{token}', 'h_join', 'user'],
 
         ['GET', 'admin/users', 'h_admin_users_list', 'admin'],
@@ -170,7 +177,12 @@ function sp_handle_request(): void
             }
         }
 
-        send_response($handler($request));
+        $result = $handler($request);
+        if ($result instanceof FileResponse) {
+            send_file($result, $request);
+        } else {
+            send_response($result);
+        }
     } catch (ApiError $e) {
         send_error($e);
     } catch (Throwable $e) {

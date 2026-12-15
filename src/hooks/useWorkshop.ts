@@ -17,6 +17,7 @@ import {
   WorkshopItem,
   BlockType,
   Person,
+  Team,
   createEmptyWorkshop,
   generateId,
 } from '@/types/workshop';
@@ -45,6 +46,7 @@ import {
   moveItemInTree,
   removeBreakoutLane,
 } from '@/lib/workshopUtils';
+import { getTeams } from '@/lib/people';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useWorkshopServerSync } from './useWorkshopServerSync';
@@ -388,9 +390,11 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified, nextUndoStepKey],
   );
 
+  /** Adds a person (in the team `teamId`, if given); returns its ID. */
   const addPerson = useCallback(
     (person: Omit<Person, 'id'>) => {
-      const newPerson: Person = { ...person, id: generateId() };
+      const { teamId, ...rest } = person;
+      const newPerson: Person = { ...rest, ...(teamId && { teamId }), id: generateId() };
       mutate((prev) =>
         withLastModified({
           ...prev,
@@ -402,12 +406,19 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified],
   );
 
+  /** Merges `updates`; `teamId: undefined` (or empty) takes the person out of its team. */
   const updatePerson = useCallback(
     (id: string, updates: Partial<Person>) => {
       mutate((prev) =>
         withLastModified({
           ...prev,
-          persons: (prev.persons || []).map((p) => (p.id === id ? { ...p, ...updates } : p)),
+          persons: (prev.persons || []).map((p) => {
+            if (p.id !== id) return p;
+            const next: Person = { ...p, ...updates };
+            // No `teamId: undefined/null/""` in stored plans.
+            if (!next.teamId) delete next.teamId;
+            return next;
+          }),
         }),
       );
     },
@@ -424,6 +435,53 @@ export const useWorkshop = (source: WorkshopSource) => {
           persons: (prev.persons || []).filter((p) => p.id !== id),
         }, stepKey),
       );
+      return stepKey;
+    },
+    [mutate, withLastModified, nextUndoStepKey],
+  );
+
+  const addTeam = useCallback(
+    (team: Omit<Team, 'id'>): string => {
+      const newTeam: Team = { ...team, id: generateId() };
+      mutate((prev) => withLastModified({ ...prev, teams: [...getTeams(prev), newTeam] }));
+      return newTeam.id;
+    },
+    [mutate, withLastModified],
+  );
+
+  const updateTeam = useCallback(
+    (id: string, updates: Partial<Omit<Team, 'id'>>) => {
+      mutate((prev) =>
+        withLastModified({
+          ...prev,
+          teams: getTeams(prev).map((team) => (team.id === id ? { ...team, ...updates } : team)),
+        }),
+      );
+    },
+    [mutate, withLastModified],
+  );
+
+  /**
+   * Deletes a team; its members stay, without a team. Returns the history key
+   * of the deletion (its own undo step, which also restores the memberships).
+   */
+  const deleteTeam = useCallback(
+    (id: string): string => {
+      const stepKey = nextUndoStepKey(`team-delete:${id}`);
+      mutate((prev) => {
+        const { teams: _teams, ...rest } = prev;
+        const teams = getTeams(prev).filter((team) => team.id !== id);
+        return withLastModified({
+          ...rest,
+          // Without teams the key goes away, as in plans that never had any.
+          ...(teams.length > 0 && { teams }),
+          persons: (prev.persons || []).map((person) => {
+            if (person.teamId !== id) return person;
+            const { teamId: _teamId, ...withoutTeam } = person;
+            return withoutTeam;
+          }),
+        }, stepKey);
+      });
       return stepKey;
     },
     [mutate, withLastModified, nextUndoStepKey],
@@ -536,6 +594,9 @@ export const useWorkshop = (source: WorkshopSource) => {
     addPerson,
     updatePerson,
     deletePerson,
+    addTeam,
+    updateTeam,
+    deleteTeam,
     undo,
     undoStep,
     redo,

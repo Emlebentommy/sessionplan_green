@@ -21,6 +21,8 @@ function h_auth_state(Request $request): ApiResponse
         'user' => $current !== null ? user_out($current['user']) : null,
         'csrfToken' => $current !== null ? (string) $current['login']['csrf_token'] : null,
         'prefs' => $current !== null ? user_prefs_out($current['user']) : null,
+        // Größte erlaubte Datei für Anhänge in Byte (0 = Uploads aus).
+        'limits' => ['attachmentMaxBytes' => attachment_max_bytes()],
     ]);
 }
 

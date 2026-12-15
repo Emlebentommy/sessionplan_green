@@ -14,6 +14,18 @@ function now_iso(?int $timestamp = null): string
     return gmdate('Y-m-d\TH:i:s\Z', $timestamp ?? time());
 }
 
+/**
+ * ISO-8601 in UTC mit Millisekunden (2026-12-14T10:00:00.123Z). Für
+ * serverTime: Clients gleichen damit ihre Uhr ab (Live-Modus).
+ */
+function now_iso_ms(?float $microtime = null): string
+{
+    $microtime ??= microtime(true);
+    $seconds = (int) floor($microtime);
+    $millis = min(999, (int) floor(($microtime - $seconds) * 1000));
+    return gmdate('Y-m-d\TH:i:s', $seconds) . sprintf('.%03dZ', $millis);
+}
+
 function iso_to_ts(?string $iso): int
 {
     if ($iso === null || $iso === '') {

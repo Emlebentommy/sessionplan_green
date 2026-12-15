@@ -343,6 +343,31 @@
     @apply relative;
   }
 
+  /* Own colour of a group or breakout (`WorkshopItem.color`): the root gets
+     `data-container-color` and `--cc-*` triplets with checked contrast
+     (src/lib/theme/containerColor.ts); the theme tokens follow them, so every
+     `*-block-group*` / `*-block-breakout*` class inside takes the colour. */
+  [data-container-color='group'] {
+    --block-group: var(--cc-l);
+    --block-group-bg: var(--cc-l-bg);
+    --block-group-foreground: var(--cc-l-fg);
+  }
+  .dark [data-container-color='group'] {
+    --block-group: var(--cc-d);
+    --block-group-bg: var(--cc-d-bg);
+    --block-group-foreground: var(--cc-d-fg);
+  }
+  [data-container-color='breakout'] {
+    --block-breakout: var(--cc-l);
+    --block-breakout-bg: var(--cc-l-bg);
+    --block-breakout-foreground: var(--cc-l-fg);
+  }
+  .dark [data-container-color='breakout'] {
+    --block-breakout: var(--cc-d);
+    --block-breakout-bg: var(--cc-d-bg);
+    --block-breakout-foreground: var(--cc-d-fg);
+  }
+
   /* Time Visualization Strip — diagonal hatch for breakout segments. The
      stripe color comes from the CSS custom property --strip-color, the
      app's breakout pink (`--block-breakout`).
@@ -501,6 +526,15 @@
   /* Keep color indicators visible but muted */
   .block-type-indicator {
     opacity: 0.7;
+  }
+
+  /* An own group/breakout colour stays visible on paper as a left edge. */
+  [data-container-color='group'] > div > .group-title-area,
+  [data-container-color='group'] > .group-children-area {
+    border-left: 4px solid hsl(var(--block-group)) !important;
+  }
+  [data-container-color='breakout'] > .breakout-card {
+    border-left: 4px solid hsl(var(--block-breakout)) !important;
   }
 
   /* Expand all containers */

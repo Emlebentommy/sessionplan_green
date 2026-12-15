@@ -239,6 +239,70 @@ function sp_migrations(): array
                 "ALTER TABLE sessions ADD COLUMN commit_id VARCHAR(64) $ascii NULL",
             ],
         ],
+        // 3: attachments – Anhänge (Feldtyp "Datei") je Session. Die Dateien
+        //    liegen inhaltsadressiert in SP_DATA_DIR/blobs (siehe blobs.php).
+        //    PK (session_id, id): Kopien einer Session behalten die IDs.
+        3 => [
+            'sqlite' => [
+                "CREATE TABLE IF NOT EXISTS attachments (
+                    session_id VARCHAR(12) NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                    id VARCHAR(16) NOT NULL,
+                    blob_sha256 CHAR(64) NOT NULL,
+                    name VARCHAR(255) NOT NULL,
+                    mime VARCHAR(100) NOT NULL,
+                    size INTEGER NOT NULL,
+                    created_at VARCHAR(20) NOT NULL,
+                    created_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+                    unreferenced_since VARCHAR(20) NULL,
+                    PRIMARY KEY (session_id, id)
+                )",
+                "CREATE INDEX IF NOT EXISTS idx_attachments_blob ON attachments (blob_sha256)",
+                "CREATE INDEX IF NOT EXISTS idx_attachments_unref ON attachments (unreferenced_since)",
+            ],
+            'mysql' => [
+                "CREATE TABLE IF NOT EXISTS attachments (
+                    session_id VARCHAR(12) $ascii NOT NULL,
+                    id VARCHAR(16) $ascii NOT NULL,
+                    blob_sha256 CHAR(64) $ascii NOT NULL,
+                    name VARCHAR(255) NOT NULL,
+                    mime VARCHAR(100) $ascii NOT NULL,
+                    size INT UNSIGNED NOT NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    created_by INT UNSIGNED NULL,
+                    unreferenced_since VARCHAR(20) $ascii NULL,
+                    PRIMARY KEY (session_id, id),
+                    KEY idx_attachments_blob (blob_sha256),
+                    KEY idx_attachments_unref (unreferenced_since),
+                    CONSTRAINT fk_attachments_session FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_attachments_created_by FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+                )$mysqlTable",
+            ],
+        ],
+        // 4: session_live – geteilter Live-Zustand je Session mit eigener
+        //    Version (ändert weder version noch updated_at der Session).
+        4 => [
+            'sqlite' => [
+                "CREATE TABLE IF NOT EXISTS session_live (
+                    session_id VARCHAR(12) NOT NULL PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                    state_json TEXT NULL,
+                    version INTEGER NOT NULL DEFAULT 0,
+                    updated_at VARCHAR(20) NOT NULL,
+                    updated_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL
+                )",
+            ],
+            'mysql' => [
+                "CREATE TABLE IF NOT EXISTS session_live (
+                    session_id VARCHAR(12) $ascii NOT NULL,
+                    state_json MEDIUMTEXT NULL,
+                    version INT UNSIGNED NOT NULL DEFAULT 0,
+                    updated_at VARCHAR(20) $ascii NOT NULL,
+                    updated_by INT UNSIGNED NULL,
+                    PRIMARY KEY (session_id),
+                    CONSTRAINT fk_live_session FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_live_updated_by FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
+                )$mysqlTable",
+            ],
+        ],
     ];
 }
 

@@ -185,3 +185,59 @@ function sp_max_sessions_per_user(): int
     $value = sp_env('SP_MAX_SESSIONS_PER_USER', '1000');
     return ctype_digit($value) && strlen($value) <= 9 ? (int) $value : 1000;
 }
+
+/**
+ * Bytegröße aus der Konfiguration: ganze Zahl, optional mit K, M oder G
+ * (Faktor 1024, z. B. "10M"). Ungültige Angaben → $default.
+ */
+function sp_env_bytes(string $key, int $default): int
+{
+    $bytes = sp_parse_bytes(sp_env($key));
+    return $bytes ?? $default;
+}
+
+/** "12M" → 12582912; null bei ungültiger Angabe. Auch für php.ini-Werte. */
+function sp_parse_bytes(string|false|null $value): ?int
+{
+    if (!is_string($value) || !preg_match('/^\s*(\d{1,15})\s*([KMG]?)B?\s*$/i', $value, $m)) {
+        return null;
+    }
+    $factor = match (strtoupper($m[2])) {
+        'K' => 1024,
+        'M' => 1024 * 1024,
+        'G' => 1024 * 1024 * 1024,
+        default => 1,
+    };
+    return (int) $m[1] * $factor;
+}
+
+/** Konfigurierte Höchstgröße je Anhang (SP_ATTACHMENT_MAX_BYTES, 0 = Uploads aus). */
+function sp_attachment_max_bytes_setting(): int
+{
+    return sp_env_bytes('SP_ATTACHMENT_MAX_BYTES', 10 * 1024 * 1024);
+}
+
+/** Summe aller Anhänge einer Session (SP_ATTACHMENT_SESSION_QUOTA, 0 = unbegrenzt). */
+function sp_attachment_session_quota(): int
+{
+    return sp_env_bytes('SP_ATTACHMENT_SESSION_QUOTA', 100 * 1024 * 1024);
+}
+
+/** Speicher für Anhänge je Owner, dedupliziert (SP_ATTACHMENT_USER_QUOTA, 0 = unbegrenzt). */
+function sp_attachment_user_quota(): int
+{
+    return sp_env_bytes('SP_ATTACHMENT_USER_QUOTA', 500 * 1024 * 1024);
+}
+
+/**
+ * Karenzzeit in Sekunden, bevor nicht mehr verwendete Anhänge gelöscht
+ * werden (SP_ATTACHMENT_GRACE_HOURS, Stunden, auch mit Nachkommastellen).
+ */
+function sp_attachment_grace_seconds(): int
+{
+    $value = sp_env('SP_ATTACHMENT_GRACE_HOURS', '168');
+    if (!preg_match('/^\d{1,6}(\.\d{1,6})?$/', $value)) {
+        $value = '168';
+    }
+    return (int) round((float) $value * 3600);
+}

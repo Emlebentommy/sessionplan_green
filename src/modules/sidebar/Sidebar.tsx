@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BlockType, WorkshopItem, Person } from '@/types/workshop';
+import { BlockType, WorkshopItem, Person, Team } from '@/types/workshop';
 import { reportLibraryError, type WorkshopTemplate } from '@/lib/libraryApi';
 import { showUndoToast } from '@/hooks/useUndoToast';
 import { useLibrary } from '@/contexts/LibraryContext';
@@ -34,6 +34,11 @@ interface SidebarProps {
   onAddPerson: (person: Omit<Person, 'id'>) => void;
   onUpdatePerson: (id: string, updates: Partial<Omit<Person, 'id'>>) => void;
   onDeletePerson: (id: string) => void;
+  /** The plan's teams and their actions ("Mitwirkende"); without `onAddTeam` no teams are offered. */
+  teams?: Team[];
+  onAddTeam?: (team: Omit<Team, 'id'>) => void;
+  onUpdateTeam?: (id: string, updates: Partial<Omit<Team, 'id'>>) => void;
+  onDeleteTeam?: (id: string) => void;
   showFullPreviewText?: boolean;
   onSetShowFullPreviewText?: (value: boolean) => void;
   playModeSounds?: boolean;
@@ -66,6 +71,10 @@ export const Sidebar = ({
   onAddPerson,
   onUpdatePerson,
   onDeletePerson,
+  teams = [],
+  onAddTeam,
+  onUpdateTeam,
+  onDeleteTeam,
   showFullPreviewText,
   onSetShowFullPreviewText,
   playModeSounds,
@@ -139,8 +148,8 @@ export const Sidebar = ({
   );
 
   const handleAddNewPerson = useCallback(
-    (name: string, color: string) => {
-      onAddPerson({ name, color });
+    (name: string, color: string, teamId: string | null) => {
+      onAddPerson({ name, color, ...(teamId && { teamId }) });
       setShowNewPersonForm(false);
     },
     [onAddPerson],
@@ -154,12 +163,23 @@ export const Sidebar = ({
     [onUpdateBlockType],
   );
 
+  // `teamId` undefined: the form had no team choice, the team stays; null: no team.
   const handleSavePerson = useCallback(
-    (id: string, name: string, color: string) => {
-      onUpdatePerson(id, { name, color });
+    (id: string, name: string, color: string, teamId?: string | null) => {
+      onUpdatePerson(id, { name, color, ...(teamId !== undefined && { teamId: teamId ?? undefined }) });
       setEditingPersonId(null);
     },
     [onUpdatePerson],
+  );
+
+  const handleAddTeam = useCallback(
+    (name: string, color: string) => onAddTeam?.({ name, color }),
+    [onAddTeam],
+  );
+
+  const handleUpdateTeam = useCallback(
+    (id: string, name: string, color: string) => onUpdateTeam?.(id, { name, color }),
+    [onUpdateTeam],
   );
 
   // Deleting asks no confirmation: the planner offers Undo instead.
@@ -295,6 +315,10 @@ export const Sidebar = ({
 
               <PersonsPanel
                 persons={persons}
+                teams={teams}
+                onAddTeam={onAddTeam && handleAddTeam}
+                onUpdateTeam={onUpdateTeam && handleUpdateTeam}
+                onDeleteTeam={onDeleteTeam}
                 isOpen={expandedSections.persons}
                 onToggle={() => handleSectionClick('persons')}
                 onAddPerson={handleAddNewPerson}

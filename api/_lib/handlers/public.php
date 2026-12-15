@@ -25,7 +25,7 @@ function session_by_link_token(string $column, string $token, string $columns): 
 
 function h_public_get(Request $request): ApiResponse
 {
-    $row = session_by_link_token('public_token', $request->params['token'] ?? '', 'title, data_json, version, updated_at');
+    $row = session_by_link_token('public_token', $request->params['token'] ?? '', 'id, title, data_json, version, updated_at');
     if ($row === null) {
         fail_not_found('Dieser Link ist ungültig oder wurde deaktiviert.');
     }
@@ -34,16 +34,23 @@ function h_public_get(Request $request): ApiResponse
         'data' => json_decode_stored((string) $row['data_json']),
         'version' => (int) $row['version'],
         'updatedAt' => (string) $row['updated_at'],
+        'live' => live_envelope((string) $row['id'], false),
+        'serverTime' => now_iso_ms(),
     ]]);
 }
 
 function h_public_version(Request $request): ApiResponse
 {
-    $row = session_by_link_token('public_token', $request->params['token'] ?? '', 'version, updated_at');
+    $row = session_by_link_token('public_token', $request->params['token'] ?? '', 'id, version, updated_at');
     if ($row === null) {
         fail_not_found('Dieser Link ist ungültig oder wurde deaktiviert.');
     }
-    return ok(['version' => (int) $row['version'], 'updatedAt' => (string) $row['updated_at']]);
+    return ok([
+        'version' => (int) $row['version'],
+        'updatedAt' => (string) $row['updated_at'],
+        'live' => live_envelope((string) $row['id'], false),
+        'serverTime' => now_iso_ms(),
+    ]);
 }
 
 function h_join(Request $request): ApiResponse

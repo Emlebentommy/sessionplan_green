@@ -26,7 +26,10 @@ import { getItemConversions, type ItemConversionKind } from '@/lib/item-conversi
 import { GapIndicator } from './atoms/GapIndicator';
 import { BlockTitleInput } from './BlockTitleInput';
 import { ItemHeader } from './atoms/ItemHeader';
+import { AddChildEdge } from './atoms/AddChildEdge';
 import { useIsLg } from '@/hooks/use-lg';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { containerColorAttributes } from '@/lib/theme/containerColor';
 import { useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
@@ -80,6 +83,7 @@ export const GroupCard = ({
   const { activeParentId: contextActiveParentId, isDuplicating = false } = useDragDropContext();
   const sortingStrategy = useSortingStrategy();
   const isLg = useIsLg();
+  const canHover = useMediaQuery('(hover: hover)');
   const readOnly = usePlannerReadOnly();
   // Cross-highlight with the time-visualization strip: hovering the group's
   // title card brightens the group's line in the strip (same mechanism as
@@ -126,13 +130,28 @@ export const GroupCard = ({
   const handleToggleDurationLock = () => onUpdate({ durationLocked: !item.durationLocked });
   const { onCalculateChildTime } = childCallbacks;
   const conversions = onConvert ? getItemConversions(item, parentId !== null) : [];
+  const { style: colorStyle, ...colorAttributes } = containerColorAttributes(item.color, 'group');
+
+  const isEmpty = !item.children || item.children.length === 0;
+  // Adding opens a collapsed group, so the new block (which takes the focus) is visible.
+  const addChild = onAddChild && !readOnly
+    ? (type: 'block' | 'breakout') => {
+        setIsExpanded(true);
+        onAddChild(type);
+      }
+    : undefined;
+  // Pointer devices from lg on: a "+ Block" pill on the bottom edge while hovering (an open empty
+  // group shows its buttons instead). Touch and smaller screens: the buttons below the children.
+  const showAddEdge = !!addChild && isLg && canHover && !(isExpanded && isEmpty);
+  const showAddButtons = !!addChild && (!isLg || !canHover || isEmpty);
 
   return (
     <div 
       ref={setNodeRef}
-      style={style}
+      style={{ ...style, ...colorStyle }}
+      {...colorAttributes}
       className={cn(
-        'group-container fade-in -mx-6 sm:-mx-8 my-6 print:mx-0',
+        'group-container group/container fade-in -mx-6 sm:-mx-8 my-6 print:mx-0',
         isDragging && 'opacity-50',
         playState === 'past' && 'is-past',
       )}
@@ -251,6 +270,9 @@ export const GroupCard = ({
                     conversions={conversions}
                     onConvert={onConvert}
                     onDelete={onDelete}
+                    onAddBlock={addChild && (() => addChild('block'))}
+                    onAddBreakout={addChild && (() => addChild('breakout'))}
+                    colorOptions={{ kind: 'group', value: item.color, onChange: (color) => onUpdate({ color }) }}
                   />
                 }
                 classNames={{ meta: 'sm:hidden print:block print:mb-0' }}
@@ -348,7 +370,7 @@ export const GroupCard = ({
           )}
           
           {/* Add child buttons */}
-          {onAddChild && !readOnly && (!isLg || !item.children || item.children.length === 0) && (
+          {showAddButtons && (
             <div className="my-3 print:hidden">
               <div className="flex gap-2 justify-center">
                 {([
@@ -365,7 +387,7 @@ export const GroupCard = ({
                     )}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onAddChild(type);
+                      addChild(type);
                     }}
                   >
                     <Icon className="h-4 w-4" />
@@ -376,6 +398,15 @@ export const GroupCard = ({
             </div>
           )}
         </div>
+      )}
+
+      {showAddEdge && (
+        <AddChildEdge
+          scope="container"
+          label={t('block.addBlockToGroup')}
+          text={t('block.addBlockShort')}
+          onAdd={() => addChild('block')}
+        />
       )}
     </div>
   );

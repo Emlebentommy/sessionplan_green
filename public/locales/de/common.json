@@ -72,6 +72,7 @@
       "title": "Titel",
       "breakoutGroup": "Breakout-Gruppe",
       "people": "Mitwirkende",
+      "teams": "Teams",
       "material": "Material",
       "notes": "Notizen",
       "total": "Gesamt: {{count}} Min.",
@@ -89,6 +90,16 @@
     "persons": "Mitwirkende",
     "addPerson": "Person hinzufügen",
     "editPerson": "Person bearbeiten",
+    "addTeam": "Team hinzufügen",
+    "editTeam": "Team bearbeiten",
+    "deleteTeam": "Team löschen",
+    "team": "Team",
+    "noTeam": "Ohne Team",
+    "addPersonToTeam": "Person zu {{team}} hinzufügen",
+    "teamNamePlaceholder": "Name des Teams",
+    "teamEmpty": "Noch niemand in diesem Team",
+    "teamMembers_one": "{{count}} Person",
+    "teamMembers_other": "{{count}} Personen",
     "library": "Bibliothek",
     "blockTemplates": "Block-Vorlagen",
     "sessionTemplates": "Session-Vorlagen",
@@ -109,6 +120,8 @@
     "editDetails": "Details bearbeiten",
     "duplicate": "Duplizieren",
     "saveToLibrary": "In Bibliothek speichern",
+    "color": "Farbe",
+    "defaultColor": "Standard",
     "delete": "Löschen",
     "convert": {
       "block-to-group": "In Gruppe umwandeln",
@@ -136,7 +149,8 @@
       "libraryBlock": "Block aus der Bibliothek gelöscht",
       "template": "Vorlage gelöscht",
       "blockType": "Kategorie gelöscht",
-      "person": "Person gelöscht"
+      "person": "Person gelöscht",
+      "team": "Team gelöscht"
     }
   },
   "formatting": {
@@ -255,6 +269,9 @@
     "count_one": "{{count}} Block",
     "count_other": "{{count}} Blöcke",
     "addBlock": "Block hinzufügen",
+    "addBlockToGroup": "Block in Gruppe hinzufügen",
+    "addBlockToRoom": "Block in {{room}} hinzufügen",
+    "addBlockShort": "Block",
     "noBlocks": "Noch keine Blöcke",
     "dragHere": "Ziehe Blöcke hierher",
     "noBlocksInBreakout": "Noch keine Blöcke in diesem Breakout",
@@ -285,6 +302,7 @@
       "breakout": "Breakout"
     },
     "title": "Titel",
+    "color": "Farbe",
     "blockType": "Kategorie",
     "selectType": "Kategorie auswählen",
     "rooms": "Anzahl Räume",
@@ -304,6 +322,8 @@
     "fixedStartTimeActive": "Fest",
     "lockStartTime": "Feste Startzeit festlegen",
     "persons": "Mitwirkende",
+    "wholeTeam": "Ganzes Team",
+    "wholeTeamOf": "Ganzes Team {{team}}",
     "notes": "Notizen",
     "notesPlaceholder": "Notizen zum Block...",
     "addNotes": "Notizen hinzufügen",
@@ -402,8 +422,31 @@
   "blockTypes": {
     "input": "🎤 Vortrag/Input",
     "activity": "🏃 Übung/Aktivität",
-    "break": "☕ Pause",
+    "break": "Pause",
     "discussion": "💬 Diskussion",
-    "energizer": "⚡ Energizer"
+    "energizer": "⚡ Energizer",
+    "motion": "Antrag",
+    "election": "Wahl",
+    "vote": "Abstimmung",
+    "introduction": "Einbringung",
+    "counter-speech": "Gegenrede",
+    "staging": "Inszenierung",
+    "instruction": "Anweisung"
+  },
+  "colors": {
+    "red": "Rot",
+    "rose": "Himbeerrot",
+    "orange": "Orange",
+    "amber": "Bernstein",
+    "mustard": "Senfgelb",
+    "olive": "Olivgrün",
+    "green": "Grün",
+    "emerald": "Smaragdgrün",
+    "cyan": "Türkis",
+    "blue": "Blau",
+    "indigo": "Indigo",
+    "violet": "Violett",
+    "magenta": "Magenta",
+    "gray": "Grau"
   }
 }

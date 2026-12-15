@@ -1,6 +1,8 @@
 import { cn } from '@/lib/utils';
 import { Person } from '@/types/workshop';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
+import { personLabel } from '@/lib/people';
+import { usePlanTeams } from '@/modules/planner/planTeams';
 
 interface PersonAvatarListProps {
   personIds: string[];
@@ -9,10 +11,12 @@ interface PersonAvatarListProps {
 }
 
 /**
- * Renders a row of person avatar circles with initials and color.
- * Used in BlockCard, GroupCard, and BreakoutCard.
+ * Renders a row of person avatar circles with initials and color, in
+ * assignment order; the tooltip names the person and its team.
+ * Used in BlockCard, GroupCard, BreakoutCard and read-only breakout rooms.
  */
 export const PersonAvatarList = ({ personIds, persons, className }: PersonAvatarListProps) => {
+  const teams = usePlanTeams();
   if (!personIds || personIds.length === 0) return null;
 
   return (
@@ -20,7 +24,15 @@ export const PersonAvatarList = ({ personIds, persons, className }: PersonAvatar
       {personIds.map(personId => {
         const person = persons.find(p => p.id === personId);
         if (!person) return null;
-        return <PersonAvatar key={personId} name={person.name} color={person.color} size="sm" />;
+        return (
+          <PersonAvatar
+            key={personId}
+            name={person.name}
+            color={person.color}
+            size="sm"
+            title={personLabel(person, teams)}
+          />
+        );
       })}
     </div>
   );

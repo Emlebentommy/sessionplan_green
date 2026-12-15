@@ -12,6 +12,7 @@ const LABELS_DE: CsvColumnLabels = {
   title: 'Titel',
   breakoutGroup: 'Breakout-Gruppe',
   people: 'Personen',
+  teams: 'Teams',
   material: 'Material',
   notes: 'Notizen',
   total: 'Gesamt: {{count}} Min.',
@@ -32,6 +33,7 @@ const LABELS_EN: CsvColumnLabels = {
   title: 'Title',
   breakoutGroup: 'Breakout group',
   people: 'Persons',
+  teams: 'Teams',
   material: 'Material',
   notes: 'Notes',
   total: 'Total: {{count}} min',
@@ -416,6 +418,95 @@ describe('buildWorkshopCsv — breakouts', () => {
     });
     const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
     expect(csv).toContain('1: Anna; 2: Ben');
+  });
+});
+
+describe('buildWorkshopCsv — teams column', () => {
+  const teams = [
+    { id: 'tech', name: 'Technik', color: '#0891B2' },
+    { id: 'mod', name: 'Moderation', color: '#C2410C' },
+  ];
+  const persons = [
+    { id: 'p1', name: 'Anna', color: '#000', teamId: 'mod' },
+    { id: 'p2', name: 'Ben', color: '#000', teamId: 'tech' },
+    { id: 'p3', name: 'Cem', color: '#000' },
+    { id: 'p4', name: 'Dana', color: '#000', teamId: 'gone' },
+  ];
+  /** The data rows as cell arrays (header row first). */
+  const table = (data: WorkshopData) => {
+    const lines = splitLines(buildWorkshopCsv(data, LABELS_DE, 'de'));
+    const header = lines.findIndex((line) => line.startsWith('Nr.'));
+    return lines.slice(header).filter((line) => /^(Nr\.|\d)/.test(line)).map((line) => line.split(';'));
+  };
+
+  it('adds Teams right after the persons, with the distinct teams in plan order', () => {
+    const rows = table(makeWorkshop({
+      teams,
+      persons,
+      items: [
+        makeBlock({ id: 'a', title: 'A', personIds: ['p1', 'p2', 'p1'] }),
+        makeBlock({ id: 'b', title: 'B', personIds: ['p3'] }),
+      ],
+    }));
+    const header = rows[0];
+    expect(header.indexOf('Teams')).toBe(header.indexOf('Personen') + 1);
+    const teamsColumn = header.indexOf('Teams');
+    expect(rows[1][teamsColumn]).toBe('Technik, Moderation');
+    expect(rows[2][teamsColumn]).toBe('');
+  });
+
+  it('leaves the cell empty for persons without a known team', () => {
+    const rows = table(makeWorkshop({
+      teams,
+      persons,
+      items: [makeBlock({ id: 'a', title: 'A', personIds: ['p4'] }), makeBlock({ id: 'b', title: 'B', personIds: ['p2'] })],
+    }));
+    const teamsColumn = rows[0].indexOf('Teams');
+    expect(rows[1][teamsColumn]).toBe('');
+    expect(rows[2][teamsColumn]).toBe('Technik');
+  });
+
+  it('collects the teams of all rooms for the lane-persons override under sameInAllBreakouts', () => {
+    const csv = buildWorkshopCsv(makeWorkshop({
+      teams,
+      persons,
+      items: [
+        makeBreakout([makeBlock({ id: 'a', title: 'A', duration: 5, laneIndex: 0 })], {
+          id: 'bo',
+          title: 'Räume',
+          lanes: 2,
+          sameInAllBreakouts: true,
+          lanePersons: { 0: ['p2'], 1: ['p1'] },
+        }),
+      ],
+    }), LABELS_DE, 'de');
+    // The persons cell contains the delimiter and is quoted; Teams follows it.
+    expect(csv).toContain(';"1: Ben; 2: Anna";Technik, Moderation');
+  });
+
+  it('uses the room persons of a parallel breakout', () => {
+    const rows = table(makeWorkshop({
+      teams,
+      persons,
+      items: [
+        makeBreakout(
+          [makeBlock({ id: 'a', title: 'A', duration: 5, laneIndex: 0 }), makeBlock({ id: 'b', title: 'B', duration: 5, laneIndex: 1 })],
+          { id: 'bo', title: 'Räume', lanes: 2, lanePersons: { 1: ['p1'] } },
+        ),
+      ],
+    }));
+    const teamsColumn = rows[0].indexOf('Teams');
+    expect(rows.find((row) => row.includes('A'))![teamsColumn]).toBe('');
+    expect(rows.find((row) => row.includes('B'))![teamsColumn]).toBe('Moderation');
+  });
+
+  it('drops the column for plans without teams', () => {
+    const rows = table(makeWorkshop({
+      persons: [{ id: 'p1', name: 'Anna', color: '#000' }],
+      items: [makeBlock({ id: 'a', title: 'A', personIds: ['p1'] })],
+    }));
+    expect(rows[0]).toContain('Personen');
+    expect(rows[0]).not.toContain('Teams');
   });
 });
 

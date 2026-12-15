@@ -40,28 +40,85 @@ function session_quota_check(int $userId): void
     }
 }
 
+/**
+ * Quelle für `attachmentsFrom` beim Anlegen: `{ sessionId }` (mindestens
+ * Leserecht) oder `{ publicToken }` (öffentlicher Lese-Link). Personen mit
+ * nur Leserecht und der Link liefern nur verwendete Anhänge.
+ *
+ * @param array<string,string> $errors
+ * @return array{sessionId: string, referencedOnly: bool}|null
+ */
+function attachments_source_from_body(mixed $value, int $userId, array &$errors): ?array
+{
+    if ($value === null) {
+        return null;
+    }
+    $invalid = 'Die Quell-Session für die Anhänge gibt es nicht oder du hast keinen Zugriff darauf.';
+    if (!$value instanceof stdClass || count(get_object_vars($value)) !== 1) {
+        $errors['attachmentsFrom'] = 'attachmentsFrom muss { sessionId } oder { publicToken } sein.';
+        return null;
+    }
+    if (has_prop($value, 'sessionId')) {
+        $sourceId = prop($value, 'sessionId');
+        $source = is_session_id($sourceId) ? session_find($sourceId) : null;
+        $permission = $source !== null ? session_permission($source, $userId) : 'none';
+        if ($permission === 'none') {
+            $errors['attachmentsFrom'] = $invalid;
+            return null;
+        }
+        return ['sessionId' => (string) $sourceId, 'referencedOnly' => $permission === 'view'];
+    }
+    if (has_prop($value, 'publicToken')) {
+        $token = prop($value, 'publicToken');
+        $source = is_string($token) ? session_by_link_token('public_token', $token, 'id') : null;
+        if ($source === null) {
+            $errors['attachmentsFrom'] = $invalid;
+            return null;
+        }
+        return ['sessionId' => (string) $source['id'], 'referencedOnly' => true];
+    }
+    $errors['attachmentsFrom'] = 'attachmentsFrom muss { sessionId } oder { publicToken } sein.';
+    return null;
+}
+
 function h_sessions_create(Request $request): ApiResponse
 {
     session_quota_check($request->userId());
     $body = $request->json(SP_SESSION_BODY_LIMIT);
     $errors = [];
+    $userId = $request->userId();
     $data = has_prop($body, 'data') && prop($body, 'data') !== null ? prop($body, 'data') : empty_session_data();
     $json = session_data_json($data, $errors);
     $stats = $data instanceof stdClass ? session_stats(prop($body, 'stats'), $data, $errors) : null;
+    $source = attachments_source_from_body(prop($body, 'attachmentsFrom'), $userId, $errors);
     throw_if_errors($errors);
 
     $meta = session_meta_from_data($data);
-    $userId = $request->userId();
     $now = now_iso();
     $id = new_session_id();
-    q('INSERT INTO sessions (id, owner_id, title, data_json, version, item_count, total_duration, day_count,
-                             plan_date, created_at, updated_at, updated_by)
-       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)', [
-        $id, $userId, $meta['title'], $json, $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
-        $meta['date'], $now, $now, $userId,
-    ]);
+    $attachmentIds = $source !== null ? attachment_ids_in_json($json) : [];
+    $insert = static function () use ($id, $userId, $meta, $json, $stats, $now): void {
+        q('INSERT INTO sessions (id, owner_id, title, data_json, version, item_count, total_duration, day_count,
+                                 plan_date, created_at, updated_at, updated_by)
+           VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)', [
+            $id, $userId, $meta['title'], $json, $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
+            $meta['date'], $now, $now, $userId,
+        ]);
+    };
     // Dekodierte Daten freigeben, bevor session_detail_for() sie erneut dekodiert.
-    unset($body, $data, $json);
+    unset($body, $data);
+    if ($attachmentIds === []) {
+        $insert();
+    } else {
+        // "Als Kopie speichern": nur Anhänge übernehmen, die die neuen Daten erwähnen.
+        blob_locked(static function () use ($insert, $source, $id, $attachmentIds, $userId): void {
+            $insert();
+            if (attachments_copy($source['sessionId'], $id, $attachmentIds, $source['referencedOnly'], $userId) > 0) {
+                attachment_quota_check_after_copy($id, $userId, 'attachmentsFrom');
+            }
+        });
+    }
+    unset($json);
     return ok(['session' => session_detail_for($id, $userId)], 201);
 }
 
@@ -80,6 +137,8 @@ function h_session_version(Request $request): ApiResponse
         'updatedAt' => $summary['updatedAt'],
         'updatedBy' => $summary['updatedBy'],
         'commitId' => $session['commit_id'] !== null ? (string) $session['commit_id'] : null,
+        'live' => live_envelope((string) $session['id']),
+        'serverTime' => now_iso_ms(),
     ]);
 }
 
@@ -123,10 +182,12 @@ function h_session_put(Request $request): ApiResponse
         $json, $meta['title'], $meta['date'], $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
         $now, $userId, $commitId, $session['id'], $baseVersion,
     ])->rowCount();
+    unset($body, $data, $json); // vor dem erneuten Dekodieren/Lesen freigeben
     if ($changed !== 1) {
-        unset($body, $data, $json); // vor dem erneuten Dekodieren im 409-Body freigeben
         session_conflict((string) $session['id'], $userId);
     }
+    attachments_sync_references((string) $session['id']);
+    attachments_gc_opportunistic();
     return ok(['version' => $baseVersion + 1, 'updatedAt' => $now]);
 }
 
@@ -173,13 +234,13 @@ function h_session_patch(Request $request): ApiResponse
 function h_session_delete(Request $request): ApiResponse
 {
     [$session] = session_require($request, 'owner');
-    q('DELETE FROM sessions WHERE id = ?', [$session['id']]);
+    session_delete_with_attachments((string) $session['id']);
     return ok(['ok' => true]);
 }
 
 function h_session_duplicate(Request $request): ApiResponse
 {
-    [$session] = session_require($request, 'view', true);
+    [$session, $permission] = session_require($request, 'view', true);
     session_quota_check($request->userId());
     $body = $request->json();
     $title = prop($body, 'title');
@@ -209,13 +270,29 @@ function h_session_duplicate(Request $request): ApiResponse
     $id = new_session_id();
     $json = json_encode_stored($data);
     unset($data);
-    q('INSERT INTO sessions (id, owner_id, title, data_json, version, item_count, total_duration, day_count,
-                             plan_date, created_at, updated_at, updated_by)
-       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)', [
-        $id, $userId, $title, $json, $session['item_count'], $session['total_duration'],
-        $session['day_count'], $session['plan_date'], $now, $now, $userId,
-    ]);
-    unset($json, $session);
+    $sourceId = (string) $session['id'];
+    $attachmentIds = attachment_ids_in_json($json);
+    $insert = static function () use ($id, $userId, $title, $json, $session, $now): void {
+        q('INSERT INTO sessions (id, owner_id, title, data_json, version, item_count, total_duration, day_count,
+                                 plan_date, created_at, updated_at, updated_by)
+           VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)', [
+            $id, $userId, $title, $json, $session['item_count'], $session['total_duration'],
+            $session['day_count'], $session['plan_date'], $now, $now, $userId,
+        ]);
+    };
+    if ($attachmentIds === []) {
+        $insert();
+    } else {
+        // Anhänge, die die Daten erwähnen, gehen mit (gleiche IDs und Dateien).
+        // Den Live-Zustand übernimmt eine Kopie nicht.
+        blob_locked(static function () use ($insert, $sourceId, $id, $attachmentIds, $permission, $userId): void {
+            $insert();
+            if (attachments_copy($sourceId, $id, $attachmentIds, $permission === 'view', $userId) > 0) {
+                attachment_quota_check_after_copy($id, $userId);
+            }
+        });
+    }
+    unset($json, $session, $insert);
     return ok(['session' => session_detail_for($id, $userId)], 201);
 }
 

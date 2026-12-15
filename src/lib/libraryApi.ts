@@ -3,13 +3,18 @@
  * as one JSON document stored per person via `GET/PUT /api/me/library`.
  *
  * Document shape (`library` of the API, ≤ 1 MB):
- *   { v: 1, seededLocale: 'de' | 'en' | null, blocks: BlockTemplate[], templates: WorkshopTemplate[] }
+ *   { v: 1, seededLocale: 'de' | 'en' | null, defaultsVersion?: number,
+ *     blocks: BlockTemplate[], templates: WorkshopTemplate[] }
  *
  * The server stores `null` until the first save; the client then seeds the
  * built-in defaults (`public/data/defaultLibrary(.en).json`) in the current
- * language. All list helpers here are pure: they return a new document and
- * the unchanged input when nothing changes. State, optimistic updates and
- * the write queue live in `src/contexts/LibraryContext.tsx`.
+ * language. When the built-in entries change, `DEFAULTS_VERSION` goes up and
+ * a stored library of an older version is migrated once on load
+ * ({@link migrateDefaults}): built-in entries the person left unchanged are
+ * replaced, their own and changed entries stay. All list helpers here are
+ * pure: they return a new document and the unchanged input when nothing
+ * changes. State, optimistic updates and the write queue live in
+ * `src/contexts/LibraryContext.tsx`.
  */
 import i18next from 'i18next';
 import { toast } from 'sonner';
@@ -44,6 +49,8 @@ export interface LibraryDocument {
   v: 1;
   /** Language of the built-in entries the library was seeded with; null if not seeded. */
   seededLocale: Locale | null;
+  /** Version of the built-in entries the library is up to date with; absent = 1. */
+  defaultsVersion?: number;
   blocks: BlockTemplate[];
   templates: WorkshopTemplate[];
 }
@@ -56,6 +63,23 @@ export const EMPTY_LIBRARY: LibraryDocument = { v: 1, seededLocale: null, blocks
 export const DEFAULT_LIBRARY_PATHS: Record<Locale, string> = {
   de: '/data/defaultLibrary.json',
   en: '/data/defaultLibrary.en.json',
+};
+
+/**
+ * Version of the built-in entries in {@link DEFAULT_LIBRARY_PATHS}. Raise it
+ * whenever they change, and keep the previous files to recognise unchanged
+ * entries (see {@link LEGACY_DEFAULT_LIBRARY_PATHS}).
+ * 2: categories and entries for assemblies (Antrag, Wahl, Abstimmung …).
+ */
+export const DEFAULTS_VERSION = 2;
+
+/**
+ * The built-in library of version 1 (workshop categories), per language. Only
+ * read by {@link migrateDefaults} to tell unchanged built-in entries apart.
+ */
+export const LEGACY_DEFAULT_LIBRARY_PATHS: Record<Locale, string> = {
+  de: '/data/defaultLibrary.v1.json',
+  en: '/data/defaultLibrary.v1.en.json',
 };
 
 // ── Validation ───────────────────────────────────────────────────────────────
@@ -107,6 +131,9 @@ export const normalizeLibrary = (raw: unknown, now: string = new Date().toISOStr
   return {
     v: 1,
     seededLocale: raw.seededLocale === 'de' || raw.seededLocale === 'en' ? raw.seededLocale : null,
+    ...(Number.isInteger(raw.defaultsVersion) && (raw.defaultsVersion as number) >= 1
+      ? { defaultsVersion: raw.defaultsVersion as number }
+      : {}),
     blocks: uniqueById(blocks.map((entry) => toBlock(entry, now)).filter((entry): entry is BlockTemplate => entry !== null)),
     templates: uniqueById(templates.map((entry) => toTemplate(entry, now)).filter((entry): entry is WorkshopTemplate => entry !== null)),
   };
@@ -185,13 +212,99 @@ export const fetchLibrary = async (): Promise<{ library: LibraryDocument | null;
 /** `PUT /api/me/library` (whole document, ≤ 1 MB, else 413). Returns `updatedAt`. */
 export const storeLibrary = (library: LibraryDocument): Promise<string> => putLibrary(library);
 
-/** The built-in library in a language, with `createdAt` set. Rejects when it cannot be loaded. */
-export const loadDefaultLibrary = async (locale: Locale): Promise<LibraryDocument> => {
-  const response = await fetch(DEFAULT_LIBRARY_PATHS[locale]);
+const loadLibraryFile = async (path: string): Promise<LibraryDocument> => {
+  const response = await fetch(path);
   if (!response.ok) throw new Error(`Default library: HTTP ${response.status}`);
   const library = normalizeLibrary(await response.json());
   if (!library) throw new Error('Default library: invalid file');
-  return { ...library, seededLocale: locale };
+  return library;
+};
+
+/** The built-in library in a language, with `createdAt` set. Rejects when it cannot be loaded. */
+export const loadDefaultLibrary = async (locale: Locale): Promise<LibraryDocument> => ({
+  ...(await loadLibraryFile(DEFAULT_LIBRARY_PATHS[locale])),
+  seededLocale: locale,
+  defaultsVersion: DEFAULTS_VERSION,
+});
+
+// ── Migration of the built-in entries ───────────────────────────────────────
+
+/** IDs of the built-in entries of version 1 (`default-block-1`, `default-template-2` …). */
+const LEGACY_DEFAULT_ID = /^default-(block|template)-\d+$/;
+
+/**
+ * True when the library may still hold built-in entries of an older version,
+ * i.e. it is older and has entries with their IDs (decided without loading
+ * anything; a library without such entries needs no migration).
+ */
+export const needsDefaultsMigration = (library: LibraryDocument): boolean =>
+  (library.defaultsVersion ?? 1) < DEFAULTS_VERSION &&
+  [...library.blocks, ...library.templates].some((entry) => LEGACY_DEFAULT_ID.test(entry.id));
+
+/** Deep equality of JSON values; key order does not matter. */
+const sameJson = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, i) => sameJson(value, b[i]));
+  }
+  if (!isRecord(a) || !isRecord(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => key in b && sameJson(a[key], b[key]));
+};
+
+/** The content that makes an entry what it is (`createdAt` and `isDefault` do not count). */
+const entryContent = (entry: BlockTemplate | WorkshopTemplate): unknown =>
+  'item' in entry ? { name: entry.name, item: entry.item } : { name: entry.name, data: entry.data };
+
+/**
+ * Replaces unchanged built-in entries in one list: all entries that equal an
+ * entry with the same ID in one of the `legacy` lists are removed, and the
+ * `current` built-in entries (those whose IDs are not taken) take the place
+ * of the first one. Lists without unchanged built-in entries stay as they are,
+ * so a person who deleted or changed all of them gets no new ones.
+ */
+const replaceUnchanged = <T extends BlockTemplate | WorkshopTemplate>(list: T[], legacy: T[][], current: T[]): T[] => {
+  const isUnchanged = (entry: T) =>
+    legacy.some((entries) =>
+      entries.some((old) => old.id === entry.id && sameJson(entryContent(old), entryContent(entry))));
+  const first = list.findIndex(isUnchanged);
+  if (first === -1) return list;
+  const kept = list.filter((entry) => !isUnchanged(entry));
+  const keptIds = new Set(kept.map((entry) => entry.id));
+  const insertAt = list.slice(0, first).filter((entry) => !isUnchanged(entry)).length;
+  return [...kept.slice(0, insertAt), ...current.filter((entry) => !keptIds.has(entry.id)), ...kept.slice(insertAt)];
+};
+
+/**
+ * The library brought up to {@link DEFAULTS_VERSION} (pure): built-in entries
+ * that are still unchanged from one of the `legacy` libraries (any language)
+ * are replaced by the entries of `defaults`; entries of the person and changed
+ * built-in entries stay.
+ */
+export const replaceLegacyDefaults = (
+  library: LibraryDocument,
+  legacy: LibraryDocument[],
+  defaults: LibraryDocument,
+): LibraryDocument => ({
+  ...library,
+  defaultsVersion: DEFAULTS_VERSION,
+  blocks: replaceUnchanged(library.blocks, legacy.map((doc) => doc.blocks), defaults.blocks),
+  templates: replaceUnchanged(library.templates, legacy.map((doc) => doc.templates), defaults.templates),
+});
+
+/**
+ * Loads the files {@link replaceLegacyDefaults} needs and migrates the library;
+ * the new built-in entries come in the language it was seeded with
+ * (`fallbackLocale` when unknown). Rejects when a file cannot be loaded.
+ */
+export const migrateDefaults = async (library: LibraryDocument, fallbackLocale: Locale): Promise<LibraryDocument> => {
+  const locale = library.seededLocale ?? fallbackLocale;
+  const [defaults, ...legacy] = await Promise.all([
+    loadDefaultLibrary(locale),
+    loadLibraryFile(LEGACY_DEFAULT_LIBRARY_PATHS.de),
+    loadLibraryFile(LEGACY_DEFAULT_LIBRARY_PATHS.en),
+  ]);
+  return replaceLegacyDefaults(library, legacy, defaults);
 };
 
 /**

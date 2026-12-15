@@ -1,371 +1,746 @@
 {
     "blocks": [
         {
-            "id": "default-block-1",
-            "name": "Welcome & Check-In",
+            "id": "default-block-v2-1",
+            "name": "Opening & Welcome",
             "item": {
-                "id": "item-default-block-1",
+                "id": "default-item-v2-1",
                 "type": "block",
-                "title": "Welcome & Check-In",
-                "duration": 15,
-                "blockTypeId": "input",
-                "notes": "Welcome round with participant introductions. \nThen [Check-In question](https://example.com/check-in)",
-                "material": "Name tags, index cards"
-            }
-        },
-        {
-            "id": "default-block-2",
-            "name": "Energizer",
-            "item": {
-                "id": "item-default-block-2",
-                "type": "block",
-                "title": "Energizer",
+                "title": "Opening & Welcome",
                 "duration": 10,
-                "blockTypeId": "energizer",
-                "notes": "Short activating exercise to energize the group",
-                "material": "Either-Or questions -> [Generator](https://example.com/check-in)"
+                "blockTypeId": "staging",
+                "notes": "Welcome by the board, pointing out the awareness team and house rules",
+                "material": "Microphone, music, slides"
             }
         },
         {
-            "id": "default-block-3",
+            "id": "default-block-v2-2",
+            "name": "Organisational notes",
+            "item": {
+                "id": "default-item-v2-2",
+                "type": "block",
+                "title": "Organisational notes",
+                "duration": 5,
+                "blockTypeId": "instruction",
+                "notes": "Explain the agenda, breaks, Wi-Fi, voting procedure and list of speakers",
+                "material": ""
+            }
+        },
+        {
+            "id": "default-block-v2-3",
+            "name": "Call up a motion",
+            "item": {
+                "id": "default-item-v2-3",
+                "type": "block",
+                "title": "Call up a motion",
+                "duration": 2,
+                "blockTypeId": "motion",
+                "notes": "Name the motion number and title, present amendments and the proposed procedure",
+                "material": ""
+            }
+        },
+        {
+            "id": "default-block-v2-4",
+            "name": "Introduction",
+            "item": {
+                "id": "default-item-v2-4",
+                "type": "block",
+                "title": "Introduction",
+                "duration": 5,
+                "blockTypeId": "introduction",
+                "notes": "The movers introduce the motion (usually up to 3 minutes of speaking time).",
+                "material": ""
+            }
+        },
+        {
+            "id": "default-block-v2-5",
+            "name": "Counter-speech",
+            "item": {
+                "id": "default-item-v2-5",
+                "type": "block",
+                "title": "Counter-speech",
+                "duration": 3,
+                "blockTypeId": "counter-speech",
+                "notes": "Counter-speech, and a speech in favour if needed (up to 3 minutes each). Without a counter-speech, go straight to the vote.",
+                "material": ""
+            }
+        },
+        {
+            "id": "default-block-v2-6",
+            "name": "Vote",
+            "item": {
+                "id": "default-item-v2-6",
+                "type": "block",
+                "title": "Vote",
+                "duration": 5,
+                "blockTypeId": "vote",
+                "notes": "Vote with voting cards: yes, no, abstention. Record the result in the minutes.",
+                "material": "Voting cards"
+            }
+        },
+        {
+            "id": "default-block-v2-7",
+            "name": "Ballot",
+            "item": {
+                "id": "default-item-v2-7",
+                "type": "block",
+                "title": "Ballot",
+                "duration": 20,
+                "blockTypeId": "election",
+                "notes": "Candidates introduce themselves, questions, secret ballot, counting and announcement",
+                "material": "Ballot papers, ballot box, counting committee"
+            }
+        },
+        {
+            "id": "default-block-v2-8",
             "name": "Break",
             "item": {
-                "id": "default-item-3",
+                "id": "default-item-v2-8",
                 "type": "block",
                 "title": "Break",
-                "duration": 30,
+                "duration": 15,
                 "blockTypeId": "break",
-                "notes": "Coffee break with drinks and snacks",
-                "material": "Coffee, tea, snacks"
+                "notes": "Coffee break",
+                "material": "Coffee, tea, water"
             }
         },
         {
-            "id": "default-block-4",
-            "name": "Group Work",
+            "id": "default-block-v2-9",
+            "name": "Motion debate",
             "item": {
-                "id": "default-item-4",
-                "type": "block",
-                "title": "Group Work",
-                "duration": 45,
-                "blockTypeId": "activity",
-                "notes": "Work in small groups on a specific topic",
-                "material": "Flipcharts, markers, sticky notes"
-            }
-        },
-        {
-            "id": "default-block-5",
-            "name": "Presentation of Results",
-            "item": {
-                "id": "default-item-5",
-                "type": "block",
-                "title": "Presentation of Results",
-                "duration": 30,
-                "blockTypeId": "activity",
-                "notes": "Presenting group results in plenary",
-                "material": "Projector, flipcharts"
-            }
-        },
-        {
-            "id": "default-block-6",
-            "name": "Reflection & Feedback",
-            "item": {
-                "id": "default-item-6",
-                "type": "block",
-                "title": "Reflection & Feedback",
-                "duration": 20,
-                "blockTypeId": "discussion",
-                "notes": "Shared reflection on learning content and feedback round",
-                "material": "Feedback cards"
+                "id": "default-item-v2-9",
+                "type": "group",
+                "title": "Motion debate",
+                "duration": 15,
+                "blockTypeId": null,
+                "notes": "",
+                "material": "",
+                "durationLocked": false,
+                "color": "#3B82F6",
+                "children": [
+                    {
+                        "id": "default-item-v2-9-1",
+                        "type": "block",
+                        "title": "Call up the motion",
+                        "duration": 2,
+                        "blockTypeId": "motion",
+                        "notes": "",
+                        "material": ""
+                    },
+                    {
+                        "id": "default-item-v2-9-2",
+                        "type": "block",
+                        "title": "Introduction",
+                        "duration": 5,
+                        "blockTypeId": "introduction",
+                        "notes": "The movers introduce the motion (usually up to 3 minutes of speaking time).",
+                        "material": ""
+                    },
+                    {
+                        "id": "default-item-v2-9-3",
+                        "type": "block",
+                        "title": "Counter-speech",
+                        "duration": 3,
+                        "blockTypeId": "counter-speech",
+                        "notes": "Counter-speech, and a speech in favour if needed (up to 3 minutes each). Without a counter-speech, go straight to the vote.",
+                        "material": ""
+                    },
+                    {
+                        "id": "default-item-v2-9-4",
+                        "type": "block",
+                        "title": "Vote",
+                        "duration": 5,
+                        "blockTypeId": "vote",
+                        "notes": "Vote with voting cards: yes, no, abstention. Record the result in the minutes.",
+                        "material": "Voting cards"
+                    }
+                ]
             }
         }
     ],
     "templates": [
         {
-            "id": "default-template-1",
-            "name": "Half-Day Workshop (4 Hours)",
+            "id": "default-template-v2-1",
+            "name": "Members' meeting (2 hours)",
             "data": {
+                "version": "1.0",
                 "workshop": {
-                    "title": "Workshop",
-                    "date": "",
-                    "location": "",
-                    "participants": 0,
-                    "facilitator": "",
-                    "startTime": "09:00",
-                    "description": ""
+                    "title": "Members' meeting",
+                    "description": "",
+                    "date": null,
+                    "startTime": "19:00"
                 },
                 "blockTypes": [
                     {
-                        "id": "input",
-                        "name": "🎤 Lecture\/Input",
+                        "id": "motion",
+                        "name": "Motion",
                         "color": "#3B82F6"
                     },
                     {
-                        "id": "activity",
-                        "name": "🏃 Exercise\/Activity",
-                        "color": "#22C55E"
+                        "id": "election",
+                        "name": "Election",
+                        "color": "#C026D3"
+                    },
+                    {
+                        "id": "vote",
+                        "name": "Vote",
+                        "color": "#059669"
+                    },
+                    {
+                        "id": "introduction",
+                        "name": "Introduction",
+                        "color": "#0891B2"
+                    },
+                    {
+                        "id": "counter-speech",
+                        "name": "Counter-speech",
+                        "color": "#E11D48"
                     },
                     {
                         "id": "break",
-                        "name": "☕ Break",
+                        "name": "Break",
                         "color": "#6B7280"
                     },
                     {
-                        "id": "discussion",
-                        "name": "💬 Discussion",
-                        "color": "#F97316"
+                        "id": "staging",
+                        "name": "Staging",
+                        "color": "#D97706"
                     },
                     {
-                        "id": "energizer",
-                        "name": "⚡ Energizer",
-                        "color": "#A855F7"
+                        "id": "instruction",
+                        "name": "Instruction",
+                        "color": "#C2410C"
                     }
                 ],
                 "persons": [],
                 "items": [
                     {
-                        "id": "item-1770152421686",
+                        "id": "t1-1",
                         "type": "block",
-                        "title": "Welcome & Agenda",
+                        "title": "Opening & Welcome",
+                        "duration": 10,
+                        "blockTypeId": "staging",
+                        "notes": "Welcome by the board",
+                        "material": ""
+                    },
+                    {
+                        "id": "t1-2",
+                        "type": "group",
+                        "title": "Item 1: Formalities",
                         "duration": 15,
-                        "blockTypeId": "",
-                        "notes": "Quick check-in, question generated [here](https://example.com/check-in)\nIntroduction and overview of the day",
-                        "material": "Agenda slides"
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "children": [
+                            {
+                                "id": "t1-2-1",
+                                "type": "block",
+                                "title": "Election of the chair",
+                                "duration": 5,
+                                "blockTypeId": "election",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-2-2",
+                                "type": "block",
+                                "title": "Adoption of the agenda",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "",
+                                "material": "Voting cards"
+                            },
+                            {
+                                "id": "t1-2-3",
+                                "type": "block",
+                                "title": "Organisational notes",
+                                "duration": 5,
+                                "blockTypeId": "instruction",
+                                "notes": "Voting procedure, list of speakers, breaks",
+                                "material": ""
+                            }
+                        ]
                     },
                     {
-                        "id": "item-2",
-                        "type": "block",
-                        "title": "Introduction to the Topic",
-                        "duration": 45,
-                        "blockTypeId": "input",
-                        "notes": "Convey theoretical foundations",
-                        "material": "Presentation"
+                        "id": "t1-3",
+                        "type": "group",
+                        "title": "Item 2: Board report",
+                        "duration": 25,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "children": [
+                            {
+                                "id": "t1-3-1",
+                                "type": "block",
+                                "title": "Report",
+                                "duration": 15,
+                                "blockTypeId": "introduction",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-3-2",
+                                "type": "block",
+                                "title": "Discussion",
+                                "duration": 10,
+                                "blockTypeId": null,
+                                "notes": "",
+                                "material": ""
+                            }
+                        ]
                     },
                     {
-                        "id": "item-3",
+                        "id": "t1-4",
+                        "type": "group",
+                        "title": "Item 3: Motion A1",
+                        "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "children": [
+                            {
+                                "id": "t1-4-1",
+                                "type": "block",
+                                "title": "Call up the motion",
+                                "duration": 2,
+                                "blockTypeId": "motion",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-4-2",
+                                "type": "block",
+                                "title": "Introduction",
+                                "duration": 5,
+                                "blockTypeId": "introduction",
+                                "notes": "The movers introduce the motion (usually up to 3 minutes of speaking time).",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-4-3",
+                                "type": "block",
+                                "title": "Counter-speech",
+                                "duration": 3,
+                                "blockTypeId": "counter-speech",
+                                "notes": "Counter-speech, and a speech in favour if needed (up to 3 minutes each). Without a counter-speech, go straight to the vote.",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-4-4",
+                                "type": "block",
+                                "title": "Vote",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "Vote with voting cards: yes, no, abstention. Record the result in the minutes.",
+                                "material": "Voting cards"
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t1-5",
                         "type": "block",
                         "title": "Break",
-                        "duration": 15,
-                        "blockTypeId": "break",
-                        "notes": "",
-                        "material": "Coffee, tea"
-                    },
-                    {
-                        "id": "item-4",
-                        "type": "block",
-                        "title": "Hands-On Exercise",
-                        "duration": 60,
-                        "blockTypeId": "activity",
-                        "notes": "Hands-on exercise in small groups",
-                        "material": "Work materials"
-                    },
-                    {
-                        "id": "item-5",
-                        "type": "block",
-                        "title": "Lunch Break",
-                        "duration": 60,
+                        "duration": 10,
                         "blockTypeId": "break",
                         "notes": "",
                         "material": ""
                     },
                     {
-                        "id": "item-6",
-                        "type": "block",
-                        "title": "Results & Discussion",
-                        "duration": 45,
-                        "blockTypeId": "discussion",
-                        "notes": "Presentation and discussion of results",
-                        "material": "Flipchart"
+                        "id": "t1-6",
+                        "type": "group",
+                        "title": "Item 4: Elections",
+                        "duration": 35,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "children": [
+                            {
+                                "id": "t1-6-1",
+                                "type": "block",
+                                "title": "Candidates introduce themselves",
+                                "duration": 15,
+                                "blockTypeId": "introduction",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-6-2",
+                                "type": "block",
+                                "title": "Ballot",
+                                "duration": 15,
+                                "blockTypeId": "election",
+                                "notes": "",
+                                "material": "Ballot papers, ballot box"
+                            },
+                            {
+                                "id": "t1-6-3",
+                                "type": "block",
+                                "title": "Announcement of the result",
+                                "duration": 5,
+                                "blockTypeId": "instruction",
+                                "notes": "",
+                                "material": ""
+                            }
+                        ]
                     },
                     {
-                        "id": "item-7",
+                        "id": "t1-7",
                         "type": "block",
-                        "title": "Closing & Feedback",
-                        "duration": 20,
-                        "blockTypeId": "discussion",
-                        "notes": "Summary and feedback",
-                        "material": "Feedback forms"
+                        "title": "Item 5: Any other business",
+                        "duration": 10,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": ""
+                    },
+                    {
+                        "id": "t1-8",
+                        "type": "block",
+                        "title": "Closing",
+                        "duration": 5,
+                        "blockTypeId": "staging",
+                        "notes": "",
+                        "material": ""
                     }
                 ]
             }
         },
         {
-            "id": "default-template-2",
-            "name": "Full-Day Workshop (8 Hours)",
+            "id": "default-template-v2-2",
+            "name": "Party conference with motion debate",
             "data": {
+                "version": "1.0",
                 "workshop": {
-                    "title": "Intensive Workshop",
+                    "title": "Party conference",
                     "description": "",
-                    "date": "",
-                    "startTime": "09:00",
-                    "showFullPreviewText": false,
-                    "lastModified": "2026-04-01T14:35:16.773Z",
-                    "targetDuration": null,
-                    "durationLocked": null
+                    "date": null,
+                    "startTime": "10:00"
                 },
                 "blockTypes": [
                     {
-                        "id": "input",
-                        "name": "🎤 Lecture\/Input",
+                        "id": "motion",
+                        "name": "Motion",
                         "color": "#3B82F6"
                     },
                     {
-                        "id": "activity",
-                        "name": "🏃 Exercise\/Activity",
-                        "color": "#22C55E"
+                        "id": "election",
+                        "name": "Election",
+                        "color": "#C026D3"
+                    },
+                    {
+                        "id": "vote",
+                        "name": "Vote",
+                        "color": "#059669"
+                    },
+                    {
+                        "id": "introduction",
+                        "name": "Introduction",
+                        "color": "#0891B2"
+                    },
+                    {
+                        "id": "counter-speech",
+                        "name": "Counter-speech",
+                        "color": "#E11D48"
                     },
                     {
                         "id": "break",
-                        "name": "☕ Break",
+                        "name": "Break",
                         "color": "#6B7280"
                     },
                     {
-                        "id": "discussion",
-                        "name": "💬 Discussion",
-                        "color": "#F97316"
+                        "id": "staging",
+                        "name": "Staging",
+                        "color": "#D97706"
                     },
                     {
-                        "id": "energizer",
-                        "name": "⚡ Energizer",
-                        "color": "#A855F7"
+                        "id": "instruction",
+                        "name": "Instruction",
+                        "color": "#C2410C"
                     }
                 ],
                 "persons": [],
                 "items": [
                     {
-                        "id": "item-1770152442848",
+                        "id": "t2-1",
                         "type": "block",
-                        "title": "Arrival & Welcome",
+                        "title": "Admission & accreditation",
                         "duration": 30,
-                        "blockTypeId": "input",
-                        "notes": "Warm-up and daily agenda",
-                        "material": "[Check-In question](https://example.com/check-in)"
+                        "blockTypeId": "instruction",
+                        "notes": "Hand out voting cards to delegates",
+                        "material": "Voting cards"
                     },
                     {
-                        "id": "item-2",
+                        "id": "t2-2",
+                        "type": "block",
+                        "title": "Opening with music & welcome",
+                        "duration": 15,
+                        "blockTypeId": "staging",
+                        "notes": "Walk-in music, stage lights, welcome by the presiding committee",
+                        "material": "Music, lights, microphones"
+                    },
+                    {
+                        "id": "t2-3",
                         "type": "group",
-                        "title": "Morning Session 1",
-                        "duration": 90,
+                        "title": "Item 1: Constitution",
+                        "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
                         "children": [
                             {
-                                "id": "item-2-1",
+                                "id": "t2-3-1",
                                 "type": "block",
-                                "title": "Theoretical Input",
-                                "duration": 45,
-                                "blockTypeId": "input",
+                                "title": "Election of the presiding committee",
+                                "duration": 5,
+                                "blockTypeId": "election",
                                 "notes": "",
                                 "material": ""
                             },
                             {
-                                "id": "item-2-2",
+                                "id": "t2-3-2",
                                 "type": "block",
-                                "title": "First Exercise",
-                                "duration": 45,
-                                "blockTypeId": "activity",
+                                "title": "Adoption of agenda and rules of procedure",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "",
+                                "material": "Voting cards"
+                            },
+                            {
+                                "id": "t2-3-3",
+                                "type": "block",
+                                "title": "Notes on the procedure",
+                                "duration": 5,
+                                "blockTypeId": "instruction",
                                 "notes": "",
                                 "material": ""
                             }
                         ]
                     },
                     {
-                        "id": "item-3",
+                        "id": "t2-4",
                         "type": "block",
-                        "title": "Coffee Break",
+                        "title": "Greetings",
+                        "duration": 20,
+                        "blockTypeId": "staging",
+                        "notes": "",
+                        "material": ""
+                    },
+                    {
+                        "id": "t2-5",
+                        "type": "group",
+                        "title": "Item 2: Motion A1",
                         "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "color": "#3B82F6",
+                        "children": [
+                            {
+                                "id": "t2-5-1",
+                                "type": "block",
+                                "title": "Call up the motion",
+                                "duration": 2,
+                                "blockTypeId": "motion",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-5-2",
+                                "type": "block",
+                                "title": "Introduction",
+                                "duration": 5,
+                                "blockTypeId": "introduction",
+                                "notes": "The movers introduce the motion (usually up to 3 minutes of speaking time).",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-5-3",
+                                "type": "block",
+                                "title": "Counter-speech",
+                                "duration": 3,
+                                "blockTypeId": "counter-speech",
+                                "notes": "Counter-speech, and a speech in favour if needed (up to 3 minutes each). Without a counter-speech, go straight to the vote.",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-5-4",
+                                "type": "block",
+                                "title": "Vote",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "Vote with voting cards: yes, no, abstention. Record the result in the minutes.",
+                                "material": "Voting cards"
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t2-6",
+                        "type": "group",
+                        "title": "Item 3: Motion A2",
+                        "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "color": "#3B82F6",
+                        "children": [
+                            {
+                                "id": "t2-6-1",
+                                "type": "block",
+                                "title": "Call up the motion",
+                                "duration": 2,
+                                "blockTypeId": "motion",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-6-2",
+                                "type": "block",
+                                "title": "Introduction",
+                                "duration": 5,
+                                "blockTypeId": "introduction",
+                                "notes": "The movers introduce the motion (usually up to 3 minutes of speaking time).",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-6-3",
+                                "type": "block",
+                                "title": "Counter-speech",
+                                "duration": 3,
+                                "blockTypeId": "counter-speech",
+                                "notes": "Counter-speech, and a speech in favour if needed (up to 3 minutes each). Without a counter-speech, go straight to the vote.",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-6-4",
+                                "type": "block",
+                                "title": "Vote",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "Vote with voting cards: yes, no, abstention. Record the result in the minutes.",
+                                "material": "Voting cards"
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t2-7",
+                        "type": "block",
+                        "title": "Lunch break",
+                        "duration": 60,
                         "blockTypeId": "break",
                         "notes": "",
                         "material": ""
                     },
                     {
-                        "id": "item-4",
-                        "type": "block",
-                        "title": "Deep Dive",
-                        "duration": 60,
-                        "blockTypeId": "activity",
+                        "id": "t2-8",
+                        "type": "group",
+                        "title": "Item 4: Elections",
+                        "duration": 45,
+                        "blockTypeId": null,
                         "notes": "",
-                        "material": ""
-                    },
-                    {
-                        "id": "item-5",
-                        "type": "block",
-                        "title": "Lunch Break",
-                        "duration": 60,
-                        "blockTypeId": "",
-                        "notes": "",
-                        "material": ""
-                    },
-                    {
-                        "id": "item-6",
-                        "type": "breakout",
-                        "title": "Breakout Session",
-                        "duration": 60,
-                        "lanes": 3,
-                        "sameInAllBreakouts": false,
+                        "material": "",
+                        "durationLocked": false,
+                        "color": "#C026D3",
                         "children": [
                             {
-                                "id": "item-6-1",
+                                "id": "t2-8-1",
                                 "type": "block",
-                                "title": "Topic A",
-                                "duration": 60,
-                                "laneIndex": 0,
-                                "blockTypeId": "activity",
+                                "title": "Candidates introduce themselves",
+                                "duration": 20,
+                                "blockTypeId": "introduction",
                                 "notes": "",
                                 "material": ""
                             },
                             {
-                                "id": "item-6-2",
+                                "id": "t2-8-2",
                                 "type": "block",
-                                "title": "Topic B",
-                                "duration": 60,
-                                "laneIndex": 1,
-                                "blockTypeId": "activity",
+                                "title": "Ballot",
+                                "duration": 20,
+                                "blockTypeId": "election",
                                 "notes": "",
-                                "material": ""
+                                "material": "Ballot papers, ballot box"
                             },
                             {
-                                "id": "item-6-3",
+                                "id": "t2-8-3",
                                 "type": "block",
-                                "title": "Topic C",
-                                "duration": 60,
-                                "laneIndex": 2,
-                                "blockTypeId": "activity",
+                                "title": "Announcement of the result",
+                                "duration": 5,
+                                "blockTypeId": "instruction",
                                 "notes": "",
                                 "material": ""
                             }
                         ]
                     },
                     {
-                        "id": "item-7",
+                        "id": "t2-9",
                         "type": "block",
-                        "title": "Convergence",
-                        "duration": 45,
-                        "blockTypeId": "discussion",
-                        "notes": "",
-                        "material": ""
-                    },
-                    {
-                        "id": "item-8",
-                        "type": "block",
-                        "title": "Break",
+                        "title": "Coffee break",
                         "duration": 15,
                         "blockTypeId": "break",
                         "notes": "",
                         "material": ""
                     },
                     {
-                        "id": "item-9",
-                        "type": "block",
-                        "title": "Transfer & Outlook",
-                        "duration": 45,
-                        "blockTypeId": "discussion",
+                        "id": "t2-10",
+                        "type": "group",
+                        "title": "Item 5: Urgent motions",
+                        "duration": 15,
+                        "blockTypeId": null,
                         "notes": "",
-                        "material": ""
+                        "material": "",
+                        "durationLocked": false,
+                        "color": "#16A34A",
+                        "children": [
+                            {
+                                "id": "t2-10-1",
+                                "type": "block",
+                                "title": "Call up the motion",
+                                "duration": 2,
+                                "blockTypeId": "motion",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-10-2",
+                                "type": "block",
+                                "title": "Introduction",
+                                "duration": 5,
+                                "blockTypeId": "introduction",
+                                "notes": "The movers introduce the motion (usually up to 3 minutes of speaking time).",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-10-3",
+                                "type": "block",
+                                "title": "Counter-speech",
+                                "duration": 3,
+                                "blockTypeId": "counter-speech",
+                                "notes": "Counter-speech, and a speech in favour if needed (up to 3 minutes each). Without a counter-speech, go straight to the vote.",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-10-4",
+                                "type": "block",
+                                "title": "Vote",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "Vote with voting cards: yes, no, abstention. Record the result in the minutes.",
+                                "material": "Voting cards"
+                            }
+                        ]
                     },
                     {
-                        "id": "item-10",
+                        "id": "t2-11",
                         "type": "block",
-                        "title": "Closing & Evaluation",
-                        "duration": 30,
-                        "blockTypeId": "",
+                        "title": "Closing words & farewell",
+                        "duration": 10,
+                        "blockTypeId": "staging",
                         "notes": "",
                         "material": ""
                     }

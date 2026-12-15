@@ -13,11 +13,26 @@ export type Json = any;
 export interface TestServer {
   base: string;
   env: Record<string, string>;
+  /** SP_DATA_DIR of the instance (SQLite file, blobs/). */
+  dataDir: string;
   output: () => string;
   stop: () => Promise<void>;
   /** Runs SQL with the server's DB configuration (test-only helper). */
   sql: (sql: string, ...params: Array<string | number>) => { rows: Json[]; rowCount: number };
+  /** Runs `php api/cli.php <args>` with the server's configuration; returns stdout. */
+  cli: (...args: string[]) => string;
 }
+
+/**
+ * php.ini values of the test servers. Upload limits as in the Dockerfile and
+ * api/.user.ini (the CLI defaults are 2M/8M).
+ */
+export const PHP_INI: Record<string, string> = {
+  memory_limit: "128M",
+  upload_max_filesize: "12M",
+  post_max_size: "16M",
+  max_file_uploads: "5",
+};
 
 let instanceCounter = 0;
 
@@ -64,7 +79,7 @@ function cleanEnv(): Record<string, string> {
 
 export async function startServer(
   extraEnv: Record<string, string> = {},
-  options: { anyStatus?: boolean } = {},
+  options: { anyStatus?: boolean; ini?: Record<string, string> } = {},
 ): Promise<TestServer> {
   const instance = ++instanceCounter;
   const port = await freePort();
@@ -77,7 +92,9 @@ export async function startServer(
   };
   // memory_limit as in production (PHP default, Dockerfile): the CLI default
   // is often unlimited and would hide memory problems.
-  const child: ChildProcess = spawn("php", ["-d", "memory_limit=128M", "-S", `127.0.0.1:${port}`, "api/dev-router.php"], {
+  const ini = { ...PHP_INI, ...options.ini };
+  const iniArgs = Object.entries(ini).flatMap(([key, value]) => ["-d", `${key}=${value}`]);
+  const child: ChildProcess = spawn("php", [...iniArgs, "-S", `127.0.0.1:${port}`, "api/dev-router.php"], {
     cwd: repoRoot,
     env: { ...cleanEnv(), PHP_CLI_SERVER_WORKERS: "4", ...env },
     stdio: ["ignore", "pipe", "pipe"],
@@ -112,7 +129,13 @@ export async function startServer(
   return {
     base,
     env,
+    dataDir,
     output: () => log,
+    cli: (...args) =>
+      execFileSync("php", [join(repoRoot, "api/cli.php"), ...args], {
+        cwd: repoRoot,
+        env: { ...cleanEnv(), ...env },
+      }).toString(),
     sql: (sql, ...params) => {
       const out = execFileSync("php", [join(repoRoot, "tests/api/db-exec.php"), sql, ...params.map(String)], {
         cwd: repoRoot,
@@ -175,25 +198,14 @@ export class Client {
   }
 
   async req(method: string, path: string, body?: unknown, opts: ReqOptions = {}): Promise<Res> {
-    const headers: Record<string, string> = { Accept: "application/json", "X-Forwarded-For": this.ip };
     let payload: string | undefined;
+    const json = opts.raw !== undefined || body !== undefined;
     if (opts.raw !== undefined) {
       payload = opts.raw;
-      headers["Content-Type"] = "application/json";
     } else if (body !== undefined) {
       payload = JSON.stringify(body);
-      headers["Content-Type"] = "application/json";
     }
-    const unsafe = !["GET", "HEAD", "OPTIONS"].includes(method);
-    if (unsafe && opts.csrf !== false) {
-      const token = typeof opts.csrf === "string" ? opts.csrf : this.csrf;
-      if (token) headers["X-CSRF-Token"] = token;
-    }
-    if (opts.xrw !== false) headers["X-Requested-With"] = "sessionplan";
-    if (this.cookies.size > 0) {
-      headers.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
-    }
-    Object.assign(headers, opts.headers ?? {});
+    const headers = this.headersFor(method, { ...opts, headers: { ...(json ? { "Content-Type": "application/json" } : {}), ...opts.headers } });
 
     const res = await fetch(this.server.base + path, { method, headers, body: payload, redirect: "manual" });
     const setCookies = res.headers.getSetCookie();
@@ -217,6 +229,53 @@ export class Client {
       }
     }
     return { status: res.status, body: parsed, headers: res.headers, setCookies };
+  }
+
+  /** Uploads one file as multipart/form-data (field "file" unless given). */
+  async upload(
+    path: string,
+    file: { name: string; data: string | Uint8Array; type?: string; field?: string } | null,
+    opts: ReqOptions & { extra?: Array<{ field: string; name: string; data: string | Uint8Array }> } = {},
+  ): Promise<Res> {
+    const form = new FormData();
+    const blob = (data: string | Uint8Array, type?: string) => new Blob([data], { type: type ?? "application/octet-stream" });
+    if (file) form.append(file.field ?? "file", blob(file.data, file.type), file.name);
+    for (const extra of opts.extra ?? []) form.append(extra.field, blob(extra.data), extra.name);
+    return this.send("POST", path, form, opts);
+  }
+
+  /** Raw request (no JSON handling); the body is returned as bytes. */
+  async fetchRaw(method: string, path: string, opts: ReqOptions = {}): Promise<{ status: number; headers: Headers; bytes: Buffer }> {
+    const res = await fetch(this.server.base + path, { method, headers: this.headersFor(method, opts), redirect: "manual" });
+    return { status: res.status, headers: res.headers, bytes: Buffer.from(await res.arrayBuffer()) };
+  }
+
+  private headersFor(method: string, opts: ReqOptions): Record<string, string> {
+    const headers: Record<string, string> = { Accept: "application/json", "X-Forwarded-For": this.ip };
+    const unsafe = !["GET", "HEAD", "OPTIONS"].includes(method);
+    if (unsafe && opts.csrf !== false) {
+      const token = typeof opts.csrf === "string" ? opts.csrf : this.csrf;
+      if (token) headers["X-CSRF-Token"] = token;
+    }
+    if (opts.xrw !== false) headers["X-Requested-With"] = "sessionplan";
+    if (this.cookies.size > 0) {
+      headers.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    }
+    return Object.assign(headers, opts.headers ?? {});
+  }
+
+  private async send(method: string, path: string, body: FormData, opts: ReqOptions): Promise<Res> {
+    const res = await fetch(this.server.base + path, { method, headers: this.headersFor(method, opts), body, redirect: "manual" });
+    const text = await res.text();
+    let parsed: Json = null;
+    if (text !== "") {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
+    return { status: res.status, body: parsed, headers: res.headers, setCookies: res.headers.getSetCookie() };
   }
 
   get(path: string, opts?: ReqOptions) {

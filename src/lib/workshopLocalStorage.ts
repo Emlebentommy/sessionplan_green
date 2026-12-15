@@ -238,7 +238,7 @@ export const cleanImportedJson = (value: string): string => {
     .trim();
 };
 
-/** Fills optional fields that are safe to omit in LLM-generated JSON. */
+/** Fills optional fields that are safe to omit in LLM-generated JSON and drops unusable optional values. */
 export const normalizeImportedWorkshop = (value: unknown): unknown => {
   if (!isRecord(value)) return value;
 
@@ -251,12 +251,25 @@ export const normalizeImportedWorkshop = (value: unknown): unknown => {
       }
     : value.workshop;
 
+  // `teams: null` means no teams: the key goes, as in plans that never had any.
+  const { teams, ...rest } = value;
+
   return {
-    ...value,
+    ...rest,
+    ...(teams !== null && teams !== undefined && { teams }),
     workshop,
+    persons: Array.isArray(value.persons) ? value.persons.map(normalizeImportedPerson) : value.persons,
     items: Array.isArray(value.items) ? value.items.map(normalizeImportedItem) : value.items,
     ...(Array.isArray(value.days) ? { days: value.days.map(normalizeImportedDay) } : {}),
   };
+};
+
+/** Keeps `teamId` only as a non-empty string (an unknown ID is fine: it counts as "no team"). */
+const normalizeImportedPerson = (value: unknown): unknown => {
+  if (!isRecord(value) || value.teamId === undefined) return value;
+  if (typeof value.teamId === 'string' && value.teamId !== '') return value;
+  const { teamId: _teamId, ...person } = value;
+  return person;
 };
 
 const normalizeImportedDay = (value: unknown): unknown => {
@@ -268,8 +281,13 @@ const normalizeImportedDay = (value: unknown): unknown => {
 const normalizeImportedItem = (value: unknown): unknown => {
   if (!isRecord(value)) return value;
 
+  // A colour is only kept as a hex colour of a group or breakout.
+  const { color, ...item } = value;
+  const keepColor = typeof color === 'string' && HEX_COLOR.test(color) && value.type !== 'block';
+
   return {
-    ...value,
+    ...item,
+    ...(keepColor && { color }),
     blockTypeId: value.blockTypeId ?? null,
     notes: value.notes ?? '',
     material: value.material ?? '',
@@ -280,6 +298,23 @@ const normalizeImportedItem = (value: unknown): unknown => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
+const HEX_COLOR = /^#[\da-f]{6}$/i;
+
+const isTeam = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.id === 'string' &&
+  value.id.length > 0 &&
+  typeof value.name === 'string' &&
+  typeof value.color === 'string';
+
+/** No teams, or a list of valid teams with distinct IDs. */
+const hasValidTeams = (data: Record<string, unknown>): boolean => {
+  if (data.teams === undefined) return true;
+  if (!Array.isArray(data.teams) || !data.teams.every(isTeam)) return false;
+  const ids = (data.teams as { id: string }[]).map((team) => team.id);
+  return new Set(ids).size === ids.length;
+};
+
 const isWorkshopItem = (value: unknown): boolean => {
   if (!isRecord(value)) return false;
   if (
@@ -289,7 +324,8 @@ const isWorkshopItem = (value: unknown): boolean => {
     typeof value.title !== 'string' ||
     typeof value.duration !== 'number' ||
     (value.notes !== undefined && typeof value.notes !== 'string') ||
-    (value.material !== undefined && typeof value.material !== 'string')
+    (value.material !== undefined && typeof value.material !== 'string') ||
+    (value.color !== undefined && typeof value.color !== 'string')
   ) {
     return false;
   }
@@ -343,6 +379,7 @@ const isWorkshopData = (value: unknown): value is WorkshopData => {
     (metadata.startTime === null || typeof metadata.startTime === 'string') &&
     Array.isArray(value.blockTypes) &&
     Array.isArray(value.persons) &&
+    hasValidTeams(value) &&
     Array.isArray(value.items) &&
     value.items.every(isWorkshopItem) &&
     hasValidDays(value)

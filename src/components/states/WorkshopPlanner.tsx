@@ -68,6 +68,8 @@ import { PlannerLoadingScreen } from '@/modules/planner/PlannerLoadingScreen';
 import { SyncStatusBanners } from '@/modules/planner/SyncStatusBanners';
 import { ReadOnlyViewBanner } from '@/modules/planner/SessionBanners';
 import { PlannerReadOnlyContext } from '@/modules/planner/plannerReadOnly';
+import { PlanTeamsContext } from '@/modules/planner/planTeams';
+import { getTeams } from '@/lib/people';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { encodeWorkshopToUrl } from '@/lib/workshopUrl';
 import { savePendingSnapshotImport } from '@/lib/pendingSnapshotImport';
@@ -151,6 +153,9 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     addPerson,
     updatePerson,
     deletePerson,
+    addTeam,
+    updateTeam,
+    deleteTeam,
     canEdit,
     isLoading,
     loadError,
@@ -404,6 +409,15 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     showUndoToast(t('actions.deleted.person'), deletePerson(id));
   };
 
+  // A team goes the same way; its members stay, without a team (Undo restores both).
+  const handleDeleteTeam = (id: string) => {
+    showUndoToast(t('actions.deleted.team'), deleteTeam(id));
+  };
+
+  // Plan-wide like the persons; the context reaches avatars and pickers deep in the timeline.
+  const planTeams = activeDay.teams;
+  const teams = useMemo(() => getTeams({ teams: planTeams }), [planTeams]);
+
   const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
   const dayIds = useMemo(() => days.map((day) => day.id), [days]);
   const ignoreClose = useCallback(() => {}, []);
@@ -492,6 +506,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
 
   return (
     <PlannerReadOnlyContext.Provider value={readOnly}>
+    <PlanTeamsContext.Provider value={teams}>
     <DndContext
       sensors={sensors}
       collisionDetection={customCollisionDetection}
@@ -594,6 +609,10 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
                 onAddPerson={addPerson}
                 onUpdatePerson={updatePerson}
                 onDeletePerson={handleDeletePerson}
+                teams={teams}
+                onAddTeam={addTeam}
+                onUpdateTeam={updateTeam}
+                onDeleteTeam={handleDeleteTeam}
                 showFullPreviewText={showFullPreviewText}
                 onSetShowFullPreviewText={preferences.setShowFullPreviewText}
                 playModeSounds={playModeSounds}
@@ -721,6 +740,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       )}
     </DndContext>
     {isDraggingJson && <FileDropOverlay label={t('planner.dropJsonToImport')} />}
+    </PlanTeamsContext.Provider>
     </PlannerReadOnlyContext.Provider>
   );
 };

@@ -18,6 +18,7 @@
 import { WorkshopItem, BlockType } from '@/types/workshop';
 import { timeToMinutes } from '@/lib/playModeUtils';
 import { formatMinAsHHMM } from '@/lib/clock-time';
+import { containerColorOf } from '@/lib/theme/containerColor';
 
 export type SegmentKind = 'block' | 'breakout' | 'group';
 
@@ -35,7 +36,7 @@ export interface Segment {
   endMin: number;
   /** BlockType id, or null if the item has no block type. */
   blockTypeId: string | null;
-  /** Resolved hex color (from the matching BlockType), or a fallback. */
+  /** Resolved colour: a container's own colour, else the matching BlockType's, else a fallback (CSS colour). */
   color: string;
   /** Container breakout vs. plain block (rendering hint). */
   kind: SegmentKind;
@@ -47,6 +48,9 @@ const NEUTRAL_COLOR = '#9CA3AF';
 /** Fallback color for breakouts that have no blockTypeId. Matches the app's
  *  breakout pink (same hue/family as `--block-breakout` in src/index.css). */
 const BREAKOUT_FALLBACK_COLOR = 'hsl(330 81% 60%)';
+
+/** Fallback for groups without an own colour: the theme's group colour. */
+const GROUP_FALLBACK_COLOR = 'hsl(var(--block-group))';
 
 /**
  * Walks the workshop item tree once and returns a Map<id, blockTypeId>.
@@ -73,12 +77,14 @@ function makeSegment(
   colorByBlockTypeId: Map<string, string>,
 ): Segment {
   const blockTypeId = blockTypeIdByItemId.get(item.id) ?? null;
-  // Breakouts without a blockTypeId fall back to the app's breakout pink; all
-  // other items fall back to a neutral gray.
+  // A group's or breakout's own colour (only a valid hex colour) wins. Then
+  // the block type's colour; breakouts without one fall back to the app's
+  // breakout pink, groups to the theme's group colour, blocks to neutral gray.
   const fallback =
-    item.type === 'breakout' ? BREAKOUT_FALLBACK_COLOR : NEUTRAL_COLOR;
+    item.type === 'breakout' ? BREAKOUT_FALLBACK_COLOR : item.type === 'group' ? GROUP_FALLBACK_COLOR : NEUTRAL_COLOR;
+  const ownColor = item.type === 'block' ? null : containerColorOf(item.color);
   const color =
-    (blockTypeId ? colorByBlockTypeId.get(blockTypeId) : undefined) ?? fallback;
+    ownColor ?? (blockTypeId ? colorByBlockTypeId.get(blockTypeId) : undefined) ?? fallback;
   const kind: SegmentKind =
     item.type === 'breakout' ? 'breakout' : item.type === 'group' ? 'group' : 'block';
   return {

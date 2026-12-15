@@ -8,11 +8,13 @@ import { Button } from '@/components/primitives/button';
 import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { RenameInput } from '@/components/atoms/RenameInput';
 import { BlockCard } from './BlockCard';
+import { AddChildEdge } from './atoms/AddChildEdge';
 import { GapIndicator } from './atoms/GapIndicator';
 import { LanePersonPicker } from './atoms/LanePersonPicker';
 import { PersonAvatarList } from './atoms/PersonAvatarList';
 import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
 import { useIsLg } from '@/hooks/use-lg';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { buildLaneId } from '@/lib/dndConstants';
 import type { PlayState } from '@/lib/playModeUtils';
 import { bindChildBlockActions, type ChildItemCallbacks } from '@/lib/timelineItemProps';
@@ -20,6 +22,7 @@ import { calculateFixedStartGap, getRoomName, renameBreakoutLane } from '@/lib/w
 import { DEFAULT_LANES, MAX_ROOM_NAME_LENGTH, MIN_LANES } from '@/lib/workshopDefaults';
 import { cn } from '@/lib/utils';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { usePlanTeams } from '@/modules/planner/planTeams';
 
 interface BreakoutLaneProps extends ChildItemCallbacks {
   parentItem: WorkshopItem;
@@ -56,6 +59,8 @@ export const BreakoutLane = ({
   const { t } = useTranslation('common');
   const laneId = buildLaneId(parentItem.id, laneIndex);
   const isLg = useIsLg();
+  const teams = usePlanTeams();
+  const canHover = useMediaQuery('(hover: hover)');
 
   // Disable the lane dropzone when the user is already dragging a block
   // from this same lane — otherwise dnd-kit's collision detection always picks
@@ -86,6 +91,9 @@ export const BreakoutLane = ({
 
   // An empty room adds a block wherever it is clicked; the hover shows on its add button.
   const addOnRoomClick = onAddChild && laneChildren.length === 0;
+  // A room with blocks: from lg on with a pointer that can hover, a "+ Block" pill on its bottom
+  // edge; otherwise (touch, small screens) the add button below its blocks.
+  const showAddEdge = !!onAddChild && laneChildren.length > 0 && isLg && canHover;
 
   const canRemoveRoom = !!onRemoveBreakoutRoom && (parentItem.lanes || DEFAULT_LANES) > MIN_LANES;
 
@@ -111,7 +119,7 @@ export const BreakoutLane = ({
       ref={setNodeRef}
       onClick={addOnRoomClick ? () => onAddChild('block', laneIndex) : undefined}
       className={cn(
-        'min-w-0 space-y-2 px-1 md:px-2 py-2 rounded border-2 border-dashed flex flex-col',
+        'group/lane relative min-w-0 space-y-2 px-1 md:px-2 py-2 rounded border-2 border-dashed flex flex-col',
         isOver ? 'border-none bg-block-breakout/10' : 'border-transparent',
         addOnRoomClick && 'group/room cursor-pointer',
       )}
@@ -181,6 +189,7 @@ export const BreakoutLane = ({
           <span className="room-no-add contents" onClick={(e) => e.stopPropagation()}>
             <LanePersonPicker
               persons={availablePersons}
+              teams={teams}
               selectedIds={lanePersonIds}
               onToggle={(personId) => {
                 const currentLanePersons = parentItem.lanePersons || {};
@@ -254,7 +263,7 @@ export const BreakoutLane = ({
         </div>
       )}
 
-      {onAddChild && (!isLg || !laneChildren || laneChildren.length === 0) && (
+      {onAddChild && !showAddEdge && (
         <Button
           onClick={(e) => {
             e.stopPropagation();
@@ -273,6 +282,14 @@ export const BreakoutLane = ({
           <Plus className="h-3 w-3 mr-1" />
           <span className="truncate">{t('block.addBlock')}</span>
         </Button>
+      )}
+      {showAddEdge && (
+        <AddChildEdge
+          scope="lane"
+          label={t('block.addBlockToRoom', { room: roomName })}
+          text={t('block.addBlockShort')}
+          onAdd={() => onAddChild('block', laneIndex)}
+        />
       )}
     </div>
   );

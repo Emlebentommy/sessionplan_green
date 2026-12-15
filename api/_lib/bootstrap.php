@@ -36,12 +36,17 @@ require_once __DIR__ . '/ratelimit.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/settings.php';
 require_once __DIR__ . '/models.php';
+require_once __DIR__ . '/blobs.php';
+require_once __DIR__ . '/attachments.php';
+require_once __DIR__ . '/live.php';
 require_once __DIR__ . '/handlers/auth.php';
 require_once __DIR__ . '/handlers/me.php';
 require_once __DIR__ . '/handlers/sessions.php';
 require_once __DIR__ . '/handlers/shares.php';
 require_once __DIR__ . '/handlers/public.php';
 require_once __DIR__ . '/handlers/admin.php';
+require_once __DIR__ . '/handlers/attachments.php';
+require_once __DIR__ . '/handlers/live.php';
 require_once __DIR__ . '/router.php';
 
 sp_env_load();

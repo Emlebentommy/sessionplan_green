@@ -48,6 +48,26 @@ final class ApiResponse
     }
 }
 
+/**
+ * Antwort mit einer Datei statt JSON (Anhänge). Alle Prüfungen laufen vorher
+ * im Handler; send_file() setzt die Header und streamt die Datei.
+ */
+final class FileResponse
+{
+    /**
+     * @param string $disposition 'attachment' (Download) oder 'inline'
+     */
+    public function __construct(
+        public readonly string $path,
+        public readonly int $size,
+        public readonly string $mime,
+        public readonly string $filename,
+        public readonly string $etag,
+        public readonly string $disposition = 'attachment',
+    ) {
+    }
+}
+
 final class Request
 {
     private ?string $raw = null;
@@ -78,6 +98,55 @@ final class Request
     {
         $value = $_GET[$name] ?? null;
         return is_string($value) ? $value : null;
+    }
+
+    /**
+     * Eine hochgeladene Datei aus einem multipart/form-data-Feld. Prüft
+     * PHP-Fehlercodes, die Herkunft (is_uploaded_file) und $maxBytes.
+     *
+     * @return array{tmp_name: string, name: string, size: int}
+     */
+    public function uploadedFile(string $field, int $maxBytes): array
+    {
+        // Überschreitet der Body post_max_size, verwirft PHP ihn stillschweigend
+        // ($_FILES bleibt leer) – das ist dann kein "keine Datei", sondern 413.
+        $declared = $_SERVER['CONTENT_LENGTH'] ?? ($_SERVER['HTTP_CONTENT_LENGTH'] ?? null);
+        $postMax = sp_parse_bytes(ini_get('post_max_size')) ?? 0;
+        if (is_string($declared) && ctype_digit($declared) && $postMax > 0 && (int) $declared > $postMax) {
+            throw file_too_large($field, $maxBytes);
+        }
+        $file = $_FILES[$field] ?? null;
+        if (!is_array($file) || !array_key_exists('error', $file)) {
+            fail_validation([$field => 'Bitte wähle eine Datei aus.'], 'Bitte wähle eine Datei aus.');
+        }
+        if (is_array($file['error']) || !is_string($file['tmp_name'] ?? null)) {
+            fail_validation([$field => 'Bitte lade genau eine Datei hoch.'], 'Bitte lade genau eine Datei hoch.');
+        }
+        switch ((int) $file['error']) {
+            case UPLOAD_ERR_OK:
+                break;
+            case UPLOAD_ERR_INI_SIZE:
+            case UPLOAD_ERR_FORM_SIZE:
+                throw file_too_large($field, $maxBytes);
+            case UPLOAD_ERR_PARTIAL:
+                throw new ApiError(400, 'bad_request', 'Die Datei wurde nicht vollständig übertragen. Bitte versuche es erneut.');
+            case UPLOAD_ERR_NO_FILE:
+                fail_validation([$field => 'Bitte wähle eine Datei aus.'], 'Bitte wähle eine Datei aus.');
+            default:
+                throw new RuntimeException('Upload fehlgeschlagen (PHP-Fehlercode ' . (int) $file['error'] . ').');
+        }
+        $tmp = $file['tmp_name'];
+        if (!is_uploaded_file($tmp)) {
+            throw new ApiError(400, 'bad_request', 'Die Datei wurde nicht korrekt hochgeladen.');
+        }
+        $size = filesize($tmp);
+        if ($size === false) {
+            throw new RuntimeException('Hochgeladene Datei nicht lesbar.');
+        }
+        if ($size > $maxBytes) {
+            throw file_too_large($field, $maxBytes);
+        }
+        return ['tmp_name' => $tmp, 'name' => is_string($file['name'] ?? null) ? $file['name'] : '', 'size' => $size];
     }
 
     public function userId(): int
@@ -129,6 +198,12 @@ final class Request
 function payload_too_large(int $maxBytes): ApiError
 {
     return new ApiError(413, 'payload_too_large', 'Die Daten sind zu groß (maximal ' . format_bytes($maxBytes) . ').');
+}
+
+function file_too_large(string $field, int $maxBytes): ApiError
+{
+    $message = 'Die Datei ist zu groß (maximal ' . format_bytes($maxBytes) . ').';
+    return new ApiError(413, 'payload_too_large', $message, [$field => $message]);
 }
 
 function format_bytes(int $bytes): string
@@ -206,6 +281,86 @@ function send_response(ApiResponse $response): void
     if ($response->body !== null) {
         echo json_out($response->body);
     }
+}
+
+/**
+ * Liefert eine Datei aus: ersetzt die JSON-Basis-Header, antwortet auf
+ * If-None-Match mit 304 und streamt den Inhalt (nicht bei HEAD).
+ *
+ * Header: Download erzwingen (Content-Disposition), kein MIME-Sniffing,
+ * CSP-Sandbox (falls die Datei doch direkt geöffnet wird), nur same-origin
+ * einbettbar, privat zwischenspeicherbar mit Revalidierung per ETag.
+ */
+function send_file(FileResponse $file, Request $request): void
+{
+    $mime = str_starts_with($file->mime, 'text/') ? $file->mime . '; charset=utf-8' : $file->mime;
+    $etag = '"' . $file->etag . '"';
+    header('Content-Type: ' . $mime);
+    header('Content-Disposition: ' . content_disposition($file->disposition, $file->filename));
+    header('X-Content-Type-Options: nosniff');
+    header("Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'");
+    header('Cross-Origin-Resource-Policy: same-origin');
+    header('Cache-Control: private, no-cache');
+    // Verhindert, dass z. B. mod_expires (ExpiresByType image/png …) eine
+    // lange Gültigkeit ergänzt.
+    header('Expires: Thu, 01 Jan 1970 00:00:00 GMT');
+    header('ETag: ' . $etag);
+
+    if (etag_matches($request->header('If-None-Match'), $file->etag)) {
+        http_response_code(304);
+        return;
+    }
+    http_response_code(200);
+    header('Content-Length: ' . $file->size);
+    if ($request->method === 'HEAD') {
+        return;
+    }
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    if (readfile($file->path) === false) {
+        error_log('[sessionplan] Datei konnte nicht gelesen werden: ' . $file->path);
+    }
+}
+
+/** true, wenn If-None-Match das ETag (oder *) enthält. Schwache ETags und das "-gzip"-Suffix von mod_deflate zählen mit. */
+function etag_matches(?string $header, string $etag): bool
+{
+    if ($header === null || trim($header) === '') {
+        return false;
+    }
+    foreach (explode(',', $header) as $candidate) {
+        $candidate = trim($candidate);
+        if ($candidate === '*') {
+            return true;
+        }
+        if (str_starts_with($candidate, 'W/')) {
+            $candidate = substr($candidate, 2);
+        }
+        $candidate = trim($candidate, '"');
+        if (str_ends_with($candidate, '-gzip')) {
+            $candidate = substr($candidate, 0, -5);
+        }
+        if (hash_equals($etag, $candidate)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Content-Disposition mit ASCII-Ersatznamen (ohne " und \) und dem
+ * vollständigen Namen als filename* (RFC 6266/5987).
+ */
+function content_disposition(string $type, string $filename): string
+{
+    $ascii = preg_replace('/[^\x20-\x7E]/u', '_', $filename) ?? '';
+    $ascii = str_replace(['"', '\\'], '_', $ascii);
+    if (trim($ascii, '_ .') === '') {
+        $extension = pathinfo($filename, PATHINFO_EXTENSION);
+        $ascii = 'download' . (preg_match('/^[A-Za-z0-9]{1,10}$/', $extension) ? '.' . $extension : '');
+    }
+    return ($type === 'inline' ? 'inline' : 'attachment') . '; filename="' . $ascii . "\"; filename*=UTF-8''" . rawurlencode($filename);
 }
 
 function send_error(ApiError $error): void

@@ -11,6 +11,22 @@ const SP_SESSION_TITLE_MAX = 500;
 const SP_SESSION_DATA_MAX = 2 * 1024 * 1024;
 const SP_PERMISSION_RANK = ['none' => 0, 'view' => 1, 'edit' => 2, 'owner' => 3];
 
+/**
+ * Standardkategorien neuer Sessions (gespeicherte Namen deutsch, ohne Emoji).
+ * Muss mit DEFAULT_BLOCK_TYPES in src/types/workshop.ts übereinstimmen (gleiche
+ * IDs, Namen, Farben und Reihenfolge); dokumentiert in docs/API.md.
+ */
+const SP_DEFAULT_BLOCK_TYPES = [
+    ['id' => 'motion', 'name' => 'Antrag', 'color' => '#3B82F6'],
+    ['id' => 'election', 'name' => 'Wahl', 'color' => '#C026D3'],
+    ['id' => 'vote', 'name' => 'Abstimmung', 'color' => '#059669'],
+    ['id' => 'introduction', 'name' => 'Einbringung', 'color' => '#0891B2'],
+    ['id' => 'counter-speech', 'name' => 'Gegenrede', 'color' => '#E11D48'],
+    ['id' => 'break', 'name' => 'Pause', 'color' => '#6B7280'],
+    ['id' => 'staging', 'name' => 'Inszenierung', 'color' => '#D97706'],
+    ['id' => 'instruction', 'name' => 'Anweisung', 'color' => '#C2410C'],
+];
+
 // ── Personen ─────────────────────────────────────────────────────────────────
 
 /** @return array<string,mixed>|null */
@@ -183,6 +199,8 @@ function session_detail_out(array $s, string $permission): array
     $out['commitId'] = $s['commit_id'] !== null ? (string) $s['commit_id'] : null;
     $out['publicToken'] = $permission === 'owner' ? $s['public_token'] : null;
     $out['editToken'] = $permission === 'owner' ? $s['edit_token'] : null;
+    $out['live'] = live_envelope((string) $s['id']);
+    $out['serverTime'] = now_iso_ms();
     return $out;
 }
 
@@ -220,7 +238,7 @@ function empty_session_data(): stdClass
     $data = new stdClass();
     $data->version = '1.0';
     $data->workshop = $workshop;
-    $data->blockTypes = [];
+    $data->blockTypes = array_map(static fn (array $type): stdClass => (object) $type, SP_DEFAULT_BLOCK_TYPES);
     $data->persons = [];
     $data->items = [];
     return $data;

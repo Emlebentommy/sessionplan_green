@@ -317,3 +317,70 @@ describe('exportWorkshopAsJson / importWorkshopFromJson', () => {
     });
   });
 });
+
+describe('teams and container colours in imported plans', () => {
+  const teams = [
+    { id: 'tech', name: 'Technik', color: '#0891B2' },
+    { id: 'mod', name: 'Moderation', color: '#C2410C' },
+  ];
+  const plan = (overrides: Record<string, unknown> = {}) => JSON.stringify({ ...makeWorkshop(), ...overrides });
+
+  it('keeps teams and memberships unchanged', () => {
+    const persons = [
+      { id: 'p1', name: 'Ada', color: '#123456', teamId: 'tech' },
+      { id: 'p2', name: 'Bo', color: '#654321' },
+    ];
+    const parsed = parseWorkshopJson(plan({ teams, persons }));
+    expect(parsed.teams).toEqual(teams);
+    expect(parsed.persons).toEqual(persons);
+  });
+
+  it('accepts plans without teams and adds no teams key', () => {
+    expect(parseWorkshopJson(plan())).not.toHaveProperty('teams');
+  });
+
+  it('drops teams: null', () => {
+    expect(parseWorkshopJson(plan({ teams: null }))).not.toHaveProperty('teams');
+  });
+
+  it('rejects malformed teams and duplicate team ids', () => {
+    expect(() => parseWorkshopJson(plan({ teams: 'Technik' }))).toThrow();
+    expect(() => parseWorkshopJson(plan({ teams: [{ id: '', name: 'X', color: '#000000' }] }))).toThrow();
+    expect(() => parseWorkshopJson(plan({ teams: [{ id: 'a', color: '#000000' }] }))).toThrow();
+    expect(() => parseWorkshopJson(plan({ teams: [teams[0], { ...teams[1], id: 'tech' }] }))).toThrow();
+  });
+
+  it('strips a teamId that is not a non-empty string, and keeps an unknown one (it counts as no team)', () => {
+    const parsed = parseWorkshopJson(plan({
+      teams,
+      persons: [
+        { id: 'p1', name: 'Ada', color: '#123456', teamId: 7 },
+        { id: 'p2', name: 'Bo', color: '#654321', teamId: '' },
+        { id: 'p3', name: 'Cy', color: '#654321', teamId: 'gone' },
+      ],
+    }));
+    expect(parsed.persons[0]).not.toHaveProperty('teamId');
+    expect(parsed.persons[1]).not.toHaveProperty('teamId');
+    expect(parsed.persons[2].teamId).toBe('gone');
+  });
+
+  it('keeps a hex colour on groups and breakouts and drops invalid or block colours', () => {
+    const parsed = parseWorkshopJson(plan({
+      items: [
+        { id: 'g', type: 'group', title: 'G', duration: 0, color: '#16A34A', children: [
+          { id: 'b', type: 'block', title: 'B', duration: 5, color: '#16A34A' },
+        ] },
+        { id: 'r', type: 'breakout', title: 'R', duration: 5, color: 'red; background: url(x)', children: [] },
+      ],
+    }));
+    expect(parsed.items[0].color).toBe('#16A34A');
+    expect(parsed.items[0].children![0]).not.toHaveProperty('color');
+    expect(parsed.items[1]).not.toHaveProperty('color');
+  });
+
+  it('rejects a colour that is not a string', () => {
+    expect(() => parseWorkshopJson(plan({
+      items: [{ id: 'g', type: 'group', title: 'G', duration: 0, color: 12, children: [] }],
+    }))).not.toThrow();
+  });
+});

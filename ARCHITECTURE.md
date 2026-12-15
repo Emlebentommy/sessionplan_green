@@ -105,8 +105,12 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 
 - **Metadaten** – Titel, Beschreibung, Startzeit, Datum
 - **Einträge** – geordnete Liste aus `block` (Titel, Dauer, Notizen, Material, Moderation),
-  `group` (aufklappbarer Container) und `breakout` (parallele Räume mit eigenen Spuren)
-- **Blocktypen** (Name, Farbe) und **Personen** (Initialen, Farbe)
+  `group` (aufklappbarer Container) und `breakout` (parallele Räume mit eigenen Spuren);
+  Gruppen und Breakouts haben optional eine eigene Farbe (`color`, Kontrast über
+  `src/lib/theme/containerColor.ts`)
+- **Blocktypen** (Name, Farbe; neue Pläne bekommen `DEFAULT_BLOCK_TYPES`: Antrag, Wahl,
+  Abstimmung, Einbringung, Gegenrede, Pause, Inszenierung, Anweisung), **Personen** (Initialen,
+  Farbe, optional ein Team über `teamId`) und optional **Teams** (`teams`: Name, Farbe)
 - **Mehrere Tage**: bis zu 14. Der erste Tag nutzt weiter `workshop` und `items`; das optionale
   Array `days` gibt es erst ab zwei Tagen. Nur `src/lib/workshop-days.ts` kennt diese Form,
   alles andere liest Tage über `getDays()` und `projectDay()`. Der aktive Tag steht in `?day=<n>`.
@@ -162,7 +166,10 @@ den Re-Import), CSV (`src/lib/workshop-csv.ts`, UTF-8 mit BOM) und PDF über die
 
 `LibraryContext` lädt Bausteine und Vorlagen einmal je Anmeldung von `GET /api/me/library`. Ist
 dort noch nichts gespeichert, wird die Standard-Bibliothek aus `public/data/defaultLibrary*.json`
-in der aktuellen Sprache übernommen. Änderungen erscheinen sofort und werden nacheinander als
+in der aktuellen Sprache übernommen. Ändern sich die Standard-Einträge, steigt `DEFAULTS_VERSION`
+(`src/lib/libraryApi.ts`): Eine ältere Bibliothek wird beim Laden einmal migriert, unveränderte
+Standard-Einträge werden ersetzt (Vergleich mit `public/data/defaultLibrary.v1*.json`), eigene und
+geänderte bleiben. Änderungen erscheinen sofort und werden nacheinander als
 Lesen-Ändern-Schreiben gespeichert, damit Änderungen von anderen Geräten erhalten bleiben.
 
 ## Lokale Speicherung im Browser

@@ -34,6 +34,7 @@ export function usePlanExports(): PlanExports {
       title: t('settings.csv.title'),
       breakoutGroup: t('settings.csv.breakoutGroup'),
       people: t('settings.csv.people'),
+      teams: t('settings.csv.teams'),
       material: t('settings.csv.material'),
       notes: t('settings.csv.notes'),
       total: t('settings.csv.total'),

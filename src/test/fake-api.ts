@@ -33,7 +33,7 @@ import type {
   User,
   UserPrefs,
 } from '@/lib/api/types';
-import type { WorkshopData } from '@/types/workshop';
+import { DEFAULT_BLOCK_TYPES, type WorkshopData } from '@/types/workshop';
 
 // ── Public types ─────────────────────────────────────────────────────────────
 
@@ -219,11 +219,11 @@ export const makeSessionSummary = (overrides: Partial<SessionSummary> = {}): Ses
   };
 };
 
-/** The plan the server stores for a session created without `data`. */
+/** The plan the server stores for a session created without `data` (the default categories, like `empty_session_data()`). */
 export const emptySessionData = (title = 'Neue Session'): WorkshopData => ({
   version: '1.0',
   workshop: { title, description: '', date: null, startTime: null, lastModified: FIXED_NOW },
-  blockTypes: [],
+  blockTypes: DEFAULT_BLOCK_TYPES.map((type) => ({ ...type })),
   persons: [],
   items: [],
 } as unknown as WorkshopData);

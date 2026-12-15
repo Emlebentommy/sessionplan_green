@@ -102,8 +102,11 @@ export const useTimelineItemActions = ({
     focusBlockTitleInput(prevId, FOCUS_PREVIOUS_DELAY_MS);
   }, [items, onDeleteItem]);
 
+  /** A new block at the end of a group or room; its title takes the focus, to name it right away. */
   const handleAddChildBlock = useCallback((parentId: string, laneIndex?: number) => {
-    onAddItem({ ...createNewBlock(t), ...(laneIndex !== undefined && { laneIndex }) }, parentId);
+    const newId = onAddItem({ ...createNewBlock(t), ...(laneIndex !== undefined && { laneIndex }) }, parentId);
+    trackItemCreated('block');
+    focusBlockTitleInput(newId);
   }, [onAddItem, t]);
 
   const handleAddChildBreakout = useCallback((parentId: string) => {

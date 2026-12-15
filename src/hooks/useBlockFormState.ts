@@ -13,6 +13,7 @@ const toFormData = (item: WorkshopItem): Partial<WorkshopItem> => ({
   sameInAllBreakouts: item.sameInAllBreakouts,
   personIds: item.personIds || [],
   fixedStartTime: item.fixedStartTime,
+  color: item.color,
 });
 
 /**

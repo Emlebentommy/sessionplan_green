@@ -63,6 +63,7 @@ describe("bootstrap and setup", () => {
       user: null,
       csrfToken: null,
       prefs: null,
+      limits: { attachmentMaxBytes: 10 * 1024 * 1024 },
     });
   });
 
@@ -673,6 +674,20 @@ describe("sessions CRUD", () => {
     });
     expect(s.data.items).toEqual([]);
     expect(s.data.workshop.title).toBe("Neue Session");
+    // The default categories (same as DEFAULT_BLOCK_TYPES in src/types/workshop.ts).
+    expect(s.data.blockTypes).toEqual([
+      { id: "motion", name: "Antrag", color: "#3B82F6" },
+      { id: "election", name: "Wahl", color: "#C026D3" },
+      { id: "vote", name: "Abstimmung", color: "#059669" },
+      { id: "introduction", name: "Einbringung", color: "#0891B2" },
+      { id: "counter-speech", name: "Gegenrede", color: "#E11D48" },
+      { id: "break", name: "Pause", color: "#6B7280" },
+      { id: "staging", name: "Inszenierung", color: "#D97706" },
+      { id: "instruction", name: "Anweisung", color: "#C2410C" },
+    ]);
+    // No live state yet; serverTime with milliseconds for clock sync.
+    expect(s.live).toEqual({ version: 0, updatedAt: null, updatedBy: null, state: null });
+    expect(s.serverTime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   });
 
   it("creates a session from data and stats", async () => {
@@ -766,7 +781,7 @@ describe("sessions CRUD", () => {
 
   it("serves a cheap version endpoint", async () => {
     const res = await users.alice.client.get(`/api/sessions/${sessionId}/version`);
-    expect(Object.keys(res.body).sort()).toEqual(["commitId", "updatedAt", "updatedBy", "version"]);
+    expect(Object.keys(res.body).sort()).toEqual(["commitId", "live", "serverTime", "updatedAt", "updatedBy", "version"]);
     expect(res.body.updatedBy).toEqual({ id: users.alice.id, name: "Alice" });
   });
 
@@ -998,10 +1013,15 @@ describe("public link", () => {
 
     const pub = await anon().get(`/api/public/${token}`);
     expect(pub.status).toBe(200);
-    expect(Object.keys(pub.body.session).sort()).toEqual(["data", "title", "updatedAt", "version"]);
+    expect(Object.keys(pub.body.session).sort()).toEqual(["data", "live", "serverTime", "title", "updatedAt", "version"]);
     expect(pub.body.session.title).toBe("Klausur 2027");
     expect(pub.body.session.version).toBe(detail.version);
-    expect((await anon().get(`/api/public/${token}/version`)).body).toEqual({ version: detail.version, updatedAt: detail.updatedAt });
+    expect((await anon().get(`/api/public/${token}/version`)).body).toEqual({
+      version: detail.version,
+      updatedAt: detail.updatedAt,
+      live: { version: 0, updatedAt: null, state: null },
+      serverTime: expect.stringMatching(/Z$/),
+    });
 
     const regen = await alice.post(`/api/sessions/${sessionId}/public-link`, { enabled: true });
     expect(regen.body.publicToken).not.toBe(token);

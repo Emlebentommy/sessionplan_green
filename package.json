@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:api": "SP_ENV=development SP_DATA_DIR=./.dev-data php -S 127.0.0.1:8081 api/dev-router.php",
+    "dev:api": "SP_ENV=development SP_DATA_DIR=./.dev-data php -d upload_max_filesize=12M -d post_max_size=16M -d max_file_uploads=5 -S 127.0.0.1:8081 api/dev-router.php",
     "dev:full": "concurrently -k \"npm run dev\" \"npm run dev:api\"",
     "build": "vite build",
     "build:spa": "vite build",

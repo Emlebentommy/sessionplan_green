@@ -24,7 +24,7 @@ import { NumberStepper } from '@/components/atoms/NumberStepper';
 import { Label } from '@/components/primitives/label';
 import { Switch } from '@/components/primitives/switch';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
-import { Check, Lock, Unlock, Trash2, Plus } from 'lucide-react';
+import { Check, Lock, Unlock, Trash2, Plus, Users } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -35,6 +35,10 @@ import {
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
 import { DEFAULT_LANES, MIN_LANES, MAX_LANES, DEFAULT_PERSON_COLOR } from '@/lib/workshopDefaults';
 import { InlineEntityForm } from '@/modules/sidebar/InlineEntityForm';
+import { ColorPicker } from '@/modules/sidebar/atoms/ColorPicker';
+import { containerColorOf, DEFAULT_CONTAINER_COLORS } from '@/lib/theme/containerColor';
+import { getTeamMemberIds, groupPersonsByTeam, isWholeTeamSelected, toggleTeamMembers } from '@/lib/people';
+import { usePlanTeams } from '@/modules/planner/planTeams';
 import type { ItemConversionKind, ItemConversionOption } from '@/lib/item-conversions';
 import { ItemTypeTitle } from './ItemTypeTitle';
 
@@ -72,6 +76,7 @@ export const BlockEditDialog = ({
   const { formData, setFormData, handleSave, handleTextareaBlur, hasUnsavedChanges } =
     useBlockFormState(item, onSave);
   const { t } = useTranslation('common');
+  const teams = usePlanTeams();
 
   useEffect(() => {
     onUnsavedChangesChange?.(hasUnsavedChanges);
@@ -124,10 +129,10 @@ export const BlockEditDialog = ({
     autoSave(next);
   };
 
-  // A person created here is assigned to the item right away.
-  const handleAddPerson = (name: string, color: string) => {
+  // A person created here is assigned to the item right away (in the team chosen in the form).
+  const handleAddPerson = (name: string, color: string, teamId?: string | null) => {
     if (!onAddPerson) return;
-    const id = onAddPerson({ name, color });
+    const id = onAddPerson({ name, color, ...(teamId && { teamId }) });
     handleFieldChange('personIds', [...(formData.personIds || []), id]);
     setShowNewPersonForm(false);
   };
@@ -138,6 +143,52 @@ export const BlockEditDialog = ({
     e.preventDefault();
     setShowNewPersonForm(false);
   };
+
+  const renderPersonChip = (person: Person) => {
+    const isSelected = (formData.personIds || []).includes(person.id);
+    return (
+      // Every person of the plan is offered here; only checked ones
+      // are assigned, the others stay muted and dashed.
+      <Button variant="plain" size="none"
+        key={person.id}
+        type="button"
+        aria-pressed={isSelected}
+        onClick={() => {
+          const current = formData.personIds || [];
+          handleFieldChange('personIds', isSelected
+            ? current.filter(id => id !== person.id)
+            : [...current, person.id]);
+        }}
+        className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border-2 transition-colors ${
+          isSelected
+            ? 'border-primary bg-primary/10'
+            : 'border-dashed border-border text-muted-foreground hover:border-primary/50 hover:text-foreground'
+        }`}
+      >
+        <PersonAvatar
+          name={person.name}
+          color={person.color}
+          size="xs"
+          className={isSelected ? undefined : 'opacity-40'}
+        />
+        <span className="text-sm">{person.name}</span>
+        {isSelected && <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />}
+      </Button>
+    );
+  };
+
+  const addPersonButton = onAddPerson && !showNewPersonForm && (
+    <Button variant="plain" size="none"
+      type="button"
+      onClick={() => setShowNewPersonForm(true)}
+      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-dashed border-border text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors"
+      title={t('sidebar.addPerson')}
+      aria-label={t('sidebar.addPerson')}
+    >
+      <Plus className="h-4 w-4" />
+      {persons.length === 0 && <span className="text-sm">{t('sidebar.addPerson')}</span>}
+    </Button>
+  );
 
   const formContent = (
     <div className="dialog-fields space-y-4 py-4" onKeyDown={handleFieldEnter}>
@@ -151,6 +202,26 @@ export const BlockEditDialog = ({
           placeholder={t('block.titlePlaceholder')}
         />
       </div>
+
+      {/* Own colour - groups and breakouts */}
+      {(item?.type === 'group' || item?.type === 'breakout') && (
+        <div className="space-y-2">
+          <Label>{t('dialog.color')}</Label>
+          <ColorPicker
+            className="px-0"
+            label={t('dialog.color')}
+            // Only a valid colour is shown; the default stays "no own colour".
+            value={containerColorOf(formData.color)}
+            onChange={(color) =>
+              handleFieldChange('color', color.toLowerCase() === DEFAULT_CONTAINER_COLORS[item.type].toLowerCase() ? undefined : color)}
+            defaultSwatch={{
+              color: DEFAULT_CONTAINER_COLORS[item.type],
+              label: t('actions.defaultColor'),
+              onSelect: () => handleFieldChange('color', undefined),
+            }}
+          />
+        </div>
+      )}
 
       {/* Block Type - nur für Blöcke */}
       {item?.type === 'block' && (
@@ -333,52 +404,46 @@ export const BlockEditDialog = ({
       {(persons.length > 0 || onAddPerson) && (
         <div className="space-y-2">
           <Label>{t('dialog.persons')}</Label>
-          <div className="flex flex-wrap gap-2">
-            {persons.map(person => {
-              const isSelected = (formData.personIds || []).includes(person.id);
-              return (
-                // Every person of the plan is offered here; only checked ones
-                // are assigned, the others stay muted and dashed.
-                <Button variant="plain" size="none"
-                  key={person.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    const current = formData.personIds || [];
-                    handleFieldChange('personIds', isSelected
-                      ? current.filter(id => id !== person.id)
-                      : [...current, person.id]);
-                  }}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border-2 transition-colors ${
-                    isSelected
-                      ? 'border-primary bg-primary/10'
-                      : 'border-dashed border-border text-muted-foreground hover:border-primary/50 hover:text-foreground'
-                  }`}
-                >
-                  <PersonAvatar
-                    name={person.name}
-                    color={person.color}
-                    size="xs"
-                    className={isSelected ? undefined : 'opacity-40'}
-                  />
-                  <span className="text-sm">{person.name}</span>
-                  {isSelected && <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />}
-                </Button>
-              );
-            })}
-            {onAddPerson && !showNewPersonForm && (
-              <Button variant="plain" size="none"
-                type="button"
-                onClick={() => setShowNewPersonForm(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-dashed border-border text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors"
-                title={t('sidebar.addPerson')}
-                aria-label={t('sidebar.addPerson')}
-              >
-                <Plus className="h-4 w-4" />
-                {persons.length === 0 && <span className="text-sm">{t('sidebar.addPerson')}</span>}
-              </Button>
-            )}
-          </div>
+          {teams.length === 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {persons.map(renderPersonChip)}
+              {addPersonButton}
+            </div>
+          ) : (
+            // With teams: one row per team (then "Ohne Team"), each with a "Ganzes Team" toggle.
+            <>
+              {groupPersonsByTeam(persons, teams).map((group) => {
+                const memberIds = group.team ? getTeamMemberIds(persons, group.team.id) : [];
+                const wholeTeam = isWholeTeamSelected(formData.personIds || [], memberIds);
+                return (
+                  <div key={group.team?.id ?? 'none'} className="space-y-1.5" data-team-group={group.team?.id ?? ''}>
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span className="font-medium">{group.team ? group.team.name : t('sidebar.noTeam')}</span>
+                      {group.team && (
+                        <Button variant="plain" size="none"
+                          type="button"
+                          aria-pressed={wholeTeam}
+                          aria-label={t('dialog.wholeTeamOf', { team: group.team.name })}
+                          // One field per event: fits the drawer's auto-save (see handleFieldChange).
+                          onClick={() => handleFieldChange('personIds', toggleTeamMembers(formData.personIds || [], memberIds))}
+                          className={`flex items-center gap-1 rounded-md px-1.5 py-0.5 border transition-colors ${
+                            wholeTeam
+                              ? 'border-primary bg-primary/10 text-foreground'
+                              : 'border-dashed border-border hover:border-primary/50 hover:text-foreground'
+                          }`}
+                        >
+                          <Users className="h-3 w-3" aria-hidden="true" />
+                          {t('dialog.wholeTeam')}
+                        </Button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">{group.persons.map(renderPersonChip)}</div>
+                  </div>
+                );
+              })}
+              {addPersonButton && <div className="flex flex-wrap gap-2">{addPersonButton}</div>}
+            </>
+          )}
           {onAddPerson && showNewPersonForm && (
             // Keeps Enter in the name field from saving the whole dialog.
             <div className="max-w-xs -mx-1" onKeyDown={(e) => e.stopPropagation()}>
@@ -389,6 +454,7 @@ export const BlockEditDialog = ({
                 label={t('sidebar.addPerson')}
                 onSave={handleAddPerson}
                 onCancel={() => setShowNewPersonForm(false)}
+                teamSelect={{ teams, initialTeamId: null }}
               />
             </div>
           )}

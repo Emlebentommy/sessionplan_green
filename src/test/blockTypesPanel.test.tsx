@@ -56,8 +56,8 @@ describe('BlockTypesPanel edit form', () => {
 
   it('keeps the stored name when only the color changes', () => {
     const { onUpdateBlockType } = renderEditForm({ id: 'break', name: '☕ Pause', color: '#6B7280' });
-    fireEvent.click(screen.getByRole('button', { name: '#EF4444' }));
+    fireEvent.click(screen.getByRole('button', { name: 'colors.red' }));
     fireEvent.click(screen.getByRole('button', { name: 'dialog.save' }));
-    expect(onUpdateBlockType).toHaveBeenCalledWith('break', '☕ Pause', '#EF4444');
+    expect(onUpdateBlockType).toHaveBeenCalledWith('break', '☕ Pause', '#DC2626');
   });
 });
