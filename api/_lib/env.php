@@ -241,3 +241,158 @@ function sp_attachment_grace_seconds(): int
     }
     return (int) round((float) $value * 3600);
 }
+
+/**
+ * Öffentliche Basis-URL der App (SP_PUBLIC_URL), z. B.
+ * "https://sessionplan.example.org": Schema + Host (+ Port), ohne Pfad und
+ * ohne Schrägstrich am Ende. Grundlage für Passkeys (Origin/RP-ID) und
+ * MCP/OAuth (Issuer, Ressourcen-URL).
+ *
+ * - Gesetzt: wird geprüft und normalisiert (siehe sp_normalize_public_url()).
+ *   Ungültig → null plus Hinweis im Fehlerprotokoll.
+ * - Nicht gesetzt und SP_ENV=development: aus Schema und Host-Header der
+ *   Anfrage abgeleitet (lokale Entwicklung, Tests).
+ * - Nicht gesetzt in Produktion: null. Der Host-Header ist vom Client
+ *   frei wählbar und wird dort nie verwendet.
+ *
+ * null bedeutet: Passkeys und MCP/OAuth sind aus.
+ */
+function sp_public_url(): ?string
+{
+    $configured = sp_env('SP_PUBLIC_URL');
+    if ($configured !== '') {
+        $url = sp_normalize_public_url($configured);
+        if ($url === null) {
+            sp_log_config_once('public_url', 'SP_PUBLIC_URL ist ungültig ("' . str_clip($configured, 200) . '"). '
+                . 'Erwartet wird z. B. https://sessionplan.example.org (http nur für localhost, ohne Pfad). '
+                . 'Passkeys und MCP sind deshalb ausgeschaltet.');
+        }
+        return $url;
+    }
+    if (!sp_is_dev()) {
+        return null;
+    }
+    $host = $_SERVER['HTTP_HOST'] ?? '';
+    if (!is_string($host) || $host === '') {
+        return null;
+    }
+    return sp_normalize_public_url((sp_secure_cookies() ? 'https' : 'http') . '://' . $host);
+}
+
+/**
+ * Prüft und normalisiert eine Basis-URL: nur http(s), Host als DNS-Name
+ * (ASCII/Punycode) oder IP, optional Port; kein Pfad, keine Query, kein
+ * Fragment, keine Zugangsdaten. Ein Schrägstrich am Ende wird entfernt,
+ * Schema und Host werden kleingeschrieben, Standardports entfallen. http ist
+ * nur für localhost, 127.0.0.1 und [::1] erlaubt (sichere Kontexte im
+ * Browser). Sonst null.
+ */
+function sp_normalize_public_url(string $value): ?string
+{
+    $value = trim($value);
+    if (str_ends_with($value, '/')) {
+        $value = substr($value, 0, -1);
+    }
+    if (!preg_match('#^(https?)://(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9.-]{1,253})(?::([0-9]{1,5}))?$#D', $value, $m)) {
+        return null;
+    }
+    $scheme = strtolower($m[1]);
+    $host = strtolower($m[2]);
+    if ($host[0] === '[') {
+        if (filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            return null;
+        }
+    } elseif (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+        $label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+        if (!preg_match('/^' . $label . '(?:\.' . $label . ')*$/D', $host) || ctype_digit(str_replace('.', '', $host))) {
+            return null; // kein gültiger Hostname (z. B. "1.2.3" oder "-x")
+        }
+    }
+    $port = isset($m[3]) && $m[3] !== '' ? (int) $m[3] : null;
+    if ($port !== null && ($port < 1 || $port > 65535)) {
+        return null;
+    }
+    if ($scheme === 'http' && !in_array($host, ['localhost', '127.0.0.1', '[::1]'], true)) {
+        return null;
+    }
+    if ($port === ($scheme === 'https' ? 443 : 80)) {
+        $port = null;
+    }
+    return $scheme . '://' . $host . ($port !== null ? ':' . $port : '');
+}
+
+/** Host einer (normalisierten) Basis-URL ohne Port, IPv6 mit Klammern. */
+function sp_public_url_host(string $url): string
+{
+    $host = (string) (parse_url($url, PHP_URL_HOST) ?? '');
+    return strtolower($host);
+}
+
+/** Schreibt einen Konfigurationshinweis höchstens einmal pro Request ins Fehlerprotokoll. */
+function sp_log_config_once(string $key, string $message): void
+{
+    static $logged = [];
+    if (isset($logged[$key])) {
+        return;
+    }
+    $logged[$key] = true;
+    error_log('[sessionplan] ' . $message);
+}
+
+/**
+ * WebAuthn Relying-Party-ID: SP_WEBAUTHN_RP_ID oder der Host von
+ * sp_public_url(). SP_WEBAUTHN_RP_ID muss der Host selbst oder eine
+ * übergeordnete Domain davon sein (Passkeys für mehrere Subdomains). IP-
+ * Adressen sind keine gültigen RP-IDs (Browser lehnen sie ab). null =
+ * Passkeys nicht möglich.
+ */
+function sp_webauthn_rp_id(): ?string
+{
+    $url = sp_public_url();
+    if ($url === null) {
+        return null;
+    }
+    $host = sp_public_url_host($url);
+    if ($host === '' || $host[0] === '[' || filter_var($host, FILTER_VALIDATE_IP) !== false) {
+        sp_log_config_once('rp_id_ip', 'Passkeys brauchen einen Hostnamen statt einer IP-Adresse (' . $host . '). '
+            . 'Lokal bitte http://localhost:<port> verwenden.');
+        return null;
+    }
+    $configured = strtolower(trim(sp_env('SP_WEBAUTHN_RP_ID')));
+    if ($configured === '') {
+        return $host;
+    }
+    $label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+    $valid = strlen($configured) <= 253
+        && preg_match('/^' . $label . '(?:\.' . $label . ')*$/D', $configured) === 1
+        && ($host === $configured || (str_contains($configured, '.') && str_ends_with($host, '.' . $configured)));
+    if (!$valid) {
+        sp_log_config_once('rp_id', 'SP_WEBAUTHN_RP_ID ("' . str_clip($configured, 100) . '") passt nicht zum Host von '
+            . 'SP_PUBLIC_URL (' . $host . '). Passkeys sind deshalb ausgeschaltet.');
+        return null;
+    }
+    return $configured;
+}
+
+/** Erlaubte Origins für WebAuthn (genau die öffentliche Basis-URL). */
+function sp_webauthn_origins(): array
+{
+    $url = sp_public_url();
+    return $url !== null ? [$url] : [];
+}
+
+/**
+ * Passkeys an? Nur mit gültiger RP-ID, ext-openssl und ext-sodium und wenn
+ * nicht per SP_PASSKEYS=0 abgeschaltet.
+ */
+function sp_passkeys_enabled(): bool
+{
+    if (in_array(strtolower(sp_env('SP_PASSKEYS', '1')), ['0', 'false', 'off', 'no'], true)) {
+        return false;
+    }
+    if (!function_exists('openssl_verify') || !function_exists('sodium_crypto_sign_verify_detached')) {
+        sp_log_config_once('passkey_ext', 'Passkeys brauchen die PHP-Erweiterungen openssl und sodium.');
+        return false;
+    }
+    return sp_webauthn_rp_id() !== null;
+}
