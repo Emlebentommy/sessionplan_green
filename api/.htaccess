@@ -3,8 +3,20 @@
 # Alle Anfragen unter /api/ gehen an index.php. Keine andere Datei in diesem
 # Verzeichnis wird direkt ausgeliefert (auch nicht _lib/, cli.php, .env).
 
+# /api/mcp authentifiziert per "Authorization: Bearer …". mod_php reicht den
+# Header nur mit CGIPassAuth (Apache ≥ 2.4.13) oder – als Rückfall – über die
+# Rewrite-Regel unten an PHP weiter.
+<IfModule mod_version.c>
+    <IfVersion >= 2.4.13>
+        CGIPassAuth On
+    </IfVersion>
+</IfModule>
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
+
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
     # Interne Verzeichnisse und Werkzeuge hart sperren (auch falls sie
     # versehentlich deployt wurden).

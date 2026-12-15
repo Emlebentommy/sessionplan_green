@@ -1,7 +1,8 @@
 /**
  * useNewSessionActions — the ways to start a session from the overview:
- * empty, from a template, from a JSON file (picked or dropped) and from
- * pasted JSON (AI import). Each creates a new own session and opens it.
+ * empty, from a template and from a JSON file (picked or dropped). Each
+ * creates a new own session and opens it. (AI assistants create sessions
+ * themselves through the MCP connection, see src/components/ai.)
  *
  * An empty session opens with `START_PLAN_STATE`, so the planner adds and
  * focuses the first block right away. Everything else goes through
@@ -16,7 +17,7 @@ import { createSession } from '@/lib/api/sessions';
 import { sessionPath } from '@/lib/routes';
 import { START_PLAN_STATE } from '@/lib/start-plan';
 import { planStats } from '@/lib/workshopServer';
-import { importWorkshopFromJson, parseWorkshopJson, type WorkshopTemplate } from '@/lib/workshopStorage';
+import { importWorkshopFromJson, type WorkshopTemplate } from '@/lib/workshopStorage';
 import { createEmptyWorkshop, type WorkshopData } from '@/types/workshop';
 import { toastSessionError } from './dashboardErrors';
 
@@ -27,8 +28,6 @@ export interface NewSessionActions {
   createFromTemplate(template: WorkshopTemplate): Promise<void>;
   /** Imports a JSON file as a new session; an unreadable file only shows a toast. */
   importFile(file: File): Promise<void>;
-  /** Imports pasted JSON as a new session; rejects when the text is no valid plan. */
-  importText(text: string): Promise<void>;
   /** True while a session is being created. */
   isCreating: boolean;
 }
@@ -72,16 +71,10 @@ export function useNewSessionActions(): NewSessionActions {
     await createSessionFromPlan(data, { successMessage: t('import.imported') });
   }, [createSessionFromPlan, t]);
 
-  const importText = useCallback(async (text: string) => {
-    const data = parseWorkshopJson(text);
-    await createSessionFromPlan(data, { successMessage: t('import.imported') });
-  }, [createSessionFromPlan, t]);
-
   return {
     createEmpty,
     createFromTemplate,
     importFile,
-    importText,
     isCreating: isCreatingEmpty || isCreatingFromPlan,
   };
 }

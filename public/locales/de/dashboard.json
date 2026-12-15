@@ -6,7 +6,7 @@
     "empty": "Leere Session",
     "fromTemplate": "Aus Vorlage …",
     "importFile": "JSON-Datei importieren …",
-    "aiImport": "Mit KI-Hilfe importieren …"
+    "aiConnect": "Mit KI erstellen …"
   },
   "toolbar": {
     "search": "Sessions durchsuchen",

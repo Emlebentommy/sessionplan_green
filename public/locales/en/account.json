@@ -11,6 +11,7 @@
       "design": "Appearance",
       "planner": "Planner",
       "library": "Library",
+      "ai": "AI & MCP",
       "users": "Users",
       "invites": "Invitations",
       "registration": "Registration",
@@ -342,7 +343,68 @@
     "importAsNewSession": "Import JSON as new session",
     "close": "Close sidebar"
   },
-  "aiImport": {
-    "description": "Let an AI chat write the agenda as JSON and import it as a new session."
+  "passkeys": {
+    "title": "Passkeys",
+    "description": "Sign in without a password – with your fingerprint, face recognition or your device's PIN. Your password stays as well.",
+    "listLabel": "Your passkeys",
+    "empty": "You have not added a passkey yet.",
+    "disabled": "Passkeys are not set up on this server. You can still rename or remove existing passkeys.",
+    "unsupported": "This browser does not support passkeys. You can keep signing in with your password.",
+    "limitReached": "You have reached the maximum of {{max}} passkeys. Remove one to add a new one.",
+    "synced": "Synced",
+    "syncedHint": "Available on all your devices, e.g. via iCloud Keychain or Google Password Manager.",
+    "deviceBound": "On one device only",
+    "created": "Added on {{date}}",
+    "lastUsed": "last used on {{date}}",
+    "neverUsed": "not used yet",
+    "add": "Add passkey",
+    "added": "Passkey “{{name}}” added.",
+    "rename": "Rename",
+    "renameLabel": "Rename passkey “{{name}}”",
+    "renamed": "Passkey renamed.",
+    "delete": "Remove",
+    "deleteLabel": "Remove passkey “{{name}}”",
+    "deleted": "Passkey “{{name}}” removed.",
+    "addDialog": {
+      "title": "Add passkey",
+      "description": "Your browser or password manager will ask for your fingerprint, face recognition or your device's PIN in a moment.",
+      "name": "Name (optional)",
+      "nameHint": "For example “Laptop” or “Phone”. Without a name, the password manager is named if known.",
+      "password": "Current password",
+      "passwordHint": "For your security: you signed in more than 10 minutes ago.",
+      "passwordRequired": "Please enter your current password.",
+      "submit": "Continue",
+      "submitting": "Setting up …"
+    },
+    "renameDialog": {
+      "title": "Rename passkey",
+      "description": "The name helps you tell your passkeys apart.",
+      "name": "Name",
+      "nameRequired": "Please enter a name.",
+      "nameTooLong": "The name may be at most {{max}} characters long."
+    },
+    "deleteDialog": {
+      "title": "Remove passkey “{{name}}”?",
+      "description": "You will no longer be able to sign in with this passkey. Please also remove it from your password manager or your device settings."
+    },
+    "errors": {
+      "cancelled": "Setting up the passkey was cancelled or took too long.",
+      "exists": "A passkey for your account is already set up on this device.",
+      "duplicate": "This passkey is already registered.",
+      "expired": "The setup has expired. Please start again.",
+      "rejected": "The passkey could not be verified. Please try again.",
+      "insecure": "Passkeys are not available at this address.",
+      "unsupported": "Your device does not support a suitable method for passkeys.",
+      "constraint": "Your device cannot perform the PIN or biometric check that passkeys require."
+    },
+    "admin": {
+      "count_one": "{{count}} passkey",
+      "count_other": "{{count}} passkeys",
+      "remove": "Remove passkeys",
+      "removeTitle": "Remove all passkeys of {{name}}?",
+      "removeDescription": "{{name}} will then only be able to sign in with their password. Useful for lost devices or suspected misuse.",
+      "removed_one": "Removed {{count}} passkey of {{name}}.",
+      "removed_other": "Removed {{count}} passkeys of {{name}}."
+    }
   }
 }

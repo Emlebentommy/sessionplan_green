@@ -55,6 +55,39 @@ describe("deployment defaults", () => {
     expect(expected).toEqual({ upload_max_filesize: "12M", post_max_size: "16M", max_file_uploads: "5" });
   });
 
+  it("routes the OAuth/MCP metadata to the API before the SPA fallback", () => {
+    const rules = active(read("public/.htaccess"));
+    const wellKnown = rules.findIndex((l) => l.startsWith("RewriteRule ^\\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)"));
+    expect(wellKnown).toBeGreaterThan(-1);
+    expect(rules[wellKnown]).toMatch(/ api\/index\.php \[QSA,L\]$/);
+    const spaFallback = rules.findIndex((l) => l.startsWith("RewriteRule . /index.html"));
+    expect(wellKnown).toBeLessThan(spaFallback);
+    // After the HTTPS redirect: metadata is only served over HTTPS.
+    expect(wellKnown).toBeGreaterThan(rules.findIndex((l) => /^RewriteRule \^ https:/.test(l)));
+  });
+
+  it("passes the Authorization header to PHP under mod_php (bearer tokens for /api/mcp)", () => {
+    for (const file of ["public/.htaccess", "api/.htaccess"]) {
+      const rules = active(read(file));
+      expect(rules, file).toContain("CGIPassAuth On");
+      const pass = rules.findIndex((l) => l === "RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]");
+      expect(pass, file).toBeGreaterThan(-1);
+      expect(rules[pass - 1]).toBe("RewriteCond %{HTTP:Authorization} .");
+      // Before any rule that ends the rewrite processing.
+      expect(pass).toBeLessThan(rules.findIndex((l) => /\[(F,)?L\]|\[QSA,L\]|\[R=301,L\]/.test(l)));
+    }
+  });
+
+  it("keeps the service worker away from the API, OAuth metadata and the consent page", () => {
+    const config = read("vite.config.ts");
+    const denylist = /navigateFallbackDenylist: \[([^\]]*)\]/.exec(config)?.[1] ?? "";
+    for (const pattern of ["/^\\/api\\//", "/^\\/\\.well-known\\//", "/^\\/oauth\\//"]) {
+      expect(denylist).toContain(pattern);
+    }
+    // The Vite dev and preview servers proxy the metadata to the PHP API.
+    expect(config.match(/'\^\/\\\\\.well-known\/\(oauth-\|openid-\)'/g)).toHaveLength(2);
+  });
+
   it("never serves api/.user.ini", () => {
     const deny = active(read("api/.htaccess")).find((l) => l.startsWith("<FilesMatch"));
     expect(deny).toContain("\\.user\\.ini");

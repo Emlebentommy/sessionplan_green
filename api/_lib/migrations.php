@@ -317,8 +317,275 @@ function sp_migrations(): array
                 'UPDATE attachments SET ever_referenced = 1',
             ],
         ],
+        // 6: Passkeys (WebAuthn). users.webauthn_user_id ist das zufällige
+        //    user.id/userHandle (64 Byte, base64url), wird beim ersten Passkey
+        //    angelegt. passkeys.credential_hash = sha256(Credential-ID) dient
+        //    als eindeutiger Schlüssel (die ID selbst ist bis 1366 Zeichen
+        //    lang). webauthn_challenges speichert nur den Hash der Challenge;
+        //    Registrierungen sind an Person und Login gebunden. MySQL: Spalte
+        //    und Unique-Key in einem ALTER, damit ein erneuter Lauf mit 1060
+        //    endet (wird toleriert).
+        6 => [
+            'sqlite' => [
+                'ALTER TABLE users ADD COLUMN webauthn_user_id VARCHAR(86) NULL',
+                'CREATE UNIQUE INDEX IF NOT EXISTS uq_users_webauthn_user_id ON users (webauthn_user_id)',
+                "CREATE TABLE IF NOT EXISTS passkeys (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    credential_id VARCHAR(1366) NOT NULL,
+                    credential_hash CHAR(64) NOT NULL UNIQUE,
+                    rp_id VARCHAR(253) NOT NULL,
+                    public_key TEXT NOT NULL,
+                    alg INTEGER NOT NULL,
+                    sign_count INTEGER NOT NULL DEFAULT 0,
+                    uv_initialized INTEGER NOT NULL DEFAULT 0,
+                    backup_eligible INTEGER NOT NULL DEFAULT 0,
+                    backup_state INTEGER NOT NULL DEFAULT 0,
+                    transports VARCHAR(200) NULL,
+                    aaguid CHAR(32) NULL,
+                    name VARCHAR(100) NOT NULL,
+                    created_at VARCHAR(20) NOT NULL,
+                    last_used_at VARCHAR(20) NULL
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys (user_id)',
+                "CREATE TABLE IF NOT EXISTS webauthn_challenges (
+                    challenge_hash CHAR(64) NOT NULL PRIMARY KEY,
+                    purpose VARCHAR(10) NOT NULL CHECK (purpose IN ('register', 'login')),
+                    user_id INTEGER NULL REFERENCES users(id) ON DELETE CASCADE,
+                    login_hash CHAR(64) NULL REFERENCES logins(token_hash) ON DELETE CASCADE,
+                    created_at VARCHAR(20) NOT NULL,
+                    expires_at VARCHAR(20) NOT NULL
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires ON webauthn_challenges (expires_at)',
+                'CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_user ON webauthn_challenges (user_id)',
+            ],
+            'mysql' => [
+                "ALTER TABLE users ADD COLUMN webauthn_user_id VARCHAR(86) $ascii NULL,
+                    ADD UNIQUE KEY uq_users_webauthn_user_id (webauthn_user_id)",
+                "CREATE TABLE IF NOT EXISTS passkeys (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    user_id INT UNSIGNED NOT NULL,
+                    credential_id VARCHAR(1366) $ascii NOT NULL,
+                    credential_hash CHAR(64) $ascii NOT NULL,
+                    rp_id VARCHAR(253) $ascii NOT NULL,
+                    public_key TEXT $ascii NOT NULL,
+                    alg SMALLINT NOT NULL,
+                    sign_count INT UNSIGNED NOT NULL DEFAULT 0,
+                    uv_initialized TINYINT(1) NOT NULL DEFAULT 0,
+                    backup_eligible TINYINT(1) NOT NULL DEFAULT 0,
+                    backup_state TINYINT(1) NOT NULL DEFAULT 0,
+                    transports VARCHAR(200) $ascii NULL,
+                    aaguid CHAR(32) $ascii NULL,
+                    name VARCHAR(100) NOT NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    last_used_at VARCHAR(20) $ascii NULL,
+                    PRIMARY KEY (id),
+                    UNIQUE KEY uq_passkeys_credential (credential_hash),
+                    KEY idx_passkeys_user (user_id),
+                    CONSTRAINT fk_passkeys_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+                )$mysqlTable",
+                "CREATE TABLE IF NOT EXISTS webauthn_challenges (
+                    challenge_hash CHAR(64) $ascii NOT NULL,
+                    purpose VARCHAR(10) $ascii NOT NULL,
+                    user_id INT UNSIGNED NULL,
+                    login_hash CHAR(64) $ascii NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    expires_at VARCHAR(20) $ascii NOT NULL,
+                    PRIMARY KEY (challenge_hash),
+                    KEY idx_webauthn_challenges_expires (expires_at),
+                    KEY idx_webauthn_challenges_user (user_id),
+                    CONSTRAINT chk_webauthn_challenges_purpose CHECK (purpose IN ('register', 'login')),
+                    CONSTRAINT fk_webauthn_challenges_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_webauthn_challenges_login FOREIGN KEY (login_hash) REFERENCES logins (token_hash) ON DELETE CASCADE
+                )$mysqlTable",
+            ],
+        ],
         // WAVE3:P
+        // 7: MCP-Verbindungen (OAuth 2.1 und persönliche Zugriffstoken).
+        //    oauth_clients: registrierte (DCR) und per Metadatendokument (CIMD)
+        //    bekannte Apps; client_id_hash = sha256(client_id) ist der
+        //    eindeutige Schlüssel (CIMD-IDs sind URLs bis 2048 Zeichen).
+        //    mcp_grants: eine Verbindung (kind 'oauth') oder ein PAT (kind
+        //    'pat') einer Person; mcp_tokens speichert nur SHA-256-Hashes der
+        //    Zugriffs-, Refresh- und PAT-Tokens. oauth_codes: einmalige
+        //    Autorisierungscodes (Hash, 120 s). mcp_audit: Werkzeugaufrufe
+        //    ohne Argumente (90 Tage).
+        7 => [
+            'sqlite' => [
+                "CREATE TABLE IF NOT EXISTS oauth_clients (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    client_id VARCHAR(2048) NOT NULL,
+                    client_id_hash CHAR(64) NOT NULL UNIQUE,
+                    kind VARCHAR(10) NOT NULL CHECK (kind IN ('dcr', 'cimd')),
+                    name VARCHAR(100) NOT NULL,
+                    client_uri VARCHAR(500) NULL,
+                    redirect_uris_json TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL,
+                    created_at VARCHAR(20) NOT NULL,
+                    last_used_at VARCHAR(20) NULL,
+                    fetched_at VARCHAR(20) NULL,
+                    refresh_after VARCHAR(20) NULL
+                )",
+                "CREATE TABLE IF NOT EXISTS mcp_grants (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    kind VARCHAR(10) NOT NULL CHECK (kind IN ('oauth', 'pat')),
+                    client_ref INTEGER NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+                    name VARCHAR(100) NOT NULL,
+                    scope VARCHAR(200) NOT NULL,
+                    resource VARCHAR(500) NOT NULL,
+                    redirect_host VARCHAR(255) NULL,
+                    token_hint VARCHAR(16) NULL,
+                    created_at VARCHAR(20) NOT NULL,
+                    expires_at VARCHAR(20) NULL,
+                    last_used_at VARCHAR(20) NULL,
+                    last_used_ip VARCHAR(45) NULL
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_mcp_grants_user ON mcp_grants (user_id)',
+                'CREATE INDEX IF NOT EXISTS idx_mcp_grants_client ON mcp_grants (client_ref)',
+                "CREATE TABLE IF NOT EXISTS mcp_tokens (
+                    token_hash CHAR(64) NOT NULL PRIMARY KEY,
+                    grant_id INTEGER NOT NULL REFERENCES mcp_grants(id) ON DELETE CASCADE,
+                    kind VARCHAR(10) NOT NULL CHECK (kind IN ('access', 'refresh', 'pat')),
+                    created_at VARCHAR(20) NOT NULL,
+                    expires_at VARCHAR(20) NULL,
+                    used_at VARCHAR(20) NULL
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_mcp_tokens_grant ON mcp_tokens (grant_id)',
+                'CREATE INDEX IF NOT EXISTS idx_mcp_tokens_expires ON mcp_tokens (expires_at)',
+                "CREATE TABLE IF NOT EXISTS oauth_codes (
+                    code_hash CHAR(64) NOT NULL PRIMARY KEY,
+                    client_ref INTEGER NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    redirect_uri VARCHAR(2048) NOT NULL,
+                    scope VARCHAR(200) NOT NULL,
+                    resource VARCHAR(500) NOT NULL,
+                    code_challenge VARCHAR(128) NOT NULL,
+                    created_at VARCHAR(20) NOT NULL,
+                    expires_at VARCHAR(20) NOT NULL,
+                    used_at VARCHAR(20) NULL,
+                    grant_id INTEGER NULL REFERENCES mcp_grants(id) ON DELETE SET NULL
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires ON oauth_codes (expires_at)',
+                "CREATE TABLE IF NOT EXISTS mcp_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    grant_id INTEGER NULL REFERENCES mcp_grants(id) ON DELETE SET NULL,
+                    client_name VARCHAR(100) NOT NULL,
+                    tool VARCHAR(64) NOT NULL,
+                    session_id VARCHAR(12) NULL,
+                    outcome VARCHAR(20) NOT NULL,
+                    created_at VARCHAR(20) NOT NULL
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_mcp_audit_user ON mcp_audit (user_id, created_at)',
+                'CREATE INDEX IF NOT EXISTS idx_mcp_audit_created ON mcp_audit (created_at)',
+            ],
+            'mysql' => [
+                "CREATE TABLE IF NOT EXISTS oauth_clients (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    client_id VARCHAR(2048) $ascii NOT NULL,
+                    client_id_hash CHAR(64) $ascii NOT NULL,
+                    kind VARCHAR(10) $ascii NOT NULL,
+                    name VARCHAR(100) NOT NULL,
+                    client_uri VARCHAR(500) $ascii NULL,
+                    redirect_uris_json TEXT NOT NULL,
+                    metadata_json MEDIUMTEXT NOT NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    last_used_at VARCHAR(20) $ascii NULL,
+                    fetched_at VARCHAR(20) $ascii NULL,
+                    refresh_after VARCHAR(20) $ascii NULL,
+                    PRIMARY KEY (id),
+                    UNIQUE KEY uq_oauth_clients_hash (client_id_hash),
+                    CONSTRAINT chk_oauth_clients_kind CHECK (kind IN ('dcr', 'cimd'))
+                )$mysqlTable",
+                "CREATE TABLE IF NOT EXISTS mcp_grants (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    user_id INT UNSIGNED NOT NULL,
+                    kind VARCHAR(10) $ascii NOT NULL,
+                    client_ref INT UNSIGNED NULL,
+                    name VARCHAR(100) NOT NULL,
+                    scope VARCHAR(200) $ascii NOT NULL,
+                    resource VARCHAR(500) $ascii NOT NULL,
+                    redirect_host VARCHAR(255) $ascii NULL,
+                    token_hint VARCHAR(16) $ascii NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    expires_at VARCHAR(20) $ascii NULL,
+                    last_used_at VARCHAR(20) $ascii NULL,
+                    last_used_ip VARCHAR(45) $ascii NULL,
+                    PRIMARY KEY (id),
+                    KEY idx_mcp_grants_user (user_id),
+                    KEY idx_mcp_grants_client (client_ref),
+                    CONSTRAINT chk_mcp_grants_kind CHECK (kind IN ('oauth', 'pat')),
+                    CONSTRAINT fk_mcp_grants_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_mcp_grants_client FOREIGN KEY (client_ref) REFERENCES oauth_clients (id) ON DELETE CASCADE
+                )$mysqlTable",
+                "CREATE TABLE IF NOT EXISTS mcp_tokens (
+                    token_hash CHAR(64) $ascii NOT NULL,
+                    grant_id INT UNSIGNED NOT NULL,
+                    kind VARCHAR(10) $ascii NOT NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    expires_at VARCHAR(20) $ascii NULL,
+                    used_at VARCHAR(20) $ascii NULL,
+                    PRIMARY KEY (token_hash),
+                    KEY idx_mcp_tokens_grant (grant_id),
+                    KEY idx_mcp_tokens_expires (expires_at),
+                    CONSTRAINT chk_mcp_tokens_kind CHECK (kind IN ('access', 'refresh', 'pat')),
+                    CONSTRAINT fk_mcp_tokens_grant FOREIGN KEY (grant_id) REFERENCES mcp_grants (id) ON DELETE CASCADE
+                )$mysqlTable",
+                "CREATE TABLE IF NOT EXISTS oauth_codes (
+                    code_hash CHAR(64) $ascii NOT NULL,
+                    client_ref INT UNSIGNED NOT NULL,
+                    user_id INT UNSIGNED NOT NULL,
+                    redirect_uri VARCHAR(2048) $ascii NOT NULL,
+                    scope VARCHAR(200) $ascii NOT NULL,
+                    resource VARCHAR(500) $ascii NOT NULL,
+                    code_challenge VARCHAR(128) $ascii NOT NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    expires_at VARCHAR(20) $ascii NOT NULL,
+                    used_at VARCHAR(20) $ascii NULL,
+                    grant_id INT UNSIGNED NULL,
+                    PRIMARY KEY (code_hash),
+                    KEY idx_oauth_codes_expires (expires_at),
+                    CONSTRAINT fk_oauth_codes_client FOREIGN KEY (client_ref) REFERENCES oauth_clients (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_oauth_codes_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_oauth_codes_grant FOREIGN KEY (grant_id) REFERENCES mcp_grants (id) ON DELETE SET NULL
+                )$mysqlTable",
+                "CREATE TABLE IF NOT EXISTS mcp_audit (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    user_id INT UNSIGNED NOT NULL,
+                    grant_id INT UNSIGNED NULL,
+                    client_name VARCHAR(100) NOT NULL,
+                    tool VARCHAR(64) $ascii NOT NULL,
+                    session_id VARCHAR(12) $ascii NULL,
+                    outcome VARCHAR(20) $ascii NOT NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    PRIMARY KEY (id),
+                    KEY idx_mcp_audit_user (user_id, created_at),
+                    KEY idx_mcp_audit_created (created_at),
+                    CONSTRAINT fk_mcp_audit_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_mcp_audit_grant FOREIGN KEY (grant_id) REFERENCES mcp_grants (id) ON DELETE SET NULL
+                )$mysqlTable",
+            ],
+        ],
         // WAVE3:M
+        // 8: Profilbilder. Die Datei liegt inhaltsadressiert in
+        //    SP_DATA_DIR/blobs (blobs.php, Registry SP_BLOB_REFERENCES);
+        //    users.avatar_sha256 verweist darauf, avatar_mime ist der vom
+        //    Server erkannte Typ (image/png|jpeg|webp). NULL = kein Bild.
+        //    MySQL: beide Spalten und der Index in einem ALTER, damit ein
+        //    erneuter Lauf mit 1060 endet (wird toleriert).
+        8 => [
+            'sqlite' => [
+                'ALTER TABLE users ADD COLUMN avatar_sha256 CHAR(64) NULL',
+                'ALTER TABLE users ADD COLUMN avatar_mime VARCHAR(20) NULL',
+                'CREATE INDEX IF NOT EXISTS idx_users_avatar ON users (avatar_sha256)',
+            ],
+            'mysql' => [
+                "ALTER TABLE users ADD COLUMN avatar_sha256 CHAR(64) $ascii NULL,
+                    ADD COLUMN avatar_mime VARCHAR(20) $ascii NULL,
+                    ADD KEY idx_users_avatar (avatar_sha256)",
+            ],
+        ],
         // WAVE3:FA
     ];
 }

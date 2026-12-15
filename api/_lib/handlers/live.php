@@ -47,7 +47,7 @@ function h_session_live_put(Request $request): ApiResponse
         'live' => [
             'version' => $version,
             'updatedAt' => $now,
-            'updatedBy' => ['id' => $request->userId(), 'name' => (string) ($request->user['name'] ?? '')],
+            'updatedBy' => user_ref_out($request->userId(), (string) ($request->user['name'] ?? ''), $request->user['avatar_sha256'] ?? null),
             'state' => $state,
         ],
         'serverTime' => now_iso_ms(),

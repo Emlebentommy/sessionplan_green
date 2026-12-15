@@ -24,6 +24,11 @@ import type {
   AuthState,
   Branding,
   Invite,
+  McpConnection,
+  McpScope,
+  McpToken,
+  OAuthClientRegistration,
+  Passkey,
   Registration,
   Role,
   SessionDetail,
@@ -112,9 +117,52 @@ export interface FakeApiOptions {
   loginAttemptLimit?: number;
   /** `limits.attachmentMaxBytes` of the auth state and the upload check (default 10 MiB, 0 = uploads off). */
   attachmentMaxBytes?: number;
+  /** `passkeys.enabled` of the auth state (default false, like a server without SP_PUBLIC_URL). */
+  passkeysEnabled?: boolean;
+  /** `mcp.enabled` of the auth state (default false, like a server without SP_PUBLIC_URL); MCP routes 404 when off. */
+  mcpEnabled?: boolean;
+}
+
+/** A stored passkey of the fake API (`Passkey` plus owner and user handle). */
+export interface FakePasskey extends Passkey {
+  userId: number;
 }
 
 /** A stored attachment of a fake session (`content` is what a download returns). */
+/** A connected AI app (OAuth grant) of the fake API. */
+export interface FakeMcpConnection extends McpConnection {
+  userId: number;
+}
+
+/** A personal access token of the fake API, with the secret it was created with. */
+export interface FakeMcpToken extends McpToken {
+  userId: number;
+  secret: string;
+}
+
+/** An OAuth client the consent route knows (CIMD document or DCR registration). */
+export interface FakeOAuthClient {
+  clientId: string;
+  /** Name the app gave itself. */
+  name: string;
+  registration: OAuthClientRegistration;
+  /** Checked name (e.g. "Claude (Anthropic)") or null for unverified apps. */
+  verifiedLabel: string | null;
+  /** Registered redirect addresses; loopback ones match any port. */
+  redirectUris: string[];
+  /** The metadata document cannot be fetched right now (503 `client_metadata_unavailable`). Mutable. */
+  unavailable: boolean;
+}
+
+/** An authorization code issued by `POST /oauth/consent`. */
+export interface FakeOAuthCode {
+  code: string;
+  clientId: string;
+  userId: number;
+  scopes: McpScope[];
+  redirectUri: string;
+}
+
 export interface FakeAttachment extends AttachmentRef {
   createdAt: string;
   createdBy: number | null;
@@ -202,6 +250,32 @@ export interface FakeApi {
   attachmentMaxBytes: number;
   /** Stores an attachment for a session as if it had been uploaded; returns its reference. */
   addAttachment(sessionId: string, seed: { name: string; size?: number; mime?: string; attachmentId?: string; content?: string }): AttachmentRef;
+  /** Passkey login/registration available (`auth/state.passkeys.enabled`). Mutable. */
+  passkeysEnabled: boolean;
+  /** Stored passkeys of all people. */
+  passkeys: FakePasskey[];
+  /** `reauthRequired` of `GET /me/passkeys`: adding needs the current password. Mutable. */
+  passkeyReauthRequired: boolean;
+  /** Stores a passkey for a person as if it had been registered. */
+  addPasskey(userId: number, seed?: Partial<Passkey>): FakePasskey;
+  /** AI connection available (`auth/state.mcp.enabled`); the MCP routes answer 404 when false. Mutable. */
+  mcpEnabled: boolean;
+  /** `serverUrl` of `GET /me/mcp` (default `http://localhost/api/mcp`); its origin is the issuer (`iss`). Mutable. */
+  mcpServerUrl: string;
+  /** Connected apps (OAuth grants) of all people, oldest first. */
+  mcpConnections: FakeMcpConnection[];
+  /** Personal access tokens of all people, oldest first. */
+  mcpTokens: FakeMcpToken[];
+  /** OAuth clients known to the consent route, by client ID. */
+  oauthClients: Map<string, FakeOAuthClient>;
+  /** Codes issued by `POST /oauth/consent` (allow). */
+  oauthCodes: FakeOAuthCode[];
+  /** Stores a connected app for a person as if it had completed the OAuth flow. */
+  addMcpConnection(userId: number, seed?: Partial<McpConnection>): FakeMcpConnection;
+  /** Stores a personal access token for a person as if it had been created. */
+  addMcpToken(userId: number, seed?: Partial<McpToken> & { secret?: string }): FakeMcpToken;
+  /** Registers an OAuth client for the consent route (defaults: unverified DCR client). */
+  addOAuthClient(seed: Partial<FakeOAuthClient> & Pick<FakeOAuthClient, 'clientId' | 'redirectUris'>): FakeOAuthClient;
 }
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -356,6 +430,15 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     csrfToken: null as string | null,
     attachments: new Map<string, FakeAttachment[]>(),
     attachmentMaxBytes: options.attachmentMaxBytes ?? 10 * 1024 * 1024,
+    passkeysEnabled: options.passkeysEnabled ?? false,
+    passkeys: [] as FakePasskey[],
+    passkeyReauthRequired: false,
+    mcpEnabled: options.mcpEnabled ?? false,
+    mcpServerUrl: 'http://localhost/api/mcp',
+    mcpConnections: [] as FakeMcpConnection[],
+    mcpTokens: [] as FakeMcpToken[],
+    oauthClients: new Map<string, FakeOAuthClient>(),
+    oauthCodes: [] as FakeOAuthCode[],
   } as FakeApi;
 
   // ── State helpers ──────────────────────────────────────────────────────────
@@ -373,6 +456,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const adminUser = (user: FakeUser): AdminUser => ({
     ...publicUser(user),
     sessionCount: [...api.sessions.values()].filter((s) => s.ownerId === user.id).length,
+    passkeyCount: api.passkeys.filter((p) => p.userId === user.id).length,
   });
 
   const ref = (userId: number | null) => {
@@ -508,6 +592,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       csrfToken: user ? api.csrfToken : null,
       prefs: user?.prefs ? structuredClone(user.prefs) : null,
       limits: { attachmentMaxBytes: api.attachmentMaxBytes },
+      passkeys: { enabled: api.passkeysEnabled },
+      mcp: { enabled: api.mcpEnabled },
     };
   };
 
@@ -962,6 +1048,145 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const activeAdminsExcept = (userId: number) =>
     [...api.users.values()].filter((u) => u.role === 'admin' && u.isActive && u.id !== userId).length;
 
+  // ── Passkeys (docs/API.md "Passkeys"; no real WebAuthn checks) ───────────
+  let nextPasskeyId = 1;
+  const PASSKEY_RP_ID = 'localhost';
+  const userHandleOf = (userId: number) => `handle-${userId}`;
+  const passkeyOut = ({ userId: _userId, ...passkey }: FakePasskey): Passkey => structuredClone(passkey);
+  const passkeyError = (status: 401 | 422, reason: string, message: string) =>
+    new HttpError(status, status === 401 ? 'unauthenticated' : 'validation', message,
+      status === 422 ? { credential: message } : undefined, { passkey: reason });
+  const requirePasskeysEnabled = () => {
+    if (!api.passkeysEnabled) throw notFound('Passkeys sind auf diesem Server nicht eingerichtet.');
+  };
+  const credentialOf = (req: RecordedRequest) => {
+    const credential = body(req).credential;
+    if (!isPlainObject(credential) || typeof credential.id !== 'string' || !isPlainObject(credential.response)) {
+      throw passkeyError(422, 'malformed', 'Die Antwort des Passkeys ist ungültig.');
+    }
+    return credential as { id: string; response: Record<string, unknown> };
+  };
+  const challenge = () => randomToken();
+  const ownPasskey = (raw: string) => {
+    const passkey = api.passkeys.find((p) => p.id === Number(raw) && p.userId === me());
+    if (!passkey) throw notFound('Passkey nicht gefunden.');
+    return passkey;
+  };
+
+  route('POST', '/auth/passkey/options', 'public', () => {
+    requirePasskeysEnabled();
+    return {
+      publicKey: { challenge: challenge(), rpId: PASSKEY_RP_ID, timeout: 300000, userVerification: 'required', allowCredentials: [] },
+      expiresAt: new Date(clock + 600_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    };
+  });
+  route('POST', '/auth/passkey/login', 'public', (req) => {
+    requirePasskeysEnabled();
+    const credential = credentialOf(req);
+    const passkey = api.passkeys.find((p) => p.credentialId === credential.id);
+    if (!passkey) throw passkeyError(401, 'unknown_credential', 'Dieser Passkey ist hier nicht (mehr) hinterlegt.');
+    const user = api.users.get(passkey.userId);
+    if (!user?.isActive || credential.response.userHandle !== userHandleOf(passkey.userId)) {
+      throw passkeyError(401, 'rejected', 'Die Anmeldung mit dem Passkey ist fehlgeschlagen.');
+    }
+    passkey.lastUsedAt = now();
+    return startLogin(passkey.userId);
+  });
+  route('GET', '/me/passkeys', 'user', () => {
+    const own = api.passkeys.filter((p) => p.userId === me());
+    return {
+      passkeys: own.map(passkeyOut),
+      enabled: api.passkeysEnabled,
+      rpId: api.passkeysEnabled ? PASSKEY_RP_ID : null,
+      userHandle: own.length > 0 ? userHandleOf(me()) : null,
+      reauthRequired: api.passkeyReauthRequired,
+      max: 20,
+    };
+  });
+  route('POST', '/me/passkeys/options', 'user', (req) => {
+    requirePasskeysEnabled();
+    const user = api.users.get(me())!;
+    if (api.passkeyReauthRequired) {
+      const password = body(req).currentPassword;
+      if (typeof password !== 'string' || password === '') throw validation({ currentPassword: 'Bitte bestätige dein Passwort.' }, 'Bitte bestätige dein Passwort.');
+      if (password !== user.password) throw validation({ currentPassword: 'Das Passwort ist falsch.' }, 'Das Passwort ist falsch.');
+    }
+    const own = api.passkeys.filter((p) => p.userId === user.id);
+    if (own.length >= 20) throw validation({}, 'Du kannst höchstens 20 Passkeys hinterlegen. Bitte entferne zuerst einen.');
+    return {
+      publicKey: {
+        rp: { id: PASSKEY_RP_ID, name: api.branding.appName },
+        user: { id: userHandleOf(user.id), name: user.email, displayName: user.name },
+        challenge: challenge(),
+        pubKeyCredParams: [-8, -7, -257].map((alg) => ({ type: 'public-key', alg })),
+        timeout: 300000,
+        excludeCredentials: own.map((p) => ({ type: 'public-key', id: p.credentialId, transports: p.transports })),
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+        attestation: 'none',
+        extensions: { credProps: true },
+      },
+      expiresAt: new Date(clock + 600_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    };
+  });
+  route('POST', '/me/passkeys', 'user', (req) => {
+    requirePasskeysEnabled();
+    const credential = credentialOf(req);
+    const name = body(req).name;
+    if (name !== undefined && (typeof name !== 'string' || name.trim() === '' || name.trim().length > 100)) {
+      throw validation({ name: 'Bitte gib einen Namen für den Passkey an.' });
+    }
+    if (api.passkeys.some((p) => p.credentialId === credential.id)) {
+      throw passkeyError(422, 'duplicate', 'Dieser Passkey ist bereits registriert.');
+    }
+    const transports = Array.isArray(credential.response.transports)
+      ? credential.response.transports.filter((t): t is string => typeof t === 'string')
+      : [];
+    const passkey = api.addPasskey(me(), {
+      credentialId: credential.id,
+      name: typeof name === 'string' ? name.trim() : 'Passkey',
+      transports,
+    });
+    return { passkey: passkeyOut(passkey) };
+  }, 201);
+  route('PATCH', '/me/passkeys/{id}', 'user', (req, [idRaw]) => {
+    const passkey = ownPasskey(idRaw);
+    const name = body(req).name;
+    if (typeof name !== 'string' || name.trim() === '' || name.trim().length > 100) {
+      throw validation({ name: 'Bitte gib einen Namen für den Passkey an.' });
+    }
+    passkey.name = name.trim();
+    return { passkey: passkeyOut(passkey) };
+  });
+  route('DELETE', '/me/passkeys/{id}', 'user', (_req, [idRaw]) => {
+    const passkey = ownPasskey(idRaw);
+    api.passkeys = api.passkeys.filter((p) => p !== passkey);
+    return { ok: true };
+  });
+  route('DELETE', '/admin/users/{id}/passkeys', 'admin', (_req, [idRaw]) => {
+    const user = adminTarget(idRaw);
+    const deleted = api.passkeys.filter((p) => p.userId === user.id).length;
+    api.passkeys = api.passkeys.filter((p) => p.userId !== user.id);
+    return { ok: true, deleted };
+  });
+  api.addPasskey = (userId, seed = {}) => {
+    const id = seed.id ?? nextPasskeyId;
+    nextPasskeyId = Math.max(nextPasskeyId, id + 1);
+    const passkey: FakePasskey = {
+      id,
+      userId,
+      name: seed.name ?? 'Passkey',
+      credentialId: seed.credentialId ?? `cred-${id}`,
+      createdAt: seed.createdAt ?? now(),
+      lastUsedAt: seed.lastUsedAt ?? null,
+      backupEligible: seed.backupEligible ?? true,
+      synced: seed.synced ?? true,
+      transports: seed.transports ?? ['internal', 'hybrid'],
+      aaguid: seed.aaguid ?? null,
+    };
+    api.passkeys.push(passkey);
+    return passkey;
+  };
+
   route('GET', '/admin/users', 'admin', () => ({ users: [...api.users.values()].map(adminUser) }));
   route('POST', '/admin/users', 'admin', (req) => {
     const b = body(req);
@@ -1061,6 +1286,211 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (isPlainObject(b.branding)) api.branding = { ...api.branding, ...(b.branding as Partial<Branding>) };
     return { registration: api.registration, branding: api.branding };
   });
+
+  // ── AI connection (docs/API.md "KI-Verbindung (MCP)"; no real OAuth) ─────
+  let nextMcpId = 1;
+  const MCP_SCOPES: McpScope[] = ['sessions:read', 'sessions:write'];
+  const MCP_EXPIRY_DAYS = [30, 90, 180, 365];
+  const MCP_MAX_TOKENS = 20;
+  const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+  const isoIn = (ms: number) => new Date(clock + ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  /** Known scopes in fixed order; write includes read. */
+  const normalizeScopes = (scopes: unknown[]): McpScope[] => {
+    const set = new Set(scopes.filter((scope): scope is string => typeof scope === 'string'));
+    if (set.has('sessions:write')) set.add('sessions:read');
+    return MCP_SCOPES.filter((scope) => set.has(scope));
+  };
+  const requireMcpEnabled = () => {
+    if (!api.mcpEnabled) throw notFound('Die KI-Verbindung (MCP) ist auf diesem Server nicht aktiviert.');
+  };
+  const connectionOut = ({ userId: _userId, ...connection }: FakeMcpConnection): McpConnection => structuredClone(connection);
+  const tokenOut = ({ userId: _userId, secret: _secret, ...token }: FakeMcpToken): McpToken => structuredClone(token);
+  const ownMcpEntry = <T extends { id: number; userId: number }>(list: T[], raw: string, message: string): T => {
+    if (!/^[1-9]\d*$/.test(raw)) throw new HttpError(400, 'bad_request', 'Ungültige ID.');
+    const entry = list.find((item) => item.id === Number(raw) && item.userId === me());
+    if (!entry) throw notFound(message);
+    return entry;
+  };
+
+  route('GET', '/me/mcp', 'user', () => {
+    requireMcpEnabled();
+    return {
+      enabled: true,
+      serverUrl: api.mcpServerUrl,
+      scopes: [...MCP_SCOPES],
+      connections: api.mcpConnections.filter((c) => c.userId === me()).reverse().map(connectionOut),
+      tokens: api.mcpTokens.filter((t) => t.userId === me()).reverse().map(tokenOut),
+      limits: { maxTokens: MCP_MAX_TOKENS, expiresInDays: [...MCP_EXPIRY_DAYS], defaultExpiresInDays: 90 },
+    };
+  });
+  route('DELETE', '/me/mcp/connections/{id}', 'user', (_req, [idRaw]) => {
+    requireMcpEnabled();
+    const connection = ownMcpEntry(api.mcpConnections, idRaw, 'Diese Verbindung gibt es nicht (mehr).');
+    api.mcpConnections = api.mcpConnections.filter((c) => c !== connection);
+    return { ok: true };
+  });
+  route('POST', '/me/mcp/tokens', 'user', (req) => {
+    requireMcpEnabled();
+    const b = body(req);
+    const errors: Record<string, string> = {};
+    const name = typeof b.name === 'string' ? b.name.trim() : '';
+    if (name === '') errors.name = 'Bitte gib dem Token einen Namen, z. B. „Laptop – Claude Code“.';
+    else if (name.length > 100) errors.name = 'Der Name darf höchstens 100 Zeichen lang sein.';
+    const scopes = Array.isArray(b.scopes) && b.scopes.every((scope) => (MCP_SCOPES as unknown[]).includes(scope))
+      ? normalizeScopes(b.scopes)
+      : [];
+    if (scopes.length === 0) errors.scopes = 'Bitte wähle die Berechtigungen: ["sessions:read"] oder ["sessions:read", "sessions:write"].';
+    const days = b.expiresInDays === undefined ? 90 : b.expiresInDays;
+    if (typeof days !== 'number' || !MCP_EXPIRY_DAYS.includes(days)) errors.expiresInDays = 'Die Gültigkeit muss 30, 90, 180 oder 365 Tage betragen.';
+    if (Object.keys(errors).length > 0) throw validation(errors);
+    if (api.mcpTokens.filter((t) => t.userId === me()).length >= MCP_MAX_TOKENS) {
+      throw validation({}, `Du hast bereits ${MCP_MAX_TOKENS} aktive Zugriffstoken. Widerrufe zuerst nicht mehr benötigte Token.`);
+    }
+    const token = api.addMcpToken(me(), { name, scopes, expiresAt: isoIn(Number(days) * 86_400_000) });
+    return { token: tokenOut(token), secret: token.secret };
+  }, 201);
+  route('DELETE', '/me/mcp/tokens/{id}', 'user', (_req, [idRaw]) => {
+    requireMcpEnabled();
+    const token = ownMcpEntry(api.mcpTokens, idRaw, 'Dieses Token gibt es nicht (mehr).');
+    api.mcpTokens = api.mcpTokens.filter((t) => t !== token);
+    return { ok: true };
+  });
+
+  /** Registered redirect matches exactly; loopback addresses match with any port (RFC 8252). */
+  const redirectMatches = (registered: string, actual: string) => {
+    if (registered === actual) return true;
+    try {
+      const a = new URL(registered);
+      const b = new URL(actual);
+      return LOOPBACK_HOSTS.includes(a.hostname) && a.protocol === 'http:' && b.protocol === 'http:'
+        && a.hostname === b.hostname && a.pathname === b.pathname && a.search === b.search;
+    } catch {
+      return false;
+    }
+  };
+  /** The server's checks of an authorization request, in its order (oauth_authorize_request). */
+  const consentRequest = (params: URLSearchParams) => {
+    requireMcpEnabled();
+    const duplicate = [...new Set(params.keys())].find((key) => params.getAll(key).length > 1) ?? null;
+    if (duplicate === 'client_id') throw new HttpError(400, 'invalid_client', 'Die Anfrage der App enthält client_id mehrfach.');
+    if (duplicate === 'redirect_uri') throw new HttpError(400, 'invalid_redirect_uri', 'Die Anfrage der App enthält redirect_uri mehrfach.');
+    const clientId = params.get('client_id') ?? '';
+    const client = api.oauthClients.get(clientId);
+    if (client?.unavailable) {
+      throw new HttpError(503, 'client_metadata_unavailable', 'Die Angaben der App konnten gerade nicht abgerufen werden. Bitte versuche es gleich noch einmal.');
+    }
+    if (!client) throw new HttpError(400, 'invalid_client', 'Diese App ist unbekannt oder ihre Angaben sind ungültig. Bitte verbinde sie neu.');
+    const redirectUri = params.get('redirect_uri') ?? '';
+    if (!client.redirectUris.some((registered) => redirectMatches(registered, redirectUri))) {
+      throw new HttpError(400, 'invalid_redirect_uri', 'Die Weiterleitungsadresse der App ist nicht registriert. Aus Sicherheitsgründen wird nicht weitergeleitet.');
+    }
+    const state = duplicate === 'state' ? null : params.get('state');
+    const redirectWith = (extra: Record<string, string | null>) => {
+      const url = new URL(redirectUri);
+      for (const [key, value] of Object.entries(extra)) if (value !== null) url.searchParams.append(key, value);
+      url.searchParams.append('iss', new URL(api.mcpServerUrl).origin);
+      return url.href;
+    };
+    const requestError = (oauthError: string, message: string) =>
+      new HttpError(422, 'oauth_request', message, undefined, { oauthError, redirectTo: redirectWith({ error: oauthError, state }) });
+    if (duplicate !== null) throw requestError('invalid_request', `Die Anfrage der App enthält den Parameter „${duplicate}“ mehrfach.`);
+    if (params.get('response_type') !== 'code') {
+      throw requestError('unsupported_response_type', 'Die App fordert eine nicht unterstützte Antwortart an (nur „code“).');
+    }
+    if (!/^[A-Za-z0-9._~-]{43,128}$/.test(params.get('code_challenge') ?? '') || params.get('code_challenge_method') !== 'S256') {
+      throw requestError('invalid_request', 'Die App nutzt kein sicheres PKCE-Verfahren (S256 ist Pflicht).');
+    }
+    const requestedScopes = normalizeScopes((params.get('scope') ?? '').split(' '));
+    const requested = requestedScopes.length > 0 ? requestedScopes : [...MCP_SCOPES];
+    const resource = params.get('resource');
+    if (resource !== null) {
+      const normalized = resource.replace(/\/$/, '');
+      if (normalized !== api.mcpServerUrl && normalized !== new URL(api.mcpServerUrl).origin) {
+        throw requestError('invalid_target', 'Die App fordert Zugriff auf eine andere Adresse als diesen Sessionplan-Server.');
+      }
+    }
+    return { client, redirectUri, state, requested, redirectWith };
+  };
+  route('GET', '/oauth/consent', 'user', (req) => {
+    const request = consentRequest(req.query);
+    const user = api.users.get(me())!;
+    const redirect = new URL(request.redirectUri);
+    const client = request.client;
+    return {
+      client: {
+        clientId: client.clientId,
+        name: client.name,
+        host: client.registration === 'cimd' ? new URL(client.clientId).hostname : redirect.hostname,
+        registration: client.registration,
+        verified: client.verifiedLabel !== null,
+        verifiedLabel: client.verifiedLabel,
+      },
+      redirect: { uri: request.redirectUri, host: redirect.hostname, loopback: LOOPBACK_HOSTS.includes(redirect.hostname) },
+      scopes: MCP_SCOPES.map((scope) => ({ scope, requested: request.requested.includes(scope) })),
+      resource: api.mcpServerUrl,
+      user: { id: user.id, name: user.name, email: user.email },
+    };
+  });
+  route('POST', '/oauth/consent', 'user', (req) => {
+    const b = body(req);
+    if (typeof b.query !== 'string') throw validation({ query: 'query muss die Anfrage der App (Query-String) enthalten.' });
+    if (b.decision !== 'allow' && b.decision !== 'deny') throw validation({ decision: 'decision muss "allow" oder "deny" sein.' });
+    const request = consentRequest(new URLSearchParams(b.query.replace(/^\?/, '')));
+    if (b.decision === 'deny') return { redirectTo: request.redirectWith({ error: 'access_denied', state: request.state }) };
+    const given = Array.isArray(b.scopes) ? normalizeScopes(b.scopes) : [];
+    const granted = normalizeScopes(given.filter((scope) => request.requested.includes(scope)));
+    if (granted.length === 0) throw validation({ scopes: 'Bitte wähle mindestens eine Berechtigung aus.' });
+    const code = `sp_ac_${randomToken()}`;
+    api.oauthCodes.push({ code, clientId: request.client.clientId, userId: me(), scopes: granted, redirectUri: request.redirectUri });
+    return { redirectTo: request.redirectWith({ code, state: request.state }) };
+  });
+
+  api.addMcpConnection = (userId, seed = {}) => {
+    const id = seed.id ?? nextMcpId;
+    nextMcpId = Math.max(nextMcpId, id + 1);
+    const connection: FakeMcpConnection = {
+      id,
+      userId,
+      name: seed.name ?? 'Claude (Anthropic)',
+      clientHost: seed.clientHost ?? 'claude.ai',
+      registration: seed.registration ?? 'cimd',
+      verified: seed.verified ?? true,
+      scopes: seed.scopes ?? [...MCP_SCOPES],
+      createdAt: seed.createdAt ?? now(),
+      lastUsedAt: seed.lastUsedAt ?? null,
+    };
+    api.mcpConnections.push(connection);
+    return connection;
+  };
+  api.addMcpToken = (userId, seed = {}) => {
+    const id = seed.id ?? nextMcpId;
+    nextMcpId = Math.max(nextMcpId, id + 1);
+    const secret = seed.secret ?? `sp_pat_${randomToken()}`;
+    const token: FakeMcpToken = {
+      id,
+      userId,
+      secret,
+      name: seed.name ?? 'Token',
+      hint: seed.hint ?? secret.slice(0, 11),
+      scopes: seed.scopes ?? [...MCP_SCOPES],
+      createdAt: seed.createdAt ?? now(),
+      expiresAt: seed.expiresAt ?? isoIn(90 * 86_400_000),
+      lastUsedAt: seed.lastUsedAt ?? null,
+    };
+    api.mcpTokens.push(token);
+    return token;
+  };
+  api.addOAuthClient = (seed) => {
+    const client: FakeOAuthClient = {
+      name: 'App',
+      registration: 'dcr',
+      verifiedLabel: null,
+      unavailable: false,
+      ...seed,
+    };
+    api.oauthClients.set(client.clientId, client);
+    return client;
+  };
 
   // ── Dispatch ───────────────────────────────────────────────────────────────
 

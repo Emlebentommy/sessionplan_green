@@ -148,7 +148,7 @@ function h_users_search(Request $request): ApiResponse
     $q = mb_strtolower(trim((string) ($request->query('q') ?? '')));
     $q = str_clip($q, 100);
     $params = [$request->userId()];
-    $sql = 'SELECT id, name, email FROM users WHERE is_active = 1 AND id <> ?';
+    $sql = 'SELECT id, name, email, avatar_sha256 FROM users WHERE is_active = 1 AND id <> ?';
     if ($q !== '') {
         $pattern = '%' . like_escape($q) . '%';
         $sql .= ' AND (' . sql_lower('name') . " LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!')";
@@ -160,6 +160,7 @@ function h_users_search(Request $request): ApiResponse
         'id' => (int) $u['id'],
         'name' => (string) $u['name'],
         'email' => (string) $u['email'],
+        'avatarUrl' => avatar_url((int) $u['id'], $u['avatar_sha256']),
     ], q_all($sql, $params));
     return ok(['users' => $users]);
 }

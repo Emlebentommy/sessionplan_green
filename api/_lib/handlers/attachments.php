@@ -17,7 +17,7 @@ function h_attachments_list(Request $request): ApiResponse
     // andere verriete die Änderung nach einem Upload, ob sie eine bestimmte
     // Datei in einer anderen (privaten) Session hat.
     $rows = q_all('SELECT a.id, a.name, a.mime, a.size, a.created_at, a.created_by, a.unreferenced_since,
-                          u.name AS created_by_name
+                          u.name AS created_by_name, u.avatar_sha256 AS created_by_avatar
                    FROM attachments a LEFT JOIN users u ON u.id = a.created_by
                    WHERE a.session_id = ?' . ($viewOnly ? ' AND a.unreferenced_since IS NULL' : '') . '
                    ORDER BY a.created_at, a.id', [$id]);

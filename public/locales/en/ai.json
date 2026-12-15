@@ -1,0 +1,199 @@
+{
+  "connect": {
+    "title": "Connect with AI (MCP)",
+    "description": "Connect Claude, ChatGPT or another AI assistant to your {{appName}} account via MCP. Then you can write in the chat, for example:",
+    "example": "“Plan a 3-hour workshop for the board retreat with an icebreaker, two working phases in breakouts and a break, and create it in {{appName}}.”",
+    "sessionDescription": "Connect Claude, ChatGPT or another AI assistant to your {{appName}} account via MCP. The AI can then read this session and edit it for you.",
+    "sessionPromptLabel": "Prompt for this session",
+    "sessionPromptHint": "Copy the prompt into the chat and add what should change. The AI works with the current state of the session.",
+    "sessionPrompt": "In {{appName}}, edit the session “{{title}}” ({{url}}): [Describe what should change.]",
+    "manage": "Manage connections & tokens",
+    "loading": "Loading the server address …",
+    "loadFailed": "The server address could not be loaded.",
+    "disabled": "Connecting AI apps (MCP) is not set up on this server."
+  },
+  "server": {
+    "title": "Server address",
+    "label": "Server address (MCP)",
+    "hint": "Enter exactly this address in the AI app."
+  },
+  "clients": {
+    "label": "Instructions for",
+    "claude": {
+      "tab": "Claude",
+      "title": "Claude (web, desktop and app)",
+      "step1": "In Claude, open Settings → Connectors (claude.ai/customize/connectors) and choose “Add custom connector”. In Team and Enterprise organizations, a person with owner rights adds the connector under Organization settings → Connectors.",
+      "step2": "Enter “{{appName}}” as the name, paste the server address and confirm with “Add”.",
+      "step3": "Choose “Connect”. The {{appName}} consent page opens: sign in if needed and choose “Allow”.",
+      "step4": "Turn the connector on in the chat via “+” → Connectors.",
+      "note": "Claude Desktop and the Claude apps pick up the connector automatically – you do not need the claude_desktop_config.json file for this. The free plan allows only one custom connector.",
+      "tokenNote": "Instead of signing in, you can also add a request header “Authorization: Bearer …” with a personal access token to the connector."
+    },
+    "chatgpt": {
+      "tab": "ChatGPT",
+      "title": "ChatGPT",
+      "step1": "If needed: turn on developer mode in ChatGPT under Settings → Apps.",
+      "step2": "Open chatgpt.com/plugins, choose “+” and then “Add custom MCP server”.",
+      "step3": "Enter “{{appName}}” as the name, paste the server address and choose “OAuth” as authentication.",
+      "step4": "Confirm, create the connection (“Create”) and install it.",
+      "step5": "Sign in when asked and choose “Allow” on the consent page.",
+      "planNote": "Custom MCP servers are only available on suitable ChatGPT plans: according to OpenAI currently Business as well as Enterprise and Edu, web only. In Business, only admins and owners may create them. Check first whether your plan allows this.",
+      "tokenNote": "ChatGPT cannot use personal access tokens – signing in always goes through the consent page."
+    },
+    "claudeCode": {
+      "tab": "Claude Code",
+      "title": "Claude Code (terminal)",
+      "step1": "Add the server in the terminal:",
+      "step2": "Start Claude Code, type /mcp, choose “sessionplan” and then “Authenticate” (or run claude mcp login sessionplan). The consent page opens in the browser – choose “Allow”.",
+      "scopeNote": "With --scope user the connection is available in all your projects.",
+      "tokenTitle": "Alternatively with a personal access token:",
+      "tokenPlaceholder": "YOUR_TOKEN",
+      "tokenWarning": "Never store tokens in a .mcp.json that you commit. Use an environment variable such as ${SESSIONPLAN_TOKEN} there instead.",
+      "commandLabel": "Command",
+      "tokenCommandLabel": "Command with token"
+    },
+    "other": {
+      "tab": "Other",
+      "title": "Other MCP clients",
+      "text": "Other MCP-capable programs (e.g. VS Code or the MCP Inspector) connect to the server address via “Streamable HTTP”. They either sign in via OAuth – then the consent page opens – or send a personal access token in the header “Authorization: Bearer …”."
+    }
+  },
+  "settings": {
+    "title": "AI & MCP",
+    "description": "Connect AI assistants such as Claude or ChatGPT to your account. They can then read your sessions, create new ones and edit existing ones – but not delete or share anything.",
+    "howTo": "How to connect your AI",
+    "disabled": "Connecting AI apps (MCP) is not set up on this server. Please contact the person who runs {{appName}}."
+  },
+  "scopes": {
+    "read": "Read",
+    "write": "Read & edit",
+    "readDescription": "View sessions",
+    "writeDescription": "View, create and edit sessions – no deleting, no sharing"
+  },
+  "connections": {
+    "title": "Connected apps",
+    "description": "Apps you connected with “Allow”. After disconnecting, the app asks for consent again the next time it accesses your account.",
+    "empty": "No app connected yet.",
+    "verified": "Verified",
+    "unverified": "Not verified",
+    "connectedAt": "Connected on {{date}}",
+    "lastUsed": "last used on {{date}}",
+    "neverUsed": "not used yet",
+    "disconnect": "Disconnect",
+    "disconnectFor": "Disconnect “{{name}}”",
+    "confirmTitle": "Disconnect “{{name}}”?",
+    "confirmText": "The app loses access to your account right away. The next time it tries, it asks for consent again.",
+    "disconnected": "“{{name}}” disconnected"
+  },
+  "tokens": {
+    "title": "Personal access tokens",
+    "description": "For programs without OAuth sign-in, e.g. Claude Code with --header. Treat tokens like passwords: anyone who has a token can access your sessions on your behalf.",
+    "create": "Create token",
+    "empty": "No tokens created yet.",
+    "limitReached": "You have reached the maximum of {{max}} active tokens. Revoke a token you no longer need first.",
+    "expiresAt": "Expires on {{date}}",
+    "expired": "Expired on {{date}}",
+    "createdAt": "created on {{date}}",
+    "lastUsed": "last used on {{date}}",
+    "neverUsed": "not used yet",
+    "revoke": "Revoke",
+    "revokeFor": "Revoke token “{{name}}”",
+    "confirmTitle": "Revoke token “{{name}}”?",
+    "confirmText": "Programs using this token lose access right away. This cannot be undone.",
+    "revoked": "Token “{{name}}” revoked"
+  },
+  "createToken": {
+    "title": "Create a personal access token",
+    "description": "The token is shown only once. Keep it safe, for example in a password manager.",
+    "name": "Name",
+    "nameHint": "So you can recognize the token later, e.g. “Laptop – Claude Code”.",
+    "namePlaceholder": "Laptop – Claude Code",
+    "nameRequired": "Please give the token a name.",
+    "nameTooLong": "The name can be at most 100 characters long.",
+    "scope": "Permission",
+    "expiry": "Valid for",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "year": "1 year",
+    "submit": "Create token",
+    "createdTitle": "Token created",
+    "createdDescription": "Copy the token now – it is shown only this once.",
+    "secretLabel": "Your token",
+    "commandLabel": "Command for Claude Code",
+    "commandHint": "Adds {{appName}} to Claude Code with this token. The command contains the token – do not share it with anyone.",
+    "done": "Done"
+  },
+  "consent": {
+    "pageTitle": "Allow access",
+    "title": "Allow access to {{appName}}?",
+    "loading": "Checking the app's request …",
+    "wantsAccess": "wants to access your {{appName}} account.",
+    "verified": "Verified",
+    "unverified": "Not verified",
+    "selfDeclared": "Name given by the app: {{name}}",
+    "signedInAs": "Signed in as {{name}} ({{email}})",
+    "permissions": "The app may:",
+    "readLabel": "Read sessions",
+    "readDescription": "View your own sessions and sessions shared with you",
+    "writeLabel": "Read, create and edit sessions",
+    "writeDescription": "No deleting, no sharing",
+    "redirectTo": "Afterwards you go back to:",
+    "unverifiedWarning": "{{appName}} does not know this app. The name “{{name}}” was given by the app itself. Only allow access if you just set up the connection yourself and trust the app.",
+    "loopbackWarning": "The redirect goes to a program on your device ({{host}}). This is normal for Claude Code and other command-line programs. Only allow access if you just started the connection yourself.",
+    "allow": "Allow",
+    "deny": "Cancel",
+    "redirecting": "Taking you to {{host}} …",
+    "revokeHint": "You can revoke access at any time under Settings → AI & MCP.",
+    "toSettings": "Go to settings",
+    "toOverview": "Go to overview",
+    "backToApp": "Back to the app",
+    "retry": "Try again",
+    "framed": "For security reasons this page must not be shown embedded. Open it directly in the browser.",
+    "submitFailed": "That did not work. Please try again.",
+    "errors": {
+      "disabled": {
+        "title": "AI connection not available",
+        "text": "Connecting AI apps (MCP) is not set up on this server. Please contact the person who runs {{appName}}."
+      },
+      "noRequest": {
+        "title": "No request",
+        "text": "This page opens automatically when you connect an AI app to {{appName}}. The settings under “AI & MCP” explain how."
+      },
+      "invalidClient": {
+        "title": "Unknown app",
+        "text": "The app asking for access is unknown or its details are invalid. Start the connection again in the app."
+      },
+      "invalidRedirect": {
+        "title": "Redirect not allowed",
+        "text": "After consent, the app wants to redirect to an address it has not registered. For security reasons this cannot continue. Start the connection again in the app."
+      },
+      "badRequest": {
+        "title": "Invalid request",
+        "text": "The app's request is faulty. Start the connection again in the app."
+      },
+      "requestError": {
+        "title": "The app's request is faulty",
+        "invalid_request": "The app sent an incomplete or insecure request.",
+        "unsupported_response_type": "The app asks for a response type that {{appName}} does not support.",
+        "invalid_target": "The app wants to access an address other than this {{appName}} server.",
+        "other": "The app sent a request that {{appName}} cannot accept.",
+        "backHint": "“Back to the app” tells the app that its request was faulty."
+      },
+      "clientUnavailable": {
+        "title": "App currently unreachable",
+        "text": "The app's details could not be fetched right now. Please try again in a moment."
+      },
+      "rateLimited": {
+        "title": "Too many attempts",
+        "text": "Please wait a moment and then try again.",
+        "textMinutes_one": "Please wait {{count}} minute and then try again.",
+        "textMinutes_other": "Please wait {{count}} minutes and then try again."
+      },
+      "failed": {
+        "title": "That did not work",
+        "text": "The server cannot be reached right now. Please try again.",
+        "offline": "You are offline. It continues as soon as the connection is back."
+      }
+    }
+  }
+}

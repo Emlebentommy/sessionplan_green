@@ -14,15 +14,20 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
 - Fehler haben immer die Form
   `{ "error": "<code>", "message": "<deutscher Klartext>", "fields"?: { "<feld>": "<meldung>" } }`.
   Ausnahme: 409 `conflict` enthält zusätzlich `session` (bzw. beim Live-Zustand `live` und
-  `serverTime`); 500 enthält nur bei `SP_ENV=development` zusätzlich `detail`. Feldnamen in
+  `serverTime`); die Passkey-Endpunkte ergänzen bei 401/422 das Feld `passkey` (Grund, siehe
+  „Passkeys“); 500 enthält nur bei `SP_ENV=development` zusätzlich `detail`. Feldnamen in
   `fields` verschachtelter Objekte sind mit Punkt notiert (z. B. `branding.appName`).
+  Weitere Ausnahmen: `/api/oauth/register|token|revoke` antworten im OAuth-Format
+  `{ error, error_description }`, `/api/mcp` mit JSON-RPC 2.0, die Freigabe-Endpunkte
+  ergänzen `oauthError`/`redirectTo` (siehe „KI-Verbindung (MCP)“).
 - Body-Limits: Standard 64 KB; Session-Endpunkte 2 MB + 64 KB (davon `data` max. 2 MB); Bibliothek
   1 MB (+16 KB Hülle); Einstellungen 512 KB; Live-Zustand 16 KB (davon `state` max. 8 KB);
   Datei-Uploads siehe „Anhänge“. Größer → 413. Zusätzlich darf ein Body höchstens
   100 000 Objekte und Arrays (`{…}`/`[…]`) enthalten, sonst 413 (Speicherschutz: dekodiert kostet
   jedes davon in PHP ein Vielfaches seiner Länge). Leerer Body zählt als `{}`;
   kein gültiges JSON oder kein JSON-Objekt (z. B. Array) → 400.
-- `HEAD` verhält sich wie `GET`. `OPTIONS` antwortet überall mit 204 ohne CORS-Header.
+- `HEAD` verhält sich wie `GET`. `OPTIONS` antwortet überall mit 204 ohne CORS-Header
+  (Ausnahmen: OAuth-Metadaten/-Endpunkte und `/api/mcp`, siehe „KI-Verbindung (MCP)“).
   Unbekannter Pfad → 404, bekannter Pfad mit falscher Methode → 405 mit `Allow`-Header.
   Query-String und abschließende `/` werden beim Routing ignoriert.
 - Gespeichertes JSON (`data`, `prefs`, `library`) wird unverändert zurückgegeben; leere Objekte
@@ -45,6 +50,9 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
 | 422  | `validation`         | Eingaben ungültig, Details in `fields` |
 | 429  | `rate_limited`       | Zu viele Versuche, `Retry-After` in Sekunden |
 | 500  | `server_error`       | |
+| 400  | `invalid_client`, `invalid_redirect_uri` | Freigabeseite (OAuth): App unbekannt bzw. Weiterleitung nicht registriert – keine Weiterleitung |
+| 422  | `oauth_request`      | Freigabeseite (OAuth): Anfrage fehlerhaft, `oauthError` + `redirectTo` |
+| 503  | `client_metadata_unavailable` | Freigabeseite (OAuth): Metadaten der App gerade nicht abrufbar |
 
 - Ressourcen ohne Leserecht antworten mit 404 statt 403, damit IDs nichts verraten.
   Mit Leserecht, aber zu wenig Rechten → 403 `forbidden`. Formal ungültige Session-/Personen-IDs
@@ -68,11 +76,16 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
   Deaktivierung, Passwort-Reset und CLI-Reset löschen alle Logins der Person, ein
   Passwortwechsel (`/api/me/password`) alle außer dem aktuellen. Passwortwechsel, Passwort-Reset,
   CLI-Reset und Deaktivierung löschen außerdem alle offenen Reset-Links der Person.
+  Passwort-Reset (Link), CLI-Reset und Deaktivierung widerrufen zusätzlich alle KI-Verbindungen
+  und persönlichen Zugriffstoken (MCP); ein Passwortwechsel nicht.
 - **CSRF:** Jeder Login hat ein eigenes `csrfToken`. Alle Anfragen außer `GET`/`HEAD`/`OPTIONS`
   an angemeldete Endpunkte brauchen den Header `X-CSRF-Token: <csrfToken>`. Öffentliche
   Endpunkte ohne Login (Login, Registrierung, Setup, Passwort-Reset) brauchen stattdessen
   `X-Requested-With: sessionplan` (erzwingt einen CORS-Preflight bei fremden Origins).
 - Passwörter: `password_hash(PASSWORD_DEFAULT)`, Länge 10–200 Zeichen.
+- **Passkeys** (WebAuthn) sind eine zusätzliche Anmeldemethode; das Passwort bleibt Pflicht.
+  Eine Passkey-Anmeldung erzeugt einen ganz normalen Login (Cookie + `csrfToken`), siehe
+  „Passkeys“. Nur verfügbar, wenn `SP_PUBLIC_URL` gesetzt ist (Konfiguration).
 - Rate-Limit für Login, Registrierung, Setup und Reset: 10 Fehlversuche pro 15 Minuten je IP
   und je E-Mail-Adresse → 429.
   Details: Login zählt je IP und je E-Mail; Registrierung je IP und je E-Mail; Setup und Reset je
@@ -102,7 +115,11 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
 - Eingaben: Name getrimmt 1–100 Zeichen ohne Steuerzeichen; E-Mail getrimmt, kleingeschrieben,
   gültig, max. 191 Zeichen; Rolle `admin`|`user`.
 - Keine CORS-Freigaben: Frontend und API laufen auf demselben Origin (in der Entwicklung über
-  den Vite-Proxy).
+  den Vite-Proxy). Ausnahmen nur für die KI-Verbindung (OAuth-Metadaten, `/api/oauth/*`,
+  `/api/mcp`, siehe „KI-Verbindung (MCP)“).
+- **KI-Verbindung:** `/api/mcp` akzeptiert ausschließlich `Authorization: Bearer` (OAuth-Token oder
+  persönliches Zugriffstoken), nie das Login-Cookie; alle anderen Endpunkte akzeptieren nie
+  Bearer-Tokens.
 
 ## Datenmodell
 
@@ -125,12 +142,38 @@ rate_limits    bucket (PK), hits, window_start
 attachments    session_id, id (16 Zeichen base62), blob_sha256, name, mime, size, created_at,
                created_by (null), unreferenced_since (null)          PK (session_id, id)
 session_live   session_id (PK), state_json (null), version, updated_at, updated_by (null)
+passkeys       id, user_id, credential_id (base64url), credential_hash (unique, sha256 der ID),
+               rp_id, public_key (COSE, base64url), alg, sign_count, uv_initialized,
+               backup_eligible, backup_state, transports (JSON, null), aaguid (hex, null), name,
+               created_at, last_used_at (null)
+webauthn_challenges challenge_hash (PK, sha256), purpose ('register'|'login'), user_id (null),
+               login_hash (null), created_at, expires_at
+oauth_clients  id, client_id (bis 2048), client_id_hash (unique, sha256), kind ('dcr'|'cimd'), name,
+               client_uri (null), redirect_uris_json, metadata_json, created_at,
+               last_used_at (null), fetched_at (null), refresh_after (null)
+mcp_grants     id, user_id, kind ('oauth'|'pat'), client_ref (null), name, scope, resource,
+               redirect_host (null), token_hint (null), created_at, expires_at (null),
+               last_used_at (null), last_used_ip (null)
+mcp_tokens     token_hash (PK, sha256), grant_id, kind ('access'|'refresh'|'pat'), created_at,
+               expires_at (null), used_at (null)
+oauth_codes    code_hash (PK, sha256), client_ref, user_id, redirect_uri, scope, resource,
+               code_challenge, created_at, expires_at, used_at (null), grant_id (null)
+mcp_audit      id, user_id, grant_id (null), client_name, tool, session_id (null), outcome,
+               created_at
 schema_migrations version (PK), applied_at
 ```
 
 Fremdschlüssel mit `ON DELETE CASCADE` für logins, session_shares, user_library,
 password_resets, attachments und session_live (beide an der Session). Migrationen laufen beim
-ersten Request automatisch (mit Lock); Version 3 legt `attachments`, Version 4 `session_live` an.
+ersten Request automatisch (mit Lock); Version 3 legt `attachments`, Version 4 `session_live` an,
+Version 6 `passkeys`, `webauthn_challenges` und `users.webauthn_user_id` (zufälliges WebAuthn-
+`user.id`, 64 Byte base64url, unique, beim ersten Passkey angelegt). `passkeys` und
+`webauthn_challenges` hängen per `ON DELETE CASCADE` an der Person, Registrierungs-Challenges
+zusätzlich am Login (`login_hash` → `logins.token_hash`).
+Version 7 legt die Tabellen der KI-Verbindung an (`oauth_clients`, `mcp_grants`, `mcp_tokens`,
+`oauth_codes`, `mcp_audit`): Grants, Codes und Audit hängen per `ON DELETE CASCADE` an der Person,
+Tokens am Grant, Grants und Codes am Client; `oauth_codes.grant_id` und `mcp_audit.grant_id`
+werden beim Löschen des Grants `NULL`. Tokens und Codes liegen nur als SHA-256-Hash vor.
 
 Dateien von Anhängen liegen nicht in der Datenbank, sondern inhaltsadressiert unter
 `SP_DATA_DIR/blobs/<erste 2 Hex-Zeichen>/<sha256>` (Verzeichnisse `0700`, Dateien `0600`,
@@ -237,7 +280,9 @@ speichert (`WorkshopItem.fieldValues[<feldId>]: AttachmentRef[]`). `AttachmentIn
   "user": null,                     // oder User
   "csrfToken": null,                // oder Token des aktuellen Logins
   "prefs": null,                    // oder gespeicherte prefs der Person (Objekt)
-  "limits": { "attachmentMaxBytes": 10485760 }   // größte erlaubte Datei, 0 = Uploads aus
+  "limits": { "attachmentMaxBytes": 10485760 },  // größte erlaubte Datei, 0 = Uploads aus
+  "passkeys": { "enabled": true },                // Passkey-Anmeldung möglich (SP_PUBLIC_URL)
+  "mcp": { "enabled": true }                      // KI-Verbindung (MCP/OAuth) möglich (SP_PUBLIC_URL)
 }
 ```
 
@@ -285,6 +330,515 @@ sucht ohne Beachtung der Groß-/Kleinschreibung (Unicode, also auch „Ö“/„
 werden wörtlich genommen) und liefert ohne `q` die ersten 20 nach Name. Hinweis: Damit sieht
 jede angemeldete Person Namen und E-Mail-Adressen aller aktiven Personen – bei offener
 Registrierung sollte `allowedDomains` gesetzt sein.
+
+### Passkeys
+
+Passkeys (WebAuthn Level 3) sind eine zusätzliche Anmeldemethode. Ablauf im Browser:
+Optionen holen → `navigator.credentials.create()`/`get()` → Antwort (alle Binärfelder base64url,
+manuell serialisiert wie `PublicKeyCredential.toJSON()`) an den Server.
+
+| Methode | Pfad | Auth | Beschreibung |
+|---|---|---|---|
+| POST   | `/api/auth/passkey/options` | – | `{}` → Anmelde-Optionen (ohne E-Mail, „usernameless“) |
+| POST   | `/api/auth/passkey/login` | – | `{ credential }` → `{ user, csrfToken }` + Cookie |
+| GET    | `/api/me/passkeys` | Login | eigene Passkeys und was die Einstellungen brauchen |
+| POST   | `/api/me/passkeys/options` | Login | `{ currentPassword? }` → Registrierungs-Optionen |
+| POST   | `/api/me/passkeys` | Login | `{ credential, name? }` → 201 `{ passkey }` |
+| PATCH  | `/api/me/passkeys/{id}` | Login | `{ name }` → `{ passkey }` |
+| DELETE | `/api/me/passkeys/{id}` | Login | → `{ ok: true }` |
+| DELETE | `/api/admin/users/{id}/passkeys` | Admin | siehe Administration |
+
+Passkey-Objekt:
+```json
+{ "id": 3, "name": "iCloud-Schlüsselbund", "credentialId": "q83v…", "createdAt": "…",
+  "lastUsedAt": null, "backupEligible": true, "synced": true,
+  "transports": ["internal", "hybrid"], "aaguid": "fbfc3007154e4ecc8c0b6e020557d7bd" }
+```
+`synced` = Backup-State (z. B. iCloud-Schlüsselbund, Google Passwortmanager), `aaguid` = Modell
+des Authenticators (hex) oder `null`. Ohne `name` wird der Name aus einer kleinen AAGUID-Liste
+bekannter Passwortmanager genommen, sonst „Passkey“.
+
+**Verfügbarkeit.** Passkeys sind nur an, wenn `SP_PUBLIC_URL` gültig ist (bzw. in
+`SP_ENV=development` aus dem `Host` abgeleitet), ihr Host ein Hostname (keine IP) ist, ext-openssl
+und ext-sodium vorhanden sind und `SP_PASSKEYS` nicht `0` ist. Sonst: `auth/state.passkeys.enabled`
+ist `false`, `POST /api/auth/passkey/*`, `POST /api/me/passkeys/options` und `POST /api/me/passkeys`
+antworten 404 `not_found`. `GET`, `PATCH` und `DELETE` unter `/api/me/passkeys` funktionieren
+immer (Passkeys lassen sich auch dann verwalten und entfernen).
+
+**Optionen.** `POST /api/auth/passkey/options` (öffentlich, `X-Requested-With`) →
+```json
+{ "publicKey": { "challenge": "<base64url, 32 Byte>", "rpId": "sessionplan.example.org",
+                 "timeout": 300000, "userVerification": "required", "allowCredentials": [] },
+  "expiresAt": "…" }
+```
+`POST /api/me/passkeys/options` →
+```json
+{ "publicKey": {
+    "rp": { "id": "sessionplan.example.org", "name": "<branding.appName>" },
+    "user": { "id": "<base64url, 64 Byte>", "name": "<E-Mail>", "displayName": "<Name>" },
+    "challenge": "<base64url, 32 Byte>",
+    "pubKeyCredParams": [{ "type": "public-key", "alg": -8 }, { "type": "public-key", "alg": -7 },
+                         { "type": "public-key", "alg": -257 }],
+    "timeout": 300000,
+    "excludeCredentials": [{ "type": "public-key", "id": "…", "transports": ["internal"] }],
+    "authenticatorSelection": { "residentKey": "required", "requireResidentKey": true,
+                                "userVerification": "required" },
+    "attestation": "none", "extensions": { "credProps": true } },
+  "expiresAt": "…" }
+```
+- Hinzufügen braucht eine **frische Anmeldung** (Login jünger als 10 Minuten, egal ob per Passwort,
+  Passkey, Setup, Registrierung oder Reset) oder das aktuelle Passwort in `currentPassword`. Sonst
+  422 `fields.currentPassword` („Bitte bestätige dein Passwort.“ bzw. „Das Passwort ist
+  falsch.“); Fehlversuche zählen im Bucket von `POST /api/me/password` (10 je 15 Minuten je
+  Person).
+- Höchstens 20 Passkeys je Person; der 21. → 422 ohne `fields`.
+- `user.id` ist zufällig (keine personenbezogenen Daten) und bleibt für die Person gleich.
+
+**Antworten.** `credential` hat die Form von `RegistrationResponseJSON` bzw.
+`AuthenticationResponseJSON`:
+```json
+{ "id": "…", "rawId": "…", "type": "public-key",
+  "response": { "clientDataJSON": "…", "attestationObject": "…", "transports": ["internal"] },
+  "authenticatorAttachment": "platform", "clientExtensionResults": {} }
+{ "id": "…", "rawId": "…", "type": "public-key",
+  "response": { "clientDataJSON": "…", "authenticatorData": "…", "signature": "…",
+                "userHandle": "…" },
+  "authenticatorAttachment": "platform", "clientExtensionResults": {} }
+```
+Body-Limit 16 KB. Strenges base64url (ohne Padding), `id` muss `rawId` entsprechen,
+Credential-ID ≤ 1023 Byte, `clientDataJSON` ≤ 8 KB.
+
+**Fehler.** 401 (Anmeldung) bzw. 422 (Registrierung, mit `fields.credential`) tragen zusätzlich
+`passkey`:
+
+| `passkey` | Bedeutung |
+|---|---|
+| `malformed` | Struktur oder base64url ungültig (immer 422) |
+| `challenge_invalid` | Challenge unbekannt, abgelaufen, schon benutzt oder von einer anderen Person bzw. einem anderen Login |
+| `unknown_credential` | Passkey hier nicht (mehr) hinterlegt (nur Anmeldung; der Client meldet das per `PublicKeyCredential.signalUnknownCredential()` dem Passwortmanager) |
+| `duplicate` | Passkey bereits registriert (nur Registrierung) |
+| `rejected` | Prüfung fehlgeschlagen: Signatur, Origin, RP-ID, User Verification/Presence, `userHandle` fehlt oder passt nicht, Passkey für eine andere RP-ID gespeichert, Zähler-Rückschritt, **deaktiviertes Konto** |
+
+**Prüfung (Server).** Challenges: 32 Zufallsbytes, gespeichert nur als SHA-256, 10 Minuten
+gültig, genau einmal verwendbar (atomares `DELETE`, **vor** der Signaturprüfung – auch ein
+gescheiterter Versuch verbraucht sie), Registrierungen gebunden an Person und Login; je Person
+höchstens 5 offene Registrierungen, abgelaufene werden bei jedem Options-Aufruf gelöscht.
+`clientDataJSON`: `type`, `challenge`, `origin` exakt gleich `SP_PUBLIC_URL`, `crossOrigin` fehlt
+oder `false`, kein `topOrigin`. Authenticator-Daten: RP-ID-Hash, UP und UV gesetzt (User
+Verification ist Pflicht), BS nur mit BE. Algorithmen nur EdDSA (Ed25519), ES256 und RS256
+(2048–8192 Bit); EC-Punkte werden auf der Kurve geprüft. Attestation-Richtlinie „none“: `attStmt`
+wird für kein `fmt` geprüft. Signaturzähler: Ist der neue oder gespeicherte Wert > 0, muss der neue
+größer sein (atomar geprüft), sonst `rejected`; synchronisierte Passkeys senden immer 0.
+CBOR-Parser ohne indefinite Längen, Tags, doppelte Schlüssel; Längen werden gegen die Eingabe
+geprüft.
+
+**Rate-Limits.** `POST /api/auth/passkey/options`: jede Anfrage zählt, 60 je 15 Minuten je IP.
+`POST /api/auth/passkey/login`: 10 Fehlversuche je 15 Minuten je IP. `POST /api/me/passkeys`:
+10 Fehlversuche je 15 Minuten je Person. Passkey-Anmeldungen unterliegen **nicht** der Sperre je
+E-Mail-Adresse; eine erfolgreiche Passkey-Anmeldung setzt den E-Mail-Zähler des Passwort-Logins
+zurück. Als Fehlversuch zählen 4xx außer 409/413/429 (wie bei den übrigen Auth-Endpunkten).
+
+**Lebenszyklus.** Deaktivieren: Passkeys bleiben, die Anmeldung scheitert mit `rejected`,
+nach der Reaktivierung funktionieren sie wieder. Löschen der Person: Passkeys und Challenges
+werden mitgelöscht. Passwortwechsel und Passwort-Reset (Link, CLI) lassen Passkeys unverändert
+– bei Verdacht auf Missbrauch entfernt eine Admin-Person sie über
+`DELETE /api/admin/users/{id}/passkeys` (die Person kann sie auch selbst entfernen). Logout
+löscht die offenen Registrierungs-Challenges dieses Logins. Ein Wechsel der Domain bzw. RP-ID
+macht vorhandene Passkeys unbrauchbar (`rejected`).
+
+- `PATCH`/`DELETE /api/me/passkeys/{id}`: ungültige ID → 400, Passkey einer anderen Person oder
+  unbekannt → 404. Name: getrimmt 1–100 Zeichen, keine Steuerzeichen → sonst 422 `fields.name`.
+- `GET /api/me/passkeys` →
+  `{ passkeys: Passkey[], enabled, rpId, userHandle, reauthRequired, max: 20 }`. `rpId` ist `null`,
+  wenn Passkeys aus sind; `userHandle` (base64url, für die Signal-API) ist `null`, solange die
+  Person nie Optionen zum Hinzufügen angefordert hat; `reauthRequired` = Hinzufügen braucht
+  `currentPassword`.
+
+### KI-Verbindung (MCP)
+
+KI-Assistenten (Claude, ChatGPT, Claude Code, MCP Inspector …) greifen über das Model Context
+Protocol auf Sessions zu: `POST /api/mcp` (kanonische Ressource `<SP_PUBLIC_URL>/api/mcp`).
+Authentifizierung **nur** per `Authorization: Bearer <token>` – ein OAuth-Zugriffstoken (`sp_at_…`)
+oder ein persönliches Zugriffstoken (PAT, `sp_pat_…`). `/api/mcp` wertet nie Cookies aus, die
+übrigen `/api/*`-Endpunkte nie Bearer-Tokens. Aktiv nur mit gültiger `SP_PUBLIC_URL` (in
+`SP_ENV=development` aus dem `Host` abgeleitet) und ohne `SP_MCP_ENABLED=0`; sonst antworten alle
+Endpunkte dieses Abschnitts 404 und `auth/state.mcp.enabled` ist `false`. Die App muss an der
+Wurzel der Domain liegen (Metadaten unter `/.well-known/`).
+
+| Methode | Pfad | Auth | Beschreibung |
+|---|---|---|---|
+| GET    | `/.well-known/oauth-protected-resource/api/mcp` | – | Protected Resource Metadata (RFC 9728) |
+| GET    | `/.well-known/oauth-protected-resource` | – | dasselbe Dokument (Rückfall für Clients) |
+| GET    | `/.well-known/oauth-authorization-server` | – | Authorization Server Metadata (RFC 8414) |
+| GET    | `/.well-known/openid-configuration` | – | immer 404 (JSON, kein OIDC) |
+| POST   | `/api/oauth/register` | – | Dynamische Client-Registrierung (RFC 7591), abschaltbar |
+| POST   | `/api/oauth/token` | – | Code-Tausch und Refresh (Formular) |
+| POST   | `/api/oauth/revoke` | – | Widerruf (RFC 7009, Formular) |
+| GET    | `/oauth/authorize` | (SPA) | `authorization_endpoint`: Freigabeseite im Frontend |
+| GET    | `/api/oauth/consent?<Anfrage>` | Login | Anfrage prüfen, Angaben für die Freigabeseite |
+| POST   | `/api/oauth/consent` | Login | `{ query, decision, scopes }` → `{ redirectTo }` |
+| POST   | `/api/mcp` | Bearer | MCP-Endpunkt (Streamable HTTP, nur JSON) |
+| GET    | `/api/me/mcp` | Login | Server-Adresse, verbundene Apps, eigene PATs |
+| DELETE | `/api/me/mcp/connections/{id}` | Login | Verbindung (OAuth) trennen → `{ ok: true }` |
+| POST   | `/api/me/mcp/tokens` | Login | PAT anlegen → 201 `{ token, secret }` |
+| DELETE | `/api/me/mcp/tokens/{id}` | Login | PAT widerrufen → `{ ok: true }` |
+
+**Fehlerformate (Ausnahmen von den Grundregeln).** `/api/oauth/register|token|revoke` antworten
+im OAuth-Format `{ "error": "<code>", "error_description": "<englisch>" }` (Codes:
+`invalid_request`, `invalid_client` (401), `invalid_grant`, `unsupported_grant_type`,
+`invalid_scope`, `invalid_target`, `invalid_redirect_uri`, `invalid_client_metadata`,
+`rate_limited` (429 + `Retry-After`)), `/api/mcp` mit JSON-RPC 2.0 (siehe unten). Die
+`consent`-Endpunkte und `/api/me/mcp*` nutzen das normale API-Format.
+
+**CORS.** `/.well-known/oauth-*` und `/api/oauth/{register,token,revoke}`:
+`Access-Control-Allow-Origin: *` (ohne Credentials), Preflight mit
+`Access-Control-Allow-Methods: GET, POST, OPTIONS`, `Access-Control-Allow-Headers: Content-Type,
+Authorization`, `Max-Age: 600`. `/api/mcp`: nur für erlaubte Origins (siehe unten), gespiegelt
+mit `Vary: Origin` und `Access-Control-Expose-Headers: WWW-Authenticate, Retry-After`; Preflight
+erlaubt `Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name,
+Mcp-Session-Id, Last-Event-ID`. Alle anderen Pfade bleiben ohne CORS.
+
+#### Metadaten
+
+`GET /.well-known/oauth-protected-resource/api/mcp` (Header `Access-Control-Allow-Origin: *`,
+`Cache-Control: public, max-age=300`):
+```json
+{ "resource": "https://sessionplan.example.org/api/mcp",
+  "authorization_servers": ["https://sessionplan.example.org"],
+  "scopes_supported": ["sessions:read", "sessions:write"],
+  "bearer_methods_supported": ["header"],
+  "resource_name": "<branding.appName>",
+  "resource_documentation": "https://sessionplan.example.org/settings/ai" }
+```
+`GET /.well-known/oauth-authorization-server`:
+```json
+{ "issuer": "https://sessionplan.example.org",
+  "authorization_endpoint": "https://sessionplan.example.org/oauth/authorize",
+  "token_endpoint": "https://sessionplan.example.org/api/oauth/token",
+  "registration_endpoint": "https://sessionplan.example.org/api/oauth/register",
+  "revocation_endpoint": "https://sessionplan.example.org/api/oauth/revoke",
+  "scopes_supported": ["sessions:read", "sessions:write"],
+  "response_types_supported": ["code"], "response_modes_supported": ["query"],
+  "grant_types_supported": ["authorization_code", "refresh_token"],
+  "token_endpoint_auth_methods_supported": ["none"],
+  "revocation_endpoint_auth_methods_supported": ["none"],
+  "code_challenge_methods_supported": ["S256"],
+  "client_id_metadata_document_supported": true,
+  "authorization_response_iss_parameter_supported": true,
+  "service_documentation": "https://sessionplan.example.org/settings/ai" }
+```
+`issuer`, `authorization_servers[0]` und der `iss`-Parameter der Weiterleitungen sind
+zeichengleich `SP_PUBLIC_URL` (ohne `/` am Ende). Ohne DCR (`SP_OAUTH_DCR=0`) fehlt
+`registration_endpoint`; ohne CIMD (`SP_OAUTH_CIMD=0` oder ohne ext-curl) ist
+`client_id_metadata_document_supported` `false`. Kein `offline_access`, keine OIDC-Scopes.
+
+**Scopes.** `sessions:read` (lesen: eigene und geteilte Sessions) und `sessions:write`
+(anlegen, überschreiben, umbenennen – schließt `sessions:read` ein). Gespeichert und ausgegeben
+sortiert und leerzeichengetrennt.
+
+#### Clients
+
+Nur öffentliche Clients (`token_endpoint_auth_method: "none"`), PKCE S256 ist Pflicht.
+
+- **CIMD** (bevorzugt): `client_id` ist eine https-URL auf ein Metadatendokument
+  (draft-ietf-oauth-client-id-metadata-document). Regeln für die URL: `https`, Host klein
+  geschrieben, DNS-Name mit Punkt (keine IP), Port leer oder 443, Pfad nicht leer und nicht `/`,
+  keine `.`/`..`-Segmente, kein Fragment, keine Zugangsdaten, ASCII, ≤ 2048 Zeichen; optional
+  nur Hosts aus `SP_OAUTH_CIMD_HOSTS`. Abruf: alle Adressen des Hosts müssen öffentlich routbar
+  sein (keine privaten, Loopback-, Link-Local-, CGNAT- oder reservierten Netze), die geprüfte IP
+  wird für den Abruf fest verwendet (gegen DNS-Rebinding), kein Proxy, keine Weiterleitungen,
+  keine Cookies, ≤ 5 KB, 3 s Verbindungs-/5 s Gesamtzeit, Status 200 und JSON-Content-Type.
+  Dokument: `client_id` exakt gleich der URL, `redirect_uris` (1–10, Regeln wie bei DCR), kein
+  `client_secret`, keine Shared-Secret-Methode, `"none"` muss erlaubt sein (ohne Angabe gilt
+  `"none"`), `grant_types` mit `authorization_code`, `response_types` mit `code`. Zwischenspeicher
+  in `oauth_clients` nach `Cache-Control: max-age` (300 s – 24 h, Standard 1 h); bei
+  vorübergehenden Fehlern (Netz, Zeitüberschreitung, 5xx, 429) wird eine bis zu 7 Tage alte
+  Kopie genutzt, sonst 503 `client_metadata_unavailable`. Fehler werden nie zwischengespeichert.
+  Nur in `SP_ENV=development` mit `SP_OAUTH_DEV_INSECURE_CIMD=1` sind auch
+  `http://127.0.0.1:<port>/…` (bzw. `localhost`, `[::1]`) erlaubt (Tests).
+- **DCR** (Rückfall): `POST /api/oauth/register`, JSON ≤ 16 KB:
+  `{ client_name?, redirect_uris, grant_types?, response_types?, token_endpoint_auth_method?,
+  application_type?, client_uri?, logo_uri? }`. `redirect_uris`: 1–10 absolute URIs aus
+  druckbarem ASCII (≤ 2000 Zeichen), ohne Fragment und Zugangsdaten, `https://` (beliebiger
+  Host) oder `http://` nur für `127.0.0.1`, `[::1]`, `localhost`; eigene Schemata
+  (`cursor://…`) werden abgelehnt → 400 `invalid_redirect_uri`. `grant_types` ⊆
+  {`authorization_code`, `refresh_token`} mit `authorization_code` (Standard: beide),
+  `response_types` = `["code"]`, `application_type` `web` (Standard) oder `native`, sonst 400
+  `invalid_client_metadata`. Jede angefragte Authentifizierungsmethode wird durch `"none"`
+  ersetzt; `client_name` wird von Steuerzeichen befreit und auf 100 Zeichen gekürzt (Standard:
+  Host der ersten Weiterleitung); `client_uri`/`logo_uri` nur als https (gespeichert, nie
+  angezeigt). Antwort 201:
+  ```json
+  { "client_id": "dcr_<24 base62>", "client_id_issued_at": 1765800000, "client_name": "…",
+    "redirect_uris": ["…"], "grant_types": ["authorization_code", "refresh_token"],
+    "response_types": ["code"], "token_endpoint_auth_method": "none", "application_type": "native" }
+  ```
+  Rate-Limit 10 Registrierungen je IP und 15 Minuten (jede Anfrage zählt). `SP_OAUTH_DCR=0` → 404.
+- **Geprüfte Namen.** Der Name eines Clients ist frei wählbar und gilt nie als geprüft.
+  `verified`/`verifiedLabel` kommen bei CIMD aus der Client-ID
+  (`https://claude.ai/oauth/mcp-oauth-client-metadata` → „Claude (Anthropic)“,
+  `https://claude.ai/oauth/claude-code-client-metadata` → „Claude Code (Anthropic)“,
+  `https://chatgpt.com/oauth/client.json` und `https://chatgpt.com/oauth/<id>/client.json` →
+  „ChatGPT (OpenAI)“), bei DCR nur aus den Weiterleitungen (alle an
+  `https://claude.ai|claude.com/api/mcp/auth_callback` → Claude; alle an
+  `https://chatgpt.com/connector_platform_oauth_redirect` bzw. `…/connector/oauth/<id>` → ChatGPT).
+
+**Weiterleitungen** müssen exakt einer registrierten entsprechen – mit einer Ausnahme (RFC 8252):
+bei `http` mit gleichem Loopback-Host (`127.0.0.1`, `[::1]`, `localhost`), gleichem Pfad und
+gleicher Query ist der Port egal (Claude Code öffnet einen zufälligen Port).
+
+#### Autorisierung (Freigabeseite)
+
+Der Client öffnet `GET /oauth/authorize?response_type=code&client_id=…&redirect_uri=…&state=…&
+code_challenge=…&code_challenge_method=S256&scope=…&resource=…` im Browser. Das ist eine Seite
+des Frontends (Login nötig, sonst `/login?next=…`). Sie ruft `GET /api/oauth/consent` mit genau
+diesem Query-String auf. Der Server parst den Query-String selbst; doppelte Parameter sind
+Fehler. Prüfreihenfolge:
+
+1. `client_id`: `dcr_…` → Datenbank; `https://…` → CIMD; sonst bzw. unbekannt/ungültig → 400
+   `invalid_client`. Vorübergehend nicht abrufbares CIMD-Dokument → 503
+   `client_metadata_unavailable`.
+2. `redirect_uri` muss passen, sonst 400 `invalid_redirect_uri`. **Bei 1. und 2. wird nie
+   weitergeleitet.** Doppelte `client_id`/`redirect_uri` → ebenfalls 400.
+3. Alle weiteren Fehler → 422 `{ error: "oauth_request", message, oauthError, redirectTo }`;
+   `redirectTo` = Weiterleitung mit `error`, `state` (falls vorhanden) und `iss`. `oauthError`:
+   `invalid_request` (doppelter Parameter, `state` > 2048 Zeichen, `code_challenge` nicht 43–128
+   Zeichen `[A-Za-z0-9._~-]`, `code_challenge_method` nicht genau `S256`),
+   `unsupported_response_type` (nicht `code`), `invalid_target` (`resource` ist weder
+   `<SP_PUBLIC_URL>/api/mcp` noch `<SP_PUBLIC_URL>`; Schema/Host werden kleingeschrieben, ein `/`
+   am Ende entfernt).
+4. `scope`: unbekannte Werte fallen weg; ohne bekannte Scopes werden alle angeboten.
+
+Ein Query-String über 12 KB oder mit ungültig kodierten Zeichen (kein UTF-8) → 400
+`invalid_request` (ohne Weiterleitung).
+
+Antwort 200:
+```json
+{ "client": { "clientId": "https://claude.ai/oauth/mcp-oauth-client-metadata", "name": "Claude",
+              "host": "claude.ai", "registration": "cimd", "verified": true,
+              "verifiedLabel": "Claude (Anthropic)" },
+  "redirect": { "uri": "https://claude.ai/api/mcp/auth_callback", "host": "claude.ai", "loopback": false },
+  "scopes": [{ "scope": "sessions:read", "requested": true }, { "scope": "sessions:write", "requested": true }],
+  "resource": "https://sessionplan.example.org/api/mcp",
+  "user": { "id": 1, "name": "Tom", "email": "tom@example.org" } }
+```
+`client.host` ist bei CIMD der Host der Client-ID, bei DCR der Host der Weiterleitung;
+`verifiedLabel` ist `null`, wenn nicht geprüft; `registration` ist `"cimd"` oder `"dcr"`.
+Rate-Limit 60 Aufrufe je Person und 15 Minuten.
+
+`POST /api/oauth/consent` (Login + CSRF, Body ≤ 16 KB):
+`{ "query": "<Query-String von /oauth/authorize, ohne oder mit ?>", "decision": "allow" | "deny",
+"scopes": ["sessions:read", "sessions:write"] }`. Alle Prüfungen laufen erneut (nichts aus dem
+GET wird übernommen), gleiche Fehler. `decision` ungültig → 422 `fields.decision`.
+- `deny` → `{ redirectTo }` mit `error=access_denied`, `state`, `iss`.
+- `allow` → gewährte Scopes = angefragte ∩ `scopes` (`sessions:write` schließt
+  `sessions:read` ein); leer → 422 `fields.scopes`. Antwort `{ redirectTo }` mit
+  `code=sp_ac_…`, `state` und `iss` (an eine vorhandene Query der Weiterleitung angehängt).
+  Der Code gilt 120 Sekunden und einmal.
+- Rate-Limit 30 je Person und 15 Minuten.
+
+Das Frontend leitet mit `window.location.assign(redirectTo)` weiter (kein Formular-POST: die
+CSP `form-action 'self'` würde die Weiterleitung zu fremden Hosts blockieren). Jede Autorisierung
+braucht eine ausdrückliche Freigabe; es gibt keine stille Zustimmung.
+
+#### Token-Endpunkt
+
+`POST /api/oauth/token`, `application/x-www-form-urlencoded` (≤ 16 KB, doppelte Parameter →
+`invalid_request`), Antwort-Header `Cache-Control: no-store`, `Pragma: no-cache`,
+`Access-Control-Allow-Origin: *`. Ein `Authorization`-Header, `client_secret` oder
+`client_assertion` → 401 `invalid_client`; unbekannte `client_id` → 401 `invalid_client`;
+anderer Content-Type → 400 `invalid_request`.
+
+- `grant_type=authorization_code`: `code`, `redirect_uri` (zeichengleich wie in der
+  Autorisierung), `client_id`, `code_verifier` (43–128 Zeichen), optional `resource`. Unbekannt,
+  abgelaufen, anderer Client, andere Weiterleitung, falscher Verifier
+  (`BASE64URL(SHA256(verifier))` ≠ Challenge) → 400 `invalid_grant`; ein falscher Verifier
+  verbraucht den Code **nicht**. Ein zweites Einlösen desselben Codes widerruft die daraus
+  entstandene Verbindung (Protokolleintrag) → `invalid_grant`. `resource` muss zur Anfrage
+  passen, sonst `invalid_target`.
+- `grant_type=refresh_token`: `refresh_token`, `client_id`, optional `scope` (Teilmenge, sonst
+  `invalid_scope`; die Antwort nennt trotzdem die Scopes der Verbindung), optional `resource`.
+  **Rotation:** Jedes Refresh-Token gilt einmal und liefert ein neues Paar. Erneute Vorlage
+  innerhalb von 30 Sekunden (paralleler Refresh) → `invalid_grant`, sonst gilt das Token als
+  gestohlen: Die ganze Verbindung wird widerrufen (Protokolleintrag) → `invalid_grant`.
+  Abgelaufen, widerrufen, anderer Client oder Konto deaktiviert → `invalid_grant`.
+
+Antwort 200:
+```json
+{ "access_token": "sp_at_…", "token_type": "Bearer", "expires_in": 3600,
+  "refresh_token": "sp_rt_…", "scope": "sessions:read sessions:write" }
+```
+Fehlversuche (4xx) zählen je IP: ab 60 in 15 Minuten → 429 `rate_limited` mit `Retry-After`.
+
+**Widerruf.** `POST /api/oauth/revoke` (Formular): `token`, optional `token_type_hint`,
+`client_id`. Antwort immer 200 `{}` (auch für unbekannte Tokens). Refresh-Token → die ganze
+Verbindung, Zugriffstoken → nur dieses Token; beides nur mit passender `client_id` (sonst
+wirkungslos). Ein PAT widerruft sich selbst ohne `client_id`. Unbekannte `client_id` → 401
+`invalid_client`, fehlendes `token` → 400 `invalid_request`. Rate-Limit 60 je IP und Minute.
+
+**Tokens.** Präfix + 43 Zeichen base64url (256 Bit); gespeichert wird nur der SHA-256-Hash.
+`sp_ac_` Code (120 s, einmalig), `sp_at_` Zugriffstoken (1 h), `sp_rt_` Refresh-Token (30 Tage,
+rotiert), `sp_pat_` PAT (30/90/180/365 Tage). Jedes Token ist an die Ressource
+`<SP_PUBLIC_URL>/api/mcp` gebunden (RFC 8707): Ein Wechsel von `SP_PUBLIC_URL` macht alle Tokens
+ungültig. Verbindungen ohne Nutzung werden nach 90 Tagen entfernt, DCR-Clients ohne Verbindung
+nach 30 Tagen, Audit-Einträge nach 90 Tagen (Aufräumen bei etwa jeder 50. OAuth-/MCP-Anfrage
+oder per `php api/cli.php mcp-cleanup`).
+
+**Kontoereignisse.** Deaktivierung, Passwort-Reset per Link und CLI-`reset-password` widerrufen
+alle Verbindungen und PATs der Person (auch offene Codes); eine Reaktivierung stellt sie nicht
+wieder her. Ein freiwilliger Passwortwechsel (`/api/me/password`) lässt sie bestehen. Löschen
+der Person löscht alles (Cascade). `php api/cli.php mcp-revoke --email=…` widerruft gezielt.
+
+#### Eigenes Konto: Verbindungen und Zugriffstoken
+
+`GET /api/me/mcp` →
+```json
+{ "enabled": true,
+  "serverUrl": "https://sessionplan.example.org/api/mcp",
+  "scopes": ["sessions:read", "sessions:write"],
+  "connections": [{ "id": 12, "name": "Claude (Anthropic)", "clientHost": "claude.ai",
+                    "registration": "cimd", "verified": true,
+                    "scopes": ["sessions:read", "sessions:write"],
+                    "createdAt": "…", "lastUsedAt": "…" }],
+  "tokens": [{ "id": 13, "name": "Laptop – Claude Code", "hint": "sp_pat_Ab3x",
+               "scopes": ["sessions:read", "sessions:write"], "createdAt": "…",
+               "expiresAt": "…", "lastUsedAt": null }],
+  "limits": { "maxTokens": 20, "expiresInDays": [30, 90, 180, 365], "defaultExpiresInDays": 90 } }
+```
+`connections` = OAuth-Verbindungen (neueste zuerst; `name` ist der geprüfte Name oder der Name
+des Clients, `clientHost` bei CIMD der Host der Client-ID, sonst der Weiterleitung), `tokens` =
+nicht abgelaufene PATs (`hint` = die ersten 11 Zeichen). `lastUsedAt` wird höchstens alle
+5 Minuten aktualisiert.
+
+- `DELETE /api/me/mcp/connections/{id}` → `{ ok: true }`; 404, wenn es keine eigene
+  OAuth-Verbindung ist; 400 bei ungültiger ID. Die App muss sich danach neu verbinden.
+- `POST /api/me/mcp/tokens` `{ name, scopes, expiresInDays? }`: `name` getrimmt 1–100 Zeichen ohne
+  Steuerzeichen, `scopes` nicht leer und nur bekannte Scopes, `expiresInDays` 30, 90 (Standard),
+  180 oder 365 → 422 `fields.name|scopes|expiresInDays`. Höchstens 20 aktive PATs → 422 ohne
+  `fields`. Rate-Limit 10 je Person und 15 Minuten (jede Anfrage zählt). 201
+  `{ token: <wie in tokens>, secret: "sp_pat_…" }` – das Geheimnis gibt es nur in dieser Antwort.
+- `DELETE /api/me/mcp/tokens/{id}` → `{ ok: true }` oder 404.
+
+#### MCP-Endpunkt `POST /api/mcp`
+
+Streamable HTTP, zustandslos, **nur JSON** (nie SSE, nie `Mcp-Session-Id`). Eine Nachricht je
+POST (kein Batch). „Dual-era“: ältere Clients (2025-03-26, 2025-06-18, 2025-11-25) mit
+`initialize`, neue (2026-07-28) ohne Handshake mit `_meta` in jeder Anfrage. Prüfreihenfolge:
+
+1. Methode: nur `POST` (und `OPTIONS`), sonst 405 mit `Allow: POST`.
+2. `Origin` (falls vorhanden): erlaubt sind der eigene Origin, `https://claude.ai`,
+   `https://claude.com`, `https://chatgpt.com` und `SP_MCP_ALLOWED_ORIGINS`; sonst 403
+   `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Origin not allowed"}}`
+   (Protokolleintrag).
+3. Bearer-Token: fehlt → 401 mit
+   `WWW-Authenticate: Bearer resource_metadata="<SP_PUBLIC_URL>/.well-known/oauth-protected-resource/api/mcp", scope="sessions:read sessions:write"`
+   (startet bei Claude & Co. die Anmeldung; gilt auch für `initialize` und `server/discover`).
+   Ungültig, abgelaufen, widerrufen, andere Ressource oder Konto deaktiviert → 401 mit
+   `Bearer error="invalid_token", error_description="The access token is invalid or expired",
+   resource_metadata="…", scope="…"`. Body (nur informativ) `{ error, error_description }`. Mehr
+   als 120 401-Antworten je IP und Minute → 429.
+4. Rate-Limit: 120 Anfragen je Verbindung/PAT und Minute → 429 mit `Retry-After` und
+   `{"jsonrpc":"2.0","id":null,"error":{"code":-31029,"message":"Rate limit exceeded","data":{"retryAfter":…}}}`.
+5. Body ≤ 2 MB + 64 KB (sonst 413), höchstens 100 000 Objekte/Arrays. Kein JSON → 400 `-32700`;
+   Array (Batch) → 400 `-32600` „Batching is not supported“; kein Objekt, `jsonrpc` ≠ `"2.0"`,
+   `id` weder String noch Ganzzahl → 400 `-32600`; `params` kein Objekt → 400 `-32602`.
+6. Benachrichtigungen (ohne `id`) und Antworten (`result`/`error`) → 202 ohne Body.
+7. Ära: `initialize` → alt. Sonst mit `params._meta["io.modelcontextprotocol/protocolVersion"]`
+   → neu (2026-07-28). Sonst alt mit der Version aus `MCP-Protocol-Version` (fehlt er:
+   2025-03-26).
+   - **Neu:** Version ≠ `2026-07-28` → 400 `-32022` mit
+     `data: { supported: ["2026-07-28","2025-11-25","2025-06-18","2025-03-26"], requested }`;
+     Header `MCP-Protocol-Version` ≠ `_meta`-Version, `Mcp-Method` ≠ `method` oder (bei
+     `tools/call`) `Mcp-Name` ≠ `params.name` → 400 `-32020` (Header-Werte der Form
+     `=?base64?…?=` werden dekodiert); `_meta["io.modelcontextprotocol/clientCapabilities"]` fehlt
+     → 400 `-32602`. Ergebnisse tragen `resultType: "complete"` und
+     `_meta["io.modelcontextprotocol/serverInfo"]`. Unbekannte Methode (auch `ping`) → **404**
+     `-32601`.
+   - **Alt:** Header gesetzt, aber nicht unterstützt → 400 `-32600`; Header `2026-07-28` ohne
+     `_meta` → 400 `-32602`. Unbekannte Methode → 200 `-32601`.
+8. Jede Antwort ist `application/json`.
+
+Methoden:
+- `initialize` (alt) → `{ protocolVersion, capabilities: { tools: { listChanged: false } },
+  serverInfo: { name: "sessionplan", title: <appName>, version, websiteUrl, icons }, instructions }`;
+  `protocolVersion` = die angefragte, falls unterstützt, sonst `2025-11-25`.
+- `ping` (alt) → `{}`.
+- `server/discover` (neu) → `{ supportedVersions, capabilities, serverInfo, instructions,
+  ttlMs: 3600000, cacheScope: "public" }`.
+- `tools/list` → `{ tools }` (neu zusätzlich `ttlMs: 300000, cacheScope: "public"`), feste
+  Reihenfolge, für jedes Token gleich.
+- `tools/call` `{ name, arguments }`: unbekanntes Werkzeug → 200 `-32602`. `arguments` kein
+  Objekt → Werkzeugfehler. Fehlender Scope: OAuth-Token → **403** mit
+  `WWW-Authenticate: Bearer error="insufficient_scope", error_description="Writing sessions requires the sessions:write scope", resource_metadata="…", scope="sessions:read sessions:write"`
+  und JSON-RPC-Fehler `-31003` (der Client fragt neu nach); PAT → Werkzeugfehler „This personal
+  access token is read-only …“.
+
+**Werkzeuge** (Titel deutsch, Beschreibungen englisch; Ergebnis `{ content: [{ type: "text",
+text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
+`{ content: [{ type: "text", text: <englische Meldung> }], isError: true }`):
+
+| Werkzeug | Scope/Recht | Eingabe | Ergebnis |
+|---|---|---|---|
+| `get_session_format` | read | `{}` | `{ schema, rules[], defaultBlockTypes[], limits: { maxItems: 500, maxDays: 14, maxLanes: 10, maxBytes: 2097152, maxTitleLength: 500 } }` (`schema` = `public/data/sessionplan.schema.json`) |
+| `list_sessions` | read | `{ query?: ≤ 100 Zeichen, limit?: 1–100 (25), cursor? }` | `{ sessions: [{ id, title, date, permission, owner, updatedAt, version, itemCount, totalDuration, url }], nextCursor? }` – eigene und geteilte, neueste zuerst |
+| `get_session` | read, view | `{ session: ID oder Link …/s/<id> }` | `{ id, title, version, permission, owner, updatedAt, updatedBy, url, data }` |
+| `create_session` | write | `{ data }` (Objekt oder JSON-String) | `{ sessionId, url, version: 1, title, itemCount, totalDuration, warnings[] }` |
+| `update_session` | write, edit | `{ sessionId, baseVersion, data }` | `{ sessionId, url, version, updatedAt, title, itemCount, totalDuration, warnings[] }` |
+| `rename_session` | write, edit | `{ sessionId, title: 1–500 }` | `{ sessionId, title, version, url }` |
+
+- Unbekannte Argumente → Werkzeugfehler. Unsichtbare Sessions → „Session not found or no
+  access.“; nur Leserecht → „You only have view access …“. Es gibt kein Löschen und kein Teilen.
+- `create_session` zählt gegen `SP_MAX_SESSIONS_PER_USER`. `update_session` ersetzt `data`
+  vollständig, aber nur, wenn die Version noch `baseVersion` ist (dasselbe optimistische
+  `UPDATE … WHERE version = ?` wie `PUT /api/sessions/{id}`), sonst Werkzeugfehler „Version
+  conflict: the session is now at version N (changed by X at T) …“ ohne Schreiben. MCP-Schreibvorgänge
+  setzen `commitId = null`, `updatedBy` = Person des Tokens und berechnen `itemCount`,
+  `totalDuration`, `dayCount` selbst (wie das Frontend: oberste Ebene aller Tage). Offene Planer
+  sehen die Änderung über das normale Versions-Polling.
+- Schreibende Werkzeuge: höchstens 30 je Person und Minute (sonst Werkzeugfehler).
+- `url` = `<SP_PUBLIC_URL>/s/<id>`.
+
+**Prüfung der Daten (create/update).** `api/_lib/mcp/session_validator.php`:
+1. Ergänzen wie der JSON-Import des Frontends: fehlende `version` (`"1.0"`),
+   `workshop.description` (`""`), `workshop.date`/`startTime` (`null`), `blockTypes`
+   (Standardkategorien, mit Hinweis in `warnings`), `persons` (`[]`), je Eintrag `id`
+   (`mcp-<8 base62>`, Hinweis in `warnings`), `blockTypeId` (`null`), `notes`, `material` (`""`);
+   `workshop.lastModified` = jetzt; `teams`/`fields`/`days: null` entfallen; `color` an Blöcken
+   entfällt; leere Feldwerte (`""`, `[]`) entfallen.
+2. JSON Schema 2020-12 gegen `public/data/sessionplan.schema.json` (gelesen zur Laufzeit:
+   deployt `<Webroot>/data/…`, im Repository `public/data/…`). Unterstützt: `$ref` (lokal),
+   `type`, `enum`, `const`, `minLength`, `maxLength`, `pattern`, `format` (`date`,
+   `date-time`), `minimum`, `maximum`, `minItems`, `maxItems`, `items`, `required`,
+   `properties`, `additionalProperties`, `propertyNames`, `allOf`, `anyOf`, `oneOf`,
+   `if`/`then`/`else`, `not`. Ein anderes Schlüsselwort im Schema ist ein Serverfehler (alle
+   Schreibwerkzeuge melden dann „schema problem“) – eine Schema-Änderung kann die Prüfung so
+   nicht still abschwächen.
+3. Semantik: eindeutige IDs (Einträge über alle Tage und Ebenen, Tage, Kategorien, Personen,
+   Teams, Felder); `blockTypeId`, `personIds`, `lanePersons`, `teamId` verweisen auf Deklariertes;
+   `laneIndex < lanes` (Standard 2) in Breakouts, bei `sameInAllBreakouts` nur 0; höchstens 500
+   Einträge insgesamt; `days[0]` ohne `items`; `fieldValues`-Schlüssel nur für deklarierte Felder,
+   Wert passend zum Feldtyp (`text`/`longtext` String, `link` Liste von `{ url, label? }`, `file`
+   Liste von Anhang-Verweisen). Dateien: nur Anhänge, die es in dieser Session schon gibt (über MCP
+   lassen sich keine Dateien hinzufügen); `name`, `size` und `mime` werden aus der Datenbank
+   übernommen. Bei `update_session` gelten Verstöße, die schon im gespeicherten Stand stecken
+   (z. B. Verweise auf gelöschte Kategorien), nicht als Fehler – neue schon.
+4. Fehler kommen gesammelt (höchstens 25) mit Pfad zurück, z. B.
+   `data.items[2].children[0].laneIndex: must be less than lanes (2) of breakout "br"`. Nichts
+   wird gespeichert. Größe ≤ 2 MB wie bei REST.
+
+Für das Modell erzeugt `tools/list` das `inputSchema` von `create_session`/`update_session` aus
+demselben Schema (`$defs` an der Wurzel, ohne `allOf`/`if`/`then`/`not`/`propertyNames`/
+`pattern`/`format`, Pflichtfelder gelockert, die der Server ergänzt).
+
+**Audit.** Jeder Werkzeugaufruf schreibt `mcp_audit` (Person, Verbindung, Client-Name,
+Werkzeug, Session, Ergebnis `ok` | `tool_error` | `conflict` | `denied`, Zeit) – nie Argumente
+oder Inhalte. Sicherheitsrelevantes landet mit Präfix `[sessionplan] oauth:` bzw. `mcp:` im
+Fehlerprotokoll (Code-Wiederholung, Refresh-Missbrauch, CIMD-Fehler mit Host und Grund,
+DCR-Registrierungen, abgewiesene Origins) – nie Tokens, Codes oder Bodies.
+
+**Hinweis.** Die KI handelt mit den Rechten der Person: Sie kann auch Sessions lesen, die andere
+mit ihr geteilt haben. Deren Inhalte sind fremde Daten (das Werkzeug `get_session` weist das
+Modell darauf hin).
 
 ### Sessions
 
@@ -509,11 +1063,12 @@ Link zusätzlich neu erzeugen oder deaktivieren (das Frontend sollte darauf hinw
 
 | Methode | Pfad | Beschreibung |
 |---|---|---|
-| GET    | `/api/admin/users` | `{ users: User[] }` inkl. `sessionCount` |
+| GET    | `/api/admin/users` | `{ users: User[] }` inkl. `sessionCount` und `passkeyCount` |
 | POST   | `/api/admin/users` | `{ name, email, role, password }` → 201 `{ user }` |
 | PATCH  | `/api/admin/users/{id}` | `{ name?, email?, role?, isActive? }` → `{ user }` |
 | DELETE | `/api/admin/users/{id}` | Sessions der Person gehen an die ausführende Admin-Person über |
 | POST   | `/api/admin/users/{id}/reset-link` | → `{ token, expiresAt }` (gültig 7 Tage, ersetzt ältere) |
+| DELETE | `/api/admin/users/{id}/passkeys` | Alle Passkeys der Person entfernen → `{ ok: true, deleted: <Anzahl> }` |
 | GET    | `/api/admin/invites` | `{ invites: [{ id, email, role, createdAt, expiresAt, usedAt, createdBy:{id,name}, usedBy }] }` |
 | POST   | `/api/admin/invites` | `{ email?, role, expiresInDays? (1–90, Std. 14) }` → 201 `{ invite, token }` |
 | DELETE | `/api/admin/invites/{id}` | Einladung widerrufen |
@@ -579,6 +1134,15 @@ Das Frontend baut Links selbst aus `window.location.origin`:
 | `SP_PASSWORD_COST` | leer | bcrypt-Kosten 10–15; leer = PHP-Standard. Bestehende Hashes werden beim nächsten Login angepasst |
 | `SP_MAX_SESSIONS_PER_USER` | `1000` | Höchstzahl eigener Sessions je Person, `0` = unbegrenzt |
 | `SP_FORCE_SECURE_COOKIE` | leer | `1` erzwingt `Secure`/`__Host-` auch hinter TLS-terminierendem Proxy |
+| `SP_PUBLIC_URL` | leer | Öffentliche Basis-URL der App, z. B. `https://sessionplan.example.org` (Schema + Host + ggf. Port, ohne Pfad; ein `/` am Ende wird entfernt; `http` nur für `localhost`, `127.0.0.1`, `[::1]`). Pflicht für Passkeys (Origin, RP-ID) und MCP/OAuth. Ungültig → beides aus, Hinweis im Fehlerprotokoll. Leer: in `SP_ENV=development` aus Schema und `Host` abgeleitet, in Produktion aus (der `Host`-Header wird dort nie verwendet) |
+| `SP_WEBAUTHN_RP_ID` | Host von `SP_PUBLIC_URL` | Nur wenn Passkeys für mehrere Subdomains gelten sollen: der Host selbst oder eine übergeordnete Domain davon (mit Punkt, keine IP). Passt sie nicht → Passkeys aus. Achtung: Ein späterer Wechsel macht vorhandene Passkeys unbrauchbar |
+| `SP_PASSKEYS` | `1` | `0` schaltet Passkeys ab (gespeicherte Passkeys bleiben verwaltbar) |
+| `SP_MCP_ENABLED` | `1` | `0` schaltet die KI-Verbindung ab: MCP, OAuth und persönliche Zugriffstoken (Endpunkte 404, `auth/state.mcp.enabled` = `false`). Braucht außerdem eine gültige `SP_PUBLIC_URL` (Issuer = `SP_PUBLIC_URL`, Ressource = `SP_PUBLIC_URL/api/mcp`; ein Wechsel macht alle Tokens ungültig) |
+| `SP_OAUTH_DCR` | `1` | `0` schaltet die dynamische Client-Registrierung (`/api/oauth/register`) ab; Clients brauchen dann CIMD |
+| `SP_OAUTH_CIMD` | `1` | `0` schaltet Client-ID-Metadatendokumente ab (braucht sonst ext-curl) |
+| `SP_OAUTH_CIMD_HOSTS` | leer | Kommagetrennte Liste erlaubter Hosts für CIMD-Client-IDs, z. B. `claude.ai,chatgpt.com`; leer = jeder öffentliche Host |
+| `SP_MCP_ALLOWED_ORIGINS` | leer | Zusätzlich erlaubte `Origin`-Header für `/api/mcp` (kommagetrennt), z. B. `http://localhost:6274` für den MCP Inspector. Immer erlaubt: der eigene Origin, `https://claude.ai`, `https://claude.com`, `https://chatgpt.com` |
+| `SP_OAUTH_DEV_INSECURE_CIMD` | leer | Nur mit `SP_ENV=development`: `1` erlaubt CIMD-URLs `http://127.0.0.1:<port>/…` (Tests) |
 | `SP_ATTACHMENT_MAX_BYTES` | `10M` | Höchstgröße je Anhang in Byte (Suffixe `K`/`M`/`G` erlaubt), `0` = Uploads aus. Wirksam ist das Minimum aus diesem Wert, PHPs `upload_max_filesize` und `post_max_size` − 64 KB (`limits.attachmentMaxBytes`); ohne PHP-Erweiterung `fileinfo` oder mit `file_uploads = Off` sind Uploads aus |
 | `SP_ATTACHMENT_SESSION_QUOTA` | `100M` | Summe aller Anhänge einer Session, `0` = unbegrenzt |
 | `SP_ATTACHMENT_USER_QUOTA` | `500M` | Speicher für Anhänge je Owner-Person (gleiche Dateien einmal gezählt), `0` = unbegrenzt |
@@ -587,6 +1151,12 @@ Das Frontend baut Links selbst aus `window.location.origin`:
 Nur für Apache (`public/.htaccess`, nicht die API): Die Seite leitet HTTP auf HTTPS um, außer
 bei `localhost`, bei `X-Forwarded-Proto: https` (TLS-terminierender Proxy) oder wenn die
 Server-Umgebung `SP_ALLOW_HTTP=1` setzt; über HTTPS wird `Strict-Transport-Security` gesendet.
+`/.well-known/oauth-protected-resource[/…]`, `/.well-known/oauth-authorization-server` und
+`/.well-known/openid-configuration` leitet `public/.htaccess` an die API (in der Entwicklung
+`api/dev-router.php` bzw. der Vite-Proxy). Damit PHP unter mod_php den `Authorization`-Header
+sieht, setzen `public/.htaccess` und `api/.htaccess` `CGIPassAuth On` (Apache ≥ 2.4.13) und
+reichen ihn zusätzlich per `RewriteRule … [E=HTTP_AUTHORIZATION:…]` weiter; die API liest ihn aus
+`HTTP_AUTHORIZATION`, `REDIRECT_HTTP_AUTHORIZATION` oder `getallheaders()`.
 
 `.env` wird gesucht: ein Verzeichnis über dem Webroot, dann `api/.env`.
 „Webroot“ ist das Verzeichnis, das `api/` enthält (deployt z. B. `public_html`, lokal die
@@ -594,9 +1164,12 @@ Repo-Wurzel). Die erste gefundene Datei wird geladen; echte Umgebungsvariablen h
 
 Betrieb über die Kommandozeile (nur CLI, nicht per Web erreichbar):
 `php api/cli.php create-admin --email=… --name=… [--password=…]`,
-`php api/cli.php reset-password --email=… [--password=…]` (beendet alle Logins und offenen
-Reset-Links der Person), `php api/cli.php migrate`, `php api/cli.php gc-attachments [--full]`
-(abgelaufene Anhänge löschen; `--full` gleicht zusätzlich `blobs/` mit der Datenbank ab).
+`php api/cli.php reset-password --email=… [--password=…]` (beendet alle Logins, offenen
+Reset-Links, KI-Verbindungen und Zugriffstoken der Person), `php api/cli.php migrate`,
+`php api/cli.php gc-attachments [--full]` (abgelaufene Anhänge löschen; `--full` gleicht
+zusätzlich `blobs/` mit der Datenbank ab), `php api/cli.php mcp-revoke --email=…` (alle
+KI-Verbindungen und Zugriffstoken einer Person widerrufen), `php api/cli.php mcp-cleanup`
+(abgelaufene Codes und Tokens, ungenutzte Verbindungen und Clients, alte Audit-Einträge löschen).
 
 PHP-Einstellungen für Uploads (Dockerfile, `api/.user.ini` für PHP-FPM/Shared Hosting,
 `npm run dev:api`): `upload_max_filesize = 12M`, `post_max_size = 16M`, `max_file_uploads = 5`,

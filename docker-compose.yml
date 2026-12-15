@@ -30,6 +30,20 @@ services:
       # requests with X-Forwarded-Proto: https). Set to 1 to allow plain HTTP,
       # e.g. for a test instance on a LAN address.
       SP_ALLOW_HTTP: "${SP_ALLOW_HTTP:-}"
+      # Public base URL, e.g. https://sessionplan.example.org (no path). Needed
+      # for passkey login and the MCP/OAuth connection; empty = both off.
+      SP_PUBLIC_URL: "${SP_PUBLIC_URL:-}"
+      # Passkeys: optional RP ID (parent domain for several subdomains) and
+      # SP_PASSKEYS=0 to switch them off.
+      SP_WEBAUTHN_RP_ID: "${SP_WEBAUTHN_RP_ID:-}"
+      SP_PASSKEYS: "${SP_PASSKEYS:-}"
+      # AI connection (MCP + OAuth 2.1): 0 switches it off; DCR/CIMD switches,
+      # optional CIMD host allowlist and extra Origins for /api/mcp (docs/API.md).
+      SP_MCP_ENABLED: "${SP_MCP_ENABLED:-}"
+      SP_OAUTH_DCR: "${SP_OAUTH_DCR:-}"
+      SP_OAUTH_CIMD: "${SP_OAUTH_CIMD:-}"
+      SP_OAUTH_CIMD_HOSTS: "${SP_OAUTH_CIMD_HOSTS:-}"
+      SP_MCP_ALLOWED_ORIGINS: "${SP_MCP_ALLOWED_ORIGINS:-}"
       # Attachments (field type "file"). Defaults: 10M per file (at most 12M
       # unless php.ini is raised too), 100M per session, 500M per owner;
       # removed files are kept for 168 hours (undo). 0 = uploads off / no quota.

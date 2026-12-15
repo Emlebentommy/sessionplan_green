@@ -17,9 +17,11 @@ import { SettingsPanel } from './SettingsPanel';
 import { SidebarBottomBar, SidebarLogo, MobileCloseButton } from './SidebarBottomBar';
 import { SidebarDialogs } from './SidebarDialogs';
 import { createModuleLoader, useLoadedModule } from '@/lib/lazy-module';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import type { AiConnectSession } from '@/components/ai/AiConnectDialog';
 
-// The AI import help loads when first opened.
-const aiImportHelpDialogLoader = createModuleLoader(() => import('./AiImportHelpDialog'));
+// The AI connection dialog loads when first opened.
+const aiConnectDialogLoader = createModuleLoader(() => import('@/components/ai/AiConnectDialog'));
 
 interface SidebarProps {
   blockTypes: BlockType[];
@@ -57,7 +59,8 @@ interface SidebarProps {
   onExport?: () => void;
   onExportCsv?: () => void;
   onImport?: (file: File) => Promise<void>;
-  onImportText?: (text: string) => Promise<void>;
+  /** The open stored session: offers "Mit KI bearbeiten …" while the AI connection (MCP) is on. */
+  aiSession?: AiConnectSession | null;
   onSaveAsTemplate?: () => void;
   isOpen: boolean;
   onClose: () => void;
@@ -99,7 +102,7 @@ export const Sidebar = ({
   onExport,
   onExportCsv,
   onImport,
-  onImportText,
+  aiSession = null,
   onSaveAsTemplate,
   isOpen,
   onClose,
@@ -137,8 +140,9 @@ export const Sidebar = ({
   const [editingBlockTypeId, setEditingBlockTypeId] = useState<string | null>(null);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<WorkshopTemplate | null>(null);
-  const [showAiHelp, setShowAiHelp] = useState(false);
-  const AiImportHelpDialog = useLoadedModule(aiImportHelpDialogLoader, showAiHelp)?.AiImportHelpDialog;
+  const [showAiConnect, setShowAiConnect] = useState(false);
+  const AiConnectDialog = useLoadedModule(aiConnectDialogLoader, showAiConnect)?.AiConnectDialog;
+  const mcpEnabled = useOptionalAuth()?.mcp.enabled ?? false;
 
   const settingsRef = useRef<HTMLDivElement>(null);
 
@@ -406,7 +410,7 @@ export const Sidebar = ({
               onExportCsv={onExportCsv}
               onImport={onImport}
               onOpenKeyboardShortcuts={onOpenKeyboardShortcuts}
-              onOpenAiHelp={() => setShowAiHelp(true)}
+              onOpenAiConnect={aiSession && mcpEnabled ? () => setShowAiConnect(true) : undefined}
             />
           )}
           <SidebarBottomBar
@@ -422,13 +426,8 @@ export const Sidebar = ({
         onClearPendingTemplate={() => setPendingTemplate(null)}
         onConfirmLoadTemplate={handleConfirmLoadTemplate}
       />
-      {AiImportHelpDialog && (
-        <AiImportHelpDialog
-          open={showAiHelp}
-          onOpenChange={setShowAiHelp}
-          onImportText={onImportText}
-          onImportFile={onImport}
-        />
+      {AiConnectDialog && aiSession && (
+        <AiConnectDialog open={showAiConnect} onOpenChange={setShowAiConnect} session={aiSession} />
       )}
     </>
   );

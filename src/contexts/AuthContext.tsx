@@ -11,8 +11,10 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as authApi from '@/lib/api/auth';
+import * as passkeysApi from '@/lib/api/passkeys';
 import { ApiError, setCsrfRejectedHandler, setCsrfToken, setUnauthenticatedHandler } from '@/lib/api/client';
-import type { AuthSession, AuthState, Branding, Registration, ServerLimits, User } from '@/lib/api/types';
+import type { AuthSession, AuthState, Branding, McpAuthState, PasskeyAuthState, Registration, ServerLimits, User } from '@/lib/api/types';
+import type { AuthenticationResponseJSON } from '@/lib/webauthn';
 import { flushPrefs, hydratePrefs, resetPrefs } from '@/lib/userPrefsStore';
 import { setAppName } from '@/lib/metaConfig';
 
@@ -26,12 +28,19 @@ export const DEFAULT_BRANDING: Branding = {
   logoDataUrl: null,
   accentColor: null,
   loginMessage: '',
+  fontFamily: null,
 };
 
 export const DEFAULT_REGISTRATION: Registration = { mode: 'invite', allowedDomains: [] };
 
 /** Limits until the server named its own (or when it is too old to name them): no uploads. */
 export const DEFAULT_LIMITS: ServerLimits = { attachmentMaxBytes: 0 };
+
+/** Passkeys until the server says otherwise (older servers: off). */
+export const DEFAULT_PASSKEYS: PasskeyAuthState = { enabled: false };
+
+/** AI connection (MCP) until the server says otherwise (older servers: off). */
+export const DEFAULT_MCP: McpAuthState = { enabled: false };
 
 export interface AuthContextValue {
   /** `loading` until the first `/api/auth/state` answer; `error` if that failed (see {@link refresh}). */
@@ -47,10 +56,16 @@ export interface AuthContextValue {
   setupTokenRequired: boolean;
   /** Server limits (largest upload; 0 = uploads off). */
   limits: ServerLimits;
+  /** Passkey login is available on this server. */
+  passkeys: PasskeyAuthState;
+  /** The AI connection (MCP, OAuth, personal tokens) is available on this server. */
+  mcp: McpAuthState;
   /** `expired` after a 401 (login ended elsewhere or timed out), `logout` after {@link logout}. */
   signOutReason: SignOutReason;
   /** Logs in and loads the person's state. Rejects with the ApiError (401 wrong data, 429 …). */
   login(email: string, password: string): Promise<User>;
+  /** Logs in with a passkey response (`navigator.credentials.get`). Rejects with the ApiError (401 + `body.passkey`). */
+  loginWithPasskey(credential: AuthenticationResponseJSON): Promise<User>;
   /** Sends pending prefs, ends the login and forgets user and prefs. Rejects on network errors. */
   logout(): Promise<void>;
   /** Creates an account (invite or open registration) and logs it in. */
@@ -78,6 +93,8 @@ interface AuthData {
   setupRequired: boolean;
   setupTokenRequired: boolean;
   limits: ServerLimits;
+  passkeys: PasskeyAuthState;
+  mcp: McpAuthState;
   signOutReason: SignOutReason;
 }
 
@@ -90,6 +107,8 @@ const LOADING: AuthData = {
   setupRequired: false,
   setupTokenRequired: false,
   limits: DEFAULT_LIMITS,
+  passkeys: DEFAULT_PASSKEYS,
+  mcp: DEFAULT_MCP,
   signOutReason: null,
 };
 
@@ -111,6 +130,8 @@ const toData = (state: AuthState, signOutReason: SignOutReason): AuthData => ({
   setupRequired: state.setupRequired,
   setupTokenRequired: state.setupTokenRequired,
   limits: state.limits ?? DEFAULT_LIMITS,
+  passkeys: state.passkeys ?? DEFAULT_PASSKEYS,
+  mcp: state.mcp ?? DEFAULT_MCP,
   signOutReason,
 });
 
@@ -224,6 +245,10 @@ export function AuthProvider({ children, initialState }: AuthProviderProps) {
     async (email: string, password: string) => completeLogin(await authApi.login({ email, password })),
     [completeLogin],
   );
+  const loginWithPasskey = useCallback(
+    async (credential: AuthenticationResponseJSON) => completeLogin(await passkeysApi.passkeyLogin(credential)),
+    [completeLogin],
+  );
   const register = useCallback(
     async (input: authApi.RegisterInput) => completeLogin(await authApi.register(input)),
     [completeLogin],
@@ -268,6 +293,7 @@ export function AuthProvider({ children, initialState }: AuthProviderProps) {
   const value = useMemo<AuthContextValue>(() => ({
     ...data,
     login,
+    loginWithPasskey,
     logout,
     register,
     setup,
@@ -276,7 +302,7 @@ export function AuthProvider({ children, initialState }: AuthProviderProps) {
     setUser,
     setBranding,
     setRegistration,
-  }), [data, login, logout, register, setup, resetPassword, refresh, setUser, setBranding, setRegistration]);
+  }), [data, login, loginWithPasskey, logout, register, setup, resetPassword, refresh, setUser, setBranding, setRegistration]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

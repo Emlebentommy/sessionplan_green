@@ -33,11 +33,108 @@ function h_sessions_list(Request $request): ApiResponse
  */
 function session_quota_check(int $userId): void
 {
-    $max = sp_max_sessions_per_user();
-    if ($max > 0 && (int) q_val('SELECT COUNT(*) FROM sessions WHERE owner_id = ?', [$userId]) >= $max) {
+    $max = session_quota_reached($userId);
+    if ($max !== null) {
         fail_validation([], 'Du hast die Höchstzahl von ' . $max
             . ' eigenen Sessions erreicht. Lösche nicht mehr benötigte Sessions, um neue anzulegen.');
     }
+}
+
+/** Die Höchstzahl eigener Sessions, wenn $userId sie erreicht hat, sonst null (auch für MCP). */
+function session_quota_reached(int $userId): ?int
+{
+    $max = sp_max_sessions_per_user();
+    return $max > 0 && (int) q_val('SELECT COUNT(*) FROM sessions WHERE owner_id = ?', [$userId]) >= $max ? $max : null;
+}
+
+/**
+ * Gemeinsamer Kern für REST und MCP: legt die Zeile einer neuen Session an
+ * (Version 1). Prüfungen (Recht, Kontingent, Daten) macht der Aufrufer.
+ *
+ * @param array{title: string, date: ?string}                          $meta
+ * @param array{itemCount: int, totalDuration: int, dayCount: ?int}    $stats
+ */
+function session_insert_row(string $id, int $userId, array $meta, string $json, array $stats, string $now): void
+{
+    q('INSERT INTO sessions (id, owner_id, title, data_json, version, item_count, total_duration, day_count,
+                             plan_date, created_at, updated_at, updated_by)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)', [
+        $id, $userId, $meta['title'], $json, $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
+        $meta['date'], $now, $now, $userId,
+    ]);
+}
+
+/**
+ * Gemeinsamer Kern für REST (PUT) und MCP (update_session): speichert $json
+ * als neuen Stand, aber nur, wenn die Version noch $baseVersion ist
+ * (optimistisches Locking in einem Statement). false = Versionskonflikt,
+ * nichts gespeichert. $json wird geleert, sobald es geschrieben ist.
+ *
+ * Mit Anhängen laufen Daten und Verweisabgleich in einer Transaktion unter
+ * dem Blob-Lock. Sonst könnte ein gespeicherter Stand Anhänge erwähnen, die
+ * noch als unbenutzt gelten (für `view` unsichtbar, vom Aufräumen bedroht),
+ * wenn der Abgleich danach scheitert. Scheitert das Lock, wird nichts
+ * gespeichert. Ohne Anhänge genügt das einzelne UPDATE (ein Upload legt
+ * seine Zeile an, bevor der Client die ID kennt).
+ *
+ * @param array{title: string, date: ?string}                          $meta
+ * @param array{itemCount: int, totalDuration: int, dayCount: ?int}    $stats
+ */
+function session_store_versioned(string $id, int $userId, ?string &$json, array $meta, array $stats, int $baseVersion,
+    ?string $commitId, string $now): bool
+{
+    $write = static function () use (&$json, $meta, $stats, $now, $userId, $commitId, $id, $baseVersion): bool {
+        $changed = q('UPDATE sessions
+                      SET data_json = ?, title = ?, plan_date = ?, item_count = ?, total_duration = ?, day_count = ?,
+                          version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?
+                      WHERE id = ? AND version = ?', [
+            $json, $meta['title'], $meta['date'], $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
+            $now, $userId, $commitId, $id, $baseVersion,
+        ])->rowCount();
+        $json = null; // der Abgleich liest die Daten neu
+        return $changed === 1;
+    };
+    return attachments_exist($id)
+        ? blob_locked(static function () use ($write, $id): bool {
+            if (!$write()) {
+                return false;
+            }
+            attachments_sync_references($id);
+            return true;
+        })
+        : $write();
+}
+
+/**
+ * Gemeinsamer Kern für REST (PATCH) und MCP (rename_session): setzt
+ * data.workshop.title und title, mit bis zu 5 Versuchen gegen gleichzeitige
+ * Änderungen. false = weiterhin Konflikt; 404, wenn die Session fehlt.
+ */
+function session_rename(string $id, int $userId, string $title): bool
+{
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $row = q_one('SELECT data_json, version FROM sessions WHERE id = ?', [$id]);
+        if ($row === null) {
+            fail_not_found('Session nicht gefunden.');
+        }
+        $data = json_decode_stored((string) $row['data_json']);
+        if (!$data instanceof stdClass) {
+            $data = empty_session_data();
+        }
+        if (!($data->workshop ?? null) instanceof stdClass) {
+            $data->workshop = new stdClass();
+        }
+        $data->workshop->title = $title;
+        $json = json_encode_stored($data);
+        $changed = q('UPDATE sessions SET data_json = ?, title = ?, version = version + 1, updated_at = ?, updated_by = ?,
+                             commit_id = NULL
+                      WHERE id = ? AND version = ?', [$json, $title, now_iso(), $userId, $id, (int) $row['version']])->rowCount();
+        unset($data, $json, $row); // nicht zwei dekodierte Kopien gleichzeitig halten
+        if ($changed === 1) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -98,12 +195,7 @@ function h_sessions_create(Request $request): ApiResponse
     $id = new_session_id();
     $attachmentIds = $source !== null ? attachment_ids_in_json($json) : [];
     $insert = static function () use ($id, $userId, $meta, $json, $stats, $now): void {
-        q('INSERT INTO sessions (id, owner_id, title, data_json, version, item_count, total_duration, day_count,
-                                 plan_date, created_at, updated_at, updated_by)
-           VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)', [
-            $id, $userId, $meta['title'], $json, $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
-            $meta['date'], $now, $now, $userId,
-        ]);
+        session_insert_row($id, $userId, $meta, $json, $stats, $now);
     };
     // Dekodierte Daten freigeben, bevor session_detail_for() sie erneut dekodiert.
     unset($body, $data);
@@ -177,32 +269,7 @@ function h_session_put(Request $request): ApiResponse
     $id = (string) $session['id'];
     $now = now_iso();
     // Optimistisches Locking in einem Statement: nur wenn die Version noch passt.
-    $write = static function () use (&$json, $meta, $stats, $now, $userId, $commitId, $id, $baseVersion): bool {
-        $changed = q('UPDATE sessions
-                      SET data_json = ?, title = ?, plan_date = ?, item_count = ?, total_duration = ?, day_count = ?,
-                          version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?
-                      WHERE id = ? AND version = ?', [
-            $json, $meta['title'], $meta['date'], $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
-            $now, $userId, $commitId, $id, $baseVersion,
-        ])->rowCount();
-        $json = null; // der Abgleich liest die Daten neu
-        return $changed === 1;
-    };
-    // Mit Anhängen: Daten und Verweisabgleich in einer Transaktion unter dem
-    // Blob-Lock. Sonst könnte ein gespeicherter Stand Anhänge erwähnen, die
-    // noch als unbenutzt gelten (für `view` unsichtbar, vom Aufräumen bedroht),
-    // wenn der Abgleich danach scheitert. Scheitert das Lock, wird nichts
-    // gespeichert. Ohne Anhänge genügt das einzelne UPDATE (ein Upload legt
-    // seine Zeile an, bevor der Client die ID kennt).
-    $saved = attachments_exist($id)
-        ? blob_locked(static function () use ($write, $id): bool {
-            if (!$write()) {
-                return false;
-            }
-            attachments_sync_references($id);
-            return true;
-        })
-        : $write();
+    $saved = session_store_versioned($id, $userId, $json, $meta, $stats, $baseVersion, $commitId, $now);
     unset($json);
     if (!$saved) {
         session_conflict($id, $userId);
@@ -226,27 +293,8 @@ function h_session_patch(Request $request): ApiResponse
 
     $userId = $request->userId();
     $id = (string) $session['id'];
-    for ($attempt = 0; $attempt < 5; $attempt++) {
-        $row = q_one('SELECT data_json, version FROM sessions WHERE id = ?', [$id]);
-        if ($row === null) {
-            fail_not_found('Session nicht gefunden.');
-        }
-        $data = json_decode_stored((string) $row['data_json']);
-        if (!$data instanceof stdClass) {
-            $data = empty_session_data();
-        }
-        if (!($data->workshop ?? null) instanceof stdClass) {
-            $data->workshop = new stdClass();
-        }
-        $data->workshop->title = $title;
-        $json = json_encode_stored($data);
-        $changed = q('UPDATE sessions SET data_json = ?, title = ?, version = version + 1, updated_at = ?, updated_by = ?,
-                             commit_id = NULL
-                      WHERE id = ? AND version = ?', [$json, $title, now_iso(), $userId, $id, (int) $row['version']])->rowCount();
-        unset($data, $json, $row); // nicht zwei dekodierte Kopien gleichzeitig halten
-        if ($changed === 1) {
-            return ok(['session' => session_detail_for($id, $userId)]);
-        }
+    if (session_rename($id, $userId, $title)) {
+        return ok(['session' => session_detail_for($id, $userId)]);
     }
     session_conflict($id, $userId);
 }

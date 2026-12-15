@@ -29,7 +29,8 @@ const SP_LIVE_STATE_MAX_DEPTH = 32;
  */
 function live_envelope(string $sessionId, bool $withUser = true): array
 {
-    $row = q_one('SELECT l.state_json, l.version, l.updated_at, l.updated_by, u.name AS updated_by_name
+    $row = q_one('SELECT l.state_json, l.version, l.updated_at, l.updated_by, u.name AS updated_by_name,
+                         u.avatar_sha256 AS updated_by_avatar
                   FROM session_live l LEFT JOIN users u ON u.id = l.updated_by
                   WHERE l.session_id = ?', [$sessionId]);
     $envelope = [
@@ -38,7 +39,7 @@ function live_envelope(string $sessionId, bool $withUser = true): array
     ];
     if ($withUser) {
         $envelope['updatedBy'] = $row !== null && $row['updated_by'] !== null && $row['updated_by_name'] !== null
-            ? ['id' => (int) $row['updated_by'], 'name' => (string) $row['updated_by_name']]
+            ? user_ref_out((int) $row['updated_by'], (string) $row['updated_by_name'], $row['updated_by_avatar'])
             : null;
     }
     $envelope['state'] = $row !== null ? json_decode_stored($row['state_json'] !== null ? (string) $row['state_json'] : null) : null;

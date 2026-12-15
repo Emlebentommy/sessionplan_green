@@ -15,8 +15,9 @@
   } catch (e) {}
   // Personal design (accent, font size, density, radius, font) and the
   // branding logo, cached by src/lib/theme/design.ts and branding.ts.
+  var design = null;
   try {
-    var design = JSON.parse(localStorage.getItem('sp:design') || 'null');
+    design = JSON.parse(localStorage.getItem('sp:design') || 'null');
     if (design && design.v === 1) {
       var style = document.documentElement.style;
       var vars = design.vars || {};
@@ -25,6 +26,31 @@
       }
       if (typeof design.fontSize === 'string') style.fontSize = design.fontSize;
       if (design.density === 'compact') document.documentElement.setAttribute('data-density', 'compact');
+    }
+  } catch (e) {}
+  // Preload only the files of the active font (latin subset, used on every
+  // page), so the download starts before the stylesheet is parsed. Fonts are
+  // CORS requests: the preload needs crossorigin, or the browser fetches
+  // twice. Keep the paths in sync with the @font-face rules in ui-theme.css
+  // and DesignSnapshot.font in src/lib/theme/design.ts (absent = Archivo).
+  try {
+    var fontFiles = {
+      archivo: ['/assets/archivo-latin-wght-normal.woff2'],
+      ptsans: ['/assets/pt-sans-latin-400-normal.woff2', '/assets/pt-sans-latin-700-normal.woff2'],
+      system: []
+    };
+    var font = design && design.v === 1 && typeof design.font === 'string' ? design.font : 'archivo';
+    if (!Object.prototype.hasOwnProperty.call(fontFiles, font)) font = 'archivo';
+    var files = fontFiles[font];
+    for (var f = 0; f < files.length; f++) {
+      var preload = document.createElement('link');
+      preload.rel = 'preload';
+      preload.as = 'font';
+      preload.type = 'font/woff2';
+      preload.crossOrigin = 'anonymous';
+      preload.href = files[f];
+      preload.setAttribute('data-sp-font', font);
+      document.head.appendChild(preload);
     }
   } catch (e) {}
   try {

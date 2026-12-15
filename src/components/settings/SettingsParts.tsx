@@ -12,7 +12,7 @@ import { Input } from '@/components/primitives/input';
 import { Label } from '@/components/primitives/label';
 import { Switch } from '@/components/primitives/switch';
 import { useCopiedState } from '@/hooks/useCopiedState';
-import { copyToClipboard } from '@/lib/ai-import';
+import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 
 interface SettingsSectionProps {

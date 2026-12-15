@@ -6,7 +6,7 @@
     "empty": "Empty session",
     "fromTemplate": "From template …",
     "importFile": "Import JSON file …",
-    "aiImport": "Import with AI help …"
+    "aiConnect": "Create with AI …"
   },
   "toolbar": {
     "search": "Search sessions",

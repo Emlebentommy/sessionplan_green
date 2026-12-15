@@ -9,7 +9,14 @@ import { useCallback, useMemo } from 'react';
 import { useTheme } from 'next-themes';
 import { useBranding } from '@/contexts/AuthContext';
 import { setPrefs, useUserPrefs, type PrefsPatch } from '@/lib/userPrefsStore';
-import { DESIGN_DEFAULTS, resolveDesign, type EffectiveDesign, type ThemePreference } from './design';
+import {
+  DESIGN_DEFAULTS,
+  isFontFamilyPreference,
+  resolveDesign,
+  type EffectiveDesign,
+  type FontFamilyPreference,
+  type ThemePreference,
+} from './design';
 
 const isThemePreference = (value: unknown): value is ThemePreference =>
   value === 'system' || value === 'light' || value === 'dark';
@@ -19,6 +26,8 @@ export interface DesignPreferences {
   design: EffectiveDesign;
   /** The admin's default accent colour (null = built-in colour). */
   brandingAccent: string | null;
+  /** The admin's default font (null = built-in Archivo). */
+  brandingFont: FontFamilyPreference | null;
   /** Patch the stored design settings (`undefined` removes a field = default). */
   update(patch: NonNullable<PrefsPatch['design']>): void;
   /** Switches light/dark/system immediately and stores the choice. */
@@ -60,5 +69,6 @@ export function useDesignPreferences(): DesignPreferences {
     setNextTheme(DESIGN_DEFAULTS.theme);
   }, [setNextTheme]);
 
-  return { design, brandingAccent: branding.accentColor, update, setTheme, reset };
+  const brandingFont = isFontFamilyPreference(branding.fontFamily) ? branding.fontFamily : null;
+  return { design, brandingAccent: branding.accentColor, brandingFont, update, setTheme, reset };
 }

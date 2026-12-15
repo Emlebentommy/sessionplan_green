@@ -17,7 +17,8 @@ interface SettingsPanelProps {
   onExportCsv?: () => void;
   /** Imports a JSON file as a new session. */
   onImport?: (file: File) => void;
-  onOpenAiHelp?: () => void;
+  /** Opens "Mit KI verbinden (MCP)" for the open session; without it the item is not shown. */
+  onOpenAiConnect?: () => void;
   onOpenKeyboardShortcuts?: () => void;
 }
 
@@ -25,8 +26,9 @@ const actionClass = 'w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md
 
 /**
  * "Session & Ansicht" menu above the sidebar's bottom bar: view switches,
- * theme, print and export of the open session, shortcuts, imports that
- * create a new session, and a link to all settings.
+ * theme, print and export of the open session, shortcuts, the import that
+ * creates a new session, editing with an AI assistant (MCP) and a link to
+ * all settings.
  */
 export const SettingsPanel = ({
   showFullPreviewText,
@@ -38,7 +40,7 @@ export const SettingsPanel = ({
   onExport,
   onExportCsv,
   onImport,
-  onOpenAiHelp,
+  onOpenAiConnect,
   onOpenKeyboardShortcuts,
 }: SettingsPanelProps) => {
   const { t } = useTranslation('common');
@@ -118,7 +120,7 @@ export const SettingsPanel = ({
           )}
         </div>
 
-        {(onImport || onOpenAiHelp) && (
+        {(onImport || onOpenAiConnect) && (
           <div className="border-t pt-1 mt-1">
             {onImport && (
               <label className={`${actionClass} cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-ring`}>
@@ -136,10 +138,10 @@ export const SettingsPanel = ({
                 />
               </label>
             )}
-            {onOpenAiHelp && (
-              <Button variant="plain" size="none" onClick={onOpenAiHelp} className={actionClass}>
+            {onOpenAiConnect && (
+              <Button variant="plain" size="none" onClick={onOpenAiConnect} className={actionClass}>
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
-                {t('settings.aiHelp')}
+                {t('settings.aiEdit')}
               </Button>
             )}
           </div>

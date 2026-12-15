@@ -2,7 +2,8 @@
  * `/` – the session overview: own sessions and sessions shared with the
  * person, with search, filter and order; open, rename, duplicate, share,
  * delete or remove from the list; start a new session (empty, from a
- * template, from a JSON file or by dropping one on the page, AI-assisted);
+ * template, from a JSON file or by dropping one on the page, or via an AI
+ * assistant connected over MCP – the dialog explains how);
  * and the one-time takeover of sessions earlier versions kept in this browser.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -30,7 +31,7 @@ import { useListView } from '@/components/dashboard/useListView';
 import { useNewSessionActions } from '@/components/dashboard/useNewSessionActions';
 
 const shareDialogLoader = createModuleLoader(() => import('@/modules/planner/ShareDialog'));
-const aiImportLoader = createModuleLoader(() => import('@/modules/sidebar/AiImportHelpDialog'));
+const aiConnectLoader = createModuleLoader(() => import('@/components/ai/AiConnectDialog'));
 
 /** "vor 5 Minuten" stays correct while the page is open. */
 const NOW_TICK_MS = 60_000;
@@ -49,7 +50,7 @@ type PendingConfirm = { kind: 'delete' | 'leave'; session: SessionSummary };
 export default function DashboardPage() {
   const { t } = useTranslation('dashboard');
   const { t: tCommon } = useTranslation('common');
-  const { user } = useAuth();
+  const { user, mcp } = useAuth();
   const { locale, dateLocale } = useLocale();
   const now = useNow();
   usePageTitle(t('title'));
@@ -68,11 +69,11 @@ export default function DashboardPage() {
   const [sharing, setSharing] = useState<SessionSummary | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [aiImportOpen, setAiImportOpen] = useState(false);
+  const [aiConnectOpen, setAiConnectOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const ShareDialog = useLoadedModule(shareDialogLoader, sharing !== null)?.ShareDialog;
-  const AiImportHelpDialog = useLoadedModule(aiImportLoader, aiImportOpen)?.AiImportHelpDialog;
+  const AiConnectDialog = useLoadedModule(aiConnectLoader, aiConnectOpen)?.AiConnectDialog;
 
   const { isDraggingJson } = useJsonFileDrop({ enabled: !create.isCreating, onDropFile: create.importFile });
 
@@ -176,7 +177,7 @@ export default function DashboardPage() {
           onCreate={() => void create.createEmpty()}
           onFromTemplate={() => setTemplatesOpen(true)}
           onImportFile={pickFile}
-          onAiImport={() => setAiImportOpen(true)}
+          onAiConnect={mcp.enabled ? () => setAiConnectOpen(true) : undefined}
           isCreating={create.isCreating}
         />
       </div>
@@ -233,14 +234,7 @@ export default function DashboardPage() {
         isCreating={create.isCreating}
       />
 
-      {AiImportHelpDialog && (
-        <AiImportHelpDialog
-          open={aiImportOpen}
-          onOpenChange={setAiImportOpen}
-          onImportText={create.importText}
-          onImportFile={create.importFile}
-        />
-      )}
+      {AiConnectDialog && <AiConnectDialog open={aiConnectOpen} onOpenChange={setAiConnectOpen} />}
 
       {ShareDialog && sharedEntry && (
         <ShareDialog

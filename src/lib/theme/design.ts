@@ -3,7 +3,8 @@
  *
  * Precedence for the accent colour: person (`prefs.design.accentColor`) →
  * admin branding (`branding.accentColor`) → built-in default (the values in
- * `public/assets/ui-theme.css`). All other settings: person → default.
+ * `public/assets/ui-theme.css`). The font follows the same order (person →
+ * `branding.fontFamily` → Archivo). All other settings: person → default.
  *
  * How it reaches the CSS:
  * - accent: `--u-l-<token>` / `--u-d-<token>` on `<html>`; `ui-theme.css`
@@ -15,16 +16,17 @@
  *
  * The result is cached in `localStorage['sp:design']`; the pre-paint script
  * (`public/assets/pre-paint.js`) applies that cache before the first paint
- * (keep both in sync).
+ * and preloads only the files of the active font (`DesignSnapshot.font`;
+ * keep both in sync).
  */
-import type { Branding, UserPrefs } from '@/lib/api/types';
+import type { Branding, FontFamilyName, UserPrefs } from '@/lib/api/types';
 import { ACCENT_TOKEN_NAMES, DEFAULT_ACCENT_TOKENS, deriveAccentTokens, normalizeHexColor, type ThemeMode } from './deriveAccent';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type FontScale = 'sm' | 'md' | 'lg' | 'xl';
 export type Density = 'comfortable' | 'compact';
 export type RadiusPreference = 'none' | 'sm' | 'md' | 'lg';
-export type FontFamilyPreference = 'archivo' | 'system';
+export type FontFamilyPreference = FontFamilyName;
 
 /** The design settings with every default filled in. */
 export interface EffectiveDesign {
@@ -37,6 +39,8 @@ export interface EffectiveDesign {
   density: Density;
   radius: RadiusPreference;
   fontFamily: FontFamilyPreference;
+  /** Where {@link fontFamily} comes from. */
+  fontSource: 'person' | 'branding' | 'default';
 }
 
 export const DESIGN_DEFAULTS = {
@@ -45,21 +49,29 @@ export const DESIGN_DEFAULTS = {
   density: 'comfortable',
   radius: 'md',
   fontFamily: 'archivo',
-} as const satisfies Omit<EffectiveDesign, 'accentColor' | 'accentSource'>;
+} as const satisfies Omit<EffectiveDesign, 'accentColor' | 'accentSource' | 'fontSource'>;
 
 export const THEME_OPTIONS: readonly ThemePreference[] = ['light', 'dark', 'system'];
 export const FONT_SCALE_OPTIONS: readonly FontScale[] = ['sm', 'md', 'lg', 'xl'];
 export const DENSITY_OPTIONS: readonly Density[] = ['comfortable', 'compact'];
 export const RADIUS_OPTIONS: readonly RadiusPreference[] = ['none', 'sm', 'md', 'lg'];
-export const FONT_FAMILY_OPTIONS: readonly FontFamilyPreference[] = ['archivo', 'system'];
+export const FONT_FAMILY_OPTIONS: readonly FontFamilyPreference[] = ['archivo', 'ptsans', 'system'];
+
+/** Narrows an unknown value (stored prefs, branding of an older/newer server) to a font option. */
+export const isFontFamilyPreference = (value: unknown): value is FontFamilyPreference =>
+  typeof value === 'string' && (FONT_FAMILY_OPTIONS as readonly string[]).includes(value);
 
 /** Root font size per scale; `md` keeps the browser's size. */
 export const FONT_SCALE_VALUES: Record<FontScale, string | null> = { sm: '87.5%', md: null, lg: '112.5%', xl: '125%' };
 /** `--radius` per option; `md` keeps the stylesheet value (0.625rem). */
 export const RADIUS_VALUES: Record<RadiusPreference, string | null> = { none: '0rem', sm: '0.375rem', md: null, lg: '1rem' };
-/** `--font-sans` per option; `archivo` keeps the stylesheet value (bundled Archivo). */
+/**
+ * `--font-sans` per option; `archivo` keeps the stylesheet value (bundled
+ * Archivo). PT Sans is bundled too (`@font-face` in `ui-theme.css`).
+ */
 export const FONT_FAMILY_VALUES: Record<FontFamilyPreference, string | null> = {
   archivo: null,
+  ptsans: "'PT Sans', system-ui, sans-serif",
   system: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
 };
 
@@ -93,6 +105,11 @@ export interface DesignSnapshot {
   fontSize: string | null;
   /** `data-density` of `<html>`, or null for the default (comfortable). */
   density: 'compact' | null;
+  /**
+   * Active font when it is not the built-in Archivo; the pre-paint script
+   * preloads its files (absent = Archivo, so default snapshots stay empty).
+   */
+  font?: Exclude<FontFamilyPreference, 'archivo'>;
 }
 
 /** Every custom property this module may set (so a change can remove the ones no longer needed). */
@@ -105,10 +122,12 @@ export const MANAGED_PROPERTIES: readonly string[] = [
 /** Combines the person's settings with the branding (see precedence above). */
 export const resolveDesign = (
   design: UserPrefs['design'] | undefined,
-  branding: Pick<Branding, 'accentColor'> | null | undefined,
+  branding: Pick<Branding, 'accentColor' | 'fontFamily'> | null | undefined,
 ): EffectiveDesign => {
   const personal = normalizeHexColor(design?.accentColor);
   const organisation = normalizeHexColor(branding?.accentColor);
+  const personalFont = isFontFamilyPreference(design?.fontFamily) ? design.fontFamily : null;
+  const organisationFont = isFontFamilyPreference(branding?.fontFamily) ? branding.fontFamily : null;
   return {
     theme: design?.theme ?? DESIGN_DEFAULTS.theme,
     accentColor: personal ?? organisation,
@@ -116,7 +135,8 @@ export const resolveDesign = (
     fontScale: design?.fontScale ?? DESIGN_DEFAULTS.fontScale,
     density: design?.density ?? DESIGN_DEFAULTS.density,
     radius: design?.radius ?? DESIGN_DEFAULTS.radius,
-    fontFamily: design?.fontFamily ?? DESIGN_DEFAULTS.fontFamily,
+    fontFamily: personalFont ?? organisationFont ?? DESIGN_DEFAULTS.fontFamily,
+    fontSource: personalFont ? 'person' : organisationFont ? 'branding' : 'default',
   };
 };
 
@@ -150,12 +170,14 @@ export const buildDesignSnapshot = (design: EffectiveDesign): DesignSnapshot => 
   if (radius) vars['--radius'] = radius;
   const font = FONT_FAMILY_VALUES[design.fontFamily];
   if (font) vars['--font-sans'] = font;
-  return {
+  const snapshot: DesignSnapshot = {
     v: 1,
     vars,
     fontSize: FONT_SCALE_VALUES[design.fontScale],
     density: design.density === 'compact' ? 'compact' : null,
   };
+  if (design.fontFamily !== 'archivo') snapshot.font = design.fontFamily;
+  return snapshot;
 };
 
 /** Writes a snapshot to `<html>` and removes what an earlier snapshot set but this one does not. */

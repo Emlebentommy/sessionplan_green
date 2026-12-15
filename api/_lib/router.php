@@ -6,6 +6,8 @@
  *   public – ohne Login; schreibende Methoden brauchen X-Requested-With: sessionplan
  *   user   – Login nötig; schreibende Methoden brauchen X-CSRF-Token
  *   admin  – wie user, zusätzlich Rolle admin
+ *   wellknown/oauth/mcp – KI-Verbindung: keine Prüfung hier, der Handler prüft
+ *            selbst (Bearer-Token bzw. OAuth-Regeln, eigenes Fehlerformat, CORS)
  */
 
 declare(strict_types=1);
@@ -71,8 +73,37 @@ function sp_routes(): array
         ['DELETE', 'admin/invites/{id}', 'h_admin_invites_delete', 'admin'],
         ['GET', 'admin/settings', 'h_admin_settings_get', 'admin'],
         ['PUT', 'admin/settings', 'h_admin_settings_put', 'admin'],
+        ['POST', 'auth/passkey/options', 'h_passkey_login_options', 'public'],
+        ['POST', 'auth/passkey/login', 'h_passkey_login', 'public'],
+        ['GET', 'me/passkeys', 'h_me_passkeys_list', 'user'],
+        ['POST', 'me/passkeys/options', 'h_me_passkeys_options', 'user'],
+        ['POST', 'me/passkeys', 'h_me_passkeys_create', 'user'],
+        ['PATCH', 'me/passkeys/{id}', 'h_me_passkeys_patch', 'user'],
+        ['DELETE', 'me/passkeys/{id}', 'h_me_passkeys_delete', 'user'],
+        ['DELETE', 'admin/users/{id}/passkeys', 'h_admin_users_passkeys_delete', 'admin'],
         // WAVE3:P
+        // MCP/OAuth (docs/API.md „KI-Verbindung (MCP)“). Zugriffsstufen
+        // wellknown/oauth/mcp: kein Login, kein X-Requested-With; die Handler
+        // prüfen selbst (Bearer-Token, eigenes Fehlerformat, CORS).
+        ['GET', '.well-known/oauth-protected-resource/api/mcp', 'h_wk_protected_resource', 'wellknown'],
+        ['GET', '.well-known/oauth-protected-resource', 'h_wk_protected_resource', 'wellknown'],
+        ['GET', '.well-known/oauth-authorization-server', 'h_wk_as_metadata', 'wellknown'],
+        ['POST', 'oauth/register', 'h_oauth_register', 'oauth'],
+        ['POST', 'oauth/token', 'h_oauth_token', 'oauth'],
+        ['POST', 'oauth/revoke', 'h_oauth_revoke', 'oauth'],
+        ['GET', 'oauth/consent', 'h_oauth_consent_get', 'user'],
+        ['POST', 'oauth/consent', 'h_oauth_consent_post', 'user'],
+        ['POST', 'mcp', 'h_mcp_post', 'mcp'],
+        ['GET', 'me/mcp', 'h_me_mcp_get', 'user'],
+        ['DELETE', 'me/mcp/connections/{id}', 'h_me_mcp_connection_delete', 'user'],
+        ['POST', 'me/mcp/tokens', 'h_me_mcp_token_create', 'user'],
+        ['DELETE', 'me/mcp/tokens/{id}', 'h_me_mcp_token_delete', 'user'],
         // WAVE3:M
+        // Profilbilder (docs/API.md „Profilbilder“)
+        ['POST', 'me/avatar', 'h_me_avatar_upload', 'user'],
+        ['DELETE', 'me/avatar', 'h_me_avatar_delete', 'user'],
+        ['GET', 'users/{id}/avatar', 'h_user_avatar_get', 'user'],
+        ['DELETE', 'admin/users/{id}/avatar', 'h_admin_user_avatar_delete', 'admin'],
         // WAVE3:FA
     ];
 }
@@ -87,6 +118,13 @@ function sp_request_path(): string
     $uri = $_SERVER['REQUEST_URI'] ?? '/';
     $path = (string) (parse_url(is_string($uri) ? $uri : '/', PHP_URL_PATH) ?? '');
     $path = preg_replace('#/{2,}#', '/', $path) ?? $path;
+
+    // OAuth-/MCP-Metadaten liegen an der Wurzel des Hosts (RFC 8414/9728) und
+    // werden per Rewrite hierher geleitet. Vor der /api/-Logik prüfen: aus
+    // "/.well-known/oauth-protected-resource/api/mcp" würde sonst "mcp".
+    if (preg_match('#^/\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(/.*)?$#D', $path, $m)) {
+        return trim('.well-known/' . $m[1] . ($m[2] ?? ''), '/');
+    }
 
     $script = $_SERVER['SCRIPT_NAME'] ?? '';
     $base = is_string($script) && str_ends_with($script, '/api/index.php') ? substr($script, 0, -strlen('/index.php')) : null;
@@ -149,6 +187,11 @@ function sp_handle_request(): void
         if ($method === 'OPTIONS') {
             // Kein CORS: nur Same-Origin. Preflights fremder Origins erhalten
             // keine Access-Control-Allow-*-Header und scheitern damit.
+            // Ausnahmen: OAuth-Metadaten/-Endpunkte (für alle) und /api/mcp
+            // (nur erlaubte Origins), siehe mcp_cors_preflight_headers().
+            foreach (mcp_cors_preflight_headers($path) as $name => $value) {
+                header($name . ': ' . $value);
+            }
             http_response_code(204);
             return;
         }
@@ -171,6 +214,10 @@ function sp_handle_request(): void
             if ($unsafe) {
                 require_xrw($request);
             }
+        } elseif (in_array($access, ['wellknown', 'oauth', 'mcp'], true)) {
+            // Fremde Clients (KI-Apps) ohne Cookie: Die Handler prüfen selbst
+            // (Bearer-Token bzw. OAuth-Regeln) und antworten im jeweiligen
+            // Protokollformat. Cookies werden hier nie ausgewertet.
         } else {
             require_login($request);
             if ($unsafe) {

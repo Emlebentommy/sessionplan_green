@@ -16,17 +16,23 @@ export interface User {
   isActive: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  /** See {@link AvatarUrl}; absent on older servers (= no picture). */
+  avatarUrl?: AvatarUrl;
 }
 
 /** `GET /api/admin/users` entries additionally carry the number of owned sessions. */
 export interface AdminUser extends User {
   sessionCount: number;
+  /** Number of registered passkeys (absent on servers without passkey support). */
+  passkeyCount?: number;
 }
 
 /** Minimal reference to a person (owner, last editor, invite creator). */
 export interface UserRef {
   id: number;
   name: string;
+  /** See {@link AvatarUrl}; absent on older servers (= no picture). */
+  avatarUrl?: AvatarUrl;
 }
 
 /** Result row of the people search for sharing (`GET /api/users?q=`). */
@@ -34,7 +40,21 @@ export interface UserSearchResult {
   id: number;
   name: string;
   email: string;
+  /** See {@link AvatarUrl}; absent on older servers (= no picture). */
+  avatarUrl?: AvatarUrl;
 }
+
+// ── Profile pictures and fonts ───────────────────────────────────────────────
+
+/**
+ * Profile picture of a person: `/api/users/{id}/avatar?v=<version>` (only for
+ * logged-in people; the version changes with the picture, so the URL can be
+ * cached), or null when the person has none. Never part of public links.
+ */
+export type AvatarUrl = string | null;
+
+/** Selectable app fonts (`prefs.design.fontFamily`, `branding.fontFamily`). */
+export type FontFamilyName = 'archivo' | 'ptsans' | 'system';
 
 /** What the current person may do with a session. */
 export type SessionPermission = 'owner' | 'edit' | 'view';
@@ -205,6 +225,8 @@ export interface Branding {
   accentColor: string | null;
   /** ≤ 1000 characters, plain text; empty string = none. */
   loginMessage: string;
+  /** Default font of the organisation; null = built-in (Archivo). Absent on older servers. */
+  fontFamily?: FontFamilyName | null;
 }
 
 /** `GET/PUT /api/admin/settings`. */
@@ -233,7 +255,7 @@ export interface UserPrefs {
     fontScale?: 'sm' | 'md' | 'lg' | 'xl';
     density?: 'comfortable' | 'compact';
     radius?: 'none' | 'sm' | 'md' | 'lg';
-    fontFamily?: 'archivo' | 'system';
+    fontFamily?: FontFamilyName;
   };
 }
 
@@ -250,6 +272,10 @@ export interface AuthState {
   prefs: UserPrefs | null;
   /** Server limits; absent on older servers (then treat uploads as off). */
   limits?: ServerLimits;
+  /** Passkey login available on this server; absent on older servers (= off). */
+  passkeys?: PasskeyAuthState;
+  /** AI connection (MCP/OAuth) available on this server; absent on older servers (= off). */
+  mcp?: McpAuthState;
 }
 
 /** `AuthState.limits`. */
@@ -262,4 +288,160 @@ export interface ServerLimits {
 export interface AuthSession {
   user: User;
   csrfToken: string;
+}
+
+// ── Passkeys (WebAuthn) ──────────────────────────────────────────────────────
+
+/** `AuthState.passkeys`. */
+export interface PasskeyAuthState {
+  /** The server has a public URL (SP_PUBLIC_URL) and passkeys are not switched off. */
+  enabled: boolean;
+}
+
+/** A registered passkey (`GET /api/me/passkeys`). */
+export interface Passkey {
+  id: number;
+  /** 1–100 characters; defaults to the password manager's name or "Passkey". */
+  name: string;
+  /** base64url credential ID (for the WebAuthn Signal API). */
+  credentialId: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** May be synced between devices (backup eligible). */
+  backupEligible: boolean;
+  /** Is currently synced (backed up), e.g. in iCloud Keychain or Google Password Manager. */
+  synced: boolean;
+  /** Transport hints like `internal`, `hybrid`, `usb`. */
+  transports: string[];
+  /** Authenticator model (hex) or null. */
+  aaguid: string | null;
+}
+
+/** `GET /api/me/passkeys`. */
+export interface PasskeyList {
+  passkeys: Passkey[];
+  /** Adding passkeys and passkey login are possible on this server. */
+  enabled: boolean;
+  /** WebAuthn RP ID (null when disabled). */
+  rpId: string | null;
+  /** base64url WebAuthn user handle of the person; null until the first passkey is set up. */
+  userHandle: string | null;
+  /** The login is older than 10 minutes: adding a passkey needs the current password. */
+  reauthRequired: boolean;
+  /** Maximum number of passkeys per person. */
+  max: number;
+}
+
+/** Extra field `passkey` of 401/422 answers of the passkey endpoints. */
+export type PasskeyErrorReason = 'challenge_invalid' | 'unknown_credential' | 'duplicate' | 'malformed' | 'rejected';
+
+// ── AI connection (MCP / OAuth) ──────────────────────────────────────────────
+
+/** `AuthState.mcp`. */
+export interface McpAuthState {
+  /** The server has a public URL (SP_PUBLIC_URL) and MCP is not switched off (SP_MCP_ENABLED=0). */
+  enabled: boolean;
+}
+
+/** What an AI app may do: read sessions, or read and create/edit them (write includes read). */
+export type McpScope = 'sessions:read' | 'sessions:write';
+
+/** How an OAuth client identified itself: metadata document URL (CIMD) or dynamic registration (DCR). */
+export type OAuthClientRegistration = 'cimd' | 'dcr';
+
+/** A connected AI app (OAuth grant) in `GET /api/me/mcp`. */
+export interface McpConnection {
+  id: number;
+  /** Verified label (e.g. "Claude (Anthropic)") or the name the app gave itself. */
+  name: string;
+  /** Host of the client ID (CIMD) or of the redirect address (DCR); may be empty. */
+  clientHost: string;
+  registration: OAuthClientRegistration;
+  /** The app is one of the known clients (Claude, ChatGPT …). */
+  verified: boolean;
+  scopes: McpScope[];
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** A personal access token (PAT) in `GET /api/me/mcp`. The secret is only returned once, on creation. */
+export interface McpToken {
+  id: number;
+  name: string;
+  /** Start of the token, e.g. `sp_pat_Ab3x`, to recognise it. */
+  hint: string;
+  scopes: McpScope[];
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+}
+
+/** Limits of `GET /api/me/mcp` (absent on servers that do not send them). */
+export interface McpLimits {
+  /** Active tokens per person. */
+  maxTokens: number;
+  /** Allowed `expiresInDays` values. */
+  expiresInDays: number[];
+  defaultExpiresInDays: number;
+}
+
+/** `GET /api/me/mcp`. */
+export interface McpOverview {
+  enabled: boolean;
+  /** The MCP endpoint to enter in the AI app, e.g. `https://sessionplan.example.org/api/mcp`. */
+  serverUrl: string;
+  scopes: McpScope[];
+  connections: McpConnection[];
+  tokens: McpToken[];
+  limits?: McpLimits;
+}
+
+/** `POST /api/me/mcp/tokens` input. */
+export interface McpTokenInput {
+  /** 1–100 characters. */
+  name: string;
+  scopes: McpScope[];
+  /** One of {@link McpLimits.expiresInDays} (30, 90, 180, 365). */
+  expiresInDays: number;
+}
+
+/** `POST /api/me/mcp/tokens` (201). */
+export interface McpTokenCreated {
+  token: McpToken;
+  /** `sp_pat_…` – shown once, never retrievable again. */
+  secret: string;
+}
+
+/** `GET /api/oauth/consent?<authorization request>` – what the consent page shows. */
+export interface OAuthConsentInfo {
+  client: {
+    /** CIMD URL or `dcr_…`. */
+    clientId: string;
+    /** Name the app gave itself (not verified). */
+    name: string;
+    host: string;
+    registration: OAuthClientRegistration;
+    verified: boolean;
+    /** Checked name of a known app (e.g. "Claude (Anthropic)"), else null. */
+    verifiedLabel: string | null;
+  };
+  redirect: {
+    uri: string;
+    host: string;
+    /** Goes to a program on this device (localhost, 127.0.0.1, [::1]). */
+    loopback: boolean;
+  };
+  /** All scopes in fixed order; `requested` = the app asked for it (only those can be granted). */
+  scopes: { scope: McpScope; requested: boolean }[];
+  resource: string;
+  user: { id: number; name: string; email: string };
+}
+
+/** `POST /api/oauth/consent` input. */
+export interface OAuthConsentInput {
+  /** Raw query string of `/oauth/authorize` (without `?`). */
+  query: string;
+  decision: 'allow' | 'deny';
+  /** Granted scopes (only for `allow`). */
+  scopes?: McpScope[];
 }

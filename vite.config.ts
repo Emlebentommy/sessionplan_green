@@ -66,6 +66,11 @@ export default defineConfig(() => ({
         target: 'http://127.0.0.1:8081',
         changeOrigin: false,
       },
+      // OAuth/MCP metadata lives at the host root (RFC 8414/9728) and is served by the API.
+      '^/\\.well-known/(oauth-|openid-)': {
+        target: 'http://127.0.0.1:8081',
+        changeOrigin: false,
+      },
     },
   },
   preview: {
@@ -73,6 +78,10 @@ export default defineConfig(() => ({
     // `npm run dev:api`.
     proxy: {
       '^/api/': {
+        target: 'http://127.0.0.1:8081',
+        changeOrigin: false,
+      },
+      '^/\\.well-known/(oauth-|openid-)': {
         target: 'http://127.0.0.1:8081',
         changeOrigin: false,
       },
@@ -107,8 +116,11 @@ export default defineConfig(() => ({
         navigateFallback: "/index.html",
         // Every page is the SPA shell; API and data requests must never be
         // answered with it. API responses are not cached at all (no runtime
-        // caching route), so they always come from the network.
-        navigateFallbackDenylist: [/^\/api\//, /^\/data\//],
+        // caching route), so they always come from the network. OAuth/MCP
+        // metadata (/.well-known/oauth-*) comes from the API as well; the
+        // consent page /oauth/authorize always loads the current shell from
+        // the server (an outdated cached shell might not know the route yet).
+        navigateFallbackDenylist: [/^\/api\//, /^\/data\//, /^\/\.well-known\//, /^\/oauth\//],
         // `v` is the build number i18n appends to /locales/*.json requests
         // (src/lib/i18n.ts); strip it so they still hit the precache entry.
         // The first two entries are Workbox's defaults.

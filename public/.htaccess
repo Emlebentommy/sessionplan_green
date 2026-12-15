@@ -1,9 +1,22 @@
 # Apache configuration for Sessionplan (SPA + PHP API under /api/)
 # Adapt the domain-specific rules for your own deployment.
 
+# The MCP endpoint (/api/mcp) authenticates with "Authorization: Bearer …".
+# Apache with mod_php hides that header from PHP unless CGIPassAuth is on
+# (Apache >= 2.4.13); the rewrite rule below passes it on as a fallback.
+<IfModule mod_version.c>
+    <IfVersion >= 2.4.13>
+        CGIPassAuth On
+    </IfVersion>
+</IfModule>
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /
+
+    # Pass the Authorization header to PHP (fallback for CGIPassAuth).
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
     # Force HTTPS: login cookies and share links must never travel in plain
     # text. Skipped when the request already uses HTTPS, when a TLS-terminating
@@ -24,6 +37,11 @@
     RewriteRule ^api/(cli|dev-router)\.php$ - [F,L]
     RewriteRule ^api/index\.php$ - [L]
     RewriteRule ^api/ api/index.php [QSA,L]
+
+    # OAuth/MCP metadata (RFC 8414, RFC 9728) lives at the host root and is
+    # answered by the API; openid-configuration gets a JSON 404 instead of the
+    # SPA shell. Must run before the SPA fallback.
+    RewriteRule ^\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(/.*)?$ api/index.php [QSA,L]
 
     # SPA fallback: serve index.html for unknown paths that are not files or directories
     RewriteCond %{REQUEST_FILENAME} !-f

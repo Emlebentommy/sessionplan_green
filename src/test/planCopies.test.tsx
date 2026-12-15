@@ -1,5 +1,5 @@
 /**
- * Plans that come from elsewhere — a JSON file or pasted JSON, a template, a
+ * Plans that come from elsewhere — a JSON file, a template, a
  * snapshot link — always become a new own session and open it; they never
  * overwrite the open one. Saving to the library uses the library context.
  */
@@ -90,15 +90,6 @@ describe('importing in the planner', () => {
     await act(() => actions().handleImport(jsonFile({ items: 'none' })));
     expect(api.sessions.size).toBe(0);
     expect(toast.error).toHaveBeenCalledWith('planner.importFailed');
-  });
-
-  it('rejects pasted text that is no plan, and imports a valid one', async () => {
-    const actions = renderActions(named('Open'));
-    await expect(actions().handleImportText('not json')).rejects.toThrow();
-    expect(api.sessions.size).toBe(0);
-
-    await act(() => actions().handleImportText(`\`\`\`json\n${JSON.stringify(named('Pasted'))}\n\`\`\``));
-    expect([...api.sessions.values()][0].data.workshop.title).toBe('Pasted');
   });
 
   it('starts a new session from a template', async () => {

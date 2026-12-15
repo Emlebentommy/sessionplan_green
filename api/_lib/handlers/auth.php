@@ -23,6 +23,10 @@ function h_auth_state(Request $request): ApiResponse
         'prefs' => $current !== null ? user_prefs_out($current['user']) : null,
         // Größte erlaubte Datei für Anhänge in Byte (0 = Uploads aus).
         'limits' => ['attachmentMaxBytes' => attachment_max_bytes()],
+        // Passkey-Anmeldung möglich (SP_PUBLIC_URL gesetzt, nicht abgeschaltet).
+        'passkeys' => ['enabled' => sp_passkeys_enabled()],
+        // KI-Verbindung (MCP/OAuth) möglich (SP_PUBLIC_URL gesetzt, SP_MCP_ENABLED nicht 0).
+        'mcp' => ['enabled' => sp_mcp_enabled()],
     ]);
 }
 
@@ -241,6 +245,8 @@ function h_auth_reset(Request $request): ApiResponse
                 [sp_password_hash($password), $now, $userId]);
             q('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL', [$userId]);
             logins_delete_for_user($userId);
+            // Ein Reset kann einer Kontoübernahme folgen: KI-Verbindungen und Zugriffstoken widerrufen.
+            mcp_grants_delete_for_user($userId);
             return $userId;
         });
     });

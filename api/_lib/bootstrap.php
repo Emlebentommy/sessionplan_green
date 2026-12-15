@@ -47,8 +47,20 @@ require_once __DIR__ . '/handlers/public.php';
 require_once __DIR__ . '/handlers/admin.php';
 require_once __DIR__ . '/handlers/attachments.php';
 require_once __DIR__ . '/handlers/live.php';
+require_once __DIR__ . '/webauthn.php';
+require_once __DIR__ . '/passkeys.php';
+require_once __DIR__ . '/handlers/passkeys.php';
 // WAVE3:P
+require_once __DIR__ . '/oauth.php';
+require_once __DIR__ . '/mcp/session_validator.php';
+require_once __DIR__ . '/mcp/tools.php';
+require_once __DIR__ . '/mcp/server.php';
+require_once __DIR__ . '/handlers/oauth.php';
+require_once __DIR__ . '/handlers/mcp.php';
+require_once __DIR__ . '/handlers/me_mcp.php';
 // WAVE3:M
+require_once __DIR__ . '/avatars.php';
+require_once __DIR__ . '/handlers/avatars.php';
 // WAVE3:FA
 require_once __DIR__ . '/router.php';
 

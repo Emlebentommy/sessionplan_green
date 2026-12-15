@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/primitives/dropdown-menu';
 import { useCopiedState } from '@/hooks/useCopiedState';
-import { copyToClipboard } from '@/lib/ai-import';
+import { copyToClipboard } from '@/lib/clipboard';
 import { getInitials } from '@/lib/people';
 import type { SharePermission } from '@/lib/api/types';
 import { cn } from '@/lib/utils';

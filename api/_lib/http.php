@@ -37,12 +37,12 @@ final class ApiError extends RuntimeException
 final class ApiResponse
 {
     /**
-     * @param array<string,mixed>|null $body
-     * @param array<string,string>     $headers
+     * @param array<string,mixed>|stdClass|null $body null = ohne Body (z. B. 202); stdClass für "{}"
+     * @param array<string,string>              $headers
      */
     public function __construct(
         public readonly int $status,
-        public readonly ?array $body,
+        public readonly array|stdClass|null $body,
         public readonly array $headers = [],
     ) {
     }
@@ -56,6 +56,8 @@ final class FileResponse
 {
     /**
      * @param string $disposition 'attachment' (Download) oder 'inline'
+     * @param ?string $cacheControl eigener Cache-Control-Wert (z. B. für
+     *   versionierte Profilbilder); null = 'private, no-cache'
      */
     public function __construct(
         public readonly string $path,
@@ -64,6 +66,7 @@ final class FileResponse
         public readonly string $filename,
         public readonly string $etag,
         public readonly string $disposition = 'attachment',
+        public readonly ?string $cacheControl = null,
     ) {
     }
 }
@@ -98,6 +101,102 @@ final class Request
     {
         $value = $_GET[$name] ?? null;
         return is_string($value) ? $value : null;
+    }
+
+    /**
+     * Authorization-Header. Apache mit mod_php reicht ihn nicht immer in
+     * $_SERVER durch (nur mit CGIPassAuth On bzw. der Rewrite-Regel
+     * E=HTTP_AUTHORIZATION in .htaccess), daher die Kette:
+     * HTTP_AUTHORIZATION → REDIRECT_HTTP_AUTHORIZATION (nach internem
+     * Rewrite) → getallheaders()/apache_request_headers() (Groß-/
+     * Kleinschreibung egal). Leere Werte zählen als nicht vorhanden (die
+     * Rewrite-Regel setzt die Variable auch ohne Header).
+     */
+    public function authorization(): ?string
+    {
+        foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION', 'REDIRECT_REDIRECT_HTTP_AUTHORIZATION'] as $key) {
+            $value = $_SERVER[$key] ?? null;
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+        $headers = [];
+        if (function_exists('getallheaders')) {
+            $headers = getallheaders();
+        } elseif (function_exists('apache_request_headers')) {
+            $headers = apache_request_headers();
+        }
+        foreach (is_array($headers) ? $headers : [] as $name => $value) {
+            if (is_string($name) && strcasecmp($name, 'Authorization') === 0 && is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+        return null;
+    }
+
+    /** Token aus "Authorization: Bearer <token>" (Schema ohne Beachtung der Groß-/Kleinschreibung), sonst null. */
+    public function bearerToken(): ?string
+    {
+        $header = $this->authorization();
+        if ($header === null || !preg_match('/^Bearer +([A-Za-z0-9._~+\/-]+=*) *$/i', $header, $m)) {
+            return null;
+        }
+        return $m[1];
+    }
+
+    /** Medientyp aus Content-Type, kleingeschrieben und ohne Parameter (z. B. "application/json"). */
+    public function contentType(): string
+    {
+        $value = $_SERVER['CONTENT_TYPE'] ?? ($_SERVER['HTTP_CONTENT_TYPE'] ?? '');
+        if (!is_string($value)) {
+            return '';
+        }
+        return strtolower(trim(explode(';', $value, 2)[0]));
+    }
+
+    /** Roher Request-Body, höchstens $maxBytes (sonst 413). Wird nur einmal gelesen. */
+    public function rawBody(int $maxBytes = SP_BODY_LIMIT_DEFAULT): string
+    {
+        if ($this->raw === null) {
+            $declared = $_SERVER['CONTENT_LENGTH'] ?? ($_SERVER['HTTP_CONTENT_LENGTH'] ?? null);
+            if (is_string($declared) && ctype_digit($declared) && (int) $declared > $maxBytes) {
+                throw payload_too_large($maxBytes);
+            }
+            $raw = file_get_contents('php://input', false, null, 0, $maxBytes + 1);
+            if ($raw === false) {
+                throw new ApiError(400, 'bad_request', 'Der Request-Body konnte nicht gelesen werden.');
+            }
+            if (strlen($raw) > $maxBytes) {
+                throw payload_too_large($maxBytes);
+            }
+            $this->raw = $raw;
+        }
+        return $this->raw;
+    }
+
+    /**
+     * Body als application/x-www-form-urlencoded (OAuth). Eigener Parser statt
+     * $_POST: doppelte Parameter (RFC 6749 §3.1) werden erkannt statt
+     * stillschweigend überschrieben. null bei doppelten oder fehlerhaften
+     * Parametern; $error nennt dann den Grund ("duplicate:<name>" oder
+     * "malformed").
+     *
+     * @return array<string,string>|null
+     */
+    public function form(int $maxBytes, ?string &$error = null): ?array
+    {
+        return parse_urlencoded($this->rawBody($maxBytes), $error);
+    }
+
+    /**
+     * Query-String mit demselben Parser wie form() (doppelte Parameter → null).
+     *
+     * @return array<string,string>|null
+     */
+    public function queryParams(?string &$error = null): ?array
+    {
+        $query = $_SERVER['QUERY_STRING'] ?? '';
+        return parse_urlencoded(is_string($query) ? $query : '', $error);
     }
 
     /**
@@ -160,20 +259,7 @@ final class Request
      */
     public function json(int $maxBytes = SP_BODY_LIMIT_DEFAULT): stdClass
     {
-        if ($this->raw === null) {
-            $declared = $_SERVER['CONTENT_LENGTH'] ?? ($_SERVER['HTTP_CONTENT_LENGTH'] ?? null);
-            if (is_string($declared) && ctype_digit($declared) && (int) $declared > $maxBytes) {
-                throw payload_too_large($maxBytes);
-            }
-            $raw = file_get_contents('php://input', false, null, 0, $maxBytes + 1);
-            if ($raw === false) {
-                throw new ApiError(400, 'bad_request', 'Der Request-Body konnte nicht gelesen werden.');
-            }
-            if (strlen($raw) > $maxBytes) {
-                throw payload_too_large($maxBytes);
-            }
-            $this->raw = $raw;
-        }
+        $this->rawBody($maxBytes);
         if (trim($this->raw) === '') {
             return new stdClass();
         }
@@ -193,6 +279,43 @@ final class Request
         }
         return $decoded;
     }
+}
+
+/**
+ * Parst application/x-www-form-urlencoded ("a=1&b=x+y"): "+" wird zum
+ * Leerzeichen, %XX dekodiert, leere Segmente werden übersprungen, ein
+ * Parameter ohne "=" hat den Wert "". Schlüssel bleiben wörtlich ("a[]" ist
+ * ein normaler Name). null, wenn ein Name doppelt vorkommt
+ * ($error = "duplicate:<name>") oder ein Name/Wert kein gültiges UTF-8 ist
+ * ($error = "malformed").
+ *
+ * @return array<string,string>|null
+ */
+function parse_urlencoded(string $raw, ?string &$error = null): ?array
+{
+    $error = null;
+    $params = [];
+    if ($raw === '') {
+        return $params;
+    }
+    foreach (explode('&', $raw) as $segment) {
+        if ($segment === '') {
+            continue;
+        }
+        $eq = strpos($segment, '=');
+        $name = urldecode($eq === false ? $segment : substr($segment, 0, $eq));
+        $value = $eq === false ? '' : urldecode(substr($segment, $eq + 1));
+        if (!mb_check_encoding($name, 'UTF-8') || !mb_check_encoding($value, 'UTF-8')) {
+            $error = 'malformed';
+            return null;
+        }
+        if (array_key_exists($name, $params)) {
+            $error = 'duplicate:' . (preg_match('/^[\x21-\x7E]{1,64}$/', $name) ? $name : '?');
+            return null;
+        }
+        $params[$name] = $value;
+    }
+    return $params;
 }
 
 function payload_too_large(int $maxBytes): ApiError
@@ -282,10 +405,12 @@ function send_base_headers(): void
 
 function send_response(ApiResponse $response): void
 {
-    http_response_code($response->status);
     foreach ($response->headers as $name => $value) {
         header($name . ': ' . $value);
     }
+    // Erst nach den Headern: PHP setzt bei "WWW-Authenticate" selbst 401
+    // (403 insufficient_scope muss 403 bleiben).
+    http_response_code($response->status);
     if ($response->body !== null) {
         echo json_out($response->body);
     }
@@ -308,7 +433,7 @@ function send_file(FileResponse $file, Request $request): void
     header('X-Content-Type-Options: nosniff');
     header("Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'");
     header('Cross-Origin-Resource-Policy: same-origin');
-    header('Cache-Control: private, no-cache');
+    header('Cache-Control: ' . ($file->cacheControl ?? 'private, no-cache'));
     // Verhindert, dass z. B. mod_expires (ExpiresByType image/png …) eine
     // lange Gültigkeit ergänzt.
     header('Expires: Thu, 01 Jan 1970 00:00:00 GMT');

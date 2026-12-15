@@ -12,14 +12,17 @@ export const ROUTES = {
   setup: '/setup',
   snapshot: '/snapshot',
   settings: '/settings',
+  /** OAuth consent page of the AI connection (authorization endpoint, see docs/API.md). */
+  oauthAuthorize: '/oauth/authorize',
 } as const;
 
-/** Tabs of `/settings/:tab?`; the last four are admin-only. */
+/** Tabs of `/settings/:tab?`; the last four are admin-only. `ai` only exists while MCP is on (`auth/state.mcp`). */
 export type SettingsTab =
   | 'profile'
   | 'design'
   | 'planner'
   | 'library'
+  | 'ai'
   | 'users'
   | 'invites'
   | 'registration'

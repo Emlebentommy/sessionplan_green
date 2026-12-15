@@ -94,7 +94,7 @@ describe("live state", () => {
     const res = await users.emil.client.put(live(), { state: run(), baseVersion: 0 });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body).toEqual({
-      live: { version: 1, updatedAt: expect.stringMatching(/Z$/), updatedBy: { id: users.emil.id, name: "Emil" }, state: run() },
+      live: { version: 1, updatedAt: expect.stringMatching(/Z$/), updatedBy: { id: users.emil.id, name: "Emil", avatarUrl: null }, state: run() },
       serverTime: expect.stringMatching(ISO_MS),
     });
     // serverTime is the server clock (same machine here).

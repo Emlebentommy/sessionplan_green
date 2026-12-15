@@ -723,7 +723,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
                 onExport={dataActions.handleExport}
                 onExportCsv={dataActions.handleExportCsv}
                 onImport={dataActions.handleImport}
-                onImportText={dataActions.handleImportText}
+                aiSession={sessionId ? { id: sessionId, title: displayTitle || t('planner.titlePlaceholder') } : null}
                 onSaveAsTemplate={planHasItems ? () => dataActions.setSaveTemplateDialogOpen(true) : undefined}
                 isOpen={sidebarOpen}
                 onClose={() => setSidebarOpen(false)}

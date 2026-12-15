@@ -131,3 +131,28 @@ function email_domain(string $email): string
     $at = strrpos($email, '@');
     return $at === false ? '' : substr($email, $at + 1);
 }
+
+const SP_PASSKEY_NAME_MAX = 100;
+
+/**
+ * Name eines Passkeys: getrimmt, 1–100 Zeichen, keine Steuerzeichen.
+ *
+ * @param array<string,string> $errors
+ */
+function v_passkey_name(mixed $value, string $field, array &$errors): ?string
+{
+    if (!is_string($value) || trim($value) === '') {
+        $errors[$field] = 'Bitte gib einen Namen für den Passkey an.';
+        return null;
+    }
+    $value = trim($value);
+    if (!mb_check_encoding($value, 'UTF-8') || has_control_chars($value)) {
+        $errors[$field] = 'Der Name enthält ungültige Zeichen.';
+        return null;
+    }
+    if (mb_strlen($value) > SP_PASSKEY_NAME_MAX) {
+        $errors[$field] = 'Der Name darf höchstens ' . SP_PASSKEY_NAME_MAX . ' Zeichen lang sein.';
+        return null;
+    }
+    return $value;
+}

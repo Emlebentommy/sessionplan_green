@@ -6,6 +6,8 @@
  *   php api/cli.php reset-password --email=… [--password=…]
  *   php api/cli.php migrate
  *   php api/cli.php gc-attachments [--full]
+ *   php api/cli.php mcp-revoke --email=…
+ *   php api/cli.php mcp-cleanup
  *
  * Ohne --password wird im Terminal nach dem Passwort gefragt; ohne Terminal
  * wird ein zufälliges Passwort erzeugt und ausgegeben.
@@ -139,8 +141,9 @@ function cli_main(array $argv): int
                     [sp_password_hash($password), now_iso(), $user['id']]);
                 q('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL', [$user['id']]);
                 logins_delete_for_user((int) $user['id']);
+                mcp_grants_delete_for_user((int) $user['id']);
             });
-            cli_out('Passwort für ' . $user['email'] . ' gesetzt; alle Logins wurden beendet.');
+            cli_out('Passwort für ' . $user['email'] . ' gesetzt; alle Logins, KI-Verbindungen und Zugriffstoken wurden beendet.');
             if (!(int) $user['is_active']) {
                 cli_out('Hinweis: Das Konto ist deaktiviert.');
             }
@@ -166,6 +169,25 @@ function cli_main(array $argv): int
             }
             return 0;
 
+        case 'mcp-revoke':
+            sp_run_migrations();
+            $email = normalize_email($options['email'] ?? '');
+            $user = $email !== '' ? find_user_by_email($email) : null;
+            if ($user === null) {
+                cli_fail('Kein Konto mit dieser E-Mail-Adresse gefunden (Aufruf: mcp-revoke --email=…).');
+            }
+            $count = db_tx(static fn (): int => mcp_grants_delete_for_user((int) $user['id']));
+            cli_out('KI-Verbindungen und Zugriffstoken von ' . $user['email'] . ' widerrufen: ' . $count . '.');
+            return 0;
+
+        case 'mcp-cleanup':
+            sp_run_migrations();
+            $counts = oauth_cleanup();
+            cli_out('Aufgeräumt: ' . $counts['codes'] . ' Autorisierungscodes, ' . $counts['tokens'] . ' Tokens, '
+                . $counts['pats'] . ' abgelaufene Zugriffstoken, ' . $counts['connections'] . ' ungenutzte Verbindungen, '
+                . $counts['clients'] . ' Clients, ' . $counts['audit'] . ' Protokolleinträge.');
+            return 0;
+
         case 'help':
         case '--help':
         case '-h':
@@ -173,7 +195,9 @@ function cli_main(array $argv): int
                 . "  php api/cli.php create-admin --email=… --name=… [--password=…]\n"
                 . "  php api/cli.php reset-password --email=… [--password=…]\n"
                 . "  php api/cli.php migrate\n"
-                . "  php api/cli.php gc-attachments [--full]   Abgelaufene Anhänge löschen (--full: auch Dateien ohne Verweis)\n");
+                . "  php api/cli.php gc-attachments [--full]   Abgelaufene Anhänge löschen (--full: auch Dateien ohne Verweis)\n"
+                . "  php api/cli.php mcp-revoke --email=…      Alle KI-Verbindungen und Zugriffstoken einer Person widerrufen\n"
+                . "  php api/cli.php mcp-cleanup               Abgelaufene OAuth-Codes, Tokens und ungenutzte Verbindungen löschen\n");
             return 0;
 
         default:

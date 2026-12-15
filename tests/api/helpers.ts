@@ -1,4 +1,5 @@
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -318,4 +319,67 @@ export function workshop(title: string, extra: Record<string, unknown> = {}): Js
     items: [],
     ...extra,
   };
+}
+
+// ── OAuth / MCP (form posts, bearer tokens, raw responses) ──────────────────
+
+export interface RawRes {
+  status: number;
+  headers: Headers;
+  /** Parsed JSON body, the text if it is no JSON, null if empty. */
+  body: Json;
+  text: string;
+}
+
+/**
+ * Request without cookies, CSRF or X-Requested-With – as an OAuth or MCP
+ * client sends it. `X-Forwarded-For` can be set via headers (rate limits).
+ */
+export async function rawRequest(
+  server: TestServer,
+  method: string,
+  path: string,
+  init: { headers?: Record<string, string>; body?: string } = {},
+): Promise<RawRes> {
+  const res = await fetch(server.base + path, { method, headers: init.headers, body: init.body, redirect: "manual" });
+  const text = await res.text();
+  let body: Json = null;
+  if (text !== "") {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+  return { status: res.status, headers: res.headers, body, text };
+}
+
+/** POST application/x-www-form-urlencoded (pairs allow repeated names). */
+export function postForm(
+  server: TestServer,
+  path: string,
+  params: Record<string, string> | Array<[string, string]>,
+  headers: Record<string, string> = {},
+): Promise<RawRes> {
+  const body = new URLSearchParams(Array.isArray(params) ? params : Object.entries(params)).toString();
+  return rawRequest(server, "POST", path, {
+    headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers },
+    body,
+  });
+}
+
+export function bearer(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}` };
+}
+
+/** PKCE pair (RFC 7636, S256). */
+export function pkcePair(): { verifier: string; challenge: string } {
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  return { verifier, challenge };
+}
+
+/** Bucket name of the PHP rate limiter (rl_bucket()). */
+export function rateLimitBucket(action: string, kind: string, value: string): string {
+  return `${action}:${kind}:${createHash("sha256").update(value).digest("hex").slice(0, 40)}`;
 }

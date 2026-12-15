@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useLibrary } from '@/contexts/LibraryContext';
-import { importWorkshopFromJson, parseWorkshopJson, type WorkshopTemplate } from '@/lib/workshopStorage';
+import { importWorkshopFromJson, type WorkshopTemplate } from '@/lib/workshopStorage';
 import type { WorkshopData, WorkshopItem } from '@/types/workshop';
 import { usePlanExports } from './usePlanExports';
 import { useCreateSessionFromPlan } from './useCreateSessionFromPlan';
@@ -23,8 +23,6 @@ interface PlannerDataActions {
   handleExportCsv: () => void;
   /** Imports a JSON file as a new session. */
   handleImport: (file: File) => Promise<void>;
-  /** Imports pasted JSON (AI import) as a new session; rejects when the text is no valid plan. */
-  handleImportText: (text: string) => Promise<void>;
   handleSaveToLibrary: (item: WorkshopItem) => Promise<void>;
   /** Starts a new session from a template. */
   handleLoadTemplate: (template: WorkshopTemplate) => void;
@@ -59,9 +57,6 @@ export const usePlannerDataActions = ({ plan }: UsePlannerDataActionsArgs): Plan
         return;
       }
       await importAsSession(data);
-    },
-    handleImportText: async (text) => {
-      await importAsSession(parseWorkshopJson(text));
     },
     handleSaveToLibrary: async (item) => {
       try {

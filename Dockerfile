@@ -20,12 +20,15 @@ RUN npm run build
 # ── Runtime: PHP 8.3 + Apache ────────────────────────────────────────────────
 FROM php:8.3-apache
 
-# pdo_sqlite and fileinfo (MIME check of attachments) are part of the
-# official image; pdo_mysql is added here.
+# pdo_sqlite, fileinfo (MIME check of attachments), openssl and sodium
+# (passkey signatures: ES256/RS256 and Ed25519) are part of the official
+# image; pdo_mysql is added here.
 RUN docker-php-ext-install pdo_mysql \
     && php -m | grep -qi '^pdo_sqlite$' \
     && php -m | grep -qi '^pdo_mysql$' \
     && php -m | grep -qi '^fileinfo$' \
+    && php -m | grep -qi '^openssl$' \
+    && php -m | grep -qi '^sodium$' \
     && a2enmod rewrite headers expires deflate \
     && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && { \

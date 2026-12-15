@@ -284,7 +284,7 @@ function attachment_info_out(array $row): array
     return attachment_ref_out($row) + [
         'createdAt' => (string) $row['created_at'],
         'createdBy' => $row['created_by'] !== null && $row['created_by_name'] !== null
-            ? ['id' => (int) $row['created_by'], 'name' => (string) $row['created_by_name']]
+            ? user_ref_out((int) $row['created_by'], (string) $row['created_by_name'], $row['created_by_avatar'] ?? null)
             : null,
         'referenced' => $row['unreferenced_since'] === null,
     ];

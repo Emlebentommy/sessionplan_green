@@ -11,9 +11,16 @@ import { describeAuthError, type FieldErrors } from '@/components/auth/authFormU
 import { useAuth } from '@/contexts/AuthContext';
 import * as adminApi from '@/lib/api/admin';
 import type { Branding } from '@/lib/api/types';
-import { BUILT_IN_ACCENT, scopedAccentVariables } from '@/lib/theme/design';
+import {
+  BUILT_IN_ACCENT,
+  FONT_FAMILY_OPTIONS,
+  FONT_FAMILY_VALUES,
+  isFontFamilyPreference,
+  scopedAccentVariables,
+  type FontFamilyPreference,
+} from '@/lib/theme/design';
 import { AccentColorField } from '../AccentColorField';
-import { SettingsCard, SettingsSection } from '../SettingsParts';
+import { OptionGroup, SettingsCard, SettingsSection } from '../SettingsParts';
 import { readFileAsDataUrl } from '../settingsUtils';
 import { AdminLoadState } from './AdminLoadState';
 import { useAdminData } from './useAdminData';
@@ -23,6 +30,15 @@ const LOGIN_MESSAGE_MAX_LENGTH = 1000;
 const LOGO_MAX_BYTES = 256 * 1024;
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'] as const;
 const DEFAULT_LOGO = '/pwa/favicon.svg';
+/** CSS font stack of the built-in font (Archivo, `--font-sans` in ui-theme.css). */
+const BUILT_IN_FONT_STACK = "'Archivo', system-ui, sans-serif";
+
+/** The organisation font of a branding; null (or unknown) = built-in Archivo. */
+const brandingFont = (branding: Pick<Branding, 'fontFamily'>): FontFamilyPreference =>
+  isFontFamilyPreference(branding.fontFamily) ? branding.fontFamily : 'archivo';
+
+/** CSS `font-family` for a font option (previews). */
+const fontStack = (font: FontFamilyPreference): string => FONT_FAMILY_VALUES[font] ?? BUILT_IN_FONT_STACK;
 
 /** Server field names (`branding.appName` …) → form fields. */
 const brandingFields = (fields: FieldErrors): FieldErrors =>
@@ -36,9 +52,13 @@ interface BrandingPreviewProps {
 function BrandingPreview({ draft }: BrandingPreviewProps) {
   const { t } = useTranslation('account');
   const { resolvedTheme } = useTheme();
+  const font = brandingFont(draft);
   const style = useMemo(
-    () => scopedAccentVariables(draft.accentColor, resolvedTheme === 'dark' ? 'dark' : 'light') as CSSProperties,
-    [draft.accentColor, resolvedTheme],
+    () => ({
+      ...scopedAccentVariables(draft.accentColor, resolvedTheme === 'dark' ? 'dark' : 'light'),
+      fontFamily: fontStack(font),
+    }) as CSSProperties,
+    [draft.accentColor, font, resolvedTheme],
   );
   const name = draft.appName.trim() || t('branding.appNamePlaceholder');
   const message = draft.loginMessage.trim();
@@ -90,6 +110,7 @@ export function BrandingSettings() {
     || saved.logoDataUrl !== draft.logoDataUrl
     || saved.accentColor !== draft.accentColor
     || saved.loginMessage !== draft.loginMessage
+    || brandingFont(saved) !== brandingFont(draft)
   );
 
   const patch = (changes: Partial<Branding>) => setDraft((current) => (current ? { ...current, ...changes } : current));
@@ -132,7 +153,7 @@ export function BrandingSettings() {
       toast.success(t('branding.saved'));
     } catch (error) {
       const described = describeAuthError(error, tAuth, {
-        shownFields: ['branding.appName', 'branding.logoDataUrl', 'branding.accentColor', 'branding.loginMessage'],
+        shownFields: ['branding.appName', 'branding.logoDataUrl', 'branding.accentColor', 'branding.loginMessage', 'branding.fontFamily'],
       });
       setFieldErrors(brandingFields(described.fields));
       setFormError(described.message);
@@ -216,6 +237,23 @@ export function BrandingSettings() {
                   defaultColor={BUILT_IN_ACCENT}
                 />
                 {fieldErrors.accentColor && <p className="text-sm text-destructive-text">{fieldErrors.accentColor}</p>}
+
+                <div className="space-y-2">
+                  <OptionGroup
+                    label={t('branding.fontFamily.label')}
+                    description={t('branding.fontFamily.description')}
+                    value={brandingFont(draft)}
+                    // The built-in font is stored as null, so a later default change applies.
+                    onChange={(font) => patch({ fontFamily: font === 'archivo' ? null : font })}
+                    options={FONT_FAMILY_OPTIONS.map((option) => ({
+                      value: option,
+                      label: t(`design.fontFamily.${option}`),
+                      description: option === 'archivo' ? t('design.fontFamily.builtInDefault') : undefined,
+                      preview: <span className="text-lg leading-none" style={{ fontFamily: fontStack(option) }}>Ag</span>,
+                    }))}
+                  />
+                  {fieldErrors.fontFamily && <p className="text-sm text-destructive-text">{fieldErrors.fontFamily}</p>}
+                </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="branding-login-message">{t('branding.loginMessage.label')}</Label>

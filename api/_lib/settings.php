@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 const SP_LOGO_MAX_BYTES = 256 * 1024;
 const SP_ALLOWED_DOMAINS_MAX = 20;
+/** Schriftarten für branding.fontFamily (null = eingebaute Standardschrift Archivo). */
+const SP_BRANDING_FONT_FAMILIES = ['archivo', 'ptsans', 'system'];
 
 /** @return array{mode: string, allowedDomains: list<string>} */
 function settings_registration_defaults(): array
@@ -14,14 +16,14 @@ function settings_registration_defaults(): array
     return ['mode' => 'invite', 'allowedDomains' => []];
 }
 
-/** @return array{appName: string, logoDataUrl: ?string, accentColor: ?string, loginMessage: string} */
+/** @return array{appName: string, logoDataUrl: ?string, accentColor: ?string, loginMessage: string, fontFamily: ?string} */
 function settings_branding_defaults(): array
 {
-    return ['appName' => 'Sessionplan', 'logoDataUrl' => null, 'accentColor' => null, 'loginMessage' => ''];
+    return ['appName' => 'Sessionplan', 'logoDataUrl' => null, 'accentColor' => null, 'loginMessage' => '', 'fontFamily' => null];
 }
 
 /**
- * @return array{registration: array{mode: string, allowedDomains: list<string>}, branding: array{appName: string, logoDataUrl: ?string, accentColor: ?string, loginMessage: string}}
+ * @return array{registration: array{mode: string, allowedDomains: list<string>}, branding: array{appName: string, logoDataUrl: ?string, accentColor: ?string, loginMessage: string, fontFamily: ?string}}
  */
 function settings_get(): array
 {
@@ -44,6 +46,9 @@ function settings_get(): array
                 if (array_key_exists($key, $value) && (is_string($value[$key]) || ($value[$key] === null && $default === null))) {
                     $branding[$key] = $value[$key];
                 }
+            }
+            if (!in_array($branding['fontFamily'], SP_BRANDING_FONT_FAMILIES, true)) {
+                $branding['fontFamily'] = null; // unbekannte (z. B. künftige) Werte = Standard
             }
         }
     }

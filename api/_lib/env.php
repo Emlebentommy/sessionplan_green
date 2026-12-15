@@ -396,3 +396,103 @@ function sp_passkeys_enabled(): bool
     }
     return sp_webauthn_rp_id() !== null;
 }
+
+// ── MCP / OAuth (Konfiguration; Logik in oauth.php und mcp/) ─────────────────
+
+/** Schalter: "0", "false", "off" oder "no" = aus, alles andere (auch leer) = Standard. */
+function sp_env_flag(string $key, bool $default): bool
+{
+    $value = strtolower(trim(sp_env($key)));
+    if ($value === '') {
+        return $default;
+    }
+    return !in_array($value, ['0', 'false', 'off', 'no'], true);
+}
+
+/**
+ * MCP-Server, OAuth und persönliche Zugriffstoken an? Braucht eine gültige
+ * öffentliche Basis-URL (sp_public_url(): Issuer und Ressourcen-URL hängen
+ * daran) und lässt sich mit SP_MCP_ENABLED=0 abschalten.
+ */
+function sp_mcp_enabled(): bool
+{
+    return sp_env_flag('SP_MCP_ENABLED', true) && sp_public_url() !== null;
+}
+
+/** Dynamische Client-Registrierung (RFC 7591) erlaubt? SP_OAUTH_DCR=0 schaltet sie ab. */
+function sp_oauth_dcr_enabled(): bool
+{
+    return sp_env_flag('SP_OAUTH_DCR', true);
+}
+
+/** Client-ID-Metadatendokumente (CIMD) erlaubt? Braucht ext-curl; SP_OAUTH_CIMD=0 schaltet sie ab. */
+function sp_oauth_cimd_enabled(): bool
+{
+    return sp_env_flag('SP_OAUTH_CIMD', true) && function_exists('curl_init');
+}
+
+/**
+ * Optionale Liste erlaubter Hosts für CIMD-Client-IDs (SP_OAUTH_CIMD_HOSTS,
+ * kommagetrennt, z. B. "claude.ai,chatgpt.com"). Leer = jeder öffentliche Host.
+ *
+ * @return list<string>
+ */
+function sp_oauth_cimd_hosts(): array
+{
+    $hosts = [];
+    foreach (explode(',', sp_env('SP_OAUTH_CIMD_HOSTS')) as $host) {
+        $host = strtolower(trim($host));
+        if ($host !== '') {
+            $hosts[] = $host;
+        }
+    }
+    return array_values(array_unique($hosts));
+}
+
+/**
+ * Nur mit SP_ENV=development: erlaubt CIMD-URLs der Form
+ * http://127.0.0.1:<port>/… (bzw. localhost, [::1]) für Tests.
+ */
+function sp_oauth_dev_insecure_cimd(): bool
+{
+    return sp_is_dev() && sp_env_flag('SP_OAUTH_DEV_INSECURE_CIMD', false);
+}
+
+/**
+ * Zusätzlich erlaubte Origin-Header für /api/mcp (SP_MCP_ALLOWED_ORIGINS,
+ * kommagetrennt, z. B. "http://localhost:6274" für den MCP Inspector).
+ * Ungültige Einträge werden ignoriert.
+ *
+ * @return list<string>
+ */
+function sp_mcp_allowed_origins_extra(): array
+{
+    $origins = [];
+    foreach (explode(',', sp_env('SP_MCP_ALLOWED_ORIGINS')) as $origin) {
+        $normalized = sp_origin_normalize(trim($origin));
+        if ($normalized !== null) {
+            $origins[] = $normalized;
+        }
+    }
+    return array_values(array_unique($origins));
+}
+
+/** "HTTPS://Example.org:443/" → "https://example.org"; null, wenn kein Origin (Schema + Host [+ Port]). */
+function sp_origin_normalize(string $value): ?string
+{
+    if (str_ends_with($value, '/')) {
+        $value = substr($value, 0, -1);
+    }
+    if (!preg_match('#^(https?)://(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9.-]{1,253})(?::([0-9]{1,5}))?$#D', $value, $m)) {
+        return null;
+    }
+    $scheme = strtolower($m[1]);
+    $port = isset($m[3]) && $m[3] !== '' ? (int) $m[3] : null;
+    if ($port !== null && ($port < 1 || $port > 65535)) {
+        return null;
+    }
+    if ($port === ($scheme === 'https' ? 443 : 80)) {
+        $port = null;
+    }
+    return $scheme . '://' . strtolower($m[2]) . ($port !== null ? ':' . $port : '');
+}

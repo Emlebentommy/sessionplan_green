@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import deDashboard from '../../public/locales/de/dashboard.json';
 import deCommon from '../../public/locales/de/common.json';
 import deAccount from '../../public/locales/de/account.json';
+import deAi from '../../public/locales/de/ai.json';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { LibraryProvider } from '@/contexts/LibraryContext';
 import DashboardPage from '@/pages/DashboardPage';
@@ -67,7 +68,7 @@ void i18n.use(initReactI18next).init({
   lng: 'de',
   fallbackLng: 'de',
   defaultNS: 'common',
-  resources: { de: { dashboard: deDashboard, common: deCommon, account: deAccount } },
+  resources: { de: { dashboard: deDashboard, common: deCommon, account: deAccount, ai: deAi } },
   interpolation: { escapeValue: false },
 });
 
@@ -545,21 +546,33 @@ describe('DashboardPage new sessions', () => {
     expect([...api.sessions.values()].some((session) => session.data.workshop.title === 'Abgelegt')).toBe(true);
   });
 
-  it('imports JSON pasted in the AI import dialog', async () => {
+  it('explains how to connect an AI assistant (MCP) instead of importing pasted JSON', async () => {
+    const api = setup([{ ownerId: 1, data: plan('Alt') }]);
+    api.mcpEnabled = true;
+    api.mcpServerUrl = 'https://plan.example.org/api/mcp';
+    const router = renderDashboard(api);
+    await screen.findByRole('link', { name: 'Alt' });
+
+    fireEvent.click(openMenu('Weitere Möglichkeiten, eine Session anzulegen').getByRole('menuitem', { name: 'Mit KI erstellen …' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Mit KI verbinden (MCP)' }));
+    expect(await dialog.findByLabelText('Server-Adresse (MCP)')).toHaveValue('https://plan.example.org/api/mcp');
+    expect(dialog.getByText(/Vorstandsklausur/)).toBeInTheDocument();
+    expect(dialog.getByRole('tab', { name: 'Claude' })).toHaveAttribute('aria-selected', 'true');
+    expect(dialog.queryByLabelText(/JSON/)).toBeNull();
+
+    fireEvent.click(dialog.getByRole('link', { name: 'Verbindungen & Tokens verwalten' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/ai'));
+    expect(api.sessions.size).toBe(1);
+  });
+
+  it('offers no AI connection while MCP is off on the server', async () => {
     const api = setup([{ ownerId: 1, data: plan('Alt') }]);
     renderDashboard(api);
     await screen.findByRole('link', { name: 'Alt' });
 
-    fireEvent.click(openMenu('Weitere Möglichkeiten, eine Session anzulegen').getByRole('menuitem', { name: 'Mit KI-Hilfe importieren …' }));
-    const answer = await screen.findByLabelText(deCommon.settings.aiResponseLabel);
-    fireEvent.change(answer, { target: { value: 'kein plan' } });
-    fireEvent.click(screen.getByRole('button', { name: deCommon.settings.aiImportResponse }));
-    expect(await screen.findByText(deCommon.settings.aiResponseError)).toBeInTheDocument();
-
-    fireEvent.change(answer, { target: { value: `\`\`\`json\n${JSON.stringify(plan('Aus dem Chat'))}\n\`\`\`` } });
-    fireEvent.click(screen.getByRole('button', { name: deCommon.settings.aiImportResponse }));
-    expect(await screen.findByTestId('planner')).toHaveTextContent('/s/');
-    expect([...api.sessions.values()].some((session) => session.data.workshop.title === 'Aus dem Chat')).toBe(true);
+    const menu = openMenu('Weitere Möglichkeiten, eine Session anzulegen');
+    expect(menu.getByRole('menuitem', { name: 'JSON-Datei importieren …' })).toBeInTheDocument();
+    expect(menu.queryByRole('menuitem', { name: 'Mit KI erstellen …' })).toBeNull();
   });
 });
 

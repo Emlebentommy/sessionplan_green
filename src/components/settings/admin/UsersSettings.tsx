@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyRound, Loader2, MoreHorizontal, Pencil, Power, Trash2, UserPlus } from 'lucide-react';
+import { FingerprintPattern, KeyRound, Loader2, MoreHorizontal, Pencil, Power, Trash2, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/primitives/badge';
 import { Button } from '@/components/primitives/button';
@@ -32,6 +32,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import * as adminApi from '@/lib/api/admin';
+import { deleteUserPasskeys } from '@/lib/api/passkeys';
 import type { AdminUser, Role } from '@/lib/api/types';
 import { absoluteUrl, resetPath } from '@/lib/routes';
 import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
@@ -179,6 +180,7 @@ export function UsersSettings() {
   const [dialog, setDialog] = useState<{ user: AdminUser | null } | null>(null);
   const [toDelete, setToDelete] = useState<AdminUser | null>(null);
   const [resetLink, setResetLink] = useState<ResetLinkState | null>(null);
+  const [passkeysToRemove, setPasskeysToRemove] = useState<AdminUser | null>(null);
 
   const replace = (updated: AdminUser) =>
     setUsers((current) => {
@@ -202,6 +204,19 @@ export function UsersSettings() {
     try {
       const link = await adminApi.createResetLink(user.id);
       setResetLink({ user, url: absoluteUrl(resetPath(link.token)), expiresAt: link.expiresAt });
+    } catch (error) {
+      toast.error(errorMessage(error, tAuth));
+    }
+  };
+
+  const confirmRemovePasskeys = async () => {
+    const user = passkeysToRemove;
+    setPasskeysToRemove(null);
+    if (!user) return;
+    try {
+      const count = await deleteUserPasskeys(user.id);
+      replace({ ...user, passkeyCount: 0 });
+      toast.success(t('passkeys.admin.removed', { name: user.name, count }));
     } catch (error) {
       toast.error(errorMessage(error, tAuth));
     }
@@ -248,6 +263,7 @@ export function UsersSettings() {
                   <p className="truncate text-sm text-muted-foreground">{user.email}</p>
                   <p className="text-xs text-muted-foreground">
                     {t('users.sessionCount', { count: user.sessionCount })}
+                    {user.passkeyCount !== undefined && <>{' · '}{t('passkeys.admin.count', { count: user.passkeyCount })}</>}
                     {' · '}
                     {user.lastLoginAt
                       ? t('users.lastLogin', { date: formatDateTime(user.lastLoginAt, dateLocale, true) })
@@ -273,6 +289,12 @@ export function UsersSettings() {
                       <KeyRound className="h-4 w-4" aria-hidden="true" />
                       {t('users.resetLink')}
                     </DropdownMenuItem>
+                    {(user.passkeyCount ?? 0) > 0 && (
+                      <DropdownMenuItem className="gap-2" onSelect={() => setPasskeysToRemove(user)}>
+                        <FingerprintPattern className="h-4 w-4" aria-hidden="true" />
+                        {t('passkeys.admin.remove')}
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       className="gap-2 text-destructive-text focus:text-destructive-text"
@@ -304,6 +326,16 @@ export function UsersSettings() {
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={passkeysToRemove !== null}
+        onOpenChange={(open) => !open && setPasskeysToRemove(null)}
+        title={t('passkeys.admin.removeTitle', { name: passkeysToRemove?.name ?? '' })}
+        description={t('passkeys.admin.removeDescription', { name: passkeysToRemove?.name ?? '' })}
+        confirmLabel={t('passkeys.admin.remove')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => void confirmRemovePasskeys()}
+      />
 
       <ConfirmDialog
         open={toDelete !== null}

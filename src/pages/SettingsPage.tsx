@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import { Navigate, NavLink, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Building2, Library, ListChecks, Mail, Palette, SlidersHorizontal, User, UserCog, type LucideIcon } from 'lucide-react';
+import { Building2, Library, ListChecks, Mail, Palette, SlidersHorizontal, Sparkles, User, UserCog, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { ADMIN_SETTINGS_TABS, settingsPath, type SettingsTab } from '@/lib/routes';
@@ -10,6 +10,7 @@ import { ProfileSettings } from '@/components/settings/ProfileSettings';
 import { DesignSettings } from '@/components/settings/DesignSettings';
 import { PlannerSettings } from '@/components/settings/PlannerSettings';
 import { LibrarySettings } from '@/components/settings/LibrarySettings';
+import { AiSettings } from '@/components/settings/AiSettings';
 import { UsersSettings } from '@/components/settings/admin/UsersSettings';
 import { InvitesSettings } from '@/components/settings/admin/InvitesSettings';
 import { RegistrationSettings } from '@/components/settings/admin/RegistrationSettings';
@@ -25,13 +26,16 @@ const TABS: Record<SettingsTab, TabDefinition> = {
   design: { icon: Palette, component: DesignSettings },
   planner: { icon: SlidersHorizontal, component: PlannerSettings },
   library: { icon: Library, component: LibrarySettings },
+  ai: { icon: Sparkles, component: AiSettings },
   users: { icon: UserCog, component: UsersSettings },
   invites: { icon: Mail, component: InvitesSettings },
   registration: { icon: ListChecks, component: RegistrationSettings },
   branding: { icon: Building2, component: BrandingSettings },
 };
 
-const PERSONAL_TABS: readonly SettingsTab[] = ['profile', 'design', 'planner', 'library'];
+const PERSONAL_TABS: readonly SettingsTab[] = ['profile', 'design', 'planner', 'library', 'ai'];
+/** Tabs that only exist while the AI connection (MCP) is on. */
+const MCP_TABS: readonly SettingsTab[] = ['ai'];
 const DEFAULT_TAB: SettingsTab = 'profile';
 
 const isSettingsTab = (value: string | undefined): value is SettingsTab => !!value && value in TABS;
@@ -65,10 +69,11 @@ function TabLinks({ tabs }: { tabs: readonly SettingsTab[] }) {
 export default function SettingsPage() {
   const { t } = useTranslation('account');
   const { tab: tabParam } = useParams();
-  const { user } = useAuth();
+  const { user, mcp } = useAuth();
   const isAdmin = user?.role === 'admin';
   const tab: SettingsTab | null = tabParam === undefined ? DEFAULT_TAB : isSettingsTab(tabParam) ? tabParam : null;
-  const allowed = tab !== null && (isAdmin || !ADMIN_SETTINGS_TABS.includes(tab));
+  const allowed = tab !== null && (isAdmin || !ADMIN_SETTINGS_TABS.includes(tab)) && (mcp.enabled || !MCP_TABS.includes(tab));
+  const personalTabs = mcp.enabled ? PERSONAL_TABS : PERSONAL_TABS.filter((entry) => !MCP_TABS.includes(entry));
 
   usePageTitle(allowed ? `${t(`settings.tabs.${tab}`)} – ${t('settings.title')}` : t('settings.title'));
 
@@ -85,7 +90,7 @@ export default function SettingsPage() {
               <p className="sr-only md:not-sr-only md:mb-2 md:px-3 md:text-xs md:font-semibold md:uppercase md:tracking-wide md:text-muted-foreground">
                 {t('settings.groups.personal')}
               </p>
-              <TabLinks tabs={PERSONAL_TABS} />
+              <TabLinks tabs={personalTabs} />
             </div>
             {isAdmin && (
               <div className="flex items-center gap-1 border-l pl-4 md:block md:border-l-0 md:pl-0">

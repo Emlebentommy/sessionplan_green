@@ -159,7 +159,7 @@ function current_login(): ?array
         return null;
     }
     $hash = token_hash($token);
-    $row = q_one('SELECT l.token_hash, l.csrf_token, l.last_seen_at, l.expires_at, l.user_id
+    $row = q_one('SELECT l.token_hash, l.csrf_token, l.created_at, l.last_seen_at, l.expires_at, l.user_id
                   FROM logins l WHERE l.token_hash = ?', [$hash]);
     $now = time();
     if ($row === null || (string) $row['expires_at'] <= now_iso($now)) {

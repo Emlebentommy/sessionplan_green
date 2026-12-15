@@ -1,6 +1,7 @@
 /**
  * "Neue Session" split button: the main part creates an empty session, the
- * menu offers a template, a JSON file and the AI-assisted import.
+ * menu offers a template, a JSON file and – while the AI connection (MCP) is
+ * on – "Mit KI erstellen …", which explains how to connect an AI assistant.
  */
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, FilePlus2, FileUp, LayoutTemplate, Loader2, Plus, Sparkles } from 'lucide-react';
@@ -17,11 +18,12 @@ export interface NewSessionMenuProps {
   onCreate(): void;
   onFromTemplate(): void;
   onImportFile(): void;
-  onAiImport(): void;
+  /** Opens the AI connection dialog; without it the item is not shown (MCP off). */
+  onAiConnect?(): void;
   isCreating: boolean;
 }
 
-export function NewSessionMenu({ onCreate, onFromTemplate, onImportFile, onAiImport, isCreating }: NewSessionMenuProps) {
+export function NewSessionMenu({ onCreate, onFromTemplate, onImportFile, onAiConnect, isCreating }: NewSessionMenuProps) {
   const { t } = useTranslation('dashboard');
   return (
     <div className="flex">
@@ -54,10 +56,12 @@ export function NewSessionMenu({ onCreate, onFromTemplate, onImportFile, onAiImp
             <FileUp className="h-4 w-4" aria-hidden="true" />
             {t('new.importFile')}
           </DropdownMenuItem>
-          <DropdownMenuItem className="gap-2" onSelect={onAiImport}>
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            {t('new.aiImport')}
-          </DropdownMenuItem>
+          {onAiConnect && (
+            <DropdownMenuItem className="gap-2" onSelect={onAiConnect}>
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              {t('new.aiConnect')}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

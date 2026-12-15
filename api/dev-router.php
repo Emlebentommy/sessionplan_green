@@ -4,7 +4,8 @@
  *
  *   php -S 127.0.0.1:8081 api/dev-router.php
  *
- * Leitet /api/* an api/index.php weiter und beantwortet alles andere mit 404.
+ * Leitet /api/* und /.well-known/oauth-*, /.well-known/openid-configuration
+ * an api/index.php weiter und beantwortet alles andere mit 404.
  * Dateien unter api/ (z. B. _lib/*.php) werden nie direkt ausgeliefert.
  */
 
@@ -12,7 +13,10 @@ declare(strict_types=1);
 
 $path = (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '');
 
-if ($path === '/api' || str_starts_with($path, '/api/')) {
+// OAuth-/MCP-Metadaten liegen an der Wurzel des Hosts (RFC 8414/9728); Apache
+// leitet sie per public/.htaccess ebenfalls an die API.
+if ($path === '/api' || str_starts_with($path, '/api/')
+    || preg_match('#^/\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(/|$)#', $path)) {
     require __DIR__ . '/index.php';
     return true;
 }

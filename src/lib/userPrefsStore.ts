@@ -91,7 +91,7 @@ export const normalizePrefs = (raw: unknown): UserPrefs => {
       fontScale: oneOf(raw.design.fontScale, ['sm', 'md', 'lg', 'xl'] as const),
       density: oneOf(raw.design.density, ['comfortable', 'compact'] as const),
       radius: oneOf(raw.design.radius, ['none', 'sm', 'md', 'lg'] as const),
-      fontFamily: oneOf(raw.design.fontFamily, ['archivo', 'system'] as const),
+      fontFamily: oneOf(raw.design.fontFamily, ['archivo', 'ptsans', 'system'] as const),
     });
   } else {
     delete result.design;

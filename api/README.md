@@ -11,9 +11,11 @@ Der vollständige Vertrag (Pfade, Statuscodes, Fehlercodes, JSON-Formen) steht i
 ```
 api/
 ├── index.php          Front-Controller: alle Anfragen unter /api/ landen hier
-├── .htaccess          Apache: leitet /api/* auf index.php, sperrt Interna
+├── .htaccess          Apache: leitet /api/* auf index.php, sperrt Interna, reicht
+│                      den Authorization-Header durch (CGIPassAuth)
 ├── .user.ini          PHP-Upload-Grenzen für PHP-FPM/Shared Hosting (wie im Dockerfile)
-├── cli.php            Kommandozeile (create-admin, reset-password, migrate, gc-attachments)
+├── cli.php            Kommandozeile (create-admin, reset-password, migrate, gc-attachments,
+│                      mcp-revoke, mcp-cleanup)
 ├── dev-router.php     Router für `php -S` (nur Entwicklung, wird nicht deployt)
 └── _lib/              Interne Module (per .htaccess gesperrt)
     ├── bootstrap.php  Lädt alles, prüft PHP-Version, liest .env
@@ -33,15 +35,27 @@ api/
     ├── attachments.php Anhänge: erlaubte Typen (finfo), Dateinamen, Kontingente,
     │                  Verweisabgleich mit data, Kopieren, Aufräumen (GC)
     ├── live.php       Geteilter Live-Zustand (session_live, eigene Version)
+    ├── webauthn.php   WebAuthn-Prüfung ohne Composer: CBOR, Authenticator-Daten, COSE
+    │                  (ES256/RS256 über openssl, Ed25519 über sodium), Registrierung, Assertion
+    ├── passkeys.php   Passkeys: Challenges (Hash, einmalig, 10 min), Speicherung, Optionen
+    ├── oauth.php      OAuth-2.1-Server der KI-Verbindung: Metadaten, Scopes,
+    │                  Weiterleitungen (inkl. Loopback-Regel), PKCE, CIMD-Abruf mit SSRF-
+    │                  Schutz, DCR, Codes, Tokens, Refresh-Rotation, Widerruf, PATs, Aufräumen
+    ├── mcp/           MCP-Server: server.php (Protokoll, beide Ären, Header, Fehler),
+    │                  tools.php (sechs Werkzeuge, Audit), session_validator.php
+    │                  (Normalisieren, JSON-Schema-Prüfung gegen sessionplan.schema.json,
+    │                  Semantik)
     ├── router.php     Routing-Tabelle und Request-Lebenszyklus
     └── handlers/      Ein Handler pro Bereich: auth, me, sessions, shares, public, admin,
-                       attachments, live
+                       attachments, live, passkeys, oauth, mcp, me_mcp
 ```
 
 Ablauf einer Anfrage (`router.php`): Basis-Header setzen → Pfad nach `/api/` bestimmen →
 Route suchen (404/405) → Migrationen prüfen (eine billige Abfrage; nur bei Bedarf unter Lock
 migrieren) → Zugriffsstufe prüfen (`public`: `X-Requested-With: sessionplan` für schreibende
-Methoden; `user`/`admin`: Login, `X-CSRF-Token`, ggf. Rolle) → Handler. Fehler werden als
+Methoden; `user`/`admin`: Login, `X-CSRF-Token`, ggf. Rolle; `wellknown`/`oauth`/`mcp`: keine
+Prüfung im Router – die Handler prüfen Bearer-Token bzw. OAuth-Regeln selbst und antworten im
+jeweiligen Protokollformat) → Handler. Fehler werden als
 `ApiError` geworfen und einheitlich als JSON ausgegeben; alle anderen Exceptions werden
 geloggt und als 500 beantwortet (Details nur mit `SP_ENV=development`). Gibt ein Handler eine
 `FileResponse` zurück (Anhänge), ersetzt `send_file()` die JSON-Header durch Download-Header,
@@ -54,7 +68,14 @@ Wichtige Regeln im Code:
   Admins haben keinen automatischen Zugriff auf fremde Sessions.
 - **Speichern** ist optimistisch versioniert in einem Statement
   (`UPDATE … SET version = version + 1 … WHERE id = ? AND version = ?`).
-- **Tokens:** Login-, Einladungs- und Reset-Tokens liegen nur als SHA-256 in der Datenbank.
+- **Tokens:** Login-, Einladungs- und Reset-Tokens sowie OAuth-Codes, Zugriffs-, Refresh- und
+  persönliche Zugriffstoken (MCP) liegen nur als SHA-256 in der Datenbank.
+- **KI-Verbindung (MCP):** `/api/mcp` nimmt nur `Authorization: Bearer`, nie Cookies; REST nimmt
+  nie Bearer-Tokens. Schreibende Werkzeuge nutzen dieselben Kernfunktionen wie REST
+  (`session_insert_row()`, `session_store_versioned()`, `session_rename()` in
+  `handlers/sessions.php`) und dieselbe Rechteprüfung. Neue Felder im Datenmodell gehören in
+  `public/data/sessionplan.schema.json` – der MCP-Validator liest das Schema zur Laufzeit und
+  scheitert laut an unbekannten Schema-Schlüsselwörtern (Test `tests/api/mcp.test.ts`).
 - **SQL** nur als Prepared Statements mit `?`; Tabellen-/Spaltennamen kommen nur aus dem Code.
 - **Zeitstempel** sind Strings `YYYY-MM-DDTHH:MM:SSZ` (sortierbar, identisch in SQLite/MySQL);
   `serverTime` in Antworten trägt Millisekunden.
@@ -115,6 +136,11 @@ Webroot**, dann `api/.env`; echte Umgebungsvariablen gewinnen). Vorlage: `.env.e
 | `SP_ATTACHMENT_SESSION_QUOTA` | Summe der Anhänge je Session (Standard `100M`, `0` = unbegrenzt) |
 | `SP_ATTACHMENT_USER_QUOTA` | Speicher für Anhänge je Owner-Person, gleiche Dateien einmal gezählt (Standard `500M`, `0` = unbegrenzt) |
 | `SP_ATTACHMENT_GRACE_HOURS` | Stunden, die nicht mehr verwendete Anhänge erhalten bleiben (Standard 168); nie verwendete Uploads mindestens 1, höchstens 24 Stunden |
+| `SP_PUBLIC_URL` | Öffentliche Basis-URL (z. B. `https://sessionplan.example.org`); Pflicht für Passkeys und die KI-Verbindung (MCP/OAuth) |
+| `SP_MCP_ENABLED` | `0` schaltet die KI-Verbindung ab (MCP, OAuth, persönliche Zugriffstoken) |
+| `SP_OAUTH_DCR`, `SP_OAUTH_CIMD` | `0` schaltet die dynamische Client-Registrierung bzw. Client-ID-Metadatendokumente ab |
+| `SP_OAUTH_CIMD_HOSTS` | Optionale Liste erlaubter CIMD-Hosts (z. B. `claude.ai,chatgpt.com`) |
+| `SP_MCP_ALLOWED_ORIGINS` | Zusätzlich erlaubte `Origin`-Header für `/api/mcp` (z. B. MCP Inspector `http://localhost:6274`) |
 
 PHP-Grenzen für Uploads: `upload_max_filesize = 12M`, `post_max_size = 16M`,
 `max_file_uploads = 5`, `max_input_time = 300`. Das Docker-Image setzt sie in der php.ini; unter
@@ -197,6 +223,27 @@ immer als `www-data` ausführen (`docker compose exec -u www-data …`), damit S
   ausgegeben.
 - Passwort vergessen (auch das eigene Admin-Passwort): `php api/cli.php reset-password --email=…`
   (beendet alle Logins und offenen Reset-Links) oder ein Reset-Link aus der Administration.
+
+## KI-Verbindung (MCP)
+
+Der MCP-Server läuft unter `<SP_PUBLIC_URL>/api/mcp`, die OAuth-Metadaten unter
+`/.well-known/oauth-*` an der Wurzel der Domain (die App muss deshalb an der Domain-Wurzel
+liegen, nicht in einem Unterverzeichnis). Voraussetzungen:
+
+- `SP_PUBLIC_URL` gesetzt (z. B. `https://sessionplan.example.org`, ohne `/` am Ende). Ohne
+  sie ist die KI-Verbindung in Produktion aus (`auth/state.mcp.enabled = false`). Ein späterer
+  Wechsel der Adresse macht alle Tokens ungültig – Verbindungen müssen neu hergestellt werden.
+- Apache mit mod_php reicht `Authorization` nur dank `CGIPassAuth On` bzw. der Rewrite-Regel in
+  `public/.htaccess`/`api/.htaccess` an PHP weiter; fehlen die `.htaccess`-Dateien, antwortet
+  `/api/mcp` immer mit 401. Vor einem nginx/Traefik muss der Header unverändert durchgehen
+  (Standard).
+- ext-curl für Client-ID-Metadatendokumente (CIMD; im Docker-Image enthalten). Ohne curl
+  bleibt nur die dynamische Registrierung (DCR).
+- Abgelaufene Codes/Tokens und ungenutzte Verbindungen räumt die API gelegentlich selbst auf;
+  zuverlässiger per Cronjob `php …/api/cli.php mcp-cleanup`. Notfall: `php …/api/cli.php
+  mcp-revoke --email=…` widerruft alle Verbindungen und Zugriffstoken einer Person.
+- Test mit dem MCP Inspector: `SP_MCP_ALLOWED_ORIGINS=http://localhost:6274`, dann
+  `npx @modelcontextprotocol/inspector` und die Server-URL eintragen.
 
 ## Backups
 

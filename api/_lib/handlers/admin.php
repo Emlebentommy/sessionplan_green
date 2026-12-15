@@ -18,19 +18,21 @@ function admin_target_id(Request $request): int
 }
 
 /**
- * @param array<string,mixed> $user Zeile inkl. session_count
+ * @param array<string,mixed> $user Zeile inkl. session_count (und passkey_count)
  * @return array<string,mixed>
  */
 function admin_user_out(array $user): array
 {
     $out = user_out($user);
     $out['sessionCount'] = (int) ($user['session_count'] ?? q_val('SELECT COUNT(*) FROM sessions WHERE owner_id = ?', [$user['id']]));
+    $out['passkeyCount'] = (int) ($user['passkey_count'] ?? q_val('SELECT COUNT(*) FROM passkeys WHERE user_id = ?', [$user['id']]));
     return $out;
 }
 
 function h_admin_users_list(Request $request): ApiResponse
 {
-    $rows = q_all('SELECT u.*, (SELECT COUNT(*) FROM sessions s WHERE s.owner_id = u.id) AS session_count
+    $rows = q_all('SELECT u.*, (SELECT COUNT(*) FROM sessions s WHERE s.owner_id = u.id) AS session_count,
+                   (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkey_count
                    FROM users u ORDER BY ' . sql_lower('u.name') . ', u.id');
     return ok(['users' => array_map('admin_user_out', $rows)]);
 }
@@ -115,6 +117,8 @@ function h_admin_users_patch(Request $request): ApiResponse
             $deactivated = ($updates['is_active'] ?? 1) === 0;
             if ($deactivated) {
                 logins_delete_for_user($targetId);
+                // KI-Verbindungen und Zugriffstoken bleiben auch nach einer Reaktivierung widerrufen.
+                mcp_grants_delete_for_user($targetId);
                 // Sonst würden alte Reset-Links bei einer Reaktivierung wieder gültig.
                 q('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL', [$targetId]);
             }
@@ -137,7 +141,8 @@ function h_admin_users_delete(Request $request): ApiResponse
         fail_not_found('Person nicht gefunden.');
     }
 
-    $transferred = db_locked('users', static function () use ($targetId, $me): int {
+    $avatar = null;
+    $transferred = db_locked('users', static function () use ($targetId, $me, &$avatar): int {
         $target = find_user($targetId);
         if ($target === null) {
             fail_not_found('Person nicht gefunden.');
@@ -151,9 +156,13 @@ function h_admin_users_delete(Request $request): ApiResponse
         q('DELETE FROM session_shares WHERE user_id = ? AND session_id IN (SELECT id FROM sessions WHERE owner_id = ?)', [$me, $targetId]);
         $count = q('UPDATE sessions SET owner_id = ? WHERE owner_id = ?', [$me, $targetId])->rowCount();
         invites_revoke_created_by($targetId);
+        $avatar = avatar_sha_before_delete($targetId);
         q('DELETE FROM users WHERE id = ?', [$targetId]);
         return $count;
     });
+    if ($avatar !== null) {
+        blob_release([$avatar]); // Profilbild nach dem Commit freigeben
+    }
     return ok(['ok' => true, 'transferredSessions' => $transferred]);
 }
 
@@ -199,16 +208,17 @@ function invite_out(array $row): array
         'expiresAt' => (string) $row['expires_at'],
         'usedAt' => $row['used_at'] !== null ? (string) $row['used_at'] : null,
         'createdBy' => $row['created_by'] !== null && $row['created_by_name'] !== null
-            ? ['id' => (int) $row['created_by'], 'name' => (string) $row['created_by_name']] : null,
+            ? user_ref_out((int) $row['created_by'], (string) $row['created_by_name'], $row['created_by_avatar']) : null,
         'usedBy' => $row['used_by'] !== null && $row['used_by_name'] !== null
-            ? ['id' => (int) $row['used_by'], 'name' => (string) $row['used_by_name']] : null,
+            ? user_ref_out((int) $row['used_by'], (string) $row['used_by_name'], $row['used_by_avatar']) : null,
     ];
 }
 
 function invite_select_sql(): string
 {
     return 'SELECT i.id, i.email, i.role, i.created_at, i.expires_at, i.used_at, i.created_by, i.used_by,
-                   cb.name AS created_by_name, ub.name AS used_by_name
+                   cb.name AS created_by_name, ub.name AS used_by_name,
+                   cb.avatar_sha256 AS created_by_avatar, ub.avatar_sha256 AS used_by_avatar
             FROM invites i
             LEFT JOIN users cb ON cb.id = i.created_by
             LEFT JOIN users ub ON ub.id = i.used_by';
@@ -353,6 +363,14 @@ function h_admin_settings_put(Request $request): ApiResponse
                     } else {
                         $branding['logoDataUrl'] = $logo;
                     }
+                }
+            }
+            if (has_prop($brandInput, 'fontFamily')) {
+                $font = prop($brandInput, 'fontFamily');
+                if ($font === null || in_array($font, SP_BRANDING_FONT_FAMILIES, true)) {
+                    $branding['fontFamily'] = $font;
+                } else {
+                    $errors['branding.fontFamily'] = 'Die Schriftart muss "archivo", "ptsans", "system" oder null sein.';
                 }
             }
             if (has_prop($brandInput, 'loginMessage')) {

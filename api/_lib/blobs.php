@@ -31,6 +31,7 @@ declare(strict_types=1);
  */
 const SP_BLOB_REFERENCES = [
     ['attachments', 'blob_sha256'],
+    ['users', 'avatar_sha256'], // Profilbilder (avatars.php, Migration 8)
 ];
 
 /** Temporäre Dateien im Staging-Verzeichnis gelten nach dieser Zeit als verwaist. */

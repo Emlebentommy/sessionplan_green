@@ -11,6 +11,7 @@
       "design": "Darstellung",
       "planner": "Planer",
       "library": "Bibliothek",
+      "ai": "KI & MCP",
       "users": "Nutzer*innen",
       "invites": "Einladungen",
       "registration": "Registrierung",
@@ -342,7 +343,68 @@
     "importAsNewSession": "JSON als neue Session importieren",
     "close": "Seitenleiste schließen"
   },
-  "aiImport": {
-    "description": "Lass einen KI-Chat den Ablauf als JSON schreiben und importiere ihn als neue Session."
+  "passkeys": {
+    "title": "Passkeys",
+    "description": "Melde dich ohne Passwort an – mit Fingerabdruck, Gesichtserkennung oder der PIN deines Geräts. Dein Passwort bleibt zusätzlich bestehen.",
+    "listLabel": "Deine Passkeys",
+    "empty": "Du hast noch keinen Passkey hinzugefügt.",
+    "disabled": "Auf diesem Server sind Passkeys nicht eingerichtet. Vorhandene Passkeys kannst du trotzdem umbenennen oder entfernen.",
+    "unsupported": "Dieser Browser unterstützt keine Passkeys. Du kannst dich weiter mit deinem Passwort anmelden.",
+    "limitReached": "Du hast die Höchstzahl von {{max}} Passkeys erreicht. Entferne einen, um einen neuen hinzuzufügen.",
+    "synced": "Synchronisiert",
+    "syncedHint": "Auf all deinen Geräten verfügbar, z. B. über iCloud-Schlüsselbund oder den Google Passwortmanager.",
+    "deviceBound": "Nur auf einem Gerät",
+    "created": "Hinzugefügt am {{date}}",
+    "lastUsed": "zuletzt verwendet am {{date}}",
+    "neverUsed": "noch nicht verwendet",
+    "add": "Passkey hinzufügen",
+    "added": "Passkey „{{name}}“ hinzugefügt.",
+    "rename": "Umbenennen",
+    "renameLabel": "Passkey „{{name}}“ umbenennen",
+    "renamed": "Passkey umbenannt.",
+    "delete": "Entfernen",
+    "deleteLabel": "Passkey „{{name}}“ entfernen",
+    "deleted": "Passkey „{{name}}“ entfernt.",
+    "addDialog": {
+      "title": "Passkey hinzufügen",
+      "description": "Gleich fragt dich dein Browser oder Passwortmanager nach Fingerabdruck, Gesichtserkennung oder der PIN deines Geräts.",
+      "name": "Name (optional)",
+      "nameHint": "Zum Beispiel „Laptop“ oder „Handy“. Ohne Namen wird der Passwortmanager genannt, sofern bekannt.",
+      "password": "Aktuelles Passwort",
+      "passwordHint": "Zur Sicherheit: Deine Anmeldung liegt mehr als 10 Minuten zurück.",
+      "passwordRequired": "Bitte gib dein aktuelles Passwort ein.",
+      "submit": "Weiter",
+      "submitting": "Wird eingerichtet …"
+    },
+    "renameDialog": {
+      "title": "Passkey umbenennen",
+      "description": "Der Name hilft dir, deine Passkeys auseinanderzuhalten.",
+      "name": "Name",
+      "nameRequired": "Bitte gib einen Namen an.",
+      "nameTooLong": "Der Name darf höchstens {{max}} Zeichen lang sein."
+    },
+    "deleteDialog": {
+      "title": "Passkey „{{name}}“ entfernen?",
+      "description": "Danach kannst du dich mit diesem Passkey nicht mehr anmelden. Entferne ihn bitte auch aus deinem Passwortmanager oder den Einstellungen deines Geräts."
+    },
+    "errors": {
+      "cancelled": "Die Einrichtung wurde abgebrochen oder hat zu lange gedauert.",
+      "exists": "Auf diesem Gerät ist bereits ein Passkey für dein Konto eingerichtet.",
+      "duplicate": "Dieser Passkey ist bereits registriert.",
+      "expired": "Die Einrichtung ist abgelaufen. Bitte starte sie erneut.",
+      "rejected": "Der Passkey konnte nicht überprüft werden. Bitte versuche es erneut.",
+      "insecure": "Passkeys sind unter dieser Adresse nicht verfügbar.",
+      "unsupported": "Dein Gerät unterstützt kein passendes Verfahren für Passkeys.",
+      "constraint": "Dein Gerät kann keine PIN- oder Biometrie-Prüfung durchführen, die für Passkeys nötig ist."
+    },
+    "admin": {
+      "count_one": "{{count}} Passkey",
+      "count_other": "{{count}} Passkeys",
+      "remove": "Passkeys entfernen",
+      "removeTitle": "Alle Passkeys von {{name}} entfernen?",
+      "removeDescription": "{{name}} kann sich danach nur noch mit dem Passwort anmelden. Sinnvoll bei verlorenen Geräten oder Verdacht auf Missbrauch.",
+      "removed_one": "{{count}} Passkey von {{name}} entfernt.",
+      "removed_other": "{{count}} Passkeys von {{name}} entfernt."
+    }
   }
 }

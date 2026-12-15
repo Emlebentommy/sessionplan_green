@@ -84,6 +84,7 @@ function user_out(array $user): array
         'isActive' => (bool) (int) $user['is_active'],
         'createdAt' => (string) $user['created_at'],
         'lastLoginAt' => $user['last_login_at'] !== null ? (string) $user['last_login_at'] : null,
+        'avatarUrl' => avatar_url((int) $user['id'], $user['avatar_sha256'] ?? null),
     ];
 }
 
@@ -106,6 +107,7 @@ function session_select_sql(bool $withData, string $extraColumns = ''): string
                    s.plan_date, s.created_at, s.updated_at, s.updated_by, s.public_token, s.edit_token, s.commit_id,'
         . ($withData ? ' s.data_json,' : '') . ($extraColumns !== '' ? ' ' . $extraColumns . ',' : '') . '
                    o.name AS owner_name, ub.name AS updated_by_name,
+                   o.avatar_sha256 AS owner_avatar, ub.avatar_sha256 AS updated_by_avatar,
                    (SELECT COUNT(*) FROM session_shares c WHERE c.session_id = s.id) AS share_count
             FROM sessions s
             JOIN users o ON o.id = s.owner_id
@@ -171,11 +173,11 @@ function session_summary_out(array $s, string $permission): array
         'id' => (string) $s['id'],
         'title' => (string) $s['title'],
         'permission' => $permission,
-        'owner' => ['id' => (int) $s['owner_id'], 'name' => (string) $s['owner_name']],
+        'owner' => user_ref_out((int) $s['owner_id'], (string) $s['owner_name'], $s['owner_avatar'] ?? null),
         'createdAt' => (string) $s['created_at'],
         'updatedAt' => (string) $s['updated_at'],
         'updatedBy' => $s['updated_by'] !== null && $s['updated_by_name'] !== null
-            ? ['id' => (int) $s['updated_by'], 'name' => (string) $s['updated_by_name']]
+            ? user_ref_out((int) $s['updated_by'], (string) $s['updated_by_name'], $s['updated_by_avatar'] ?? null)
             : null,
         'version' => (int) $s['version'],
         'date' => $s['plan_date'] !== null ? (string) $s['plan_date'] : null,

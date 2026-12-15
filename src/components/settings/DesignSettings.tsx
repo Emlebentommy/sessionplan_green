@@ -6,6 +6,7 @@ import { useDesignPreferences } from '@/lib/theme/useDesignPreferences';
 import {
   BUILT_IN_ACCENT,
   DENSITY_OPTIONS,
+  DESIGN_DEFAULTS,
   FONT_FAMILY_OPTIONS,
   FONT_FAMILY_VALUES,
   FONT_SCALE_OPTIONS,
@@ -24,8 +25,11 @@ const FONT_SAMPLE_SIZES = { sm: 'text-sm', md: 'text-base', lg: 'text-lg', xl: '
 /** Settings tab "Darstellung": personal theme, accent, font size, density, corners, font. */
 export function DesignSettings() {
   const { t } = useTranslation('account');
-  const { design, brandingAccent, update, setTheme, reset } = useDesignPreferences();
+  const { design, brandingAccent, brandingFont, update, setTheme, reset } = useDesignPreferences();
   const personalAccent = design.accentSource === 'person' ? design.accentColor : null;
+  // Choosing the default font removes the personal choice, so a later change
+  // of the organisation's default font applies again.
+  const defaultFont = brandingFont ?? DESIGN_DEFAULTS.fontFamily;
 
   return (
     <SettingsSection
@@ -104,11 +108,15 @@ export function DesignSettings() {
               />
               <OptionGroup
                 label={t('design.fontFamily.label')}
+                description={brandingFont ? t('design.fontFamily.organisationHint') : undefined}
                 value={design.fontFamily}
-                onChange={(fontFamily) => update({ fontFamily })}
+                onChange={(fontFamily) => update({ fontFamily: fontFamily === defaultFont ? undefined : fontFamily })}
                 options={FONT_FAMILY_OPTIONS.map((option) => ({
                   value: option,
                   label: t(`design.fontFamily.${option}`),
+                  description: option === defaultFont
+                    ? t(brandingFont ? 'design.fontFamily.organisationDefault' : 'design.fontFamily.builtInDefault')
+                    : undefined,
                   preview: (
                     <span className="text-lg leading-none" style={{ fontFamily: FONT_FAMILY_VALUES[option] ?? "'Archivo', system-ui, sans-serif" }}>
                       Ag

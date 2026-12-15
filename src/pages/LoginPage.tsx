@@ -1,9 +1,10 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Loader2 } from 'lucide-react';
+import { KeyRound, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePageTitle } from '@/hooks/usePageTitle';
+import { describePasskeyLoginError, runPasskeyLogin, usePasskeyAutofill } from '@/hooks/usePasskeyAutofill';
 import { Button } from '@/components/primitives/button';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { FormField, FormMessage, PasswordField } from '@/components/auth/AuthFormFields';
@@ -11,11 +12,16 @@ import { describeAuthError, validateAccountFields, type FieldErrors } from '@/co
 import { AuthUnavailable } from '@/components/auth/RequireAuth';
 import { LoadingScreen } from '@/components/states/LoadingScreen';
 import { ROUTES, safeNextPath } from '@/lib/routes';
+import { passkeysSupported } from '@/lib/webauthn';
 
-/** `/login?next=<path>` – e-mail and password; afterwards back to `next` (internal paths only) or the overview. */
+/**
+ * `/login?next=<path>` – e-mail and password, or a passkey (autofill in the
+ * e-mail field or the "Mit Passkey anmelden" button); afterwards back to
+ * `next` (internal paths only) or the overview.
+ */
 export default function LoginPage() {
   const { t } = useTranslation('auth');
-  const { status, user, setupRequired, registration, signOutReason, login } = useAuth();
+  const { status, user, setupRequired, registration, signOutReason, login, loginWithPasskey, passkeys } = useAuth();
   const [searchParams] = useSearchParams();
   const next = safeNextPath(searchParams.get('next')) ?? ROUTES.dashboard;
   usePageTitle(t('login.title'));
@@ -24,10 +30,28 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [formTone, setFormTone] = useState<'error' | 'info'>('error');
   const [submitting, setSubmitting] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [browserSupportsPasskeys] = useState(passkeysSupported);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
+
+  const showPasskeyError = useCallback((error: unknown) => {
+    const message = describePasskeyLoginError(error, t);
+    setFieldErrors({});
+    setFormError(message?.text ?? null);
+    setFormTone(message?.tone ?? 'error');
+    if (message?.tone === 'error') requestAnimationFrame(() => alertRef.current?.focus());
+  }, [t]);
+
+  const showPasskeys = passkeys.enabled && browserSupportsPasskeys;
+  const autofill = usePasskeyAutofill({
+    enabled: status === 'ready' && !user && !setupRequired && showPasskeys,
+    login: loginWithPasskey,
+    onError: showPasskeyError,
+  });
 
   if (status === 'loading') return <LoadingScreen />;
   if (status === 'error') return <AuthUnavailable />;
@@ -50,6 +74,7 @@ export default function LoginPage() {
       return;
     }
     setSubmitting(true);
+    autofill.pause();
     try {
       await login(email.trim(), password);
       // The page re-renders with the user and redirects to `next`.
@@ -60,10 +85,30 @@ export default function LoginPage() {
       });
       setFieldErrors(described.fields);
       setFormError(described.message);
+      setFormTone('error');
       setSubmitting(false);
+      autofill.resume();
       requestAnimationFrame(() => focusFirstProblem(described.fields));
     }
   };
+
+  const handlePasskeyLogin = async () => {
+    // Only one WebAuthn request may be pending: end the autofill request first.
+    autofill.pause();
+    setPasskeyBusy(true);
+    setFormError(null);
+    setFieldErrors({});
+    try {
+      await runPasskeyLogin(loginWithPasskey);
+      // The page re-renders with the user and redirects to `next`.
+    } catch (error) {
+      showPasskeyError(error);
+      setPasskeyBusy(false);
+      autofill.resume();
+    }
+  };
+
+  const busy = submitting || passkeyBusy;
 
   return (
     <AuthLayout
@@ -83,15 +128,16 @@ export default function LoginPage() {
         </>
       }
     >
-      <form noValidate onSubmit={handleSubmit} className="space-y-5" aria-busy={submitting}>
+      <form noValidate onSubmit={handleSubmit} className="space-y-5" aria-busy={busy}>
         {signOutReason === 'expired' && !formError && <FormMessage tone="info">{t('login.expired')}</FormMessage>}
-        {formError && <FormMessage ref={alertRef}>{formError}</FormMessage>}
+        {formError && <FormMessage ref={alertRef} tone={formTone}>{formError}</FormMessage>}
         <FormField
           ref={emailRef}
           id="login-email"
           label={t('fields.email')}
           type="email"
-          autoComplete="email"
+          // "webauthn" lets the browser offer passkeys here (autofill, conditional UI).
+          autoComplete={showPasskeys ? 'username webauthn' : 'email'}
           inputMode="email"
           autoCapitalize="none"
           spellCheck={false}
@@ -110,10 +156,30 @@ export default function LoginPage() {
           onChange={(event) => setPassword(event.target.value)}
           error={fieldErrors.password}
         />
-        <Button type="submit" className="w-full" disabled={submitting}>
+        <Button type="submit" className="w-full" disabled={busy}>
           {submitting && <Loader2 className="animate-spin" aria-hidden="true" />}
           {submitting ? t('login.submitting') : t('login.submit')}
         </Button>
+        {showPasskeys && (
+          <>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden="true">
+              <span className="h-px flex-1 bg-border" />
+              {t('login.passkey.or')}
+              <span className="h-px flex-1 bg-border" />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={busy}
+              aria-busy={passkeyBusy}
+              onClick={() => void handlePasskeyLogin()}
+            >
+              {passkeyBusy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <KeyRound aria-hidden="true" />}
+              {passkeyBusy ? t('login.passkey.busy') : t('login.passkey.button')}
+            </Button>
+          </>
+        )}
       </form>
     </AuthLayout>
   );

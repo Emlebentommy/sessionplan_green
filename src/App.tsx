@@ -66,6 +66,14 @@ const router = createBrowserRouter([
         ],
       },
 
+      // ── Login required, without the app frame ─────────────────────────
+      // OAuth consent of the AI connection (authorization endpoint). A login
+      // that is missing sends the person to /login?next=<path+query> and back.
+      {
+        element: <RequireAuth />,
+        children: [{ path: ROUTES.oauthAuthorize, lazy: lazyPage(() => import("./pages/OAuthAuthorizePage")) }],
+      },
+
       // ── Fallback ────────────────────────────────────────────────────────
       { path: "*", lazy: lazyPage(() => import("./pages/NotFound")) },
     ],

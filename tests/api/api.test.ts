@@ -59,11 +59,13 @@ describe("bootstrap and setup", () => {
       setupRequired: true,
       setupTokenRequired: false,
       registration: { mode: "invite", allowedDomains: [] },
-      branding: { appName: "Sessionplan", logoDataUrl: null, accentColor: null, loginMessage: "" },
+      branding: { appName: "Sessionplan", logoDataUrl: null, accentColor: null, loginMessage: "", fontFamily: null },
       user: null,
       csrfToken: null,
       prefs: null,
       limits: { attachmentMaxBytes: 10 * 1024 * 1024 },
+      passkeys: { enabled: false },
+      mcp: { enabled: true },
     });
   });
 
@@ -438,7 +440,7 @@ describe("registration", () => {
     const created = await admin.post("/api/admin/invites", { email: "Eve@Example.org", role: "user" });
     expect(created.status).toBe(201);
     expect(created.body.invite).toMatchObject({ email: "eve@example.org", role: "user", usedAt: null, usedBy: null });
-    expect(created.body.invite.createdBy).toEqual({ id: admin.user.id, name: "Ada Admin" });
+    expect(created.body.invite.createdBy).toEqual({ id: admin.user.id, name: "Ada Admin", avatarUrl: null });
     const token = created.body.token as string;
     const days = (Date.parse(created.body.invite.expiresAt) - Date.parse(created.body.invite.createdAt)) / 86400000;
     expect(days).toBe(14);
@@ -463,7 +465,7 @@ describe("registration", () => {
     const list = await admin.get("/api/admin/invites");
     const used = list.body.invites.find((i: Json) => i.email === "eve@example.org");
     expect(used.usedAt).not.toBeNull();
-    expect(used.usedBy).toEqual({ id: ok.body.user.id, name: "Eve" });
+    expect(used.usedBy).toEqual({ id: ok.body.user.id, name: "Eve", avatarUrl: null });
   });
 
   it("uses the invitation role for open invitations", async () => {
@@ -615,7 +617,7 @@ describe("user directory", () => {
   it("searches active users by name and email, excluding oneself", async () => {
     const alice = users.alice.client;
     const res = await alice.get("/api/users?q=BO");
-    expect(res.body.users).toEqual([{ id: users.bob.id, name: "Bob", email: "bob@example.org" }]);
+    expect(res.body.users).toEqual([{ id: users.bob.id, name: "Bob", email: "bob@example.org", avatarUrl: null }]);
     const byEmail = await alice.get("/api/users?q=carol@");
     expect(byEmail.body.users.map((u: Json) => u.id)).toEqual([users.carol.id]);
     const self = await alice.get("/api/users?q=alice");
@@ -623,7 +625,7 @@ describe("user directory", () => {
     const all = await alice.get("/api/users");
     expect(all.body.users.length).toBeGreaterThanOrEqual(5);
     expect(all.body.users.length).toBeLessThanOrEqual(20);
-    expect(Object.keys(all.body.users[0]).sort()).toEqual(["email", "id", "name"]);
+    expect(Object.keys(all.body.users[0]).sort()).toEqual(["avatarUrl", "email", "id", "name"]);
     // LIKE wildcards are escaped.
     expect((await alice.get("/api/users?q=%25")).body.users).toEqual([]);
     expect((await alice.get("/api/users?q=_")).body.users).toEqual([]);
@@ -782,7 +784,7 @@ describe("sessions CRUD", () => {
   it("serves a cheap version endpoint", async () => {
     const res = await users.alice.client.get(`/api/sessions/${sessionId}/version`);
     expect(Object.keys(res.body).sort()).toEqual(["commitId", "live", "serverTime", "updatedAt", "updatedBy", "version"]);
-    expect(res.body.updatedBy).toEqual({ id: users.alice.id, name: "Alice" });
+    expect(res.body.updatedBy).toEqual({ id: users.alice.id, name: "Alice", avatarUrl: null });
   });
 
   it("stores the commitId of the last save and returns it everywhere", async () => {
@@ -905,7 +907,7 @@ describe("sharing and permissions", () => {
     expect(bob.status).toBe(200);
     const downgrade = await alice.put(`/api/sessions/${sessionId}/shares/${users.bob.id}`, { permission: "view" });
     expect(downgrade.body.shares).toEqual([
-      { user: { id: users.bob.id, name: "Bob", email: "bob@example.org" }, permission: "view", createdAt: expect.any(String) },
+      { user: { id: users.bob.id, name: "Bob", email: "bob@example.org", avatarUrl: null }, permission: "view", createdAt: expect.any(String) },
     ]);
     const carol = await alice.put(`/api/sessions/${sessionId}/shares/${users.carol.id}`, { permission: "edit" });
     expect(carol.body.shares.map((s: Json) => [s.user.id, s.permission])).toEqual([
@@ -947,7 +949,7 @@ describe("sharing and permissions", () => {
     expect(get.body.session.permission).toBe("edit");
     const put = await carol.put(`/api/sessions/${sessionId}`, { data: workshop("Klausur 2027"), baseVersion: get.body.session.version });
     expect(put.status).toBe(200);
-    expect((await carol.get(`/api/sessions/${sessionId}/version`)).body.updatedBy).toEqual({ id: users.carol.id, name: "Carol" });
+    expect((await carol.get(`/api/sessions/${sessionId}/version`)).body.updatedBy).toEqual({ id: users.carol.id, name: "Carol", avatarUrl: null });
     expect((await carol.patch(`/api/sessions/${sessionId}`, { title: "Klausur 2027" })).status).toBe(200);
     expectError(await carol.del(`/api/sessions/${sessionId}`), 403, "forbidden");
     expectError(await carol.put(`/api/sessions/${sessionId}/shares/${users.dave.id}`, { permission: "view" }), 403, "forbidden");
@@ -1217,7 +1219,7 @@ describe("admin: settings", () => {
 
   it("returns defaults", async () => {
     const res = await admin.get("/api/admin/settings");
-    expect(res.body.branding).toEqual({ appName: "Sessionplan", logoDataUrl: null, accentColor: null, loginMessage: "" });
+    expect(res.body.branding).toEqual({ appName: "Sessionplan", logoDataUrl: null, accentColor: null, loginMessage: "", fontFamily: null });
     expect(res.body.registration.mode).toBe("invite");
   });
 
@@ -1259,6 +1261,9 @@ describe("admin: settings", () => {
       await bad({ logoDataUrl: "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64") }, "branding.logoDataUrl");
     }
     await bad({ loginMessage: "x".repeat(1001) }, "branding.loginMessage");
+    await bad({ fontFamily: "comic-sans" }, "branding.fontFamily");
+    await bad({ fontFamily: "" }, "branding.fontFamily");
+    await bad({ fontFamily: 1 }, "branding.fontFamily");
     // Nothing was stored.
     expect((await admin.get("/api/admin/settings")).body.branding.appName).toBe("Sessionplan");
   });
@@ -1279,10 +1284,21 @@ describe("admin: settings", () => {
       branding: { appName: "  Planungstool  ", accentColor: "#AABBCC", logoDataUrl: png1x1, loginMessage: "Willkommen!\nBitte anmelden." },
     });
     expect(res.status).toBe(200);
-    expect(res.body.branding).toEqual({ appName: "Planungstool", accentColor: "#aabbcc", logoDataUrl: png1x1, loginMessage: "Willkommen!\nBitte anmelden." });
+    expect(res.body.branding).toEqual({ appName: "Planungstool", accentColor: "#aabbcc", logoDataUrl: png1x1, loginMessage: "Willkommen!\nBitte anmelden.", fontFamily: null });
     expect((await anon().get("/api/auth/state")).body.branding).toEqual(res.body.branding);
     const cleared = await admin.put("/api/admin/settings", { branding: { logoDataUrl: null, accentColor: null } });
     expect(cleared.body.branding).toMatchObject({ appName: "Planungstool", logoDataUrl: null, accentColor: null });
+    // Default font of the organisation (PT Sans etc.); null = built-in default.
+    for (const fontFamily of ["ptsans", "system", "archivo", null]) {
+      const font = await admin.put("/api/admin/settings", { branding: { fontFamily } });
+      expect(font.status, JSON.stringify(font.body)).toBe(200);
+      expect(font.body.branding).toMatchObject({ appName: "Planungstool", fontFamily });
+    }
+    await admin.put("/api/admin/settings", { branding: { fontFamily: "ptsans" } });
+    expect((await anon().get("/api/auth/state")).body.branding.fontFamily).toBe("ptsans");
+    // Unknown stored values (e.g. from a newer version) read as the default.
+    server.sql("UPDATE app_settings SET value_json = ? WHERE `key` = 'branding'", JSON.stringify({ appName: "Planungstool", fontFamily: "comic" }));
+    expect((await admin.get("/api/admin/settings")).body.branding).toMatchObject({ appName: "Planungstool", fontFamily: null });
   });
 
   it("validates registration settings", async () => {
