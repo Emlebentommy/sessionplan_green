@@ -3,7 +3,7 @@
     "title": "Mit KI verbinden (MCP)",
     "description": "Verbinde Claude, ChatGPT oder einen anderen KI-Assistenten über MCP mit deinem {{appName}}-Konto. Danach kannst du im Chat zum Beispiel schreiben:",
     "example": "„Plane einen 3-stündigen Workshop zur Vorstandsklausur mit Kennenlernen, zwei Arbeitsphasen in Breakouts und Pause, und lege ihn in {{appName}} an.“",
-    "sessionDescription": "Verbinde Claude, ChatGPT oder einen anderen KI-Assistenten über MCP mit deinem {{appName}}-Konto. Danach kann die KI diese Session lesen und für dich bearbeiten.",
+    "sessionDescription": "Verbinde Claude, ChatGPT oder einen anderen KI-Assistenten über MCP mit deinem {{appName}}-Konto. Danach kann die KI diese Session – und je nach Freigabe auch deine anderen Sessions – lesen und in deinem Namen bearbeiten.",
     "sessionPromptLabel": "Prompt für diese Session",
     "sessionPromptHint": "Kopiere den Prompt in den Chat und ergänze, was sich ändern soll. Die KI arbeitet mit dem aktuellen Stand der Session.",
     "sessionPrompt": "Bearbeite in {{appName}} die Session „{{title}}“ ({{url}}): [Beschreibe hier, was sich ändern soll.]",

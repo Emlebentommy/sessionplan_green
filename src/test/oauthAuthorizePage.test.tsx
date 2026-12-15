@@ -211,6 +211,81 @@ describe('OAuthAuthorizePage consent', () => {
     expect(redirectedTo().host).toBe('127.0.0.1:53682');
   });
 
+  it('says whose sessions an app with write access may change, and in whose name', async () => {
+    const { api } = setup();
+    renderAuthorize(api, authorizeQuery());
+
+    const write = await screen.findByRole('radio', { name: /^Sessions lesen, anlegen und bearbeiten/ });
+    expect(write).toHaveAccessibleName(
+      expect.stringContaining('deine eigenen und alle Sessions, die du bearbeiten darfst, ändern oder komplett ersetzen – in deinem Namen'),
+    );
+    expect(write).toHaveAccessibleName(expect.stringContaining('Kein Löschen, kein Teilen.'));
+    expect(screen.getByRole('radio', { name: /^Sessions lesen Deine eigenen und mit dir geteilten Sessions ansehen$/ })).toBeInTheDocument();
+  });
+
+  it('asks for the password when the login is older than 10 minutes', async () => {
+    const { api } = setup();
+    api.mcpReauthRequired = true;
+    const query = authorizeQuery();
+    renderAuthorize(api, query);
+
+    const password = await screen.findByLabelText('Aktuelles Passwort');
+    expect(password).toHaveAttribute('autocomplete', 'current-password');
+    expect(password).toHaveAccessibleDescription(expect.stringContaining('mehr als 10 Minuten'));
+
+    // Empty: nothing is sent, the field explains and gets the focus.
+    fireEvent.click(screen.getByRole('button', { name: 'Erlauben' }));
+    await waitFor(() => expect(password).toHaveFocus());
+    expect(password).toHaveAccessibleDescription(expect.stringContaining('Bitte gib dein aktuelles Passwort ein.'));
+    expect(api.requestsTo('POST', '/oauth/consent')).toHaveLength(0);
+
+    // Wrong: the server's message at the field, no code.
+    fireEvent.change(password, { target: { value: 'falsch' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Erlauben' }));
+    await waitFor(() => expect(password).toHaveAccessibleDescription(expect.stringContaining('Das Passwort ist falsch.')));
+    expect(api.oauthCodes).toHaveLength(0);
+    expect(navigate).not.toHaveBeenCalled();
+
+    // Right (Enter in the field submits "Erlauben").
+    fireEvent.change(password, { target: { value: 'richtiges-passwort' } });
+    fireEvent.submit(password.closest('form')!);
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    expect(api.requestsTo('POST', '/oauth/consent').at(-1)!.body).toEqual({
+      query,
+      decision: 'allow',
+      scopes: ['sessions:read', 'sessions:write'],
+      currentPassword: 'richtiges-passwort',
+    });
+    expect(redirectedTo().searchParams.get('code')).toBe(api.oauthCodes[0].code);
+  });
+
+  it('denies without the password even when the login is old', async () => {
+    const { api } = setup();
+    api.mcpReauthRequired = true;
+    renderAuthorize(api, authorizeQuery());
+
+    await screen.findByLabelText('Aktuelles Passwort');
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    expect(api.requestsTo('POST', '/oauth/consent')[0].body).not.toHaveProperty('currentPassword');
+    expect(redirectedTo().searchParams.get('error')).toBe('access_denied');
+  });
+
+  it('shows the password field when the login got too old while the page was open', async () => {
+    const { api } = setup();
+    renderAuthorize(api, authorizeQuery());
+    await screen.findByText('Claude (Anthropic)');
+    expect(screen.queryByLabelText('Aktuelles Passwort')).toBeNull();
+
+    api.mcpReauthRequired = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Erlauben' }));
+    const password = await screen.findByLabelText('Aktuelles Passwort');
+    await waitFor(() => expect(password).toHaveFocus());
+    expect(password).toHaveAccessibleDescription(expect.stringContaining('Bitte bestätige dein Passwort.'));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('keeps the page and explains when sending the decision fails', async () => {
     const { api } = setup();
     renderAuthorize(api, authorizeQuery());

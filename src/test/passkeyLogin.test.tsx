@@ -133,7 +133,12 @@ describe('LoginPage with passkeys', () => {
     expect(options.publicKey?.rpId).toBe('localhost');
     expect(options.publicKey?.userVerification).toBe('required');
     expect(options.publicKey?.challenge).toBeInstanceOf(ArrayBuffer);
-    expect(screen.getByRole('button', { name: 'login.passkey.busy' })).toBeDisabled();
+    // aria-disabled, not disabled: a disabled button would drop the keyboard focus to <body>.
+    const busyButton = screen.getByRole('button', { name: 'login.passkey.busy' });
+    expect(busyButton).toHaveAttribute('aria-disabled', 'true');
+    expect(busyButton).toBeEnabled();
+    fireEvent.click(busyButton);
+    expect(credentials.get).toHaveBeenCalledTimes(1);
 
     await act(async () => pending[0].resolve(assertion('Y3JlZA', 'handle-1')));
     expect(await screen.findByText('AT /')).toBeInTheDocument();
@@ -158,6 +163,21 @@ describe('LoginPage with passkeys', () => {
     await act(async () => pending[0].reject(new DOMException('cancelled', 'NotAllowedError')));
     expect(await screen.findByRole('status')).toHaveTextContent('login.passkey.cancelled');
     expect(screen.getByRole('button', { name: 'login.passkey.button' })).toBeEnabled();
+  });
+
+  it('keeps the keyboard focus on the passkey button while busy and after cancelling', async () => {
+    installBrowser({ conditional: false });
+    renderLogin(setup());
+    const button = screen.getByRole('button', { name: 'login.passkey.button' });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(pending).toHaveLength(1));
+    expect(screen.getByRole('button', { name: 'login.passkey.busy' })).toHaveFocus();
+    // The browser's passkey dialog may take the focus away.
+    button.blur();
+    await act(async () => pending[0].reject(new DOMException('cancelled', 'NotAllowedError')));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'login.passkey.button' })).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'login.passkey.button' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('reports unknown passkeys and tells the password manager', async () => {

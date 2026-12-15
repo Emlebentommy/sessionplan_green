@@ -7,16 +7,17 @@ import { cn } from "@/lib/utils";
 const layout = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium";
 
 /**
- * Icons without their own size get 16 px. The check looks for a height class
- * at the start of the class list or after a space or variant colon ("_" is a
- * space in Tailwind's arbitrary variants): a plain `[class*='h-']` also
- * matched lucide's own names such as `lucide-trash-2` or `lucide-refresh-cw`,
- * which then stayed at 24 px.
+ * Icons without their own size get 16 px. The check looks for a height or
+ * size class at the start of the class list or after a space or variant colon
+ * ("_" is a space in Tailwind's arbitrary variants): a plain `[class*='h-']`
+ * also matched lucide's own names such as `lucide-trash-2` or
+ * `lucide-refresh-cw`, which then stayed at 24 px.
  */
-const ICON_SIZE = "[&_svg:not([class^='h-']):not([class*='_h-']):not([class*=':h-']):not([class*='size-'])]:size-4";
+const BUTTON_ICON_SIZE_CLASS =
+  "[&_svg:not([class^='h-']):not([class*='_h-']):not([class*=':h-']):not([class^='size-']):not([class*='_size-']):not([class*=':size-'])]:size-4";
 
 const buttonVariants = cva(
-  `ui-button ui-focus transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 ${ICON_SIZE}`,
+  `ui-button ui-focus transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 ${BUTTON_ICON_SIZE_CLASS}`,
   {
     variants: {
       variant: {

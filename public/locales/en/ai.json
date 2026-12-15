@@ -3,7 +3,7 @@
     "title": "Connect with AI (MCP)",
     "description": "Connect Claude, ChatGPT or another AI assistant to your {{appName}} account via MCP. Then you can write in the chat, for example:",
     "example": "“Plan a 3-hour workshop for the board retreat with an icebreaker, two working phases in breakouts and a break, and create it in {{appName}}.”",
-    "sessionDescription": "Connect Claude, ChatGPT or another AI assistant to your {{appName}} account via MCP. The AI can then read this session and edit it for you.",
+    "sessionDescription": "Connect Claude, ChatGPT or another AI assistant to your {{appName}} account via MCP. The AI can then read this session – and, depending on what you allow, your other sessions – and edit them in your name.",
     "sessionPromptLabel": "Prompt for this session",
     "sessionPromptHint": "Copy the prompt into the chat and add what should change. The AI works with the current state of the session.",
     "sessionPrompt": "In {{appName}}, edit the session “{{title}}” ({{url}}): [Describe what should change.]",

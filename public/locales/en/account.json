@@ -417,7 +417,7 @@
   },
   "avatar": {
     "title": "Profile picture",
-    "description": "Signed-in people see it next to your name, e.g. when sharing and in the session overview. Public links never show it.",
+    "description": "Logged-in people see it next to your name, e.g. when sharing and in the session overview. Public links never show it.",
     "current": "Your profile picture",
     "placeholder": "No profile picture yet – your initials are shown",
     "choose": "Choose picture …",

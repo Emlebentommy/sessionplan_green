@@ -104,6 +104,29 @@ describe.each(namespaceFiles)('locale JSON sanity (public/locales/*/%s)', (file)
     }
   });
 
+  it('German and English use the same inline markup (<code>, <url>), balanced and nothing else', () => {
+    const tags = (doc: unknown) => {
+      const found = new Map<string, string>();
+      walk(doc, (path, value) => {
+        if (typeof value === 'string') found.set(path.join('.'), [...value.matchAll(/<\/?([A-Za-z0-9]+)\s*\/?>/g)].map((m) => m[0]).join(''));
+      });
+      return found;
+    };
+    const german = tags(de);
+    const english = tags(en);
+    const offenders: string[] = [];
+    for (const [key, markup] of english) {
+      if (german.has(key) && german.get(key) !== markup) offenders.push(`${key}: de ${german.get(key)} / en ${markup}`);
+    }
+    for (const [key, markup] of [...german, ...english]) {
+      // Only what AiRichText knows (Trans would render anything else as text or drop it), each closed.
+      const names = [...markup.matchAll(/<\/?([A-Za-z0-9]+)/g)].map((m) => m[1]);
+      if (names.some((name) => name !== 'code' && name !== 'url')) offenders.push(`${key}: unknown tag in ${markup}`);
+      if (markup.replace(/<(code|url)><\/\1>/g, '') !== '') offenders.push(`${key}: unbalanced ${markup}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it('no string value looks like a self-referential placeholder key', () => {
     // JSON files cannot have true cycles; this guards against placeholder
     // strings that re-include the parent key path (which i18next interprets
@@ -134,4 +157,41 @@ it('every namespace exists in both languages', () => {
 
 it('i18next loads exactly the namespace files that exist', () => {
   expect(NAMESPACES.map((namespace) => `${namespace}.json`).sort()).toEqual(namespaceFiles);
+});
+
+describe('wording', () => {
+  const allStrings = (locale: string) => {
+    const out: { key: string; value: string }[] = [];
+    for (const file of namespaceFiles) {
+      walk(readNamespace(locale, file), (path, value) => {
+        if (typeof value === 'string') out.push({ key: `${file}:${path.join('.')}`, value });
+      });
+    }
+    return out;
+  };
+
+  it('English says "log in" everywhere, not "sign in"', () => {
+    const offenders = allStrings('en').filter(({ value }) => /\bsign(s|ed|ing)?[- ]?(in|out)\b/i.test(value)).map(({ key, value }) => `${key}: ${value}`);
+    expect(offenders).toEqual([]);
+  });
+
+  it('the copy fallback does not assume the copied text is a link', () => {
+    expect(JSON.stringify(readNamespace('de', 'account.json'))).toContain('Bitte markiere den Text und kopiere ihn selbst.');
+    expect(JSON.stringify(readNamespace('en', 'account.json'))).toContain('Please select the text and copy it yourself.');
+  });
+
+  it('the branding description names everything the tab sets, including the font', () => {
+    const description = (locale: string) => (readNamespace(locale, 'account.json') as { branding: { description: string } }).branding.description;
+    expect(description('de')).toMatch(/Name, Logo, Farbe und Schrift/);
+    expect(description('en')).toMatch(/Name, logo, colour and font/);
+  });
+
+  it('write access for AI apps names whose sessions it affects and in whose name', () => {
+    for (const [locale, phrase] of [['de', 'in deinem Namen'], ['en', 'in your name']] as const) {
+      const ai = readNamespace(locale, 'ai.json') as { consent: { writeDescription: string }; scopes: { writeDescription: string }; settings: { description: string } };
+      for (const text of [ai.consent.writeDescription, ai.scopes.writeDescription, ai.settings.description]) {
+        expect(text, `${locale}: ${text}`).toContain(phrase);
+      }
+    }
+  });
 });
