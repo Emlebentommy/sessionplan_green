@@ -111,7 +111,7 @@ interface WalkResult {
  * Recursively walks a list of items, emitting Segments and tracking offsets.
  *
  * Semantics intentionally differ from Live Mode's `buildLiveSteps` (which
- * makes a group's children its steps and gives the group its own duration):
+ * makes a group's children its steps); both give a group its own duration:
  *  - Blocks at any depth are emitted as their own segment.
  *  - Groups ARE emitted as a decorative 'group' segment AND the walker
  *    recurses into their children. The group's end spans the union of its
@@ -156,10 +156,12 @@ function walkItems(
         colorByBlockTypeId,
         result,
       );
-      // Outer offset advances by the sum of the child durations (a locked
-      // group's own duration is not used here, unlike Live Mode). Wall-clock
-      // jumps inside the group are surfaced via childResult.maxEndMin.
-      const groupDuration = (item.children ?? []).reduce((sum, c) => sum + c.duration, 0);
+      // Outer offset advances by the group's own duration, like the clock
+      // times on the cards (calculateBlockTime) and Live Mode: a locked group
+      // keeps its declared length even when its children add up to more or
+      // less. Wall-clock jumps inside the group are surfaced via
+      // childResult.maxEndMin.
+      const groupDuration = item.duration;
       const groupEnd = itemStart + groupDuration;
       offset = groupEnd;
       // Group span: at least the declared duration; extended to cover any

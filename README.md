@@ -8,14 +8,31 @@ Servers und lassen sich mit anderen teilen.
 ## Funktionen
 
 - **Zeitleiste:** Blöcke, Gruppen und Breakouts per Drag & drop anordnen; Startzeiten und
-  Dauern rechnen sich automatisch.
+  Dauern rechnen sich automatisch. Gruppen und Breakouts lassen sich einfärben; beim Überfahren
+  einer Gruppe oder eines Raums fügt „+ Block“ direkt darin einen Block hinzu (auch über das
+  Aktionsmenü, per Tastatur und auf Touch-Geräten).
+- **Kategorien:** neue Sessions starten mit Antrag, Wahl, Abstimmung, Einbringung, Gegenrede,
+  Pause, Inszenierung und Anweisung; die Standard-Bibliothek enthält Bausteine und Vorlagen für
+  Versammlungen und Parteitage.
+- **Mitwirkende und Teams:** Personen lassen sich Teams zuordnen; Teams erscheinen gruppiert in
+  der Seitenleiste, im Block-Dialog („Ganzes Team“), bei der Personenauswahl für Räume und
+  im CSV-Export.
+- **Eigene Felder:** neben Notizen und Material bis zu 20 weitere Spalten für alle Einträge einer
+  Session – Text, langer Text, Links oder Dateien (Anhänge, z. B. PDF oder Office-Dokumente, auf
+  dem Server gespeichert). Beim Überfahren einer Karte erscheinen leere Felder als Platzhalter,
+  ein Klick setzt den Cursor direkt hinein.
 - **Mehrtägige Pläne:** bis zu 14 Tage mit eigenem Datum, eigener Startzeit und eigenem Ablauf.
-- **Live-Modus:** dem Plan während der Veranstaltung in Echtzeit folgen.
+- **Live-Modus:** ein Live-Lauf über dem Plan, ohne ihn zu ändern: große Restzeit, „Weiter“ und
+  „Zurück“, +1/+5/−1 Minute für den laufenden Schritt, Pause, zu jedem Block oder jeder Gruppe
+  springen („Jetzt hier“), Verzug und voraussichtliches Ende, Präsentationsansicht für Beamer
+  (`?present=1`), eigene Tastenkürzel. Wer die Session bearbeiten darf, steuert einen gemeinsamen
+  Lauf auf dem Server; alle anderen Geräte – auch der öffentliche Lese-Link – folgen ihm.
 - **Sessions-Übersicht:** eigene und geteilte Sessions suchen, filtern und sortieren;
   anlegen (leer, aus Vorlage, aus JSON, mit KI-Hilfe), umbenennen, duplizieren, löschen.
 - **Teilen:**
   - mit Nutzer\*innen der Instanz zum Ansehen oder Bearbeiten,
-  - öffentlicher Lese-Link ohne Anmeldung (immer der aktuelle Stand, widerrufbar),
+  - öffentlicher Lese-Link ohne Anmeldung (immer der aktuelle Stand samt verwendeter Anhänge,
+    widerrufbar),
   - Bearbeiten per Link für angemeldete Personen,
   - Snapshot-Link mit eingebettetem Stand sowie Export als JSON, CSV und PDF (Druck).
   Ein Import legt immer eine neue eigene Session an.
@@ -69,10 +86,15 @@ Abhängigkeit dieses Repositorys: entweder global installieren und per `NODE_PAT
 bereitstellen oder lokal mit `npm i --no-save playwright && npx playwright install chromium`.
 Nach einem Build genügt `node scripts/e2e-smoke.cjs`. Er bedient `dist/` mit
 `php -S … -t dist tests/e2e/router.php` in einem temporären Datenverzeichnis und spielt durch:
-Ersteinrichtung, neue Session bearbeiten und speichern, Darstellung (Dunkel, Akzentfarbe),
-Einladung und Registrierung einer zweiten Person, Teilen zum Ansehen und Bearbeiten,
-Übernahme fremder Änderungen per Polling, öffentlichen Lese-Link und Abmelden. Er schlägt bei
-Seitenfehlern, Konsolenfehlern und 5xx-Antworten fehl. `E2E_HEADED=1` zeigt den Browser,
+Ersteinrichtung, neue Session bearbeiten und speichern, Standard-Kategorien, ein Team mit
+einer Person, eine eingefärbte Gruppe und „+ Block“ beim Überfahren, eigene Felder (Text über
+die Feldzeile der Karte, Upload und Download eines PDF-Anhangs), Darstellung (Dunkel,
+Akzentfarbe), Einladung und Registrierung einer zweiten Person, Teilen zum Ansehen (Feldwerte
+und Anhang sichtbar) und Bearbeiten, Übernahme fremder Änderungen per Polling, öffentlichen
+Lese-Link (Feldwerte, Download), Live-Modus (Start, „Weiter“, +1/+5 ohne
+„überschritten“-Meldung, Springen; der öffentliche Lese-Link folgt mit seiner nächsten Abfrage,
+auch dem Beenden) und Abmelden. Er schlägt bei Seitenfehlern, Konsolenfehlern und 5xx-Antworten
+fehl. `E2E_HEADED=1` zeigt den Browser,
 `E2E_KEEP=1` behält Datenverzeichnis und Screenshots.
 
 ## Deployment
@@ -88,8 +110,14 @@ Kopie der API (ohne Tests und Entwicklungs-Router). Apache-Regeln liegen in `dis
   `php:8.3-apache` aus – siehe
   [`api/README.md` → Deployment mit Docker](./api/README.md#deployment-mit-docker).
 
-Konfiguration (Datenbank, Datenverzeichnis, Setup-Token, Proxy, Cookies) und Backups:
-[`api/README.md`](./api/README.md#konfiguration).
+Anhänge liegen als Dateien im Datenverzeichnis (`SP_DATA_DIR/blobs/`, auch bei MySQL) und
+gehören deshalb mit ins Backup. Uploads brauchen die PHP-Erweiterung `fileinfo` und passende
+PHP-Grenzen (`upload_max_filesize = 12M`, `post_max_size = 16M`; Docker setzt sie, auf Shared
+Hosting mit PHP-FPM gilt `api/.user.ini`). Nicht mehr verwendete Anhänge räumt ein täglicher
+Cronjob mit `php api/cli.php gc-attachments` zuverlässig auf.
+
+Konfiguration (Datenbank, Datenverzeichnis, Setup-Token, Proxy, Cookies, Grenzen für Anhänge)
+und Backups: [`api/README.md`](./api/README.md#konfiguration).
 
 ## Erstes Admin-Konto
 

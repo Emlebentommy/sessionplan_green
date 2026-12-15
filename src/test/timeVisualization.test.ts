@@ -279,6 +279,28 @@ describe('computeSegments', () => {
     expect(group.endMin).toBe(30); // 25 (b's start) + 5 (b's duration)
   });
 
+  it('advances by a locked group\'s own duration, like the clock times on the cards', () => {
+    // Children add up to 10 min, the locked group keeps 30 min: the next item starts at 30.
+    const items = [
+      makeGroup([withType('a', null, { duration: 10 })], { id: 'g', duration: 30, durationLocked: true }),
+      withType('next', null, { duration: 5 }),
+    ];
+    const segs = computeSegments(items, '10:00', BLOCK_TYPES);
+    expect(segs.find((s) => s.id === 'g')).toMatchObject({ startMin: 0, endMin: 30 });
+    expect(segs.find((s) => s.id === 'next')).toMatchObject({ startMin: 30, endMin: 35 });
+  });
+
+  it('lets children that overrun a locked group overlap the next item, as on the cards', () => {
+    const items = [
+      makeGroup([withType('a', null, { duration: 20 })], { id: 'g', duration: 15, durationLocked: true }),
+      withType('next', null, { duration: 5 }),
+    ];
+    const segs = computeSegments(items, '10:00', BLOCK_TYPES);
+    expect(segs.find((s) => s.id === 'a')).toMatchObject({ startMin: 0, endMin: 20 });
+    expect(segs.find((s) => s.id === 'g')).toMatchObject({ startMin: 0, endMin: 20 });
+    expect(segs.find((s) => s.id === 'next')).toMatchObject({ startMin: 15, endMin: 20 });
+  });
+
   it('skips zero-duration group segments', () => {
     // Empty group (no children) → no positive-duration group segment emitted.
     const items = [makeGroup([], { id: 'g' })];

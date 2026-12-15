@@ -9,17 +9,18 @@
  *   NODE_PATH; it is not a dependency of this repository).
  * - Fails on page errors, console errors and 5xx responses.
  *
- * Flow: first-admin setup → empty overview → new session with a block and a
- * title, saved and still there after a reload → the default categories in the
- * sidebar → a team with a person → a coloured group, a block added into it
- * through the hover edge → own fields (text and files): text filled through
- * the card's hover row, a PDF uploaded and downloaded → dark mode and accent
- * colour → invitation → second account → sharing for viewing (read-only, sees
- * the field values and the file) → edit permission → the second person's
- * change reaches the owner by polling → public read link without login (field
- * values, file download) → Live Mode: start, "Weiter", +1/+5 on the countdown
- * without changing the plan, jump to a block, the public link follows; stop →
- * logout, protected routes go to /login.
+ * Flow: first-admin setup → empty overview → new session with two blocks
+ * (Enter adds the second) and a title, saved and still there after a reload →
+ * the default categories in the sidebar → a team with a person → a coloured
+ * group, a block added into it through the hover edge → own fields (text and
+ * files): text filled through the card's hover row, a PDF uploaded and
+ * downloaded → dark mode and accent colour → invitation → second account →
+ * sharing for viewing (read-only, sees the field values and the file) → edit
+ * permission → the second person's change reaches the owner by polling →
+ * public read link without login (field values, file download) → Live Mode:
+ * start, "Weiter", +1/+5 on the countdown without an "überschritten" message
+ * and without changing the plan, jump to a block; the public link follows the
+ * jump and the stop with its next poll → logout, protected routes go to /login.
  *
  * Environment: E2E_PORT (default: a free port), E2E_HEADED=1 to watch,
  * E2E_KEEP=1 to keep the data directory and screenshots.
@@ -631,6 +632,11 @@ async function main() {
     await closeDialog(owner, dialog);
 
     const anonymous = await newPage('anonymous');
+    /** Browser start times (epoch ms) of the public viewer's polls (`/version`, `/live`). */
+    const publicPolls = [];
+    anonymous.on('requestfinished', (request) => {
+      if (/^\/api\/public\/[^/]+\/(version|live)$/.test(new URL(request.url()).pathname)) publicPolls.push(request.timing().startTime);
+    });
     await anonymous.goto(publicUrl);
     await anonymous.getByRole('heading', { level: 1, name: SESSION_TITLE }).waitFor();
     await anonymous.getByText('Öffentliche Ansicht.').waitFor();
@@ -651,6 +657,28 @@ async function main() {
     const secondStepTitle = firstStepTitle(livePlan.items[1]);
     expect(secondStepTitle === SECOND_BLOCK_TITLE, `the second step is "${secondStepTitle}"`);
     const durationsOf = (data) => JSON.stringify(allItems(data).map((item) => [item.id, item.duration]));
+    /**
+     * Waits for the owner's live write (PUT …/live) whose state passes `check`;
+     * resolves with the time the server's answer arrived (browser clock, epoch ms).
+     */
+    const liveWrite = async (page, check) => {
+      const response = await page.waitForResponse(
+        (res) =>
+          res.request().method() === 'PUT' &&
+          /^\/api\/sessions\/[^/]+\/live$/.test(new URL(res.url()).pathname) &&
+          check(res.request().postDataJSON()?.state),
+      );
+      await response.finished();
+      if (response.status() !== 200) throw new SmokeFailure(`live write answered HTTP ${response.status()}`);
+      const timing = response.request().timing();
+      return timing.startTime + timing.responseEnd;
+    };
+    /** The public viewer showed a live change with the first poll it started after the change was saved. */
+    const expectWithinOnePoll = (savedAt, label) => {
+      const polls = publicPolls.filter((startedAt) => startedAt >= savedAt);
+      const seconds = ((polls[0] ?? Date.now()) - savedAt) / 1000;
+      expect(polls.length <= 1, `${label} with the next poll (${seconds.toFixed(1)} s after the change was saved)`);
+    };
     await owner.getByRole('button', { name: 'Live-Modus starten', exact: true }).click();
     const liveBar = owner.locator('[data-live-bar]');
     await liveBar.waitFor();
@@ -690,27 +718,31 @@ async function main() {
 
     const jumpCard = owner.locator(`[data-item-id="${jumpTarget.id}"]`);
     await jumpCard.hover();
+    const jumpWrite = liveWrite(owner, (state) => state?.anchor?.stepId === jumpTarget.id);
     await jumpCard.getByRole('button', { name: `Jetzt bei „${GROUP_BLOCKS[1]}“ weitermachen`, exact: true }).click();
     await waitFor(async () => (await liveTitle(owner)).includes(GROUP_BLOCKS[1]), { what: 'the jump to the block' });
     // Cards carry the status twice (time column and phone row); one is visible at a time.
     await owner.locator(`[data-live-card-status="${jumpTarget.id}"] [data-live-now]:visible`).waitFor();
     ok(`jumped: ${await liveTitle(owner)}`);
-    const jumpedAt = Date.now();
+    const jumpSavedAt = await jumpWrite;
     await waitFor(async () => (await liveTitle(anonymous)).includes(GROUP_BLOCKS[1]), {
       timeout: POLL_TIMEOUT_MS,
-      interval: 250,
+      interval: 100,
       what: 'the public link to follow the jump',
     });
+    expectWithinOnePoll(jumpSavedAt, 'the public link follows the jump');
     await anonymous.locator(`[data-live-card-status="${jumpTarget.id}"] [data-live-now]:visible`).waitFor();
-    ok(`the public link follows after ${((Date.now() - jumpedAt) / 1000).toFixed(1)} s: ${await liveTitle(anonymous)}`);
+    ok(`the public link shows "Jetzt" on ${GROUP_BLOCKS[1]}`);
     expect((await anonymous.locator('[data-live-bar]').getByRole('button', { name: 'Weiter', exact: true }).count()) === 0, 'the public link cannot control the run');
     await expectNoOverrunMessage(anonymous, 'public link');
 
+    const stopWrite = liveWrite(owner, (state) => typeof state?.endedAt === 'number');
     await liveBar.getByRole('button', { name: 'Live-Modus beenden', exact: true }).click();
     await liveBar.waitFor({ state: 'detached' });
     ok('stopped on the owner’s device');
+    const stopSavedAt = await stopWrite;
     await anonymous.locator('[data-live-bar]').waitFor({ state: 'detached', timeout: POLL_TIMEOUT_MS });
-    ok('the public link no longer shows Live Mode');
+    expectWithinOnePoll(stopSavedAt, 'the public link no longer shows Live Mode');
 
     // ── Logout ────────────────────────────────────────────────────────
     step('Logout; protected routes lead to the login');
