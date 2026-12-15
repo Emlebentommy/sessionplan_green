@@ -19,6 +19,7 @@ import {
   Person,
   Team,
   PlanField,
+  type ItemUpdate,
   createEmptyWorkshop,
   generateId,
 } from '@/types/workshop';
@@ -256,7 +257,7 @@ export const useWorkshop = (source: WorkshopSource) => {
   );
 
   const updateItem = useCallback(
-    (id: string, updates: Partial<WorkshopItem>) => {
+    (id: string, updates: ItemUpdate) => {
       mutate((prev) => {
         // Live Mode may extend a block of a day other than the visible one.
         const dayId = findDayIdOfItem(prev, id) ?? activeDayRef.current;

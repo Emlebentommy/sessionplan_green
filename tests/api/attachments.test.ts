@@ -268,11 +268,16 @@ describe("attachments", () => {
       sessionQuotaBytes: 100 * MB,
       ownerQuotaBytes: 500 * MB,
       maxAttachmentsPerSession: 500,
+      maxAttachmentsPerOwner: 10000,
     });
     // View: only attachments the plan uses, no owner usage.
     const viewList = await listOf(viewer.client, sessionId);
     expect(viewList.attachments).toEqual([]);
     expect(viewList.usage.ownerBytes).toBeNull();
+    // Editors see all attachments of the session, but not the owner's (deduplicated) usage either.
+    const editList = await listOf(editor.client, sessionId);
+    expect(editList.attachments).toHaveLength(list.attachments.length);
+    expect(editList.usage).toEqual({ sessionBytes: total, ownerBytes: null });
     expectError(await stranger.client.get(url()), 404, "not_found");
   });
 
@@ -325,7 +330,6 @@ describe("attachments", () => {
     expectError(await new Client(server).get(path), 401, "unauthenticated");
     expectError(await owner.client.get(url("/aaaaaaaaaaaaaaaa")), 404, "not_found");
     expectError(await owner.client.get(url("/not-an-id")), 404, "not_found");
-    expectError(await owner.client.req("DELETE", path), 405, "method_not_allowed");
 
     await save(owner.client, sessionId, planWith([pdfRef, txtRef]));
     expect((await viewer.client.fetchRaw("GET", path)).status).toBe(200);
@@ -447,6 +451,81 @@ describe("attachments", () => {
     }
   });
 
+  it("deletes unused attachments on request: the owner any, editors only their own never-used uploads", async () => {
+    const plan = planWith([pdfRef, txtRef]);
+    const own = (await editor.client.upload(url(), { name: "eigen.txt", data: "nur vom Editor\n" })).body.attachment;
+    const ownerFresh = (await owner.client.upload(url(), { name: "owner.txt", data: "von Olga\n" })).body.attachment;
+    const path = (ref: Json) => url(`/${ref.attachmentId}`);
+
+    expectError(await viewer.client.del(path(own)), 403, "forbidden");
+    expectError(await stranger.client.del(path(own)), 404, "not_found");
+    expectError(await new Client(server).del(path(own)), 401, "unauthenticated");
+    expectError(await owner.client.del(url("/aaaaaaaaaaaaaaaa")), 404, "not_found");
+    // Editors may not delete other people's uploads …
+    expectError(await editor.client.del(path(ownerFresh)), 403, "forbidden");
+    // … but their own, never used ones (the file goes with it).
+    expect((await editor.client.del(path(own))).status).toBe(200);
+    expectError(await editor.client.get(path(own)), 404, "not_found");
+    expect(existsSync(blobFile(server, "nur vom Editor\n"))).toBe(false);
+
+    // Attachments the plan uses cannot be deleted.
+    expectError(await owner.client.del(path(pdfRef)), 409, "in_use");
+
+    // Used once, then removed: kept for undo – only the owner may delete it early.
+    const used = (await editor.client.upload(url(), { name: "benutzt.txt", data: "war im Plan\n" })).body.attachment;
+    await save(editor.client, sessionId, planWith([pdfRef, txtRef, used]));
+    await save(editor.client, sessionId, plan);
+    expectError(await editor.client.del(path(used)), 403, "forbidden");
+    expect((await owner.client.del(path(used))).status).toBe(200);
+    expect((await owner.client.del(path(ownerFresh))).status).toBe(200);
+
+    // The saved data is checked again under the lock: a stale "unreferenced" mark does not delete it.
+    server.sql("UPDATE attachments SET unreferenced_since = ? WHERE session_id = ? AND id = ?", "2000-01-01T00:00:00Z", sessionId, txtRef.attachmentId);
+    expectError(await owner.client.del(path(txtRef)), 409, "in_use");
+    expect((await viewer.client.fetchRaw("GET", path(txtRef))).status).toBe(200);
+  });
+
+  it("removes never-used uploads of people who lose edit access", async () => {
+    const pending = (await editor.client.upload(url(), { name: "offen.txt", data: "nie gespeichert 1\n" })).body.attachment;
+    const kept = (await editor.client.upload(url(), { name: "gespeichert.txt", data: "gespeichert\n" })).body.attachment;
+    const ownerPending = (await owner.client.upload(url(), { name: "olga.txt", data: "Olgas Upload\n" })).body.attachment;
+    await save(editor.client, sessionId, planWith([pdfRef, txtRef, kept]));
+    const ids = async () => (await listOf(owner.client, sessionId)).attachments.map((a: Json) => a.attachmentId);
+
+    // Edit → view
+    await owner.client.put(`/api/sessions/${sessionId}/shares/${editor.id}`, { permission: "view" });
+    expect(await ids()).not.toContain(pending.attachmentId);
+    expect(await ids()).toEqual(expect.arrayContaining([kept.attachmentId, ownerPending.attachmentId]));
+    expect(existsSync(blobFile(server, "nie gespeichert 1\n"))).toBe(false);
+
+    // Removed share, and leaving a session oneself
+    await owner.client.put(`/api/sessions/${sessionId}/shares/${editor.id}`, { permission: "edit" });
+    const second = (await editor.client.upload(url(), { name: "offen2.txt", data: "nie gespeichert 2\n" })).body.attachment;
+    expect((await owner.client.del(`/api/sessions/${sessionId}/shares/${editor.id}`)).status).toBe(200);
+    expect(await ids()).not.toContain(second.attachmentId);
+    await owner.client.put(`/api/sessions/${sessionId}/shares/${editor.id}`, { permission: "edit" });
+    const third = (await editor.client.upload(url(), { name: "offen3.txt", data: "nie gespeichert 3\n" })).body.attachment;
+    expect((await editor.client.del(`/api/sessions/${sessionId}/shares/me`)).status).toBe(200);
+    expect(await ids()).not.toContain(third.attachmentId);
+
+    await owner.client.put(`/api/sessions/${sessionId}/shares/${editor.id}`, { permission: "edit" });
+    await save(owner.client, sessionId, planWith([pdfRef, txtRef]));
+    expect((await owner.client.del(url(`/${ownerPending.attachmentId}`))).status).toBe(200);
+    expect((await owner.client.del(url(`/${kept.attachmentId}`))).status).toBe(200);
+  });
+
+  it("saves the data and the reference state together", async () => {
+    // Saving references a fresh upload: viewers can download it right after the PUT.
+    const fresh = (await owner.client.upload(url(), { name: "sofort.pdf", data: PDF })).body.attachment;
+    await save(owner.client, sessionId, planWith([pdfRef, txtRef, fresh]));
+    expect((await viewer.client.fetchRaw("GET", url(`/${fresh.attachmentId}`))).status).toBe(200);
+    const row = server.sql("SELECT unreferenced_since, ever_referenced FROM attachments WHERE session_id = ? AND id = ?", sessionId, fresh.attachmentId).rows[0];
+    expect(row.unreferenced_since).toBeNull();
+    expect(Number(row.ever_referenced)).toBe(1);
+    await save(owner.client, sessionId, planWith([pdfRef, txtRef]));
+    expect((await owner.client.del(url(`/${fresh.attachmentId}`))).status).toBe(200);
+  });
+
   it("deletes attachments with the session and frees files nobody references", async () => {
     const own = await owner.client.post("/api/sessions", { data: planWith([]) });
     const ownId = own.body.session.id;
@@ -478,6 +557,30 @@ describe("attachments", () => {
     expectError(await owner.client.get(url(`/${up.body.attachment.attachmentId}`)), 404, "not_found");
     // Referenced attachments are never collected.
     expect((await owner.client.fetchRaw("GET", url(`/${pdfRef.attachmentId}`))).status).toBe(200);
+  });
+
+  it("keeps never-used uploads for at most 24 h, removed attachments for the whole grace period", async () => {
+    const neverUsed = (await owner.client.upload(url(), { name: "nie.txt", data: "nie verwendet\n" })).body.attachment;
+    const removed = (await owner.client.upload(url(), { name: "entfernt.txt", data: "entfernt\n" })).body.attachment;
+    await save(owner.client, sessionId, planWith([pdfRef, txtRef, removed]));
+    await save(owner.client, sessionId, planWith([pdfRef, txtRef]));
+    const dayAgo = new Date(Date.now() - 25 * 3600 * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+    for (const ref of [neverUsed, removed]) {
+      server.sql("UPDATE attachments SET unreferenced_since = ? WHERE session_id = ? AND id = ?", dayAgo, sessionId, ref.attachmentId);
+    }
+    expect(server.cli("gc-attachments")).toMatch(/Anhänge gelöscht: 1, freigegebene Dateien: 1/);
+    expectError(await owner.client.get(url(`/${neverUsed.attachmentId}`)), 404, "not_found");
+    expect((await owner.client.fetchRaw("GET", url(`/${removed.attachmentId}`))).status).toBe(200);
+    expect((await owner.client.del(url(`/${removed.attachmentId}`))).status).toBe(200);
+  });
+
+  it("does not collect attachments the saved data still uses (stale reference state)", async () => {
+    // As if the reference sync after a save had failed: the row says "unused" for ages.
+    server.sql("UPDATE attachments SET unreferenced_since = ? WHERE session_id = ? AND id = ?", "2000-01-01T00:00:00Z", sessionId, pdfRef.attachmentId);
+    expectError(await viewer.client.get(url(`/${pdfRef.attachmentId}`)), 404, "not_found");
+    expect(server.cli("gc-attachments")).toMatch(/Anhänge gelöscht: 0/);
+    // The GC checked the data, found the reference and repaired the state.
+    expect((await viewer.client.fetchRaw("GET", url(`/${pdfRef.attachmentId}`))).status).toBe(200);
   });
 
   it("reconciles files without references and stale temporary files (--full)", () => {
@@ -598,6 +701,115 @@ describe("attachment limits and quotas", () => {
   });
 });
 
+describe("attachment quotas for transfers, other people's uploads and many rows", () => {
+  let server: TestServer;
+  let admin: Client;
+  let anna: { id: number; client: Client };
+  let bert: { id: number; client: Client };
+
+  beforeAll(async () => {
+    server = await startServer({
+      SP_ATTACHMENT_MAX_BYTES: "2000",
+      SP_ATTACHMENT_USER_QUOTA: "3000",
+      SP_MAX_SESSIONS_PER_USER: "4",
+    });
+    admin = await setupAdmin(server);
+    anna = await createUser(server, admin, "anna");
+    bert = await createUser(server, admin, "bert");
+  });
+  afterAll(async () => {
+    await server?.stop();
+  });
+
+  const text = (seed: string, size: number) => (seed + "\n").repeat(Math.ceil(size / (seed.length + 1))).slice(0, size);
+  const sessionWith = async (who: { client: Client }, files: Array<[string, number]>) => {
+    const id = (await who.client.post("/api/sessions", {})).body.session.id;
+    const refs = [];
+    for (const [seed, size] of files) {
+      const res = await who.client.upload(`/api/sessions/${id}/attachments`, { name: `${seed}.txt`, data: text(seed, size) });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      refs.push(res.body.attachment);
+    }
+    await save(who.client, id, planWith(refs));
+    return id;
+  };
+  const ownerOf = (id: string) => Number(server.sql("SELECT owner_id FROM sessions WHERE id = ?", id).rows[0].owner_id);
+
+  it("checks the new owner's quota when transferring a session with attachments", async () => {
+    await sessionWith(bert, [["b", 1000]]);
+    const fits = await sessionWith(anna, [["a", 1500]]);
+    const tooBig = await sessionWith(anna, [["c", 1400]]);
+    expect((await anna.client.post(`/api/sessions/${fits}/transfer`, { userId: bert.id })).status).toBe(200);
+    // 2500 + 1400 > 3000: refused, nothing changes.
+    const refused = await anna.client.post(`/api/sessions/${tooBig}/transfer`, { userId: bert.id });
+    expectError(refused, 422, "validation");
+    expect(refused.body.fields.userId).toMatch(/Speicherplatz/);
+    expect(ownerOf(tooBig)).toBe(anna.id);
+    expect((await bert.client.get(`/api/sessions/${tooBig}`)).status).toBe(404);
+    // Sessions without new files still fit (also identical files: they cost nothing).
+    const same = await sessionWith(anna, [["a", 1500]]);
+    expect((await anna.client.post(`/api/sessions/${same}/transfer`, { userId: bert.id })).status).toBe(200);
+  });
+
+  it("checks the new owner's session limit when transferring", async () => {
+    // Bert owns 3 sessions now; the limit is 4.
+    const empty = (await anna.client.post("/api/sessions", {})).body.session.id;
+    expect((await anna.client.post(`/api/sessions/${empty}/transfer`, { userId: bert.id })).status).toBe(200);
+    const another = (await admin.post("/api/sessions", {})).body.session.id;
+    const res = await admin.post(`/api/sessions/${another}/transfer`, { userId: bert.id });
+    expectError(res, 422, "validation");
+    expect(res.body.fields.userId).toMatch(/Höchstzahl/);
+    expect(ownerOf(another)).not.toBe(bert.id);
+  });
+
+  it("does not reveal whether the owner stores a file elsewhere", async () => {
+    // Anna: 1400 (session "c") + a private file of 1000 bytes = 2400 of 3000.
+    const priv = await sessionWith(anna, [["geheim", 1000]]);
+    const shared = (await anna.client.post("/api/sessions", {})).body.session.id;
+    await anna.client.put(`/api/sessions/${shared}/shares/${bert.id}`, { permission: "edit" });
+    const before = (await anna.client.get(`/api/sessions/${shared}/attachments`)).body.usage.ownerBytes;
+    expect(before).toBe(2400);
+    expect((await bert.client.get(`/api/sessions/${shared}/attachments`)).body.usage.ownerBytes).toBeNull();
+    // For others, a file counts in full unless it is already in this session: the guess is refused
+    // exactly like any other file of that size would be …
+    const guess = await bert.client.upload(`/api/sessions/${shared}/attachments`, { name: "g.txt", data: text("geheim", 1000) });
+    expectError(guess, 422, "validation");
+    const other = await bert.client.upload(`/api/sessions/${shared}/attachments`, { name: "o.txt", data: text("anders", 1000) });
+    expectError(other, 422, "validation");
+    // … while the owner's own upload of an identical file costs nothing.
+    expect((await anna.client.upload(`/api/sessions/${shared}/attachments`, { name: "g.txt", data: text("geheim", 1000) })).status).toBe(201);
+    // Inside the same session, identical files are free for everybody.
+    expect((await bert.client.upload(`/api/sessions/${shared}/attachments`, { name: "g2.txt", data: text("geheim", 1000) })).status).toBe(201);
+    expect((await anna.client.del(`/api/sessions/${priv}`)).status).toBe(200);
+  });
+
+  it("limits the number of attachment rows per owner", async () => {
+    const carla = await createUser(server, admin, "carla");
+    const bulk = (await carla.client.post("/api/sessions", {})).body.session.id;
+    const hash = sha256("bulk");
+    // 10 000 rows (as many copies would create), inserted directly: 500 rows, then 19 copies
+    // of them with another first letter of the id.
+    const columns = "session_id, id, blob_sha256, name, mime, size, created_at, created_by, unreferenced_since, ever_referenced";
+    const values = Array.from({ length: 500 }, (_, i) => `('${bulk}', 'a${String(i).padStart(15, "0")}', '${hash}', 'x.txt', 'text/plain', 1, '2026-01-01T00:00:00Z', NULL, NULL, 1)`);
+    server.sql(`INSERT INTO attachments (${columns}) VALUES ${values.join(", ")}`);
+    for (const letter of "bcdefghijklmnopqrst") {
+      server.sql(`INSERT INTO attachments (${columns}) SELECT session_id, REPLACE(id, 'a', '${letter}'), blob_sha256, name, mime, size, created_at, created_by, unreferenced_since, ever_referenced FROM attachments WHERE session_id = ? AND id LIKE 'a%'`, bulk);
+    }
+    expect(Number(server.sql("SELECT COUNT(*) AS n FROM attachments WHERE session_id = ?", bulk).rows[0].n)).toBe(10000);
+    const next = (await carla.client.post("/api/sessions", {})).body.session.id;
+    const res = await carla.client.upload(`/api/sessions/${next}/attachments`, { name: "n.txt", data: "neu\n" });
+    expectError(res, 422, "validation");
+    expect(res.body.fields.file).toMatch(/10\.000 Anhänge/);
+    // Transfers into the account are refused the same way.
+    const withFile = await sessionWith(anna, [["z", 10]]);
+    const transfer = await anna.client.post(`/api/sessions/${withFile}/transfer`, { userId: carla.id });
+    expectError(transfer, 422, "validation");
+    expect(transfer.body.fields.userId).toMatch(/10\.000 Anhänge/);
+    expect((await carla.client.del(`/api/sessions/${bulk}`)).status).toBe(200);
+    expect((await carla.client.upload(`/api/sessions/${next}/attachments`, { name: "n.txt", data: "neu\n" })).status).toBe(201);
+  });
+});
+
 describe("attachment limits from php.ini and disabled uploads", () => {
   let small: TestServer;
   let disabled: TestServer;
@@ -655,13 +867,17 @@ describe("attachment GC with a short grace period", () => {
     const shared = (await admin.upload(path, { name: "geteilt.png", data: PNG })).body.attachment;
     const drop = (await admin.upload(path, { name: "weg.png", data: PNG })).body.attachment;
     const gone = (await admin.upload(path, { name: "weg.txt", data: "weg\n" })).body.attachment;
+    await save(admin, id, planWith([keep, shared, drop, gone]));
     await save(admin, id, planWith([keep, shared]));
+    // Uploads that were never saved are kept for at least an hour, however short the grace period.
+    const fresh = (await admin.upload(path, { name: "frisch.txt", data: "frisch\n" })).body.attachment;
     expect(server.cli("gc-attachments")).toMatch(/Anhänge gelöscht: 0/);
 
     await new Promise((resolve) => setTimeout(resolve, 5200));
     expect(server.cli("gc-attachments")).toMatch(/Anhänge gelöscht: 2, freigegebene Dateien: 1/);
     const ids = (await admin.get(path)).body.attachments.map((a: Json) => a.attachmentId).sort();
-    expect(ids).toEqual([keep.attachmentId, shared.attachmentId].sort());
+    expect(ids).toEqual([keep.attachmentId, shared.attachmentId, fresh.attachmentId].sort());
+    expect((await admin.fetchRaw("GET", `${path}/${fresh.attachmentId}`)).status).toBe(200);
     expect(existsSync(blobFile(server, "weg\n"))).toBe(false);
     // Same content as a referenced attachment: the file stays.
     expect(existsSync(blobFile(server, PNG))).toBe(true);

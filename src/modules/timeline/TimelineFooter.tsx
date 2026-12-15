@@ -65,7 +65,7 @@ export const TimelineFooter = ({
       </div>
 
       {!readOnly && (
-        <div className="sticky bottom-6 -mx-4 sm:mx-0 bottom-4 z-10 flex justify-center mt-2 print:hidden">
+        <div data-timeline-add-bar="" className="sticky bottom-6 -mx-4 sm:mx-0 bottom-4 z-10 flex justify-center mt-2 print:hidden">
           <div className="flex items-center gap-2 overflow-auto pl-0">
             <DraggableAddButton
               type="new-block"

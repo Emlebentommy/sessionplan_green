@@ -172,21 +172,41 @@ function h_session_put(Request $request): ApiResponse
     throw_if_errors($errors);
 
     $meta = session_meta_from_data($data);
+    unset($body, $data); // vor dem erneuten Lesen freigeben
     $userId = $request->userId();
+    $id = (string) $session['id'];
     $now = now_iso();
     // Optimistisches Locking in einem Statement: nur wenn die Version noch passt.
-    $changed = q('UPDATE sessions
-                  SET data_json = ?, title = ?, plan_date = ?, item_count = ?, total_duration = ?, day_count = ?,
-                      version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?
-                  WHERE id = ? AND version = ?', [
-        $json, $meta['title'], $meta['date'], $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
-        $now, $userId, $commitId, $session['id'], $baseVersion,
-    ])->rowCount();
-    unset($body, $data, $json); // vor dem erneuten Dekodieren/Lesen freigeben
-    if ($changed !== 1) {
-        session_conflict((string) $session['id'], $userId);
+    $write = static function () use (&$json, $meta, $stats, $now, $userId, $commitId, $id, $baseVersion): bool {
+        $changed = q('UPDATE sessions
+                      SET data_json = ?, title = ?, plan_date = ?, item_count = ?, total_duration = ?, day_count = ?,
+                          version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?
+                      WHERE id = ? AND version = ?', [
+            $json, $meta['title'], $meta['date'], $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
+            $now, $userId, $commitId, $id, $baseVersion,
+        ])->rowCount();
+        $json = null; // der Abgleich liest die Daten neu
+        return $changed === 1;
+    };
+    // Mit Anhängen: Daten und Verweisabgleich in einer Transaktion unter dem
+    // Blob-Lock. Sonst könnte ein gespeicherter Stand Anhänge erwähnen, die
+    // noch als unbenutzt gelten (für `view` unsichtbar, vom Aufräumen bedroht),
+    // wenn der Abgleich danach scheitert. Scheitert das Lock, wird nichts
+    // gespeichert. Ohne Anhänge genügt das einzelne UPDATE (ein Upload legt
+    // seine Zeile an, bevor der Client die ID kennt).
+    $saved = attachments_exist($id)
+        ? blob_locked(static function () use ($write, $id): bool {
+            if (!$write()) {
+                return false;
+            }
+            attachments_sync_references($id);
+            return true;
+        })
+        : $write();
+    unset($json);
+    if (!$saved) {
+        session_conflict($id, $userId);
     }
-    attachments_sync_references((string) $session['id']);
     attachments_gc_opportunistic();
     return ok(['version' => $baseVersion + 1, 'updatedAt' => $now]);
 }
@@ -311,10 +331,21 @@ function h_session_transfer(Request $request): ApiResponse
     }
 
     $id = (string) $session['id'];
-    db_tx(static function () use ($id, $me, $targetId): void {
+    // Unter dem Blob-Lock, wenn Anhänge mitwandern: Sie zählen ab jetzt gegen
+    // die Kontingente der neuen Owner-Person (und dürfen sie nicht sprengen).
+    $hasAttachments = attachments_exist($id);
+    $transfer = static function () use ($id, $me, $targetId, $hasAttachments): void {
+        $max = sp_max_sessions_per_user();
+        if ($max > 0 && (int) q_val('SELECT COUNT(*) FROM sessions WHERE owner_id = ?', [$targetId]) >= $max) {
+            fail_validation(['userId' => 'Diese Person hat bereits die Höchstzahl von ' . $max . ' eigenen Sessions.']);
+        }
+        $before = $hasAttachments ? attachment_owner_usage($targetId) : null;
         $moved = q('UPDATE sessions SET owner_id = ? WHERE id = ? AND owner_id = ?', [$targetId, $id, $me])->rowCount();
         if ($moved !== 1) {
             fail_not_found('Session nicht gefunden.');
+        }
+        if ($before !== null) {
+            attachment_quota_check_after_transfer($targetId, $before);
         }
         q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$id, $targetId]);
         db_upsert('session_shares', ['session_id', 'user_id'], [
@@ -324,6 +355,7 @@ function h_session_transfer(Request $request): ApiResponse
             'created_at' => now_iso(),
             'created_by' => $targetId,
         ], ['permission']);
-    });
+    };
+    $hasAttachments ? blob_locked($transfer) : db_tx($transfer);
     return ok(['session' => session_detail_for($id, $me)]);
 }

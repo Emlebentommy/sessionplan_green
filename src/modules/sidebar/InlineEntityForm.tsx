@@ -20,6 +20,10 @@ interface InlineEntityFormProps {
   initialName: string;
   initialColor: string;
   namePlaceholder: string;
+  /** Visible label of the name field; without it the placeholder names the field. */
+  nameLabel?: string;
+  /** Text of the submit button; default "Speichern" (forms that create something say "Hinzufügen"). */
+  submitLabel?: string;
   /** Accessible name of the form, e.g. "Edit person". */
   label: string;
   /**
@@ -37,6 +41,8 @@ export const InlineEntityForm = ({
   initialName,
   initialColor,
   namePlaceholder,
+  nameLabel,
+  submitLabel,
   label,
   onSave,
   onCancel,
@@ -50,6 +56,7 @@ export const InlineEntityForm = ({
   const [teamId, setTeamId] = useState<string | null>(initialTeamId);
   const inputRef = useRef<HTMLInputElement>(null);
   const teamLabelId = useId();
+  const nameInputId = useId();
   const showTeamSelect = !!teamSelect && teamSelect.teams.length > 0;
 
   useEffect(() => {
@@ -92,9 +99,16 @@ export const InlineEntityForm = ({
         }
       }}
     >
+      {nameLabel && (
+        <label htmlFor={nameInputId} className="block px-0.5 text-xs font-medium text-muted-foreground">
+          {nameLabel}
+        </label>
+      )}
       <div className="flex bg-muted items-center gap-2">
         <Input
           ref={inputRef}
+          id={nameInputId}
+          aria-label={nameLabel ? undefined : namePlaceholder}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
@@ -160,7 +174,7 @@ export const InlineEntityForm = ({
           disabled={!isValid || (onDelete !== undefined && !isDirty)}
           className="h-7 px-2 ml-auto"
         >
-          {t('dialog.save')}
+          {submitLabel ?? t('dialog.save')}
         </Button>
       </div>
     </div>

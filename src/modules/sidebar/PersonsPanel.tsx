@@ -1,12 +1,12 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState } from 'react';
 import { Button } from '@/components/primitives/button';
 import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Person, Team } from '@/types/workshop';
 import { SidebarSectionHeader } from './SidebarSectionHeader';
 import { InlineEntityForm } from './InlineEntityForm';
+import { SidebarRowActions } from './SidebarRowActions';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
-import { cn } from '@/lib/utils';
 import { DEFAULT_PERSON_COLOR, DEFAULT_TEAM_COLOR } from '@/lib/workshopDefaults';
 import { findTeam, groupPersonsByTeam } from '@/lib/people';
 import { normalizeHexColor } from '@/lib/theme/deriveAccent';
@@ -36,34 +36,6 @@ interface PersonsPanelProps {
 
 /** A colour for styles and forms: the colour as stored when it is a valid hex colour, else the fallback. */
 const safeColor = (color: string, fallback: string) => (normalizeHexColor(color) ? color : fallback);
-
-/** Hover/focus action of a sidebar row (pencil, trash, plus). */
-const RowAction = ({
-  label,
-  onClick,
-  destructive = false,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  destructive?: boolean;
-  children: ReactNode;
-}) => (
-  <Button variant="plain" size="none"
-    onClick={(e) => {
-      e.stopPropagation();
-      onClick();
-    }}
-    className={cn(
-      'sidebar-action p-1 rounded transition-opacity',
-      destructive ? 'hover:bg-destructive/10' : 'hover:bg-muted-foreground/10',
-    )}
-    title={label}
-    aria-label={label}
-  >
-    {children}
-  </Button>
-);
 
 /**
  * Sidebar section "Mitwirkende": the persons of the plan and their teams.
@@ -107,6 +79,7 @@ export const PersonsPanel = ({
         initialName={person.name}
         initialColor={person.color}
         namePlaceholder={t('sidebar.addPerson')}
+        nameLabel={t('sidebar.personNameLabel')}
         label={t('sidebar.editPerson')}
         onSave={(name, color, teamId) => onUpdatePerson(person.id, name, color, teamId)}
         onCancel={() => onStartEditPerson(person.id)}
@@ -114,16 +87,28 @@ export const PersonsPanel = ({
         teamSelect={teamSelect?.(findTeam(teams, person.teamId)?.id ?? null)}
       />
     ) : (
-      <div key={person.id} className="sidebar-item sidebar-item-static group">
+      <div key={person.id} className="sidebar-item sidebar-item-static group/row relative">
         <PersonAvatar name={person.name} color={person.color} size="sm" />
-        <span className="flex-1 truncate">{person.name}</span>
-        <RowAction label={t('sidebar.modify')} onClick={() => onStartEditPerson(person.id)}>
-          <Pencil className="h-3 w-3 text-muted-foreground" />
-        </RowAction>
-        {/* Deleting needs no confirmation: Undo restores the person with its assignments. */}
-        <RowAction label={t('actions.delete')} onClick={() => onDeletePerson(person.id)} destructive>
-          <Trash2 className="h-3 w-3 text-destructive-text" />
-        </RowAction>
+        <span className="min-w-0 flex-1 truncate" title={person.name}>{person.name}</span>
+        <SidebarRowActions
+          menuLabel={t('sidebar.rowActions', { name: person.name })}
+          actions={[
+            {
+              key: 'edit',
+              label: t('sidebar.editPersonNamed', { name: person.name }),
+              icon: <Pencil className="h-3 w-3 text-muted-foreground" />,
+              onSelect: () => onStartEditPerson(person.id),
+            },
+            // Deleting needs no confirmation: Undo restores the person with its assignments.
+            {
+              key: 'delete',
+              label: t('sidebar.deletePersonNamed', { name: person.name }),
+              icon: <Trash2 className="h-3 w-3 text-destructive-text" />,
+              destructive: true,
+              onSelect: () => onDeletePerson(person.id),
+            },
+          ]}
+        />
       </div>
     );
 
@@ -133,6 +118,7 @@ export const PersonsPanel = ({
         initialName={team.name}
         initialColor={safeColor(team.color, DEFAULT_TEAM_COLOR)}
         namePlaceholder={t('sidebar.teamNamePlaceholder')}
+        nameLabel={t('sidebar.teamNameLabel')}
         label={t('sidebar.editTeam')}
         onSave={(name, color) => {
           onUpdateTeam?.(team.id, name, color);
@@ -145,37 +131,45 @@ export const PersonsPanel = ({
         })}
       />
     ) : (
-      <div className="sidebar-item sidebar-item-static group" data-team-id={team.id}>
+      <div className="sidebar-item sidebar-item-static group/row relative" data-team-id={team.id}>
         <span
           aria-hidden
           className="h-3 w-3 shrink-0 rounded-full"
           style={{ backgroundColor: safeColor(team.color, DEFAULT_TEAM_COLOR) }}
         />
-        <span id={headingId} className="flex-1 truncate font-medium">{team.name}</span>
+        <span id={headingId} className="min-w-0 flex-1 truncate font-medium" title={team.name}>{team.name}</span>
         <span className="text-xs text-muted-foreground">
           <span aria-hidden>{memberCount}</span>
           <span className="sr-only">{t('sidebar.teamMembers', { count: memberCount })}</span>
         </span>
-        <RowAction
-          label={t('sidebar.addPersonToTeam', { team: team.name })}
-          onClick={() => {
-            setAddingToTeamId(team.id);
-            onHideNewPersonForm();
-          }}
-        >
-          <Plus className="h-3 w-3 text-muted-foreground" />
-        </RowAction>
-        {onUpdateTeam && (
-          <RowAction label={t('sidebar.editTeam')} onClick={() => setEditingTeamId(team.id)}>
-            <Pencil className="h-3 w-3 text-muted-foreground" />
-          </RowAction>
-        )}
-        {/* No confirmation: the members stay, and Undo brings the team back. */}
-        {onDeleteTeam && (
-          <RowAction label={t('sidebar.deleteTeam')} onClick={() => onDeleteTeam(team.id)} destructive>
-            <Trash2 className="h-3 w-3 text-destructive-text" />
-          </RowAction>
-        )}
+        <SidebarRowActions
+          menuLabel={t('sidebar.rowActions', { name: team.name })}
+          actions={[
+            {
+              key: 'add',
+              label: t('sidebar.addPersonToTeam', { team: team.name }),
+              icon: <Plus className="h-3 w-3 text-muted-foreground" />,
+              onSelect: () => {
+                setAddingToTeamId(team.id);
+                onHideNewPersonForm();
+              },
+            },
+            ...(onUpdateTeam ? [{
+              key: 'edit',
+              label: t('sidebar.editTeamNamed', { name: team.name }),
+              icon: <Pencil className="h-3 w-3 text-muted-foreground" />,
+              onSelect: () => setEditingTeamId(team.id),
+            }] : []),
+            // No confirmation: the members stay, and Undo brings the team back.
+            ...(onDeleteTeam ? [{
+              key: 'delete',
+              label: t('sidebar.deleteTeamNamed', { name: team.name }),
+              icon: <Trash2 className="h-3 w-3 text-destructive-text" />,
+              destructive: true,
+              onSelect: () => onDeleteTeam(team.id),
+            }] : []),
+          ]}
+        />
       </div>
     );
 
@@ -228,6 +222,8 @@ export const PersonsPanel = ({
                           initialName=""
                           initialColor={safeColor(team.color, DEFAULT_PERSON_COLOR)}
                           namePlaceholder={t('sidebar.addPerson')}
+                          nameLabel={t('sidebar.personNameLabel')}
+                          submitLabel={t('sidebar.addSubmit')}
                           label={t('sidebar.addPersonToTeam', { team: team.name })}
                           onSave={(name, color, teamId) => {
                             onAddPerson(name, color, teamId === undefined ? team.id : teamId);
@@ -248,6 +244,8 @@ export const PersonsPanel = ({
               initialName=""
               initialColor={newPersonColor || DEFAULT_PERSON_COLOR}
               namePlaceholder={t('sidebar.addPerson')}
+              nameLabel={t('sidebar.personNameLabel')}
+              submitLabel={t('sidebar.addSubmit')}
               label={t('sidebar.addPerson')}
               onSave={(name, color, teamId) => onAddPerson(name, color, teamId ?? null)}
               onCancel={onHideNewPersonForm}
@@ -271,6 +269,8 @@ export const PersonsPanel = ({
               initialName=""
               initialColor={DEFAULT_TEAM_COLOR}
               namePlaceholder={t('sidebar.teamNamePlaceholder')}
+              nameLabel={t('sidebar.teamNameLabel')}
+              submitLabel={t('sidebar.addSubmit')}
               label={t('sidebar.addTeam')}
               onSave={(name, color) => {
                 onAddTeam(name, color);

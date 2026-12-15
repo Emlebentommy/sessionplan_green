@@ -20,6 +20,7 @@
  * Used by: useLiveRun, usePlayMode
  */
 import {
+  canShortenBy,
   computeLiveSchedule,
   MINUTE_MS,
   plannedDayEndMin,
@@ -30,7 +31,7 @@ import {
   type LiveStep,
 } from '@/lib/liveSchedule';
 import { getDay, getDays, isMultiDay } from '@/lib/workshop-days';
-import { LIVE_EXPIRY_MS, LIVE_LEAD_MS } from '@/lib/timing';
+import { LIVE_ENDED_LINGER_MS, LIVE_EXPIRY_MS, LIVE_LEAD_MS } from '@/lib/timing';
 import type { WorkshopData } from '@/types/workshop';
 
 export interface LiveRunState extends LiveRunTiming {
@@ -49,11 +50,14 @@ export type LiveAction =
   | { type: 'start' }
   /** Continues at an item now (a group: its first step; a room's block: the breakout from that block on). */
   | { type: 'jump'; itemId: string }
-  /** To the step after `fromStepId` (the current or awaited step when pressed); past the last step the run ends. */
+  /** To the step after `fromStepId` (the current or awaited step when pressed); nothing on the last step (stop ends a run). */
   | { type: 'next'; fromStepId: string | null }
   /** Restarts the step before `fromStepId` now. */
   | { type: 'previous'; fromStepId: string | null }
-  /** Lengthens (or with a negative value shortens) the current step, counted from now when it is overrunning. */
+  /**
+   * Lengthens (or with a negative value shortens) the current step, counted from now when it is
+   * overrunning. Shortening never ends a step: nothing while it overruns or has no more left.
+   */
   | { type: 'extend'; ms: number }
   | { type: 'pause' }
   | { type: 'resume' }
@@ -209,10 +213,31 @@ const newRun = (day: LiveDayPlan, ctx: LiveActionContext, at: JumpTarget | null)
   }
   // "Start": follow the schedule from shortly before the start until its planned end.
   if (window && ctx.now >= window.startMs - LIVE_LEAD_MS && ctx.now < window.endMs) {
-    return emptyRun(day, window.startMs, ctx.autoAdvance, runId);
+    const run = emptyRun(day, window.startMs, ctx.autoAdvance, runId);
+    // A late start without auto-advance continues where the plan is, not held on step 1.
+    return ctx.autoAdvance ? run : pinCurrentStep(run, day.steps, ctx.now);
   }
   const firstStartMin = day.steps[0]?.plannedStartMin ?? 0;
   return emptyRun(day, ctx.now - firstStartMin * MINUTE_MS, ctx.autoAdvance, runId);
+};
+
+/**
+ * The run with its current step (or the step it waits for) pinned where it is
+ * now. Without auto-advance the first step after the anchor whose end has
+ * passed is held; pinning first keeps what runs now instead of falling back
+ * to a step that is long over (with its "overrun" and delay).
+ */
+const pinCurrentStep = (run: LiveRunState, steps: LiveStep[], now: number): LiveRunState => {
+  const schedule = computeLiveSchedule(steps, { ...run, autoAdvance: true }, now);
+  const index = schedule.current ?? schedule.upcoming;
+  if (index === null) return run;
+  const entry = schedule.steps[index];
+  const at = schedule.effectiveNow;
+  return {
+    ...run,
+    // Same start as before (negative offset: a step that is still awaited); extensions stay.
+    anchor: { stepId: entry.step.id, at, offsetMin: (at - entry.startMs) / MINUTE_MS, plannedStartMin: entry.step.plannedStartMin },
+  };
 };
 
 const isRunning = (run: LiveRunState | null): run is LiveRunState => run !== null && run.endedAt === null;
@@ -257,7 +282,8 @@ export function applyLiveAction(base: LiveRunState | null, action: LiveAction, c
       if (action.type === 'next') {
         if (reference === null) return base;
         if (schedule.current === null) return finish(jumpTo(base, steps, { index: reference, offsetMin: 0 }, ctx.now), steps);
-        if (schedule.upcoming === null) return finish({ ...base, endedAt: ctx.now, pausedAt: null }, steps);
+        // The last step: a clicker pressed once too often must not end the run for everyone.
+        if (schedule.upcoming === null) return base;
         return finish(jumpTo(base, steps, { index: schedule.upcoming, offsetMin: 0 }, ctx.now), steps);
       }
       const target = schedule.previous ?? schedule.current;
@@ -267,6 +293,7 @@ export function applyLiveAction(base: LiveRunState | null, action: LiveAction, c
     case 'extend': {
       if (schedule.current === null || !Number.isFinite(action.ms) || action.ms === 0) return base;
       const entry = schedule.steps[schedule.current];
+      if (action.ms < 0 && !canShortenBy(schedule, -action.ms)) return base;
       const id = entry.step.id;
       // The extension that would end the step right now.
       const endsNow = schedule.effectiveNow - entry.startMs - entry.step.plannedDurationMin * MINUTE_MS;
@@ -292,13 +319,15 @@ export function applyLiveAction(base: LiveRunState | null, action: LiveAction, c
       return finish({ ...base, endedAt: ctx.now, pausedAt: null }, steps);
     case 'setAutoAdvance': {
       if (base.autoAdvance === action.value) return base;
+      // Off: what runs now keeps running (see pinCurrentStep).
+      if (!action.value) return finish({ ...pinCurrentStep(base, steps, ctx.now), autoAdvance: false }, steps);
       const extendMs = { ...base.extendMs };
       const current = schedule.current !== null ? schedule.steps[schedule.current] : null;
       // A held step ends now instead of skipping ahead by its overrun.
-      if (action.value && current && current.overrunMs > 0) {
+      if (current && current.overrunMs > 0) {
         extendMs[current.step.id] = (extendMs[current.step.id] ?? 0) + current.overrunMs;
       }
-      return finish({ ...base, autoAdvance: action.value, extendMs }, steps);
+      return finish({ ...base, autoAdvance: true, extendMs }, steps);
     }
     default:
       return base;
@@ -306,29 +335,45 @@ export function applyLiveAction(base: LiveRunState | null, action: LiveAction, c
 }
 
 /**
+ * When a run of this day ended: stopped, or its last step over by itself
+ * (as of `now`); null while it still runs.
+ */
+const endOfRun = (run: LiveRunState, day: LiveDayPlan, now: number): number | null => {
+  if (run.endedAt !== null) return run.endedAt;
+  const schedule = computeLiveSchedule(day.steps, run, now);
+  return schedule.ended ? schedule.projectedEndMs : null;
+};
+
+/**
  * The run a day has by itself while its scheduled window contains `now` —
- * unless a run of that day was stopped since the window started.
+ * unless a run of that day ended (stopped or finished) since the window started.
  */
 export function implicitAutoRun(day: LiveDayPlan, now: number, stopped: (LiveRunState | null)[] = []): LiveRunState | null {
   const window = scheduledWindowOf(day);
   if (!window || now < window.startMs || now >= window.endMs) return null;
-  const isStoppedHere = stopped.some((run) =>
-    run !== null && run.endedAt !== null && run.dayId === day.dayId && run.endedAt >= window.startMs);
+  const isStoppedHere = stopped.some((run) => {
+    if (run === null || run.dayId !== day.dayId) return false;
+    const end = endOfRun(run, day, now);
+    return end !== null && end >= window.startMs;
+  });
   if (isStoppedHere) return null;
   return emptyRun(day, window.startMs, true, `auto-${day.dayId}-${window.startMs}`);
 }
 
 /**
- * Whether a run no longer counts: stopped, or past its projected end, more
- * than LIVE_EXPIRY_MS ago (or untouched for twice as long).
+ * Whether a run no longer counts: stopped more than LIVE_EXPIRY_MS ago; its
+ * last step over by itself more than LIVE_ENDED_LINGER_MS ago (otherwise every
+ * open tab would show "ended" and poll fast for hours); or untouched for
+ * twice LIVE_EXPIRY_MS.
  */
 export function isRunExpired(run: LiveRunState, now: number, steps: LiveStep[] | null): boolean {
   if (run.endedAt !== null) return now - run.endedAt > LIVE_EXPIRY_MS;
   const lastTouch = Math.max(run.origin, run.anchor?.at ?? -Infinity, run.pausedAt ?? -Infinity);
   if (now - lastTouch > MAX_UNTOUCHED_MS) return true;
   if (!steps) return false;
-  const end = computeLiveSchedule(steps, run, now).projectedEndMs;
-  return end !== null && now - end > LIVE_EXPIRY_MS;
+  const schedule = computeLiveSchedule(steps, run, now);
+  const end = schedule.projectedEndMs;
+  return end !== null && now - end > (schedule.ended ? LIVE_ENDED_LINGER_MS : LIVE_EXPIRY_MS);
 }
 
 // ── Validation ───────────────────────────────────────────────────────────────

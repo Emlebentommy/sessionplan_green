@@ -114,7 +114,7 @@ Webroot**, dann `api/.env`; echte Umgebungsvariablen gewinnen). Vorlage: `.env.e
 | `SP_ATTACHMENT_MAX_BYTES` | Höchstgröße je Anhang (Standard `10M`, `0` = Uploads aus; zusätzlich begrenzt durch `upload_max_filesize`/`post_max_size`) |
 | `SP_ATTACHMENT_SESSION_QUOTA` | Summe der Anhänge je Session (Standard `100M`, `0` = unbegrenzt) |
 | `SP_ATTACHMENT_USER_QUOTA` | Speicher für Anhänge je Owner-Person, gleiche Dateien einmal gezählt (Standard `500M`, `0` = unbegrenzt) |
-| `SP_ATTACHMENT_GRACE_HOURS` | Stunden, die nicht mehr verwendete Anhänge erhalten bleiben (Standard 168) |
+| `SP_ATTACHMENT_GRACE_HOURS` | Stunden, die nicht mehr verwendete Anhänge erhalten bleiben (Standard 168); nie verwendete Uploads mindestens 1, höchstens 24 Stunden |
 
 PHP-Grenzen für Uploads: `upload_max_filesize = 12M`, `post_max_size = 16M`,
 `max_file_uploads = 5`, `max_input_time = 300`. Das Docker-Image setzt sie in der php.ini; unter

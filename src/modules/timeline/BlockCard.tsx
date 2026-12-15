@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { WorkshopItem, BlockType, Person } from '@/types/workshop';
+import { WorkshopItem, BlockType, Person, type ItemUpdate } from '@/types/workshop';
 import { useTranslation } from 'react-i18next';
 import { DurationInput } from './atoms/DurationInput';
 import { ItemStartTime } from './atoms/ItemStartTime';
@@ -29,7 +29,7 @@ interface BlockCardProps {
   /** Render time & duration in one row above the title instead of a side column (narrow breakout lanes). */
   stackTimeAboveTitle?: boolean;
   timeDisplay: string | null;
-  onUpdate: (updates: Partial<WorkshopItem>) => void;
+  onUpdate: (updates: ItemUpdate) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onSaveToLibrary: () => void;

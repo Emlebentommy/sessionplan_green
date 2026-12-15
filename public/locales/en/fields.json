@@ -35,7 +35,8 @@
     "group": "Empty fields",
     "addText": "Fill in {{name}}",
     "addLink": "Add a link to “{{name}}”",
-    "addFile": "Add a file to “{{name}}”"
+    "addFile": "Add a file to “{{name}}”",
+    "groupFor": "Empty fields of “{{title}}”"
   },
   "link": {
     "addTo": "Add a link to “{{name}}”",

@@ -32,6 +32,9 @@ function h_session_live_put(Request $request): ApiResponse
     if ($stateJson !== null && strlen($stateJson) > SP_LIVE_STATE_MAX) {
         throw payload_too_large(SP_LIVE_STATE_MAX);
     }
+    if ($stateJson !== null && !json_depth_within($stateJson, SP_LIVE_STATE_MAX_DEPTH)) {
+        fail_validation(['state' => 'state darf höchstens ' . SP_LIVE_STATE_MAX_DEPTH . ' Ebenen tief verschachtelt sein.']);
+    }
 
     $id = (string) $session['id'];
     $now = now_iso();

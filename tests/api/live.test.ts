@@ -182,6 +182,28 @@ describe("live state", () => {
     expect((await olga.put(live(), { state: run(), baseVersion: version + 1 })).status).toBe(200);
   });
 
+  it("limits the nesting depth of state; deeply nested stored states never break responses", async () => {
+    const olga = users.olga.client;
+    /** JSON text of `levels` nested objects: {"a":{"a":{}}} has 3 levels. */
+    const nestedJson = (levels: number) => '{"a":'.repeat(levels - 1) + "{}" + "}".repeat(levels - 1);
+    const version = (await olga.get(live())).body.live.version as number;
+    const tooDeep = await olga.put(live(), undefined, { raw: `{"state":${nestedJson(33)},"baseVersion":${version}}` });
+    expectError(tooDeep, 422, "validation");
+    expect(tooDeep.body.fields.state).toMatch(/32/);
+    const deepest = await olga.put(live(), undefined, { raw: `{"state":${nestedJson(32)},"baseVersion":${version}}` });
+    expect(deepest.status, JSON.stringify(deepest.body)).toBe(200);
+
+    // As deep as a request body allows (stored before the limit existed): every response that
+    // embeds the state still encodes.
+    server.sql("UPDATE session_live SET state_json = ? WHERE session_id = ?", nestedJson(510), sessionId);
+    expect((await users.vera.client.get(`/api/sessions/${sessionId}`)).status).toBe(200);
+    const planVersion = (await users.vera.client.get(`/api/sessions/${sessionId}/version`)).body.version as number;
+    const conflict = await olga.put(`/api/sessions/${sessionId}`, { data: workshop("x"), baseVersion: planVersion + 5 });
+    expectError(conflict, 409, "conflict");
+    expect(conflict.body.session.live.version).toBe(version + 1);
+    expect((await olga.put(live(), { state: run(), baseVersion: version + 1 })).status).toBe(200);
+  });
+
   it("never changes the session's version, updatedAt or updatedBy", async () => {
     const olga = users.olga.client;
     const before = (await olga.get(`/api/sessions/${sessionId}`)).body.session;

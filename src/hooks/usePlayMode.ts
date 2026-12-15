@@ -24,6 +24,7 @@ import {
   type ScheduledStep,
 } from '@/lib/liveSchedule';
 import type { LiveRunState } from '@/lib/liveRun';
+import { roundToMinute } from '@/lib/liveFormat';
 
 const DING_SOUND = '/assets/ding.mp3';
 const DINGDONG_SOUND = '/assets/dingdong.mp3';
@@ -106,7 +107,7 @@ export function usePlayMode({
       result.set(id, {
         state,
         projectedStartMs: state === 'future' && time && (deviates || !followsSchedule)
-          ? Math.round(time.startMs / MINUTE_MS) * MINUTE_MS
+          ? roundToMinute(time.startMs)
           : null,
         extendedMin: Math.round(extension / MINUTE_MS),
       });

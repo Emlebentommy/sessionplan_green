@@ -24,9 +24,14 @@ export interface PendingUpload {
 }
 
 interface UseFieldUploadsOptions {
-  /** The field's files right now (read when an upload finishes, so it never appends to a stale list). */
+  /** The field's files right now (for the files-per-field limit). */
   getFiles: (fieldId: string) => AttachmentRef[];
-  setFiles: (fieldId: string, files: AttachmentRef[]) => void;
+  /**
+   * Appends a stored file to the field. Must build on the latest state, not on
+   * what was rendered: uploads finish later, possibly several before the next
+   * render (each would otherwise overwrite the one before).
+   */
+  addFile: (fieldId: string, file: AttachmentRef) => void;
 }
 
 export interface FieldUploads {
@@ -43,7 +48,7 @@ export interface FieldUploads {
 
 let pendingKey = 0;
 
-export const useFieldUploads = ({ getFiles, setFiles }: UseFieldUploadsOptions): FieldUploads => {
+export const useFieldUploads = ({ getFiles, addFile }: UseFieldUploadsOptions): FieldUploads => {
   const { t, i18n } = useTranslation('fields');
   // Number format of the UI language (no LocaleContext: this also renders outside the app shell).
   const dateLocale = i18n?.language || 'de';
@@ -62,8 +67,8 @@ export const useFieldUploads = ({ getFiles, setFiles }: UseFieldUploadsOptions):
   // Read at the end of each upload: the latest getter sees the latest item.
   const getFilesRef = useRef(getFiles);
   getFilesRef.current = getFiles;
-  const setFilesRef = useRef(setFiles);
-  setFilesRef.current = setFiles;
+  const addFileRef = useRef(addFile);
+  addFileRef.current = addFile;
   const pendingCountRef = useRef<Record<string, number>>({});
 
   const changePending = (fieldId: string, change: (list: PendingUpload[]) => PendingUpload[]) => {
@@ -118,7 +123,7 @@ export const useFieldUploads = ({ getFiles, setFiles }: UseFieldUploadsOptions):
       changePending(fieldId, (list) => [...list, entry]);
       try {
         const ref = await upload(file);
-        setFilesRef.current(fieldId, [...getFilesRef.current(fieldId), ref]);
+        addFileRef.current(fieldId, ref);
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'AbortError')) reportError(error, file.name);
       } finally {

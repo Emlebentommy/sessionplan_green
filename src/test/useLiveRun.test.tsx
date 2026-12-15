@@ -12,7 +12,10 @@ import { fetchLive, type WorkshopSource } from '@/lib/workshopServer';
 import { parseLiveRun } from '@/lib/liveRun';
 import { MINUTE_MS } from '@/lib/liveSchedule';
 import { createEmptyWorkshop, type WorkshopData, type WorkshopItem } from '@/types/workshop';
+import { toast } from 'sonner';
 import { createFakeApi, type FakeApi } from './fake-api';
+
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn() }) }));
 
 const block = (id: string, duration = 10): WorkshopItem => ({
   id, type: 'block', blockTypeId: null, title: id.toUpperCase(), duration, notes: '', material: '',
@@ -43,6 +46,8 @@ const renderLive = (source: WorkshopSource, channel: LiveChannel, canEdit: boole
 const serverRun = () => parseLiveRun(api.sessions.get(sessionId)!.live.state);
 
 beforeEach(() => {
+  vi.mocked(toast).mockClear();
+  vi.mocked(toast.info).mockClear();
   vi.useFakeTimers({ now: new Date(2026, 9, 12, 14, 0) });
   localStorage.clear();
   api = createFakeApi({ users: [{ name: 'Olga' }, { name: 'Edda' }, { name: 'Vera' }] });
@@ -136,6 +141,44 @@ describe('a shared run', () => {
     act(() => channel.publish(polled!));
     expect(viewer.result.current.playMode.isFollowing).toBe(true);
     expect(viewer.result.current.playMode.current?.step.id).toBe('b');
+    expect(toast.info).toHaveBeenCalledOnce();
+    expect(toast.info).toHaveBeenCalledWith('toast.followingShared', { position: 'bottom-center' });
+  });
+
+  it('says nothing when a shared run is simply found on loading', async () => {
+    setCsrfToken(api.loginAs(1));
+    const source: WorkshopSource = { kind: 'session', id: sessionId };
+    const owner = renderLive(source, await primedChannel(source), true);
+    act(() => owner.result.current.playMode.activate());
+    await flush();
+
+    // The viewer's channel is empty at first, as in the planner before the first poll.
+    setCsrfToken(api.loginAs(3));
+    const channel = createLiveChannel();
+    const viewer = renderLive(source, channel, false);
+    expect(viewer.result.current.playMode.isFollowing).toBe(false);
+    const polled = await fetchLive(source as Exclude<WorkshopSource, { kind: 'snapshot' }>);
+    act(() => channel.publish(polled!));
+    expect(viewer.result.current.playMode.isFollowing).toBe(true);
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('stops a shared run with an undo toast that brings it back for everyone', async () => {
+    setCsrfToken(api.loginAs(1));
+    const source: WorkshopSource = { kind: 'session', id: sessionId };
+    const owner = renderLive(source, await primedChannel(source), true);
+    act(() => owner.result.current.playMode.activate());
+    await flush();
+    act(() => owner.result.current.playMode.deactivate());
+    await flush();
+    expect(owner.result.current.playMode.isActive).toBe(false);
+    expect(serverRun()?.endedAt).not.toBeNull();
+    expect(toast).toHaveBeenCalledWith('toast.stoppedShared', expect.objectContaining({ position: 'bottom-center' }));
+    const options = vi.mocked(toast).mock.calls.at(-1)![1] as unknown as { action: { onClick: () => void } };
+    act(() => options.action.onClick());
+    await flush();
+    expect(owner.result.current.playMode.isActive).toBe(true);
+    expect(serverRun()?.endedAt).toBeNull();
   });
 
   it('uses the server clock', async () => {
@@ -163,6 +206,22 @@ describe('a shared run', () => {
     await flush();
     expect(channel.wantsFastPolling()).toBe(false);
     expect(serverRun()?.endedAt).not.toBeNull();
+  });
+
+  it('stops fast polling once the last step is over, and the run soon after', async () => {
+    setCsrfToken(api.loginAs(1));
+    const source: WorkshopSource = { kind: 'session', id: sessionId };
+    const channel = await primedChannel(source);
+    const owner = renderLive(source, channel, true);
+    act(() => owner.result.current.playMode.activate());
+    await flush();
+    expect(channel.wantsFastPolling()).toBe(true);
+    // 3 × 10 minutes: over after 30 minutes.
+    act(() => { vi.advanceTimersByTime(31 * MINUTE_MS); });
+    expect(owner.result.current.playMode.schedule?.ended).toBe(true);
+    expect(channel.wantsFastPolling()).toBe(false);
+    act(() => { vi.advanceTimersByTime(31 * MINUTE_MS); });
+    expect(owner.result.current.playMode.isActive).toBe(false);
   });
 
   it('stays on this device for the public link without a shared run', async () => {

@@ -41,7 +41,8 @@ export interface KeyboardShortcutsOptions {
   onAddGroup: () => void;
   onAddBreakout: () => void;
   onAddBlockOfType: (blockTypeId: string) => void;
-  onTogglePlayMode: () => void;
+  /** Returns false when it did nothing (the key then keeps its default, e.g. scrolling). */
+  onTogglePlayMode: () => boolean | void;
   onCloseSession: () => void;
   onFocusSessionTitle: () => void;
   onFocusSessionDescription: () => void;
@@ -244,8 +245,7 @@ export const useKeyboardShortcuts = ({
         // It must not toggle Live Mode while selecting a color, clicking a
         // button, or operating a keyboard drag handle.
         if (event.target instanceof Element && event.target.closest(INTERACTIVE_SELECTOR)) return;
-        event.preventDefault();
-        onTogglePlayMode();
+        if (onTogglePlayMode() !== false) event.preventDefault();
         return;
       }
       if (bareKey === 't') {

@@ -5,8 +5,10 @@ export const PLAY_MODE_TICK_MS = 5_000;
 export const LIVE_WARNING_MS = 120_000;
 /** … and at most this share of the step's duration (short steps warn later). */
 export const LIVE_WARNING_RATIO = 0.2;
-/** A shared or stored run is ignored this long after it ended (or its projected end). */
+/** A stopped run is kept (and keeps a scheduled window off) this long after it was stopped. */
 export const LIVE_EXPIRY_MS = 12 * 60 * 60_000;
+/** A run whose last step ended by itself (nobody stopped it) shows "ended" this long, then it is over. */
+export const LIVE_ENDED_LINGER_MS = 30 * 60_000;
 /** A scheduled day counts as "about to start" this long before its start time (fast polling, manual start follows the plan). */
 export const LIVE_LEAD_MS = 30 * 60_000;
 /** Manual scrolling pauses following the current step for this long. */

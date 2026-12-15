@@ -20,11 +20,10 @@ interface LiveJumpButtonProps {
  */
 export const LiveJumpButton = ({ title, isGroup = false, onJump, className }: LiveJumpButtonProps) => {
   const { t } = useTranslation('live');
+  const name = title?.trim();
   const label = isGroup
-    ? t('card.startGroup')
-    : title?.trim()
-      ? t('card.jumpHereNamed', { title: title.trim() })
-      : t('card.jumpHere');
+    ? name ? t('card.startGroupNamed', { title: name }) : t('card.startGroup')
+    : name ? t('card.jumpHereNamed', { title: name }) : t('card.jumpHere');
 
   return (
     <Button

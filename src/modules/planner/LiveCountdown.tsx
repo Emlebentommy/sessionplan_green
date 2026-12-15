@@ -4,21 +4,24 @@
  * Ticks on its own every second from the schedule's timestamps (the rest of
  * Live Mode updates every few seconds and at step boundaries). States:
  * normal, warning (shortly before the end), overrun (a held step, "+02:13"),
- * paused, waiting ("Beginnt in 04:12") and ended. A `role="timer"` that is not
+ * paused (also while overrunning: "Pausiert · überzogen"), waiting ("Beginnt
+ * in 04:12") and ended. The digits never blink (contrast, WCAG 2.2.2): an
+ * overrun shows in red, and its progress bar pulses three times. A
+ * `role="timer"` with a spoken name ("6 Minuten 5 Sekunden") that is not
  * announced every second; the bar announces step changes and the last minute.
  * Used by: PlayModeBar, LivePresenterView
  */
 import { Pause } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNow } from '@/hooks/useNow';
-import { countdownOf, formatCountdown, type CountdownState } from '@/lib/liveFormat';
+import { countdownOf, countdownParts, formatCountdown, type CountdownState } from '@/lib/liveFormat';
 import type { LiveSchedule } from '@/lib/liveSchedule';
 import { cn } from '@/lib/utils';
 
 const TEXT_BY_STATE: Record<CountdownState, string> = {
   normal: 'text-primary-text',
   warning: 'text-warning-text',
-  overrun: 'text-destructive-text motion-safe:animate-pulse',
+  overrun: 'text-destructive-text',
   paused: 'text-muted-foreground',
   waiting: 'text-foreground',
   ended: 'text-muted-foreground',
@@ -27,7 +30,7 @@ const TEXT_BY_STATE: Record<CountdownState, string> = {
 const BAR_BY_STATE: Record<CountdownState, string> = {
   normal: 'bg-primary',
   warning: 'bg-warning',
-  overrun: 'bg-destructive',
+  overrun: 'bg-destructive motion-safe:animate-[pulse_2s_cubic-bezier(0.4,0,0.6,1)_3]',
   paused: 'bg-muted-foreground/60',
   waiting: 'bg-muted-foreground/40',
   ended: 'bg-muted-foreground/40',
@@ -57,9 +60,18 @@ export const LiveCountdown = ({ schedule, skewMs, size = 'bar', className }: Liv
   const countdown = countdownOf(schedule, now);
   const text = countdown.state === 'ended'
     ? '–'
-    : `${countdown.state === 'overrun' ? '+' : ''}${formatCountdown(countdown.ms, countdown.state !== 'overrun')}`;
-  const caption = t(CAPTION_KEY[countdown.state]);
+    : `${countdown.over ? '+' : ''}${formatCountdown(countdown.ms, !countdown.over)}`;
+  const caption = t(countdown.state === 'paused' && countdown.over ? 'countdown.pausedOverrun' : CAPTION_KEY[countdown.state]);
   const presenter = size === 'presenter';
+  // Read as a duration, not as a clock time ("06:05" would be five past six).
+  const parts = countdownParts(countdown.ms, !countdown.over);
+  const spoken = countdown.state === 'ended'
+    ? ''
+    : [
+        parts.hours > 0 ? t('countdown.spoken.hours', { count: parts.hours }) : null,
+        parts.hours > 0 || parts.minutes > 0 ? t('countdown.spoken.minutes', { count: parts.minutes }) : null,
+        t('countdown.spoken.seconds', { count: parts.seconds }),
+      ].filter(Boolean).join(' ');
 
   return (
     <div data-live-countdown data-state={countdown.state} className={cn('flex min-w-0 flex-col', presenter && 'items-center', className)}>
@@ -69,7 +81,7 @@ export const LiveCountdown = ({ schedule, skewMs, size = 'bar', className }: Liv
       <span
         role="timer"
         aria-live="off"
-        aria-label={`${t('countdown.timerLabel')}: ${caption} ${text}`}
+        aria-label={spoken ? t('countdown.timerAria', { caption, time: spoken }) : caption}
         className={cn(
           'flex items-center gap-1.5 font-bold leading-none tabular-nums',
           presenter ? 'text-[min(22vw,14rem)]' : 'text-2xl md:text-3xl',

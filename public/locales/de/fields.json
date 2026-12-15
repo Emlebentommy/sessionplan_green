@@ -12,7 +12,7 @@
   "panel": {
     "title": "Felder",
     "hint": "Zusätzliche Spalten für alle Blöcke, Gruppen und Breakouts dieser Session.",
-    "builtin": "fest",
+    "builtin": "eingebaut",
     "add": "Feld hinzufügen",
     "edit": "Feld „{{name}}“ bearbeiten",
     "moveUp": "„{{name}}“ nach oben",
@@ -35,7 +35,8 @@
     "group": "Leere Felder",
     "addText": "{{name}} eintragen",
     "addLink": "Link zu „{{name}}“ hinzufügen",
-    "addFile": "Datei zu „{{name}}“ hinzufügen"
+    "addFile": "Datei zu „{{name}}“ hinzufügen",
+    "groupFor": "Leere Felder von „{{title}}“"
   },
   "link": {
     "addTo": "Link zu „{{name}}“ hinzufügen",

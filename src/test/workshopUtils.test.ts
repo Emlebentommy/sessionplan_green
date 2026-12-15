@@ -95,6 +95,13 @@ describe('updateItemInTree', () => {
     expect(a.title).toBe('old'); // not mutated
   });
 
+  it('applies a function update to the item as it is (late uploads build on the latest state)', () => {
+    const a = makeBlock({ id: 'a', fieldValues: { f1: 'x' } });
+    const once = updateItemInTree([a], 'a', (item) => ({ fieldValues: { ...item.fieldValues, f2: 'y' } }));
+    const twice = updateItemInTree(once, 'a', (item) => ({ fieldValues: { ...item.fieldValues, f3: 'z' } }));
+    expect(twice[0].fieldValues).toEqual({ f1: 'x', f2: 'y', f3: 'z' });
+  });
+
   it('updates a nested item', () => {
     const leaf = makeBlock({ id: 'leaf', title: 'old' });
     const parent = makeGroup([leaf], { id: 'parent' });

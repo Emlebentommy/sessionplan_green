@@ -123,6 +123,23 @@ export interface LiveSchedule {
   planPositionMin: number | null;
 }
 
+/**
+ * Whether shortening the current step by `ms` keeps it running: not while it
+ * overruns, and only with more than `ms` left (−1 never ends a step). The
+ * reducer, the bar, the keys and the presenter view all use this rule.
+ */
+export const canShortenBy = (schedule: LiveSchedule, ms: number): boolean => {
+  const entry = schedule.current !== null ? schedule.steps[schedule.current] : null;
+  return !!entry && entry.overrunMs === 0 && entry.endMs - schedule.effectiveNow > ms;
+};
+
+/**
+ * Whether "Weiter" does something: start the awaited step, or move on to the
+ * next one. On the last step it does nothing (stopping ends a run).
+ */
+export const canAdvance = (schedule: LiveSchedule): boolean =>
+  !schedule.ended && (schedule.current === null || schedule.upcoming !== null);
+
 const MINUTES_PER_DAY = 1440;
 
 /**

@@ -104,8 +104,8 @@ describe('PersonsPanel', () => {
     const { onAddPerson } = renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'sidebar.addPersonToTeam Presse' }));
     const form = screen.getByRole('group', { name: 'sidebar.addPersonToTeam Presse' });
-    fireEvent.change(within(form).getByPlaceholderText('sidebar.addPerson'), { target: { value: 'Pia Quast' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'dialog.save' }));
+    fireEvent.change(within(form).getByRole('textbox', { name: 'sidebar.personNameLabel' }), { target: { value: 'Pia Quast' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'sidebar.addSubmit' }));
     expect(onAddPerson).toHaveBeenCalledWith('Pia Quast', '#6B7280', 'press');
   });
 
@@ -134,18 +134,19 @@ describe('PersonsPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'sidebar.addTeam' }));
     const newTeam = screen.getByRole('group', { name: 'sidebar.addTeam' });
-    fireEvent.change(within(newTeam).getByPlaceholderText('sidebar.teamNamePlaceholder'), { target: { value: 'Awareness' } });
-    fireEvent.click(within(newTeam).getByRole('button', { name: 'dialog.save' }));
+    // A visible label names the field; creating says "Hinzufügen" like the other add forms.
+    fireEvent.change(within(newTeam).getByRole('textbox', { name: 'sidebar.teamNameLabel' }), { target: { value: 'Awareness' } });
+    fireEvent.click(within(newTeam).getByRole('button', { name: 'sidebar.addSubmit' }));
     expect(onAddTeam).toHaveBeenCalledWith('Awareness', '#0891B2');
 
     const tech = screen.getByRole('group', { name: 'Technik' });
-    fireEvent.click(within(tech).getByRole('button', { name: 'sidebar.editTeam' }));
+    fireEvent.click(within(tech).getByRole('button', { name: 'sidebar.editTeamNamed Technik' }));
     const edit = screen.getByRole('group', { name: 'sidebar.editTeam' });
     fireEvent.change(within(edit).getByPlaceholderText('sidebar.teamNamePlaceholder'), { target: { value: 'Ton & Licht' } });
     fireEvent.click(within(edit).getByRole('button', { name: 'dialog.save' }));
     expect(onUpdateTeam).toHaveBeenCalledWith('tech', 'Ton & Licht', '#0891B2');
 
-    fireEvent.click(within(screen.getByRole('group', { name: 'Moderation' })).getByRole('button', { name: 'sidebar.deleteTeam' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Moderation' })).getByRole('button', { name: 'sidebar.deleteTeamNamed Moderation' }));
     expect(onDeleteTeam).toHaveBeenCalledWith('mod');
   });
 
@@ -154,7 +155,7 @@ describe('PersonsPanel', () => {
     const form = screen.getByRole('group', { name: 'sidebar.addPerson' });
     fireEvent.change(within(form).getByPlaceholderText('sidebar.addPerson'), { target: { value: 'Ola' } });
     chooseOption(within(form).getByRole('combobox', { name: 'sidebar.team' }), 'Technik');
-    fireEvent.click(within(form).getByRole('button', { name: 'dialog.save' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'sidebar.addSubmit' }));
     expect(onAddPerson).toHaveBeenCalledWith('Ola', '#6B7280', 'tech');
   });
 });

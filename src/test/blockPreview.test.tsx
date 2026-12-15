@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { BlockPreview } from '@/modules/timeline/BlockPreview';
+import { LinkFieldValue } from '@/modules/timeline/fields/LinkFieldValue';
 import { DEFAULT_PLAN_FIELDS, PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
 import { PlannerReadOnlyContext } from '@/modules/planner/plannerReadOnly';
 import { setCsrfToken } from '@/lib/api/client';
@@ -59,8 +60,12 @@ const Harness = ({ item: initial = makeBlock({ id: 'b1' }), fields = [TEXT, LINK
           <BlockPreview
             item={item}
             onUpdate={editable ? (updates) => {
-              onUpdate?.(updates);
-              setItem((prev) => ({ ...prev, ...updates }));
+              // Like useWorkshop: a function is applied to the item as it is then.
+              setItem((prev) => {
+                const resolved = typeof updates === 'function' ? updates(prev) : updates;
+                onUpdate?.(resolved);
+                return { ...prev, ...resolved };
+              });
             } : undefined}
           />
         </div>
@@ -92,16 +97,33 @@ describe('BlockPreview — empty-field slots', () => {
     // Revealed by CSS only (no layout change): hover or focus anywhere in the card, never on paper.
     expect(row).toHaveClass('opacity-0', 'group-hover/item:opacity-100', 'group-focus-within/item:opacity-100', 'print:hidden');
     expect(row).toHaveClass('item-field-slots');
-    expect(row).toHaveAttribute('role', 'group');
+    expect(row).toHaveAttribute('role', 'toolbar');
   });
 
-  it('keeps the slots in the tab order, each named for its field', () => {
-    render(<Harness />);
+  it('is one tab stop per card, named for its item; the arrow keys move between the slots', () => {
+    render(<Harness item={makeBlock({ id: 'b1', title: 'TOP 3' })} />);
+    expect(slotRow()).toHaveAccessibleName('slot.groupFor');
     const notes = slot('notes')!;
     expect(notes.tagName).toBe('BUTTON');
-    expect(notes).not.toHaveAttribute('tabindex', '-1');
+    expect(notes).toHaveAttribute('tabindex', '0');
+    expect(slot('material')).toHaveAttribute('tabindex', '-1');
+    expect(slot(FILE.id)).toHaveAttribute('tabindex', '-1');
     notes.focus();
     expect(notes).toHaveFocus();
+    fireEvent.keyDown(notes, { key: 'ArrowRight' });
+    expect(slot('material')).toHaveFocus();
+    expect(slot('material')).toHaveAttribute('tabindex', '0');
+    expect(notes).toHaveAttribute('tabindex', '-1');
+    fireEvent.keyDown(slot('material')!, { key: 'End' });
+    expect(slot(FILE.id)).toHaveFocus();
+    fireEvent.keyDown(slot(FILE.id)!, { key: 'ArrowRight' });
+    expect(notes).toHaveFocus();
+    fireEvent.keyDown(notes, { key: 'ArrowLeft' });
+    expect(slot(FILE.id)).toHaveFocus();
+  });
+
+  it('names each slot for its field', () => {
+    render(<Harness />);
     expect(slot(TEXT.id)).toHaveAccessibleName('slot.addText');
     expect(slot(LINK.id)).toHaveAccessibleName('slot.addLink');
     expect(slot(FILE.id)).toHaveAccessibleName('slot.addFile');
@@ -217,6 +239,23 @@ describe('BlockPreview — links', () => {
     expect(onCardClick).not.toHaveBeenCalled();
   });
 
+  it('never renders other schemes than http(s) as links (data from the server or a snapshot)', () => {
+    const { container } = render(
+      <Harness
+        readOnly
+        item={makeBlock({ fieldValues: { [LINK.id]: [{ url: 'javascript:alert(1)', label: 'Agenda' }, { url: 'https://a.de', label: 'A' }] } })}
+      />,
+    );
+    expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['https://a.de']);
+    expect(screen.queryByText('Agenda')).toBeNull();
+  });
+
+  it('shows a stray unsafe link as plain text (defence in depth)', () => {
+    render(<LinkFieldValue fieldName="Links" links={[{ url: 'javascript:alert(1)', label: 'Agenda' }]} />);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('Agenda').closest('a')).toBeNull();
+  });
+
   it('removes a link', () => {
     const onUpdate = vi.fn();
     render(<Harness onUpdate={onUpdate} item={makeBlock({ fieldValues: { [LINK.id]: [{ url: 'https://a.de' }, { url: 'https://b.de' }] } })} />);
@@ -256,6 +295,33 @@ describe('BlockPreview — files', () => {
     }));
     expect(fakeUpload).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('link', { name: 'file.download' })).toBeInTheDocument();
+  });
+
+  it('keeps every file when several uploads finish before the next render', async () => {
+    const FILE_B: PlanField = { id: 'f-file-b', name: 'Anhänge B', type: 'file' };
+    const resolvers: Array<() => void> = [];
+    const upload = vi.fn((file: File) => new Promise<AttachmentRef>((resolve) => {
+      resolvers.push(() => resolve({ attachmentId: `${file.name[0]}000000000000000`, name: file.name, size: file.size, mime: 'application/pdf' }));
+    }));
+    const onUpdate = vi.fn();
+    render(<Harness fields={[FILE, FILE_B]} onUpdate={onUpdate} context={{ upload }} />);
+    fireEvent.click(slot(FILE.id)!);
+    pickFile(new File(['%PDF'], 'a.pdf'));
+    fireEvent.click(slot(FILE_B.id)!);
+    pickFile(new File(['%PDF'], 'b.pdf'));
+    expect(upload).toHaveBeenCalledTimes(2);
+    // Both finish in the same tick, before React renders again.
+    await act(async () => {
+      resolvers.forEach((resolve) => resolve());
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'file.download' })).toHaveLength(2));
+    expect(onUpdate).toHaveBeenLastCalledWith({
+      fieldValues: {
+        [FILE.id]: [expect.objectContaining({ name: 'a.pdf' })],
+        [FILE_B.id]: [expect.objectContaining({ name: 'b.pdf' })],
+      },
+    });
   });
 
   it('checks type and size before uploading', () => {

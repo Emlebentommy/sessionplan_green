@@ -29,7 +29,7 @@
       "openDate": "Datum wählen",
       "openStartTime": "Startzeit wählen",
       "openShare": "Teilen",
-      "togglePlayMode": "Live-Modus starten oder beenden",
+      "togglePlayMode": "Live-Modus starten oder (nur auf diesem Gerät) beenden",
       "closeSession": "Session schließen",
       "selectDay": "Zu Tag wechseln",
       "addDay": "Tag hinzufügen",
@@ -39,9 +39,9 @@
       "showHints": "Kürzel an den Buttons zeigen (halten)",
       "liveNext": "Weiter zum nächsten Element",
       "livePrevious": "Zurück zum vorigen Element",
-      "liveExtend1": "Aktuelles Element 1 Minute verlängern",
-      "liveShorten1": "Aktuelles Element 1 Minute kürzen",
-      "liveExtend5": "Aktuelles Element 5 Minuten verlängern",
+      "liveExtend1": "Aktuelles Element um 1 Minute verlängern",
+      "liveShorten1": "Aktuelles Element um 1 Minute kürzen",
+      "liveExtend5": "Aktuelles Element um 5 Minuten verlängern",
       "livePause": "Pausieren oder fortsetzen",
       "liveJump": "Springen zu …",
       "livePresenter": "Präsentationsansicht öffnen oder schließen"
@@ -103,11 +103,10 @@
     "editPerson": "Person bearbeiten",
     "addTeam": "Team hinzufügen",
     "editTeam": "Team bearbeiten",
-    "deleteTeam": "Team löschen",
     "team": "Team",
     "noTeam": "Ohne Team",
     "addPersonToTeam": "Person zu {{team}} hinzufügen",
-    "teamNamePlaceholder": "Name des Teams",
+    "teamNamePlaceholder": "z. B. Technik",
     "teamEmpty": "Noch niemand in diesem Team",
     "teamMembers_one": "{{count}} Person",
     "teamMembers_other": "{{count}} Personen",
@@ -120,7 +119,15 @@
     "dragAndDrop": "Drag & Drop Timeline",
     "modify": "Bearbeiten",
     "color": "Farbe",
-    "customColor": "Eigene Farbe"
+    "customColor": "Eigene Farbe",
+    "rowActions": "Aktionen für „{{name}}“",
+    "editPersonNamed": "„{{name}}“ bearbeiten",
+    "deletePersonNamed": "„{{name}}“ löschen",
+    "editTeamNamed": "Team „{{name}}“ bearbeiten",
+    "deleteTeamNamed": "Team „{{name}}“ löschen",
+    "personNameLabel": "Name",
+    "teamNameLabel": "Name des Teams",
+    "addSubmit": "Hinzufügen"
   },
   "actions": {
     "undo": "Rückgängig",
@@ -295,7 +302,8 @@
     "buffer_other": "{{count}} Minuten Puffer",
     "overtime_one": "um {{count}} Minute überschritten",
     "overtime_other": "um {{count}} Minuten überschritten",
-    "unlockStartTime": "Feste Startzeit entfernen"
+    "unlockStartTime": "Feste Startzeit entfernen",
+    "addBlockToGroupNamed": "Block in „{{title}}“ hinzufügen"
   },
   "dialog": {
     "automaticDuration": "Automatisch berechnete Dauer – klicken zum Bearbeiten",
@@ -353,7 +361,8 @@
     "templateSaved": "Als Vorlage gespeichert",
     "savedToLibrary": "In Bibliothek gespeichert",
     "addedFromLibrary": "Block aus Bibliothek hinzugefügt",
-    "librarySaveFailed": "Speichern in der Bibliothek ist fehlgeschlagen. Bitte versuche es erneut."
+    "librarySaveFailed": "Speichern in der Bibliothek ist fehlgeschlagen. Bitte versuche es erneut.",
+    "close": "Schließen"
   },
   "timeStrip": {
     "ariaLabel": "Zeitlicher Verlauf der Session",

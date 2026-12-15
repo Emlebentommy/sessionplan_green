@@ -256,9 +256,17 @@ function fail_forbidden(string $message = 'Dafür fehlt dir die Berechtigung.'):
     throw new ApiError(403, 'forbidden', $message);
 }
 
+/**
+ * Tiefe für Antworten: Request-Bodys sind beim Dekodieren auf 512 Ebenen
+ * begrenzt, Antworten betten gespeicherte Daten aber einige Ebenen tiefer
+ * ein (z. B. session.data, session.live.state). Mit Reserve, damit
+ * gespeicherte Daten das Kodieren einer Antwort nie scheitern lassen.
+ */
+const SP_JSON_OUT_DEPTH = 1024;
+
 function json_out(mixed $value): string
 {
-    return json_encode($value, SP_JSON_FLAGS | JSON_HEX_TAG | JSON_HEX_AMP);
+    return json_encode($value, SP_JSON_FLAGS | JSON_HEX_TAG | JSON_HEX_AMP, SP_JSON_OUT_DEPTH);
 }
 
 /** Header, die jede API-Antwort trägt. */

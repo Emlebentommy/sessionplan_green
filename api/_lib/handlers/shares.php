@@ -27,6 +27,18 @@ function shares_out(string $sessionId): array
     ];
 }
 
+/**
+ * Wer kein Bearbeitungsrecht mehr hat, kann eigene, noch nie verwendete
+ * Uploads nicht mehr in den Plan bringen: Sie werden sofort gelöscht, statt
+ * bis zum Ablauf der Karenzzeit das Kontingent der Owner-Person zu belegen.
+ */
+function share_revoked_edit(string $sessionId, int $userId): void
+{
+    if (attachments_exist($sessionId)) {
+        attachments_delete_unreferenced($sessionId, null, $userId, true);
+    }
+}
+
 function share_target_user_id(Request $request): int
 {
     $userId = parse_id_segment($request->params['userId'] ?? '');
@@ -70,6 +82,9 @@ function h_share_put(Request $request): ApiResponse
         'created_at' => now_iso(),
         'created_by' => $request->userId(),
     ], ['permission']);
+    if ($permission === 'view') {
+        share_revoked_edit((string) $session['id'], $targetId);
+    }
     return ok(shares_out((string) $session['id']));
 }
 
@@ -78,6 +93,7 @@ function h_share_delete(Request $request): ApiResponse
     [$session] = session_require($request, 'owner');
     $targetId = share_target_user_id($request);
     q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$session['id'], $targetId]);
+    share_revoked_edit((string) $session['id'], $targetId);
     return ok(shares_out((string) $session['id']));
 }
 
@@ -88,6 +104,7 @@ function h_share_delete_me(Request $request): ApiResponse
         fail_validation([], 'Die Session gehört dir. Du kannst sie löschen oder übertragen.');
     }
     q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$session['id'], $request->userId()]);
+    share_revoked_edit((string) $session['id'], $request->userId());
     return ok(['ok' => true]);
 }
 

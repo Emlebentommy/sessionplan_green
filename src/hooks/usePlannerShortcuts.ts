@@ -30,6 +30,11 @@ interface UsePlannerShortcutsArgs {
   /** Only shortcuts that change nothing work. */
   readOnly?: boolean;
   isPlayModeActive: boolean;
+  /**
+   * The running Live Mode is shared and controlled by this person: Space does
+   * not stop it (a stray key would end it for everyone); the bar does.
+   */
+  isPlayModeSharedControl?: boolean;
   activatePlayMode: () => void;
   deactivatePlayMode: () => void;
   /** Live Mode keys while it runs; null otherwise. */
@@ -59,6 +64,7 @@ export const usePlannerShortcuts = ({
   isAvailable,
   readOnly = false,
   isPlayModeActive,
+  isPlayModeSharedControl = false,
   activatePlayMode,
   deactivatePlayMode,
   liveShortcuts = null,
@@ -96,13 +102,15 @@ export const usePlannerShortcuts = ({
     addItem(createNewBreakout(t));
   }, [addItem, t]);
 
-  const togglePlayMode = useCallback(() => {
-    if (isPlayModeActive) {
-      deactivatePlayMode();
-    } else {
+  const togglePlayMode = useCallback((): boolean => {
+    if (!isPlayModeActive) {
       activatePlayMode();
+      return true;
     }
-  }, [isPlayModeActive, activatePlayMode, deactivatePlayMode]);
+    if (isPlayModeSharedControl) return false;
+    deactivatePlayMode();
+    return true;
+  }, [isPlayModeActive, isPlayModeSharedControl, activatePlayMode, deactivatePlayMode]);
 
   const addDayIfPossible = useCallback(() => {
     // Same as the buttons: a further day is only offered once the plan has content.

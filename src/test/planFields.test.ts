@@ -138,6 +138,24 @@ describe('field values', () => {
     expect(getTextValue(item, { ...text, type: 'longtext' })).toBe('Alex');
   });
 
+  it('never hands out links other than http(s), whatever the stored data says', () => {
+    // Server plans and snapshot links are not sanitised on the way in.
+    const item = makeBlock({
+      fieldValues: {
+        [links.id]: [
+          { url: 'javascript:alert(1)', label: 'Agenda' },
+          { url: 'https://example.org', label: 'Beispiel' },
+          { url: 'data:text/html,<script>alert(1)</script>' },
+          { url: ' JAVASCRIPT:alert(1)' },
+        ],
+      },
+    });
+    expect(getLinkValues(item, links)).toEqual([{ url: 'https://example.org', label: 'Beispiel' }]);
+    const safe = makeBlock({ fieldValues: { [links.id]: [{ url: 'https://a.de' }] } });
+    // Unchanged lists keep their identity (no new array per render).
+    expect(getLinkValues(safe, links)).toBe(safe.fieldValues![links.id]);
+  });
+
   it('stores no empty values', () => {
     expect(withFieldValue(undefined, text.id, 'x')).toEqual({ [text.id]: 'x' });
     expect(withFieldValue({ [text.id]: 'x' }, text.id, '')).toBeUndefined();

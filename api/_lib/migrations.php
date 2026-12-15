@@ -303,6 +303,20 @@ function sp_migrations(): array
                 )$mysqlTable",
             ],
         ],
+        // 5: attachments.ever_referenced – 1, sobald `data` den Anhang einmal
+        //    erwähnt hat. Nie verwendete Uploads haben eine eigene, kürzere
+        //    Karenzzeit. Bestehende Zeilen gelten vorsichtshalber als verwendet
+        //    (längere Karenzzeit).
+        5 => [
+            'sqlite' => [
+                'ALTER TABLE attachments ADD COLUMN ever_referenced INTEGER NOT NULL DEFAULT 0',
+                'UPDATE attachments SET ever_referenced = 1',
+            ],
+            'mysql' => [
+                'ALTER TABLE attachments ADD COLUMN ever_referenced TINYINT UNSIGNED NOT NULL DEFAULT 0',
+                'UPDATE attachments SET ever_referenced = 1',
+            ],
+        ],
     ];
 }
 

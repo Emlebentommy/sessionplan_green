@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useEffect } from 'react';
 import { SortableContext } from '@dnd-kit/sortable';
 import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
-import type { BlockType, Person, WorkshopItem } from '@/types/workshop';
+import type { BlockType, ItemUpdate, Person, WorkshopItem } from '@/types/workshop';
 import type { DropIndicator } from '@/types/dnd';
 import type { PlayState } from '@/lib/playModeUtils';
 import type { TimelineItemHandlers } from '@/lib/timelineItemProps';
@@ -31,7 +31,7 @@ interface TimelineProps {
   startTime: string | null;
   targetDuration?: number;
   durationLocked?: boolean;
-  onUpdateItem: (id: string, updates: Partial<WorkshopItem>) => void;
+  onUpdateItem: (id: string, updates: ItemUpdate) => void;
   onAddPerson?: (person: Omit<Person, 'id'>) => string;
   onDeleteItem: (id: string) => void;
   onRemoveBreakoutRoom: (breakoutId: string, laneIndex: number) => void;

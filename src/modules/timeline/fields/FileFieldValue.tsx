@@ -64,7 +64,7 @@ export const FileFieldValue = ({ fieldName, files, pending = [], onChange, onPic
 
   return (
     <ul
-      className={cn('flex flex-wrap items-center gap-1.5 rounded-md', dragOver && 'ring-2 ring-primary/50', className)}
+      className={cn('flex flex-wrap items-center gap-1.5 rounded-md [@media(pointer:coarse)]:gap-2.5', dragOver && 'ring-2 ring-primary/50', className)}
       aria-label={fieldName}
       {...(onDropFiles && {
         'data-file-drop-zone': '',
@@ -127,7 +127,7 @@ export const FileFieldValue = ({ fieldName, files, pending = [], onChange, onPic
                   event.stopPropagation();
                   onChange(files.filter((_, i) => i !== index));
                 }}
-                className="ui-focus -ml-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground print:hidden"
+                className="ui-focus -ml-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground print:hidden [@media(pointer:coarse)]:ml-0 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9"
               >
                 <X className="h-3 w-3" aria-hidden="true" />
               </button>
@@ -156,7 +156,7 @@ export const FileFieldValue = ({ fieldName, files, pending = [], onChange, onPic
               event.stopPropagation();
               onPick?.();
             }}
-            className="ui-focus inline-flex h-5 w-5 items-center justify-center rounded border border-dashed border-muted-foreground/40 text-muted-foreground hover:border-muted-foreground hover:text-foreground"
+            className="ui-focus inline-flex h-5 w-5 items-center justify-center rounded border border-dashed border-muted-foreground/40 text-muted-foreground hover:border-muted-foreground hover:text-foreground [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9"
           >
             <Plus className="h-3 w-3" aria-hidden="true" />
           </button>

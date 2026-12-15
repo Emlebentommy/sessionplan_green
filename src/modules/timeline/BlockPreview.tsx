@@ -28,7 +28,7 @@ import {
   hasFieldValue,
   setFieldValue,
 } from '@/lib/plan-fields';
-import type { WorkshopItem } from '@/types/workshop';
+import type { FieldValue, ItemUpdate, PlanField, WorkshopItem } from '@/types/workshop';
 import { FieldText, InlineEditableField } from './fields/InlineEditableField';
 import { CustomFieldValue } from './fields/CustomFieldValue';
 import { FieldSlotRow, type FieldSlot } from './fields/FieldSlotRow';
@@ -42,7 +42,7 @@ interface BlockPreviewProps {
   stackFields?: boolean;
   /** Narrow rooms: the empty-field slots as icons only. */
   compactSlots?: boolean;
-  onUpdate?: (updates: Partial<WorkshopItem>) => void;
+  onUpdate?: (updates: ItemUpdate) => void;
 }
 
 export const BlockPreview = ({
@@ -62,17 +62,25 @@ export const BlockPreview = ({
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const closeActive = (key: string) => () => setActiveKey((current) => (current === key ? null : current));
 
-  // Uploads and added links finish later: they build on the latest item.
+  // Uploads and added links finish later: they are applied as functions of the item as it is
+  // then (ItemUpdate), so several finishing before the next render all stay.
   const itemRef = useRef(item);
   itemRef.current = item;
   const onUpdateRef = useRef(onUpdate);
   onUpdateRef.current = onUpdate;
+  const fieldsRef = useRef(fields);
+  fieldsRef.current = fields;
+  const appendValue = (fieldId: string, append: (current: WorkshopItem, field: PlanField) => FieldValue) =>
+    onUpdateRef.current?.((current) => {
+      const field = fieldsRef.current.find((f) => f.id === fieldId);
+      return field ? setFieldValue(current, fieldId, append(current, field)) : {};
+    });
   const uploads = useFieldUploads({
     getFiles: (fieldId) => {
       const field = fields.find((f) => f.id === fieldId);
       return field ? getFileValues(itemRef.current, field) : [];
     },
-    setFiles: (fieldId, files) => onUpdateRef.current?.(setFieldValue(itemRef.current, fieldId, files)),
+    addFile: (fieldId, file) => appendValue(fieldId, (current, field) => [...getFileValues(current, field), file]),
   });
 
   const notes = item.notes || '';
@@ -182,13 +190,10 @@ export const BlockPreview = ({
       {canEdit && (
         <FieldSlotRow
           slots={slots}
+          itemTitle={item.title}
           iconOnly={compactSlots}
           onActivateText={setActiveKey}
-          onAddLink={(key, link) => {
-            const field = fields.find((f) => f.id === key);
-            if (!field) return;
-            onUpdateRef.current?.(setFieldValue(itemRef.current, key, [...getLinkValues(itemRef.current, field), link]));
-          }}
+          onAddLink={(key, link) => appendValue(key, (current, field) => [...getLinkValues(current, field), link])}
           onPickFiles={uploads.pickFiles}
         />
       )}

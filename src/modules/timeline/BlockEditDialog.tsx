@@ -151,12 +151,14 @@ export const BlockEditDialog = ({
     setFormData(next);
     autoSave(next);
   };
+  const formFiles = (fieldId: string) => {
+    const field = fields.find((f) => f.id === fieldId);
+    return field ? getFileValues({ fieldValues: formDataRef.current.fieldValues }, field) : [];
+  };
   const uploads = useFieldUploads({
-    getFiles: (fieldId) => {
-      const field = fields.find((f) => f.id === fieldId);
-      return field ? getFileValues({ fieldValues: formDataRef.current.fieldValues }, field) : [];
-    },
-    setFiles: commitFieldValue,
+    getFiles: formFiles,
+    // commitFieldValue moves formDataRef on at once: the next upload builds on this one.
+    addFile: (fieldId, file) => commitFieldValue(fieldId, [...formFiles(fieldId), file]),
   });
 
   // A person created here is assigned to the item right away (in the team chosen in the form).

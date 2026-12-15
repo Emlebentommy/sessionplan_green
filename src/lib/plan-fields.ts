@@ -61,6 +61,13 @@ export const getPlanFields = (data: { fields?: PlanField[] | null }): PlanField[
 export const isLinkValue = (value: unknown): value is LinkValue =>
   isRecord(value) && typeof value.url === 'string' && (value.label === undefined || typeof value.label === 'string');
 
+/**
+ * A link that may be offered as a link: an http(s) URL. Plans from the server
+ * and snapshot links are not sanitised on the way in, so anything else
+ * (`javascript:`, `data:` …) must never reach an `href`.
+ */
+export const isSafeLinkValue = (value: unknown): value is LinkValue => isLinkValue(value) && isValidHttpUrl(value.url);
+
 export const isAttachmentRef = (value: unknown): value is AttachmentRef =>
   isRecord(value) &&
   typeof value.attachmentId === 'string' &&
@@ -98,9 +105,12 @@ export const getTextValue = (item: Pick<WorkshopItem, 'fieldValues'>, field: Pla
   return typeof value === 'string' ? value : '';
 };
 
+/** The item's links of `field` that are safe to open (http(s) only, see {@link isSafeLinkValue}). */
 export const getLinkValues = (item: Pick<WorkshopItem, 'fieldValues'>, field: PlanField): LinkValue[] => {
   const value = field.type === 'link' ? getFieldValue(item, field) : undefined;
-  return Array.isArray(value) ? (value as LinkValue[]) : [];
+  if (!Array.isArray(value)) return [];
+  const links = value as LinkValue[];
+  return links.every((link) => isSafeLinkValue(link)) ? links : links.filter(isSafeLinkValue);
 };
 
 export const getFileValues = (item: Pick<WorkshopItem, 'fieldValues'>, field: PlanField): AttachmentRef[] => {

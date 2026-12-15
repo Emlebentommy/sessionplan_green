@@ -6,7 +6,7 @@
  *       add actions create. No React, no side effects.
  * Used by: useWorkshop, useDragHandlers, the planner and timeline
  */
-import { WorkshopData, WorkshopItem, BlockType, DEFAULT_WORKSHOP_TITLE, generateId, type PlanField } from '@/types/workshop';
+import { WorkshopData, WorkshopItem, BlockType, DEFAULT_WORKSHOP_TITLE, generateId, type ItemUpdate, type PlanField } from '@/types/workshop';
 import { filterFieldValuesForPlan, hasAnyFieldValue } from '@/lib/plan-fields';
 import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, DEFAULT_LANES } from '@/lib/workshopDefaults';
 import { minutesToTime, timeToMinutes } from '@/lib/clock-time';
@@ -125,11 +125,11 @@ export const findParentId = (
 export const updateItemInTree = (
   items: WorkshopItem[],
   id: string,
-  updates: Partial<WorkshopItem>
+  updates: ItemUpdate
 ): WorkshopItem[] => {
   return items.map(item => {
     if (item.id === id) {
-      return { ...item, ...updates };
+      return { ...item, ...(typeof updates === 'function' ? updates(item) : updates) };
     }
     if (item.children) {
       return { ...item, children: updateItemInTree(item.children, id, updates) };

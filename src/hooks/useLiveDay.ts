@@ -27,6 +27,9 @@ export type { LiveItemInfo } from '@/hooks/usePlayMode';
 
 const AUTO_ADVANCE_KEY = 'sp:live:autoAdvance';
 
+/** Live toasts appear at the bottom: at the top they would cover the live bar and its controls. */
+export const LIVE_TOAST_OPTIONS = { position: 'bottom-center' } as const;
+
 const readAutoAdvance = (): boolean => {
   try {
     return localStorage.getItem(AUTO_ADVANCE_KEY) !== '0';
@@ -62,7 +65,7 @@ export interface PlayModeState {
   canUndo: boolean;
   /** Starts Live Mode on the shown day (followers: shows the shared run again). */
   activate: () => void;
-  /** Stops it (followers: hides the shared run on this device). */
+  /** Stops it, with an undo toast (followers: hides the shared run on this device). */
   deactivate: () => void;
   /** Continues at an item now (see liveRun); false when it cannot be jumped to. */
   jumpTo: (itemId: string) => boolean;
@@ -156,8 +159,20 @@ export function useLiveDay(
         else dispatch({ type: 'start' });
       },
       deactivate: () => {
-        if (latest.current.controls.isFollowing) latest.current.controls.setHidden(true);
-        else dispatch({ type: 'stop' });
+        const { controls: current, t: translate } = latest.current;
+        if (current.isFollowing) {
+          current.setHidden(true);
+          return;
+        }
+        // One click or key ends a shared run for everyone: the undo must stay reachable after
+        // the live bar (with its menu) is gone.
+        const shared = current.isShared;
+        if (dispatch({ type: 'stop' })) {
+          toast(translate(shared ? 'toast.stoppedShared' : 'toast.stopped'), {
+            action: { label: translate('toast.undo'), onClick: undo },
+            ...LIVE_TOAST_OPTIONS,
+          });
+        }
       },
       jumpTo: (itemId: string): boolean => {
         const { plan: currentPlan, day: currentDay, t: translate } = latest.current;
@@ -167,6 +182,7 @@ export function useLiveDay(
         const title = target ? describeStep(currentDay.steps[target.index], translate('untitled')) : null;
         toast(title ? translate('toast.jumpedTo', { title }) : translate('toast.jumped'), {
           action: { label: translate('toast.undo'), onClick: undo },
+          ...LIVE_TOAST_OPTIONS,
         });
         return true;
       },
@@ -189,13 +205,13 @@ export function useLiveDay(
     };
   }, []);
 
-  // A shared run appeared while this person ran Live Mode on their own: it now follows.
-  const { isFollowing } = controls;
-  const wasFollowing = useRef(isFollowing);
+  // A shared run replaced the run this person started here: say why the view changed.
+  const { isFollowing, localRunReplaced } = controls;
+  const noticedReplaced = useRef(localRunReplaced);
   useEffect(() => {
-    if (isFollowing && !wasFollowing.current) toast.info(t('toast.followingShared'));
-    wasFollowing.current = isFollowing;
-  }, [isFollowing, t]);
+    if (localRunReplaced > noticedReplaced.current) toast.info(t('toast.followingShared'), LIVE_TOAST_OPTIONS);
+    noticedReplaced.current = localRunReplaced;
+  }, [localRunReplaced, t]);
 
   const isActive = run !== null && !controls.isHidden;
 

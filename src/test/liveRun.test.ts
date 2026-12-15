@@ -12,7 +12,7 @@ import {
   type LiveRunState,
 } from '@/lib/liveRun';
 import { computeLiveSchedule, MINUTE_MS } from '@/lib/liveSchedule';
-import { LIVE_EXPIRY_MS } from '@/lib/timing';
+import { LIVE_ENDED_LINGER_MS, LIVE_EXPIRY_MS } from '@/lib/timing';
 import { createEmptyWorkshop, type WorkshopData } from '@/types/workshop';
 import { makeBlock, makeGroup } from './test-helpers';
 
@@ -129,9 +129,10 @@ describe('next and previous', () => {
     expect(currentId(started, local(8, 52))).toBe('a');
   });
 
-  it('ends the run after the last step', () => {
-    const run = apply(apply(null, { type: 'jump', itemId: 'c' }, local(9)), { type: 'next', fromStepId: 'c' }, local(9, 1))!;
-    expect(run.endedAt).toBe(local(9, 1));
+  it('does nothing on the last step (a clicker pressed once too often must not end the run)', () => {
+    const run = apply(null, { type: 'jump', itemId: 'c' }, local(9))!;
+    expect(apply(run, { type: 'next', fromStepId: 'c' }, local(9, 1))).toBe(run);
+    expect(currentId(run, local(9, 1))).toBe('c');
   });
 
   it('goes back to the step before', () => {
@@ -157,11 +158,21 @@ describe('extend', () => {
     expect(extended.extendMs.a).toBe(4 * MINUTE_MS);
   });
 
-  it('shortens, but never below now', () => {
-    const run = apply(null, { type: 'start' }, local(9, 9, 12))!;
-    const shortened = apply(run, { type: 'extend', ms: -5 * MINUTE_MS }, local(9, 9))!;
+  it('shortens while more than that is left, and never ends a step', () => {
+    const run = apply(null, { type: 'start' }, local(9, 5))!;
+    const shortened = apply(run, { type: 'extend', ms: -MINUTE_MS }, local(9, 5))!;
     expect(shortened.extendMs.a).toBe(-MINUTE_MS);
-    expect(currentId(shortened, local(9, 9))).toBe('g1');
+    expect(currentId(shortened, local(9, 5))).toBe('a');
+    // 30 s left: −1 would end the step (and auto-advance would skip on) – nothing happens.
+    const late = local(9, 9) + 30_000;
+    expect(apply(run, { type: 'extend', ms: -MINUTE_MS }, late)).toBe(run);
+    // Exactly as much left as it would take: nothing either.
+    expect(apply(run, { type: 'extend', ms: -MINUTE_MS }, local(9, 9))).toBe(run);
+  });
+
+  it('does not shorten a held step that overruns (its overrun would silently reset)', () => {
+    const run = apply(null, { type: 'start' }, local(9, 1), { autoAdvance: false })!;
+    expect(apply(run, { type: 'extend', ms: -MINUTE_MS }, local(9, 13))).toBe(run);
   });
 
   it('does nothing without a current step', () => {
@@ -194,6 +205,40 @@ describe('pause, resume, stop, auto-advance', () => {
   it('stops with an end time', () => {
     const run = apply(null, { type: 'start' }, local(9, 2))!;
     expect(apply(run, { type: 'stop' }, local(9, 3))!.endedAt).toBe(local(9, 3));
+  });
+
+  it('switching auto-advance off keeps the running step (no fall-back to a finished one)', () => {
+    const schedule = (run: LiveRunState, now: number) => computeLiveSchedule(liveDayPlan(plan(), 'day-1').steps, run, now);
+    const run = apply(null, { type: 'start' }, local(9))!;
+    expect(currentId(run, local(9, 25))).toBe('g2');
+    const off = apply(run, { type: 'setAutoAdvance', value: false }, local(9, 25))!;
+    expect(off.autoAdvance).toBe(false);
+    expect(currentId(off, local(9, 25))).toBe('g2');
+    const now = schedule(off, local(9, 25));
+    expect(now.steps[now.current!].overrunMs).toBe(0);
+    expect(now.delayMs).toBe(0);
+    // It is held at its end from then on.
+    expect(currentId(off, local(9, 34))).toBe('g2');
+    expect(schedule(off, local(9, 34)).steps[schedule(off, local(9, 34)).current!].overrunMs).toBe(4 * MINUTE_MS);
+
+    // The same for the implicit run and after a jump.
+    const implicit = implicitAutoRun(liveDayPlan(plan(), 'day-1'), local(9, 25))!;
+    expect(currentId(apply(implicit, { type: 'setAutoAdvance', value: false }, local(9, 25))!, local(9, 25))).toBe('g2');
+    const jumped = apply(null, { type: 'jump', itemId: 'a' }, local(9))!;
+    expect(currentId(apply(jumped, { type: 'setAutoAdvance', value: false }, local(9, 15))!, local(9, 15))).toBe('g1');
+  });
+
+  it('switching auto-advance off while waiting keeps waiting for the same step', () => {
+    const run = apply(null, { type: 'start' }, local(8, 50))!;
+    const off = apply(run, { type: 'setAutoAdvance', value: false }, local(8, 52))!;
+    expect(currentId(off, local(8, 55))).toBeNull();
+    expect(currentId(off, local(9, 5))).toBe('a');
+  });
+
+  it('a late start without auto-advance continues where the plan is', () => {
+    const run = apply(null, { type: 'start' }, local(9, 25), { autoAdvance: false })!;
+    expect(run.autoAdvance).toBe(false);
+    expect(currentId(run, local(9, 25))).toBe('g2');
   });
 
   it('switching auto-advance on ends a held step now instead of skipping ahead', () => {
@@ -229,11 +274,22 @@ describe('expiry', () => {
     expect(isRunExpired(run, local(9, 30) + LIVE_EXPIRY_MS + 1, null)).toBe(true);
   });
 
-  it('expires a running run after its projected end', () => {
+  it('expires a run soon after its last step ended by itself', () => {
     const run = apply(null, { type: 'start' }, local(9))!;
     const steps = liveDayPlan(plan(), 'day-1').steps;
     expect(isRunExpired(run, local(9, 40), steps)).toBe(false);
-    expect(isRunExpired(run, local(9, 40) + LIVE_EXPIRY_MS + 1, steps)).toBe(true);
+    expect(isRunExpired(run, local(9, 40) + LIVE_ENDED_LINGER_MS - 1, steps)).toBe(false);
+    expect(isRunExpired(run, local(9, 40) + LIVE_ENDED_LINGER_MS + 1, steps)).toBe(true);
+    // A held last step (auto-advance off) has not ended: it stays.
+    const held = apply(run, { type: 'setAutoAdvance', value: false }, local(9, 35))!;
+    expect(isRunExpired(held, local(9, 40) + LIVE_ENDED_LINGER_MS + 1, steps)).toBe(false);
+  });
+
+  it('a run that finished early keeps the scheduled window from restarting it', () => {
+    const day = liveDayPlan(plan(), 'day-1');
+    // Jumped to the last step at 09:05: over at 09:15, the window lasts until 09:40.
+    const early = apply(null, { type: 'jump', itemId: 'c' }, local(9, 5))!;
+    expect(implicitAutoRun(day, local(9, 30), [early])).toBeNull();
   });
 });
 

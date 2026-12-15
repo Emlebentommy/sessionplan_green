@@ -526,6 +526,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     isAvailable: !editingItem && !isLoading && !loadError && !activeId,
     readOnly,
     isPlayModeActive: playMode.isActive,
+    isPlayModeSharedControl: playMode.isShared && playMode.canControl,
     activatePlayMode: playMode.activate,
     deactivatePlayMode: playMode.deactivate,
     liveShortcuts,

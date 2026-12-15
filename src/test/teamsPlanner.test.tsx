@@ -57,7 +57,7 @@ describe('teams in the planner', () => {
 
     const team = await within(sidebar).findByRole('group', { name: 'Technik' });
     expect(within(team).getByText('Ada Lind')).toBeInTheDocument();
-    fireEvent.click(within(team).getByRole('button', { name: 'sidebar.deleteTeam' }));
+    fireEvent.click(within(team).getByRole('button', { name: 'sidebar.deleteTeamNamed' }));
 
     await waitFor(() => expect(within(sidebar).queryByRole('group', { name: 'Technik' })).toBeNull());
     // The member stays, now without a team.

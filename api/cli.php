@@ -157,7 +157,7 @@ function cli_main(array $argv): int
                 $result = attachments_gc(SP_ATTACHMENT_GC_BATCH);
                 $attachments += $result['attachments'];
                 $blobs += $result['blobs'];
-            } while ($result['attachments'] >= SP_ATTACHMENT_GC_BATCH);
+            } while ($result['more']);
             cli_out('Abgelaufene Anhänge gelöscht: ' . $attachments . ', freigegebene Dateien: ' . $blobs . '.');
             if (isset($options['full'])) {
                 $reconciled = blob_reconcile();

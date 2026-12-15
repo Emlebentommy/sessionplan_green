@@ -51,6 +51,7 @@ function sp_routes(): array
         ['GET', 'sessions/{id}/attachments', 'h_attachments_list', 'user'],
         ['POST', 'sessions/{id}/attachments', 'h_attachment_upload', 'user'],
         ['GET', 'sessions/{id}/attachments/{attachmentId}', 'h_attachment_get', 'user'],
+        ['DELETE', 'sessions/{id}/attachments/{attachmentId}', 'h_attachment_delete', 'user'],
         ['GET', 'sessions/{id}/live', 'h_session_live_get', 'user'],
         ['PUT', 'sessions/{id}/live', 'h_session_live_put', 'user'],
 

@@ -6,7 +6,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayModeState } from '@/hooks/useLiveDay';
-import { formatCountdown, countdownOf } from '@/lib/liveFormat';
+import { countdownParts, formatClockTime, formatCountdown, countdownOf } from '@/lib/liveFormat';
 import { buildLiveSteps, computeLiveSchedule, MINUTE_MS } from '@/lib/liveSchedule';
 import type { LiveRunState } from '@/lib/liveRun';
 import { PlayModeBar } from '@/modules/planner/PlayModeBar';
@@ -71,6 +71,18 @@ describe('formatCountdown', () => {
     expect(formatCountdown(65 * MINUTE_MS)).toBe('1:05:00');
     expect(formatCountdown(2_500, false)).toBe('00:02');
   });
+
+  it('splits a countdown into hours, minutes and seconds for the spoken form', () => {
+    expect(countdownParts(3 * MINUTE_MS + 55_000)).toEqual({ hours: 0, minutes: 3, seconds: 55 });
+    expect(countdownParts(65 * MINUTE_MS + 500)).toEqual({ hours: 1, minutes: 5, seconds: 1 });
+    expect(countdownParts(2_500, false)).toEqual({ hours: 0, minutes: 0, seconds: 2 });
+  });
+
+  it('shows projected clock times to the nearest minute, like the cards', () => {
+    const at = new Date(2026, 9, 12, 18, 9, 40).getTime();
+    expect(formatClockTime(at, 'de')).toBe('18:10');
+    expect(formatClockTime(at - 20_000, 'de')).toBe('18:09');
+  });
 });
 
 describe('the countdown', () => {
@@ -88,10 +100,24 @@ describe('the countdown', () => {
     expect(screen.getByRole('timer')).toHaveTextContent('01:30');
   });
 
-  it('counts the overrun of a held step', () => {
+  it('counts the overrun of a held step, without blinking digits', () => {
     renderBar(playModeAt(NOW + 12 * MINUTE_MS, run({ autoAdvance: false })));
     expect(countdown()).toHaveAttribute('data-state', 'overrun');
     expect(screen.getByRole('timer')).toHaveTextContent('+02:00');
+    expect(screen.getByRole('timer').className).not.toMatch(/animate/);
+  });
+
+  it('shows a pause during an overrun as a pause, with the overrun', () => {
+    renderBar(playModeAt(NOW + 14 * MINUTE_MS, run({ autoAdvance: false, pausedAt: NOW + 12 * MINUTE_MS + 16_000 })));
+    expect(countdown()).toHaveAttribute('data-state', 'paused');
+    expect(screen.getByRole('timer')).toHaveTextContent('+02:16');
+    expect(screen.getByText('countdown.pausedOverrun')).toBeInTheDocument();
+  });
+
+  it('names the time as a duration for screen readers', () => {
+    renderBar(playModeAt(NOW + 3 * MINUTE_MS + 55_000));
+    // i18n returns keys here: caption + spoken minutes and seconds.
+    expect(screen.getByRole('timer')).toHaveAttribute('aria-label', 'countdown.timerAria');
   });
 
   it('stands still while paused', () => {
@@ -121,7 +147,18 @@ describe('the bar', () => {
     renderBar(playModeAt(NOW + MINUTE_MS, run({ extendMs: { a: 7 * MINUTE_MS } })));
     expect(screen.getByText('Begrüßung')).toBeInTheDocument();
     expect(document.querySelector('[data-live-next]')).toHaveTextContent('Antrag A1');
-    expect(document.querySelector('[data-live-delay]')).toHaveAttribute('data-live-delay', '7');
+    const delay = document.querySelector('[data-live-delay]')!;
+    expect(delay).toHaveAttribute('data-live-delay', '7');
+    // The short "+7 Min" is spoken in full; a solid chip keeps its contrast on the translucent bar.
+    expect(within(delay as HTMLElement).getByText('bar.behindLong')).toHaveClass('sr-only');
+    expect(delay).toHaveClass('bg-card', 'text-warning-text');
+  });
+
+  it('keeps the two buttons of followers in the first row', () => {
+    renderBar(playModeAt(NOW + MINUTE_MS, run(), { canControl: false, isFollowing: true, isShared: true }));
+    const layout = document.querySelector('[data-live-bar] > div')!;
+    expect(layout).toHaveClass('flex-row');
+    expect(layout).not.toHaveClass('flex-col');
   });
 
   it('offers the controls to those who run Live Mode', () => {
@@ -143,6 +180,23 @@ describe('the bar', () => {
   it('does not shorten below a minute left', () => {
     renderBar(playModeAt(NOW + 9 * MINUTE_MS + 30_000));
     expect(screen.getByRole('button', { name: 'controls.shorten1' })).toBeDisabled();
+  });
+
+  it('does not shorten an overrunning held step', () => {
+    renderBar(playModeAt(NOW + 13 * MINUTE_MS, run({ autoAdvance: false })));
+    expect(screen.getByRole('button', { name: 'controls.shorten1' })).toBeDisabled();
+  });
+
+  it('offers no "Weiter" on the last step: only the stop ends a run', () => {
+    renderBar(playModeAt(NOW + 15 * MINUTE_MS));
+    expect(screen.getByRole('button', { name: 'controls.next' })).toBeDisabled();
+  });
+
+  it('names the stop of a shared run as ending it for everyone', () => {
+    const playMode = playModeAt(NOW + MINUTE_MS, run(), { isShared: true });
+    renderBar(playMode);
+    fireEvent.click(screen.getByRole('button', { name: 'controls.stopShared' }));
+    expect(playMode.deactivate).toHaveBeenCalledOnce();
   });
 
   it('shows followers who runs it and only lets them hide it', () => {

@@ -381,7 +381,14 @@ async function main() {
     await entityForm.getByRole('textbox').first().press('Enter');
     await entityForm.waitFor({ state: 'detached' });
     ok(`team "${TEAM_NAME}" created`);
-    await sidebar.locator('.sidebar-item', { hasText: PERSON_NAME }).getByRole('button', { name: 'Bearbeiten' }).click();
+    // The row actions lie over the end of the row: names keep their whole width.
+    const personName = sidebar.locator('.sidebar-item', { hasText: PERSON_NAME }).getByText(PERSON_NAME, { exact: true });
+    expect(
+      await personName.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      `the name "${PERSON_NAME}" is not cut off by the row actions`,
+    );
+    await sidebar.locator('.sidebar-item', { hasText: PERSON_NAME }).hover();
+    await sidebar.locator('.sidebar-item', { hasText: PERSON_NAME }).getByRole('button', { name: `„${PERSON_NAME}“ bearbeiten`, exact: true }).click();
     entityForm = sidebar.getByRole('group', { name: 'Person bearbeiten', exact: true });
     await entityForm.getByRole('combobox').click();
     await owner.getByRole('option', { name: TEAM_NAME, exact: true }).click();
@@ -430,7 +437,7 @@ async function main() {
     );
     ok(`group colour ${GROUP_COLOR.value} saved`);
     await group.locator('.group-title-area').hover();
-    const addEdge = group.getByRole('button', { name: 'Block in Gruppe hinzufügen', exact: true });
+    const addEdge = group.getByRole('button', { name: `Block in „${GROUP_TITLE}“ hinzufügen`, exact: true });
     await waitFor(async () => Number(await addEdge.evaluate((el) => getComputedStyle(el).opacity)) === 1, {
       what: 'the "+ Block" edge to appear on hover',
     });
@@ -737,9 +744,13 @@ async function main() {
     await expectNoOverrunMessage(anonymous, 'public link');
 
     const stopWrite = liveWrite(owner, (state) => typeof state?.endedAt === 'number');
-    await liveBar.getByRole('button', { name: 'Live-Modus beenden', exact: true }).click();
+    // A shared run: the stop says that it ends Live Mode for everyone, and offers Undo.
+    await liveBar.getByRole('button', { name: 'Live-Modus für alle beenden', exact: true }).click();
     await liveBar.waitFor({ state: 'detached' });
     ok('stopped on the owner’s device');
+    const stopToast = owner.locator('[data-sonner-toast]', { hasText: 'Live-Modus für alle beendet' });
+    await stopToast.getByRole('button', { name: 'Rückgängig', exact: true }).waitFor();
+    expect((await stopToast.getAttribute('data-y-position')) === 'bottom', 'the stop offers Undo in a toast at the bottom (not over the live bar)');
     const stopSavedAt = await stopWrite;
     await anonymous.locator('[data-live-bar]').waitFor({ state: 'detached', timeout: POLL_TIMEOUT_MS });
     expectWithinOnePoll(stopSavedAt, 'the public link no longer shows Live Mode');

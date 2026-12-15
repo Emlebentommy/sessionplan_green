@@ -3,8 +3,8 @@
  * files of "Datei" fields, stored with one session (docs/API.md, "Anhänge").
  *
  * Uploads are `multipart/form-data` with the field `file`; the answer is the
- * {@link AttachmentRef} the plan stores as the field value. There is no
- * delete: removing a value and saving releases the file on the server.
+ * {@link AttachmentRef} the plan stores as the field value. Removing a value
+ * and saving releases the file on the server after a grace period (undo).
  * Downloads are plain links (cookies authenticate them), not fetches.
  */
 import { API_BASE, apiFetch, type ApiFetchOptions } from './client';
@@ -27,12 +27,14 @@ export interface AttachmentLimits {
   sessionQuotaBytes: number;
   ownerQuotaBytes: number;
   maxAttachmentsPerSession: number;
+  /** Attachment rows over all sessions of one owner (copies count). */
+  maxAttachmentsPerOwner: number;
 }
 
 /** `GET /api/sessions/{id}/attachments`. */
 export interface AttachmentList {
   attachments: AttachmentInfo[];
-  /** `ownerBytes` is null for people with only `view`. */
+  /** `ownerBytes` is only reported to the owner (null for everyone else). */
   usage: { sessionBytes: number; ownerBytes: number | null };
   limits: AttachmentLimits;
 }

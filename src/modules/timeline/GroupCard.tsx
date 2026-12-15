@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useSortable, SortableContext } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { WorkshopItem, BlockType, Person } from '@/types/workshop';
+import { WorkshopItem, BlockType, Person, type ItemUpdate } from '@/types/workshop';
 import { Plus, SquareSplitHorizontal } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { containerId } from '@/lib/dndConstants';
@@ -40,7 +40,7 @@ interface GroupCardProps extends ChildItemCallbacks {
   persons: Person[];
   showFullPreviewText?: boolean;
   timeDisplay: string | null;
-  onUpdate: (updates: Partial<WorkshopItem>) => void;
+  onUpdate: (updates: ItemUpdate) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
@@ -169,7 +169,7 @@ export const GroupCard = ({
           data-live-anchor={item.id}
           className={cn(
             // group/item: hovering or focusing the title card reveals its empty-field slots (BlockPreview).
-            'group-title-area group group/item bg-block-group-bg border-2 border-dashed border-block-group/60 p-4 hover:bg-block-group/10 transition-colors print:border-gray-200 print:pr-1',
+            'group-title-area group group/item bg-block-group-bg border-2 border-dashed border-block-group p-4 hover:bg-block-group/10 transition-colors print:border-gray-200 print:pr-1',
             'relative',
             !readOnly && 'cursor-pointer',
             isExpanded ? 'rounded-t-lg border-b-block-group/40' : 'rounded-lg',
@@ -297,9 +297,9 @@ export const GroupCard = ({
           ref={setDroppableRef}
           className={cn(
             'group-children-area pt-6 pb-4 px-[1.375rem] sm:px-8 print:px-0 print:pr-1',
-            'border-2 border-dashed border-block-group/60 border-t-0 rounded-b-lg  print:border-gray-200',
+            'border-2 border-dashed border-block-group border-t-0 rounded-b-lg  print:border-gray-200',
             'bg-block-group-bg',
-            isOver && 'border-block-group/90 bg-block-group/10',
+            isOver && 'border-solid bg-block-group/10',
             (!item.children || item.children.length === 0) && 'min-h-[120px] sm:pl-40 '
           )}
         >
@@ -409,7 +409,7 @@ export const GroupCard = ({
       {showAddEdge && (
         <AddChildEdge
           scope="container"
-          label={t('block.addBlockToGroup')}
+          label={item.title.trim() ? t('block.addBlockToGroupNamed', { title: item.title.trim() }) : t('block.addBlockToGroup')}
           text={t('block.addBlockShort')}
           onAdd={() => addChild('block')}
         />

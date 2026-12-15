@@ -106,7 +106,8 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 - **Anhänge** (`attachments`) gehören zu einer Session: Name, MIME-Typ, Größe und der SHA-256 der
   Datei, die inhaltsadressiert unter `SP_DATA_DIR/blobs/` liegt (gleicher Inhalt nur einmal).
   Der Plan verweist über `AttachmentRef` darauf; der Server gleicht die Verweise nach jedem
-  Speichern ab und löscht nicht mehr verwendete Anhänge nach einer Karenzzeit (Standard 7 Tage).
+  Speichern ab (in derselben Transaktion) und löscht nicht mehr verwendete Anhänge nach einer
+  Karenzzeit (Standard 7 Tage; nie verwendete Uploads nach höchstens 24 Stunden).
   Personen mit Leserecht und der öffentliche Lese-Link erreichen nur Anhänge, die der Plan
   verwendet.
 - **Live-Zustand** (`session_live`): ein `LiveRunState` je Session mit eigener `version`, getrennt
@@ -178,13 +179,19 @@ Der Live-Modus legt einen **Live-Lauf** über den Plan, statt ihn zu ändern:
   Verlängerungen je Schritt, Pause, „Automatisch weiter“, Ende, Op-IDs) und der Reducer
   `applyLiveAction` für start, jump, next, previous, extend (±), pause, resume, stop,
   setAutoAdvance. Alle Zeiten sind Server-Millisekunden; der Zustand bleibt unter 6 KB.
+  „Weiter“ tut auf dem letzten Schritt nichts (beendet wird nur über Stopp), −1 beendet nie einen
+  Schritt, „Automatisch weiter“ aus heftet den laufenden Schritt an, statt auf einen fertigen
+  zurückzufallen. Ein von selbst zu Ende gelaufener Lauf gilt 30 Minuten danach als vorbei
+  (ohne schnelles Polling); gestoppte Läufe halten das geplante Zeitfenster 12 Stunden lang aus.
 - `useLiveRun` entscheidet, welcher Lauf gilt: Eigentümer\*innen und Bearbeitende steuern einen
   **geteilten Lauf** (`PUT /api/sessions/{id}/live` mit `baseVersion`, optimistisch; bei 409
   werden die noch nicht bestätigten Aktionen auf den neueren Stand neu angewendet, Op-IDs
   verhindern Doppelzählung). Personen mit Leserecht und der öffentliche Lese-Link folgen ihm
   („Live · gesteuert von …“); ohne geteilten Lauf dürfen sie lokal starten. Snapshots laufen nur
   lokal. Ohne Lauf startet ein Tag in seinem geplanten Zeitfenster von selbst (impliziter Lauf).
-  Lokale Läufe stehen in `localStorage` (`sp:live:<quelle>`).
+  Lokale Läufe stehen in `localStorage` (`sp:live:<quelle>`). Stopp zeigt einen
+  Rückgängig-Toast (Live-Toasts erscheinen unten, nicht über der Leiste); die Leertaste startet
+  den Live-Modus, beendet aber keinen geteilten Lauf.
 - `useLiveDay` / `usePlayMode` liefern `PlayModeState` für die Oberfläche: `PlayModeBar`
   (Restzeit, Weiter/Zurück, +1/+5/−1, Pause, Springen, Folgen), `LivePresenterView`
   (Vollbild, Wake Lock, Publikum/Moderation mit Notizen, Material, eigenen Feldern und Personen;

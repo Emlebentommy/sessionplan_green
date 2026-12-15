@@ -148,6 +148,18 @@ function json_container_count(string $json, int $stop = PHP_INT_MAX): int
 }
 
 /**
+ * Ob gültiges JSON höchstens $maxDepth Ebenen (Objekte und Listen) tief
+ * verschachtelt ist.
+ */
+function json_depth_within(string $json, int $maxDepth): bool
+{
+    // {} und [1] haben Tiefe 1, {"a":{}} Tiefe 2. json_decode braucht für
+    // n Ebenen depth = n + 1.
+    json_decode($json, false, $maxDepth + 1);
+    return json_last_error() === JSON_ERROR_NONE;
+}
+
+/**
  * Dekodiert gespeichertes JSON so, dass Objekte stdClass bleiben ({} bleibt {}).
  */
 function json_decode_stored(?string $json): mixed

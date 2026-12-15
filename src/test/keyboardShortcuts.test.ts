@@ -194,6 +194,13 @@ describe('Space belongs to the focused control', () => {
     expect(callbacks.onTogglePlayMode).toHaveBeenCalledOnce();
   });
 
+  it('lets Space scroll when the toggle declines (a shared run is only stopped from the bar)', () => {
+    const callbacks = { ...options(), onTogglePlayMode: vi.fn(() => false) };
+    renderHook(() => useKeyboardShortcuts(callbacks));
+    expect(fireEvent.keyDown(window, { key: ' ', code: 'Space' })).toBe(true);
+    expect(callbacks.onTogglePlayMode).toHaveBeenCalledOnce();
+  });
+
   it('respects keys already handled by another control or drag sensor', () => {
     const callbacks = options();
     renderHook(() => useKeyboardShortcuts(callbacks));

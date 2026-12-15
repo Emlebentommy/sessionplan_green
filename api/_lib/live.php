@@ -13,6 +13,13 @@ declare(strict_types=1);
 const SP_LIVE_BODY_LIMIT = 16 * 1024;
 /** Höchstgröße von `state` als JSON. */
 const SP_LIVE_STATE_MAX = 8 * 1024;
+/**
+ * Höchste Verschachtelungstiefe von `state` (Objekte und Listen; der Client
+ * braucht 4). Antworten betten `state` tiefer ein (z. B. session.live.state):
+ * ohne Grenze könnte ein sehr tief verschachtelter Zustand das Kodieren
+ * dieser Antworten scheitern lassen.
+ */
+const SP_LIVE_STATE_MAX_DEPTH = 32;
 
 /**
  * LiveEnvelope = { version, updatedAt, updatedBy, state }. Ohne Zeile:

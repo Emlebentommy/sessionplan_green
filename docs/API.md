@@ -39,6 +39,7 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
 | 404  | `not_found`          | Ressource existiert nicht oder ist für diese Person unsichtbar |
 | 405  | `method_not_allowed` | |
 | 409  | `conflict`           | Versionskonflikt beim Speichern einer Session oder des Live-Zustands |
+| 409  | `in_use`             | Anhang wird im Plan verwendet und kann nicht gelöscht werden |
 | 409  | `setup_done`         | Ersteinrichtung bereits erfolgt |
 | 413  | `payload_too_large`  | Body bzw. Datei größer als erlaubt oder zu viele Objekte/Arrays |
 | 422  | `validation`         | Eingaben ungültig, Details in `fields` |
@@ -343,8 +344,10 @@ sein, maximal 2 MB.
 - Nach jedem erfolgreichen `PUT` gleicht der Server die Anhänge mit `data` ab (siehe „Anhänge“).
   `PUT` und `PATCH` ändern den Live-Zustand nicht und umgekehrt.
 - `transfer` → `{ session }` aus Sicht der aufrufenden Person (danach `edit`). Ziel muss eine
-  andere, aktive Person sein, sonst 422 `fields.userId`. Eine bestehende Freigabe der neuen
-  Owner-Person wird entfernt; Links bleiben gültig.
+  andere, aktive Person sein, sonst 422 `fields.userId`. Ebenso 422 `fields.userId`, wenn die
+  Zielperson schon `SP_MAX_SESSIONS_PER_USER` eigene Sessions hat oder die mitwandernden Anhänge
+  ihre Anhang-Kontingente sprengen würden (siehe „Anhänge“, Kontingente). Eine bestehende
+  Freigabe der neuen Owner-Person wird entfernt; Links bleiben gültig.
 - Die Liste sortiert nach `updatedAt` absteigend (sekundengenau, bei Gleichstand nach `id`).
 
 ### Anhänge
@@ -358,10 +361,16 @@ per `attachmentId` auf sie (beliebig tief, z. B. `items[].fieldValues.<feldId>[]
 | GET  | `/api/sessions/{id}/attachments` | view | `{ attachments: AttachmentInfo[], usage: { sessionBytes, ownerBytes }, limits }` |
 | POST | `/api/sessions/{id}/attachments` | edit | `multipart/form-data`, Feld `file` → 201 `{ attachment: AttachmentRef }` |
 | GET  | `/api/sessions/{id}/attachments/{attachmentId}` | view | Datei |
+| DELETE | `/api/sessions/{id}/attachments/{attachmentId}` | edit | Unbenutzten Anhang sofort löschen → `{ ok: true }` |
 | GET  | `/api/public/{token}/attachments/{attachmentId}` | – | Datei (öffentlicher Lese-Link) |
 
-Es gibt kein DELETE: Wer einen Anhang aus `data` entfernt und speichert, gibt ihn frei (siehe
-Aufräumen); so funktionieren Rückgängig und Konfliktkopien.
+Der normale Weg: Wer einen Anhang aus `data` entfernt und speichert, gibt ihn frei (siehe
+Aufräumen); so funktionieren Rückgängig und Konfliktkopien. `DELETE` ist nur für unbenutzte
+Anhänge (`referenced: false`) gedacht, etwa um Platz im Kontingent zu schaffen: Die Owner-Person
+darf jeden unbenutzten Anhang löschen, Personen mit `edit` nur eigene Uploads, die `data` nie
+erwähnt hat (sonst 403 `forbidden`). Erwähnt `data` den Anhang (auch nach erneuter Prüfung der
+gespeicherten Daten) → 409 `in_use`; unbekannt → 404. Die Datei wird gelöscht, sobald nichts
+mehr auf sie verweist.
 
 - **Upload:** genau eine Datei im Feld `file` (sonst 422 `fields.file`), Anmeldung und
   `X-CSRF-Token` wie bei allen schreibenden Endpunkten. Größer als `limits.attachmentMaxBytes`,
@@ -379,11 +388,12 @@ Aufräumen); so funktionieren Rückgängig und Konfliktkopien.
   (Endung bleibt erhalten); leer → `Datei.<endung>`. `%22` (so kodieren Browser `"`) wird zu `"`.
 - **Frische Uploads** gelten als unbenutzt (`referenced: false`), bis ein Speichern sie in
   `data` erwähnt.
-- **Liste:** sortiert nach `createdAt`. Personen mit `view` sehen nur verwendete Anhänge und
-  `usage.ownerBytes: null`. `usage.sessionBytes` = Summe aller Anhänge der Session,
-  `usage.ownerBytes` = Speicher aller Sessions der Owner-Person (gleiche Dateien einmal).
-  `limits` = `{ attachmentMaxBytes, sessionQuotaBytes, ownerQuotaBytes, maxAttachmentsPerSession }`
-  (Quoten 0 = unbegrenzt).
+- **Liste:** sortiert nach `createdAt`. Personen mit `view` sehen nur verwendete Anhänge.
+  `usage.sessionBytes` = Summe aller Anhänge der Session, `usage.ownerBytes` = Speicher aller
+  Sessions der Owner-Person (gleiche Dateien einmal) – nur für die Owner-Person, sonst `null`
+  (die deduplizierte Summe verriete anderen, ob eine Datei in einer privaten Session liegt).
+  `limits` = `{ attachmentMaxBytes, sessionQuotaBytes, ownerQuotaBytes, maxAttachmentsPerSession,
+  maxAttachmentsPerOwner }` (Quoten 0 = unbegrenzt).
 - **Download:** `owner`/`edit` erhalten jeden noch vorhandenen Anhang (auch frisch hochgeladene),
   `view` und der öffentliche Link nur verwendete. Sonst, bei ungültiger ID oder ungültigem
   Link → 404. Header:
@@ -404,19 +414,32 @@ Aufräumen); so funktionieren Rückgängig und Konfliktkopien.
   Sandbox bleibt also wirksam. `Expires` verhindert, dass `mod_expires` (z. B. für `image/png`)
   eine lange Cache-Dauer ergänzt.
 - **Kontingente** (zählen auch noch nicht aufgeräumte, unbenutzte Anhänge): höchstens 500
-  Anhänge je Session, `SP_ATTACHMENT_SESSION_QUOTA` je Session (Summe), `SP_ATTACHMENT_USER_QUOTA`
-  je Owner-Person über alle eigenen Sessions (gleiche Dateien zählen einmal; Uploads von Personen
-  mit `edit` zählen bei der Owner-Person). Überschreitung → 422 `fields.file`; vorher werden
-  abgelaufene Anhänge aufgeräumt. Übertragungen zählen nicht dagegen.
-- **Verweisabgleich:** Nach jedem `PUT` setzt der Server `unreferenced_since` für Anhänge, die
-  `data` nicht mehr erwähnt, und löscht es für erwähnte (Kopien beim Anlegen/Duplizieren gelten
-  sofort als verwendet). Erkannt werden Schlüssel `"attachmentId"` mit einer 16-stelligen ID als
+  Anhänge je Session, höchstens 10.000 Anhang-Einträge über alle Sessions einer Owner-Person
+  (Kopien zählen einzeln, auch wenn sie keinen Speicher kosten), `SP_ATTACHMENT_SESSION_QUOTA` je
+  Session (Summe), `SP_ATTACHMENT_USER_QUOTA` je Owner-Person über alle eigenen Sessions (Uploads
+  von Personen mit `edit` zählen bei der Owner-Person). Gleiche Dateien zählen beim
+  Owner-Kontingent einmal; bei Uploads anderer Personen nur, wenn die Datei schon in derselben
+  Session liegt. Überschreitung → 422 `fields.file`; vorher werden abgelaufene Anhänge
+  aufgeräumt. Kopien (`duplicate`, `attachmentsFrom`) und Übertragungen (`transfer`) prüfen die
+  Kontingente der neuen Owner-Person genauso; eine Übertragung scheitert nur an dem, was sie
+  hinzufügt (422 `fields.userId`).
+- **Verweisabgleich:** Mit jedem `PUT` (in derselben Transaktion: Daten und Verweise ändern sich
+  nur gemeinsam) setzt der Server `unreferenced_since` für Anhänge, die `data` nicht mehr
+  erwähnt, und löscht es für erwähnte (Kopien beim Anlegen/Duplizieren gelten sofort als
+  verwendet). Erkannt werden Schlüssel `"attachmentId"` mit einer 16-stelligen ID als
   String-Wert, beliebig tief; derselbe Text innerhalb eines Strings zählt nicht.
-- **Aufräumen:** Anhänge, die länger als `SP_ATTACHMENT_GRACE_HOURS` (Standard 168 h) unbenutzt
-  sind, werden gelöscht – gelegentlich nebenbei beim Speichern (je PUT mit Wahrscheinlichkeit
-  1/50, höchstens 200) und mit `php api/cli.php gc-attachments` (alle; `--full` entfernt zusätzlich
-  Dateien ohne Verweis und verwaiste temporäre Dateien älter als 1 h, z. B. nach Abstürzen).
-  Dateien werden gelöscht, sobald keine Zeile mehr auf sie verweist.
+- **Aufräumen:** Anhänge, die `data` einmal erwähnt hat und die länger als
+  `SP_ATTACHMENT_GRACE_HOURS` (Standard 168 h) unbenutzt sind, werden gelöscht. Uploads, die `data`
+  nie erwähnt hat, haben eine eigene Karenzzeit: so lang wie `SP_ATTACHMENT_GRACE_HOURS`, aber
+  mindestens 1 h (bis zum ersten Speichern verschwindet nichts) und höchstens 24 h. Gelöscht wird
+  gelegentlich nebenbei beim Speichern (je PUT mit Wahrscheinlichkeit 1/50, höchstens 200) und mit
+  `php api/cli.php gc-attachments` (alle; `--full` entfernt zusätzlich Dateien ohne Verweis und
+  verwaiste temporäre Dateien älter als 1 h, z. B. nach Abstürzen). Vor dem Löschen prüft der
+  Server die gespeicherten Daten erneut: Erwähnen sie den Anhang doch, gilt er wieder als
+  verwendet. Dateien werden gelöscht, sobald keine Zeile mehr auf sie verweist.
+- **Rechte entzogen:** Verliert eine Person das Bearbeitungsrecht (Freigabe entfernt, auf `view`
+  gesetzt oder Session selbst verlassen), werden ihre Uploads in dieser Session, die `data` nie
+  erwähnt hat, sofort gelöscht.
 
 ### Live-Zustand
 
@@ -431,7 +454,8 @@ keine Plan-Konflikte und erscheinen nicht in der Liste.
 | GET | `/api/public/{token}/live` | – | `{ live: { version, updatedAt, state }, serverTime }` |
 
 - `state` behandelt der Server als undurchsichtiges JSON-Objekt (oder `null`); er prüft nur die
-  Form und die Größe (≤ 8 KB als JSON, sonst 413; Body ≤ 16 KB). Fehlt `state` oder ist es kein
+  Form, die Größe (≤ 8 KB als JSON, sonst 413; Body ≤ 16 KB) und die Verschachtelung (höchstens
+  32 Ebenen aus Objekten/Listen, sonst 422 `fields.state`). Fehlt `state` oder ist es kein
   Objekt/null → 422 `fields.state`; `baseVersion` keine ganze Zahl ≥ 0 → 422 `fields.baseVersion`.
 - Optimistisch versioniert wie Sessions: `baseVersion` ist die Version, auf der die Änderung
   beruht (0 = noch kein Zustand). Passt sie nicht →
@@ -558,7 +582,7 @@ Das Frontend baut Links selbst aus `window.location.origin`:
 | `SP_ATTACHMENT_MAX_BYTES` | `10M` | Höchstgröße je Anhang in Byte (Suffixe `K`/`M`/`G` erlaubt), `0` = Uploads aus. Wirksam ist das Minimum aus diesem Wert, PHPs `upload_max_filesize` und `post_max_size` − 64 KB (`limits.attachmentMaxBytes`); ohne PHP-Erweiterung `fileinfo` oder mit `file_uploads = Off` sind Uploads aus |
 | `SP_ATTACHMENT_SESSION_QUOTA` | `100M` | Summe aller Anhänge einer Session, `0` = unbegrenzt |
 | `SP_ATTACHMENT_USER_QUOTA` | `500M` | Speicher für Anhänge je Owner-Person (gleiche Dateien einmal gezählt), `0` = unbegrenzt |
-| `SP_ATTACHMENT_GRACE_HOURS` | `168` | Stunden (auch mit Nachkommastellen), die ein nicht mehr verwendeter Anhang erhalten bleibt (Rückgängig, Konfliktkopien), bevor das Aufräumen ihn löscht |
+| `SP_ATTACHMENT_GRACE_HOURS` | `168` | Stunden (auch mit Nachkommastellen), die ein nicht mehr verwendeter Anhang erhalten bleibt (Rückgängig, Konfliktkopien), bevor das Aufräumen ihn löscht. Nie verwendete Uploads: derselbe Wert, aber mindestens 1 und höchstens 24 Stunden |
 
 Nur für Apache (`public/.htaccess`, nicht die API): Die Seite leitet HTTP auf HTTPS um, außer
 bei `localhost`, bei `X-Forwarded-Proto: https` (TLS-terminierender Proxy) oder wenn die

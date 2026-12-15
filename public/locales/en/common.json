@@ -29,7 +29,7 @@
       "openDate": "Choose date",
       "openStartTime": "Choose start time",
       "openShare": "Share",
-      "togglePlayMode": "Start or stop Live Mode",
+      "togglePlayMode": "Start Live Mode or stop it (on this device only)",
       "closeSession": "Close session",
       "selectDay": "Go to day",
       "addDay": "Add day",
@@ -103,11 +103,10 @@
     "editPerson": "Edit person",
     "addTeam": "Add team",
     "editTeam": "Edit team",
-    "deleteTeam": "Delete team",
     "team": "Team",
     "noTeam": "No team",
     "addPersonToTeam": "Add person to {{team}}",
-    "teamNamePlaceholder": "Team name",
+    "teamNamePlaceholder": "e.g. Tech crew",
     "teamEmpty": "Nobody in this team yet",
     "teamMembers_one": "{{count}} person",
     "teamMembers_other": "{{count}} people",
@@ -120,7 +119,15 @@
     "dragAndDrop": "Drag & Drop Timeline",
     "modify": "Modify",
     "color": "Color",
-    "customColor": "Custom color"
+    "customColor": "Custom color",
+    "rowActions": "Actions for “{{name}}”",
+    "editPersonNamed": "Edit “{{name}}”",
+    "deletePersonNamed": "Delete “{{name}}”",
+    "editTeamNamed": "Edit team “{{name}}”",
+    "deleteTeamNamed": "Delete team “{{name}}”",
+    "personNameLabel": "Name",
+    "teamNameLabel": "Team name",
+    "addSubmit": "Add"
   },
   "actions": {
     "undo": "Undo",
@@ -295,7 +302,8 @@
     "buffer_other": "{{count}} minutes buffer",
     "overtime_one": "{{count}} minute over",
     "overtime_other": "{{count}} minutes over",
-    "unlockStartTime": "Remove fixed start time"
+    "unlockStartTime": "Remove fixed start time",
+    "addBlockToGroupNamed": "Add block to “{{title}}”"
   },
   "dialog": {
     "automaticDuration": "Automatically calculated duration – click to edit",
@@ -353,7 +361,8 @@
     "templateSaved": "Saved as template",
     "savedToLibrary": "Saved to library",
     "addedFromLibrary": "Block added from library",
-    "librarySaveFailed": "Saving to the library failed. Please try again."
+    "librarySaveFailed": "Saving to the library failed. Please try again.",
+    "close": "Close"
   },
   "timeStrip": {
     "ariaLabel": "Time overview of the session",

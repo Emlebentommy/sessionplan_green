@@ -906,13 +906,14 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       attachments,
       usage: {
         sessionBytes: all.reduce((sum, attachment) => sum + attachment.size, 0),
-        ownerBytes: permission === 'view' ? null : all.reduce((sum, attachment) => sum + attachment.size, 0),
+        ownerBytes: permission === 'owner' ? all.reduce((sum, attachment) => sum + attachment.size, 0) : null,
       },
       limits: {
         attachmentMaxBytes: api.attachmentMaxBytes,
         sessionQuotaBytes: 100 * 1024 * 1024,
         ownerQuotaBytes: 500 * 1024 * 1024,
         maxAttachmentsPerSession: 500,
+        maxAttachmentsPerOwner: 10000,
       },
     };
   });

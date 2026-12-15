@@ -24,7 +24,7 @@ import {
   Play,
   Radio,
   SkipForward,
-  X,
+  Square,
 } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import {
@@ -39,7 +39,7 @@ import { useLocale } from '@/contexts/LocaleContext';
 import { useShortcutLabels } from '@/hooks/useShortcutLabels';
 import type { PlayModeState } from '@/hooks/useLiveDay';
 import { delayMinutes, formatClockTime } from '@/lib/liveFormat';
-import { describeStep, MINUTE_MS } from '@/lib/liveSchedule';
+import { canAdvance, canShortenBy, describeStep, MINUTE_MS } from '@/lib/liveSchedule';
 import { cn } from '@/lib/utils';
 import { LiveCountdown } from './LiveCountdown';
 import { LiveJumpMenu } from './LiveJumpMenu';
@@ -112,9 +112,14 @@ export const PlayModeBar = ({
   const nextEntry = current ? upcoming : null;
   const delay = delayMinutes(schedule.delayMs);
   const paused = schedule.paused;
-  const leftMs = current ? current.endMs - schedule.effectiveNow : 0;
   const canExtend = canControl && !!current;
-  const canShorten = canExtend && current!.overrunMs === 0 && leftMs > MINUTE_MS;
+  const canShorten = canExtend && canShortenBy(schedule, MINUTE_MS);
+  const canGoOn = canAdvance(schedule);
+
+  // A stop, not "close this bar": for a shared run it ends Live Mode for everyone (undo via toast).
+  const stopLabel = t(isFollowing ? 'controls.hide' : isShared ? 'controls.stopShared' : 'controls.stop');
+
+  const delayLong = delay === 0 ? t('bar.onTime') : t(delay > 0 ? 'bar.behindLong' : 'bar.aheadLong', { count: Math.abs(delay) });
 
   const statusText = isFollowing
     ? controlledBy ? t('bar.controlledBy', { name: controlledBy.name }) : t('bar.live')
@@ -131,7 +136,13 @@ export const PlayModeBar = ({
       className="sm:m-4 sm:mt-3 bg-[color-mix(in_srgb,color-mix(in_srgb,hsl(var(--primary))_10%,hsl(var(--background))_90%)_95%,transparent)] backdrop-blur supports-[backdrop-filter]:bg-[color-mix(in_srgb,color-mix(in_srgb,hsl(var(--primary))_30%,hsl(var(--background))_70%)_30%,transparent)] sm:border sm:rounded-lg print:hidden"
     >
       <span className="sr-only" aria-live="polite">{announcement}</span>
-      <div className="mx-auto flex flex-col gap-2 px-4 py-2 sm:px-6 md:flex-row md:items-center md:gap-4 lg:px-8">
+      {/* Followers have only two icons: they stay in the first row instead of taking a row of their own on phones. */}
+      <div
+        className={cn(
+          'mx-auto flex gap-2 px-4 py-2 sm:px-6 md:items-center md:gap-4 lg:px-8',
+          canControl ? 'flex-col md:flex-row' : 'flex-row items-center',
+        )}
+      >
         <div className="flex min-w-0 flex-1 items-center gap-3 md:gap-4">
           <LiveCountdown schedule={schedule} skewMs={playMode.skewMs} className="w-24 shrink-0 md:w-32" />
 
@@ -147,14 +158,18 @@ export const PlayModeBar = ({
               {!ended && (
                 <span
                   data-live-delay={delay}
-                  title={delay === 0 ? undefined : t(delay > 0 ? 'bar.behindLong' : 'bar.aheadLong', { count: Math.abs(delay) })}
+                  title={delayLong}
                   className={cn(
-                    'rounded-full px-2 py-0.5 font-medium tabular-nums',
-                    delay > 0 ? 'bg-warning/15 text-warning-text' : 'bg-muted text-muted-foreground',
-                    delay >= 10 && 'bg-destructive/10 text-destructive-text',
+                    'rounded-full border px-2 py-0.5 font-medium tabular-nums',
+                    // A solid chip: warning text on a tint over the translucent bar fell below 4.5:1.
+                    delay > 0 ? 'border-warning/60 bg-card text-warning-text' : 'border-transparent bg-muted text-muted-foreground',
+                    delay >= 10 && 'border-destructive/50 text-destructive-text',
                   )}
                 >
-                  {delay > 0 ? t('bar.behind', { count: delay }) : delay < 0 ? t('bar.ahead', { count: -delay }) : t('bar.onTime')}
+                  <span aria-hidden="true">
+                    {delay > 0 ? t('bar.behind', { count: delay }) : delay < 0 ? t('bar.ahead', { count: -delay }) : t('bar.onTime')}
+                  </span>
+                  <span className="sr-only">{delayLong}</span>
                 </span>
               )}
               {!ended && schedule.projectedEndMs !== null && (
@@ -167,12 +182,12 @@ export const PlayModeBar = ({
               )}
             </div>
             <p className="line-clamp-2 text-sm font-semibold sm:text-base" data-live-title>
-              {ended ? t('bar.sessionEnded') : waiting ? `${t('bar.waiting')}: ${title}` : title}
+              {ended ? t('bar.sessionEnded') : waiting ? t('bar.waitingFor', { title }) : title}
             </p>
             {current && (
               <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" data-live-next>
                 <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="shrink-0">{t('bar.upNext')}:</span>
+                <span className="shrink-0">{t('bar.upNextLabel')}</span>
                 <span className="truncate text-foreground">
                   {nextEntry ? describeStep(nextEntry.step, untitled) : t('bar.endOfSession')}
                 </span>
@@ -184,7 +199,7 @@ export const PlayModeBar = ({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center justify-end gap-1">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
           {canControl && (
             <>
               <Button
@@ -226,7 +241,7 @@ export const PlayModeBar = ({
               <Button
                 variant="ghost"
                 size="icon"
-                className={cn(iconButton, 'hidden md:inline-flex')}
+                className={iconButton}
                 disabled={!current && !paused}
                 onClick={playMode.togglePause}
                 aria-label={t(paused ? 'controls.resume' : 'controls.pause')}
@@ -239,14 +254,14 @@ export const PlayModeBar = ({
               <Button
                 size="sm"
                 className="h-10 gap-1.5 px-3 md:h-8"
-                disabled={ended}
+                disabled={!canGoOn}
                 onClick={playMode.next}
                 aria-label={t(waiting ? 'controls.startNow' : 'controls.next')}
                 title={withHint(t(waiting ? 'controls.startNow' : 'controls.next'), 'liveNext')}
                 {...hintAttrs('liveNext')}
               >
                 <SkipForward className="h-4 w-4" aria-hidden />
-                <span className="hidden sm:inline">{t(waiting ? 'controls.startNow' : 'controls.next')}</span>
+                <span>{t(waiting ? 'controls.startNow' : 'controls.next')}</span>
               </Button>
               <LiveJumpMenu
                 schedule={schedule}
@@ -300,9 +315,6 @@ export const PlayModeBar = ({
                   <DropdownMenuItem className="md:hidden" disabled={!canShorten} onSelect={() => playMode.extend(-MINUTE_MS)}>
                     {t('controls.shorten1')}
                   </DropdownMenuItem>
-                  <DropdownMenuItem className="md:hidden" disabled={!current && !paused} onSelect={playMode.togglePause}>
-                    {t(paused ? 'controls.resume' : 'controls.pause')}
-                  </DropdownMenuItem>
                   {playMode.canUndo && <DropdownMenuItem onSelect={playMode.undo}>{t('controls.undo')}</DropdownMenuItem>}
                   <DropdownMenuCheckboxItem
                     checked={!!playMode.run?.autoAdvance}
@@ -331,10 +343,10 @@ export const PlayModeBar = ({
             size="icon"
             className={iconButton}
             onClick={playMode.deactivate}
-            aria-label={t(isFollowing ? 'controls.hide' : 'controls.stop')}
-            title={t(isFollowing ? 'controls.hide' : 'controls.stop')}
+            aria-label={stopLabel}
+            title={stopLabel}
           >
-            {isFollowing ? <EyeOff className="h-4 w-4" aria-hidden /> : <X className="h-4 w-4" aria-hidden />}
+            {isFollowing ? <EyeOff className="h-4 w-4" aria-hidden /> : <Square className="h-3.5 w-3.5 fill-current" aria-hidden />}
           </Button>
         </div>
       </div>

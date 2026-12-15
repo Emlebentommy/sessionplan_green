@@ -1,8 +1,9 @@
 <?php
 /**
- * /api/sessions/{id}/attachments* – Anhänge hochladen (edit), auflisten und
- * herunterladen (view) – sowie /api/public/{token}/attachments/{attachmentId}
- * für den öffentlichen Lese-Link. Logik: attachments.php, Ablage: blobs.php.
+ * /api/sessions/{id}/attachments* – Anhänge hochladen und unbenutzte löschen
+ * (edit), auflisten und herunterladen (view) – sowie
+ * /api/public/{token}/attachments/{attachmentId} für den öffentlichen
+ * Lese-Link. Logik: attachments.php, Ablage: blobs.php.
  */
 
 declare(strict_types=1);
@@ -12,6 +13,9 @@ function h_attachments_list(Request $request): ApiResponse
     [$session, $permission] = session_require($request, 'view');
     $id = (string) $session['id'];
     $viewOnly = $permission === 'view';
+    // ownerBytes ist dedupliziert über alle Sessions der Owner-Person: Für
+    // andere verriete die Änderung nach einem Upload, ob sie eine bestimmte
+    // Datei in einer anderen (privaten) Session hat.
     $rows = q_all('SELECT a.id, a.name, a.mime, a.size, a.created_at, a.created_by, a.unreferenced_since,
                           u.name AS created_by_name
                    FROM attachments a LEFT JOIN users u ON u.id = a.created_by
@@ -21,7 +25,7 @@ function h_attachments_list(Request $request): ApiResponse
         'attachments' => array_map('attachment_info_out', $rows),
         'usage' => [
             'sessionBytes' => attachment_session_bytes($id),
-            'ownerBytes' => $viewOnly ? null : attachment_owner_bytes((int) $session['owner_id']),
+            'ownerBytes' => $permission === 'owner' ? attachment_owner_bytes((int) $session['owner_id']) : null,
         ],
         'limits' => attachment_limits_out(),
     ]);
@@ -29,7 +33,7 @@ function h_attachments_list(Request $request): ApiResponse
 
 function h_attachment_upload(Request $request): ApiResponse
 {
-    [$session] = session_require($request, 'edit');
+    [$session, $permission] = session_require($request, 'edit');
     $maxBytes = attachment_max_bytes();
     if ($maxBytes <= 0) {
         fail_file('Datei-Uploads sind auf diesem Server deaktiviert.');
@@ -41,13 +45,14 @@ function h_attachment_upload(Request $request): ApiResponse
     $sessionId = (string) $session['id'];
     $ownerId = (int) $session['owner_id'];
     $userId = $request->userId();
+    $byOwner = $permission === 'owner';
     // Vorprüfung ohne Lock (spart das Kopieren). Reicht der Platz nicht, erst
     // abgelaufene Anhänge aufräumen – deren Platz wird dann frei. Endgültig
     // geprüft wird unter dem Lock (gleichzeitige Uploads).
-    if (attachment_quota_error($sessionId, $ownerId, $file['size'], null) !== null) {
+    if (attachment_quota_error($sessionId, $ownerId, $file['size'], null, $byOwner) !== null) {
         attachments_gc();
         $hash = hash_file('sha256', $file['tmp_name']); // gleicher Inhalt kostet beim Owner nichts
-        $error = attachment_quota_error($sessionId, $ownerId, $file['size'], $hash !== false ? $hash : null);
+        $error = attachment_quota_error($sessionId, $ownerId, $file['size'], $hash !== false ? $hash : null, $byOwner);
         if ($error !== null) {
             fail_file($error);
         }
@@ -55,8 +60,8 @@ function h_attachment_upload(Request $request): ApiResponse
 
     $staged = blob_stage_upload($file['tmp_name']);
     try {
-        $row = blob_locked(static function () use ($staged, $sessionId, $ownerId, $userId, $name, $mime): array {
-            $error = attachment_quota_error($sessionId, $ownerId, $staged['size'], $staged['sha256']);
+        $row = blob_locked(static function () use ($staged, $sessionId, $ownerId, $userId, $name, $mime, $byOwner): array {
+            $error = attachment_quota_error($sessionId, $ownerId, $staged['size'], $staged['sha256'], $byOwner);
             if ($error !== null) {
                 fail_file($error);
             }
@@ -67,7 +72,8 @@ function h_attachment_upload(Request $request): ApiResponse
                 'mime' => $mime,
                 'size' => $staged['size'],
             ];
-            // Bis das nächste Speichern den Anhang in `data` erwähnt, gilt er als unbenutzt.
+            // Bis das nächste Speichern den Anhang in `data` erwähnt, gilt er als
+            // unbenutzt (ever_referenced = 0: kürzere Karenzzeit).
             $now = now_iso();
             q('INSERT INTO attachments (session_id, id, blob_sha256, name, mime, size, created_at, created_by, unreferenced_since)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -84,6 +90,36 @@ function h_attachment_upload(Request $request): ApiResponse
         throw $e;
     }
     return ok(['attachment' => attachment_ref_out($row)], 201);
+}
+
+/**
+ * Löscht einen unbenutzten Anhang sofort (statt nach der Karenzzeit), etwa
+ * um Platz im Kontingent zu schaffen. Die Owner-Person darf jeden unbenutzten
+ * Anhang löschen, Bearbeitende nur eigene Uploads, die `data` nie erwähnt hat
+ * (Rückgängig bleibt so für alle anderen möglich). Verwendete Anhänge → 409.
+ */
+function h_attachment_delete(Request $request): ApiResponse
+{
+    [$session, $permission] = session_require($request, 'edit');
+    $sessionId = (string) $session['id'];
+    $attachmentId = (string) ($request->params['attachmentId'] ?? '');
+    $row = attachment_find($sessionId, $attachmentId, false);
+    if ($row === null) {
+        fail_not_found('Anhang nicht gefunden.');
+    }
+    $isOwner = $permission === 'owner';
+    if (!$isOwner && ((int) ($row['created_by'] ?? 0) !== $request->userId() || (int) $row['ever_referenced'] === 1)) {
+        fail_forbidden('Bearbeitende können nur eigene Uploads löschen, die der Plan nie verwendet hat.');
+    }
+    $inUse = 'Der Anhang wird im Plan verwendet. Entferne ihn zuerst aus dem Plan.';
+    if ($row['unreferenced_since'] === null) {
+        fail(409, 'in_use', $inUse);
+    }
+    $deleted = attachments_delete_unreferenced($sessionId, $attachmentId, $isOwner ? null : $request->userId(), !$isOwner);
+    if ($deleted === []) {
+        fail(409, 'in_use', $inUse); // `data` erwähnt ihn doch (Gegenprobe unter dem Lock)
+    }
+    return ok(['ok' => true]);
 }
 
 function h_attachment_get(Request $request): FileResponse

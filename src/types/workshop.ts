@@ -52,6 +52,14 @@ export interface WorkshopItem {
 }
 
 /**
+ * Changes to one item: the new values, or a function that derives them from
+ * the item as it is when the change is applied. Use the function form for
+ * changes that finish later (uploads, links added from a popover): it builds
+ * on the latest state, so two of them finishing close together keep both.
+ */
+export type ItemUpdate = Partial<WorkshopItem> | ((item: WorkshopItem) => Partial<WorkshopItem>);
+
+/**
  * Type of an own field: one line of text, longer text with formatting, links
  * or files. Fixed once created, except text ↔ longtext (same value shape).
  */

@@ -24,6 +24,7 @@ import type { WorkshopData } from '@/types/workshop';
 import type { UserRef } from '@/lib/api/types';
 import type { LiveChannel, LiveSnapshot } from '@/lib/liveSync';
 import { saveLive, type WorkshopSource } from '@/lib/workshopServer';
+import { computeLiveSchedule } from '@/lib/liveSchedule';
 import {
   applyLiveAction,
   createLiveId,
@@ -82,6 +83,8 @@ export interface LiveRunControls {
   dispatch: (action: LiveAction) => boolean;
   undo: () => void;
   canUndo: boolean;
+  /** Counts how often a shared run replaced a run started on this device during this visit. */
+  localRunReplaced: number;
   /** Server clock offset in ms (server − local). */
   skewMs: number;
   /** Server clock now. */
@@ -259,9 +262,13 @@ export function useLiveRun({
   const isHidden = followsShared && stored.hiddenRunId === sharedRun?.runId;
   const canControl = mode === 'shared' || !followsShared;
 
-  // A shared run that starts replaces the local run of a follower.
+  // A shared run that starts replaces the local run of a follower. Worth a notice only for a
+  // run started here during this visit (not when a shared run is simply found on loading).
+  const ownRunIdsRef = useRef(new Set<string>());
+  const [localRunReplaced, setLocalRunReplaced] = useState(0);
   useEffect(() => {
     if (followsShared && stored.run && stored.run.endedAt === null) {
+      if (ownRunIdsRef.current.has(stored.run.runId)) setLocalRunReplaced((count) => count + 1);
       setStored((previous) => ({ ...previous, run: null }));
     }
   }, [followsShared, stored.run]);
@@ -365,6 +372,7 @@ export function useLiveRun({
     if (next === previous) return false;
     undoStackRef.current = [...undoStackRef.current, previous].slice(-LIVE_UNDO_LIMIT);
     setUndoCount(undoStackRef.current.length);
+    if (current.mode === 'local' && next && next.endedAt === null) ownRunIdsRef.current.add(next.runId);
     commit(entry, next);
     return true;
   }, [serverNow, commit]);
@@ -388,7 +396,11 @@ export function useLiveRun({
     const window = scheduledWindowOf(day);
     return !!window && now >= window.startMs - LIVE_LEAD_MS && now < window.endMs + LIVE_LEAD_MS;
   });
-  const wantsFastPolling = !!liveChannel && (sharedIsLive || run !== null || aboutToStart);
+  // A run whose last step is over waits for nothing: no fast polling (it expires soon after).
+  const runOngoing = run !== null && !computeLiveSchedule(dayPlanById(run.dayId).steps, run, now).ended;
+  const sharedOngoing = sharedIsLive && sharedRun !== null
+    && !computeLiveSchedule(dayPlanById(sharedRun.dayId).steps, sharedRun, now).ended;
+  const wantsFastPolling = !!liveChannel && (sharedOngoing || runOngoing || aboutToStart);
   useEffect(() => {
     liveChannel?.setFastPolling(wantsFastPolling);
   }, [liveChannel, wantsFastPolling]);
@@ -407,6 +419,7 @@ export function useLiveRun({
     dispatch,
     undo,
     canUndo: canControl && undoCount > 0,
+    localRunReplaced,
     skewMs,
     serverNow,
   };

@@ -21,7 +21,7 @@ import { useLocale } from '@/contexts/LocaleContext';
 import { useNow } from '@/hooks/useNow';
 import type { PlayModeState } from '@/hooks/useLiveDay';
 import { delayMinutes, formatClockTime } from '@/lib/liveFormat';
-import { describeStep, MINUTE_MS } from '@/lib/liveSchedule';
+import { canAdvance, canShortenBy, describeStep, MINUTE_MS } from '@/lib/liveSchedule';
 import { findItemById } from '@/lib/workshopUtils';
 import { getFileValues, getLinkValues, getTextValue, linkText } from '@/lib/plan-fields';
 import { parseFormatting } from '@/lib/textFormatting';
@@ -153,7 +153,8 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
           className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background text-foreground focus:outline-none"
         >
           <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 sm:px-6">
-            <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-sm font-semibold sm:text-base">
+            {/* Phones: a row of its own (beside the controls it shrank to nothing). */}
+            <DialogPrimitive.Title className="w-full min-w-0 truncate text-sm font-semibold sm:w-auto sm:flex-1 sm:text-base">
               {sessionTitle}
             </DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">{t('presenter.description')}</DialogPrimitive.Description>
@@ -209,7 +210,7 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
                 )}
                 {current && (
                   <p className="text-lg sm:text-3xl">
-                    <span className="text-muted-foreground">{t('presenter.upNext')}: </span>
+                    <span className="text-muted-foreground">{t('presenter.upNextLabel')} </span>
                     {next
                       ? `${describeStep(next.step, untitled)} · ${formatClockTime(next.startMs, dateLocale)}`
                       : t('bar.endOfSession')}
@@ -220,14 +221,14 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
                     <Button variant="outline" size="lg" onClick={playMode.previousStep} aria-label={t('controls.previous')}>
                       <SkipBack className="h-5 w-5" aria-hidden />
                     </Button>
-                    <Button variant="outline" size="lg" disabled={!current} onClick={() => playMode.extend(-MINUTE_MS)} aria-label={t('controls.shorten1')}>−1</Button>
+                    <Button variant="outline" size="lg" disabled={!canShortenBy(schedule, MINUTE_MS)} onClick={() => playMode.extend(-MINUTE_MS)} aria-label={t('controls.shorten1')}>−1</Button>
                     <Button variant="outline" size="lg" disabled={!current} onClick={() => playMode.extend(MINUTE_MS)} aria-label={t('controls.extend1')}>+1</Button>
                     <Button variant="outline" size="lg" disabled={!current} onClick={() => playMode.extend(5 * MINUTE_MS)} aria-label={t('controls.extend5')}>+5</Button>
                     <Button variant="outline" size="lg" disabled={!current && !schedule.paused} onClick={playMode.togglePause}
                       aria-label={t(schedule.paused ? 'controls.resume' : 'controls.pause')} aria-pressed={schedule.paused}>
                       {schedule.paused ? <Play className="h-5 w-5" aria-hidden /> : <Pause className="h-5 w-5" aria-hidden />}
                     </Button>
-                    <Button size="lg" disabled={schedule.ended} onClick={playMode.next} className="gap-2">
+                    <Button size="lg" disabled={!canAdvance(schedule)} onClick={playMode.next} className="gap-2">
                       <SkipForward className="h-5 w-5" aria-hidden />
                       {t(current ? 'controls.next' : 'controls.startNow')}
                     </Button>

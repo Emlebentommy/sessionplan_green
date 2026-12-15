@@ -7,8 +7,6 @@
     "sharedHint": "Everyone who has the session open sees this.",
     "localHint": "Runs on this device only.",
     "sessionEnded": "Session ended",
-    "waiting": "Continuing shortly",
-    "upNext": "Next",
     "upNextAt": "at {{time}}",
     "endOfSession": "End of the session",
     "projectedEnd": "Ends around {{time}}",
@@ -19,7 +17,9 @@
     "aheadLong_one": "{{count}} minute ahead of schedule",
     "aheadLong_other": "{{count}} minutes ahead of schedule",
     "onTime": "on time",
-    "notSynced": "Not saved – retrying"
+    "notSynced": "Not saved – retrying",
+    "waitingFor": "Coming up: {{title}}",
+    "upNextLabel": "Next:"
   },
   "countdown": {
     "remaining": "Time left",
@@ -27,9 +27,18 @@
     "overrun": "Over time",
     "paused": "Paused",
     "ended": "End",
-    "timerLabel": "Time left for the current item",
     "stepStarted": "Now: {{title}}",
-    "oneMinuteLeft": "1 minute left"
+    "oneMinuteLeft": "1 minute left",
+    "pausedOverrun": "Paused · over time",
+    "timerAria": "{{caption}}: {{time}}",
+    "spoken": {
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "seconds_one": "{{count}} second",
+      "seconds_other": "{{count}} seconds"
+    }
   },
   "controls": {
     "next": "Next",
@@ -50,7 +59,8 @@
     "undo": "Undo the last Live action",
     "stop": "Stop Live Mode",
     "hide": "Hide Live",
-    "show": "Show Live"
+    "show": "Show Live",
+    "stopShared": "Stop Live Mode for everyone"
   },
   "jump": {
     "title": "Jump to …",
@@ -70,7 +80,8 @@
     "extendedLong_one": "Extended by {{count}} minute in Live Mode",
     "extendedLong_other": "Extended by {{count}} minutes in Live Mode",
     "shortenedLong_one": "Shortened by {{count}} minute in Live Mode",
-    "shortenedLong_other": "Shortened by {{count}} minutes in Live Mode"
+    "shortenedLong_other": "Shortened by {{count}} minutes in Live Mode",
+    "startGroupNamed": "Start group “{{title}}” now"
   },
   "presenter": {
     "title": "Presenter view",
@@ -84,14 +95,16 @@
     "notes": "Notes",
     "material": "Material",
     "persons": "Contributors",
-    "upNext": "Next",
     "inactive": "Live Mode is not running right now.",
-    "inactiveHint": "As soon as it starts, the current state appears here."
+    "inactiveHint": "As soon as it starts, the current state appears here.",
+    "upNextLabel": "Next:"
   },
   "toast": {
     "jumpedTo": "Continuing with “{{title}}”",
     "jumped": "Live position changed",
     "undo": "Undo",
-    "followingShared": "Live Mode is now run for everyone. You now see that run."
+    "followingShared": "Live Mode is running for everyone – you now see the shared state.",
+    "stopped": "Live Mode stopped",
+    "stoppedShared": "Live Mode stopped for everyone"
   }
 }

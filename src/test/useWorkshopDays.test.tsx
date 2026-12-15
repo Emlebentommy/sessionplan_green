@@ -144,6 +144,16 @@ describe('useWorkshop with multiple days', () => {
     expect(getDays(hook().workshop)[1].items[0].duration).toBe(25);
   });
 
+  it('applies function updates to the item as it is then (uploads finishing together keep both files)', async () => {
+    const hook = await renderSession(twoDayPlan());
+    act(() => {
+      // Two late updates in one batch, each from the same (now stale) render.
+      hook().updateItem('a', (item) => ({ fieldValues: { ...item.fieldValues, f1: 'eins' } }));
+      hook().updateItem('a', (item) => ({ fieldValues: { ...item.fieldValues, f2: 'zwei' } }));
+    });
+    expect(getDays(hook().workshop)[0].items[0].fieldValues).toEqual({ f1: 'eins', f2: 'zwei' });
+  });
+
   it('collapses back to a single-day plan when a day is removed', async () => {
     const hook = await renderSession(twoDayPlan());
 

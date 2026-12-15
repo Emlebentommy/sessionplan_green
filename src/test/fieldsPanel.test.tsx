@@ -73,6 +73,24 @@ describe('FieldsPanel', () => {
     expect(screen.queryByRole('group', { name: 'panel.edit' })).toBeNull();
   });
 
+  it('keeps the names wide: actions lie over the row end, on touch screens in one menu', async () => {
+    const props = setup();
+    const row = document.querySelector('[data-field-id="f-link"]')!;
+    // Mouse: the icons lie over the end of the row (absolutely positioned), not beside the name.
+    expect(row.querySelector('[data-sidebar-row-actions]')).toHaveClass('absolute');
+    expect(within(row as HTMLElement).getByText('Unterlagen')).toHaveClass('min-w-0', 'flex-1', 'truncate');
+    // Touch: one "…" button with the same actions.
+    const trigger = within(row as HTMLElement).getByRole('button', { name: 'common:sidebar.rowActions' });
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'panel.moveUp', 'panel.moveDown', 'panel.edit', 'panel.delete',
+    ]);
+    expect(within(menu).getAllByRole('menuitem')[1]).toHaveAttribute('data-disabled');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'panel.delete' }));
+    expect(props.onDeleteField).toHaveBeenCalledWith('f-link');
+  });
+
   it('deletes without asking (the planner offers Undo)', () => {
     const props = setup();
     fireEvent.click(screen.getAllByRole('button', { name: 'panel.delete' })[1]);

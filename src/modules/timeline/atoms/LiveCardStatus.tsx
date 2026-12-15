@@ -80,7 +80,11 @@ export const LiveCardStatus = ({ itemId, title, isGroup = false, variant, classN
       )}
       {extension !== 0 && (
         <span
-          className={cn('rounded px-1 font-medium tabular-nums', extension > 0 ? 'bg-warning/15 text-warning-text' : 'bg-muted text-muted-foreground')}
+          className={cn(
+            'rounded border px-1 font-medium tabular-nums',
+            // Solid: warning text on a warning tint reached only 4.3:1.
+            extension > 0 ? 'border-warning/60 bg-card text-warning-text' : 'border-transparent bg-muted text-muted-foreground',
+          )}
           title={t(extension > 0 ? 'card.extendedLong' : 'card.shortenedLong', { count: Math.abs(extension) })}
         >
           {t(extension > 0 ? 'card.extended' : 'card.shortened', { count: Math.abs(extension) })}

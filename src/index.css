@@ -57,6 +57,9 @@
     opacity: 1;
   }
 
+  /* The sticky "+ Block / Gruppe / Breakout" bar must not hide what gets keyboard focus (WCAG 2.4.11). */
+  html:has([data-timeline-add-bar]) { scroll-padding-bottom: 6rem; }
+
   .selection-outline {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
@@ -69,6 +72,9 @@
     .sidebar-item:hover .sidebar-action,
     .sidebar-item:focus-within .sidebar-action,
     .sidebar-action:focus-visible { opacity: 1; }
+    /* Above the button's own disabled:opacity-50: a disabled action must not show on a row nobody points at. */
+    .sidebar-item .sidebar-action:disabled { opacity: 0; }
+    .sidebar-item:hover .sidebar-action:disabled { opacity: .5; }
   }
 
   @media (pointer: coarse) {

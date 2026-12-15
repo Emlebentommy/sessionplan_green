@@ -185,7 +185,7 @@ describe('adding a block into a group', () => {
     const { onAddChild } = renderGroup(groupWithBlock());
     const edge = addEdge()!;
     expect(edge).toBeTruthy();
-    expect(edge).toHaveAccessibleName('block.addBlockToGroup');
+    expect(edge).toHaveAccessibleName('block.addBlockToGroupNamed');
     expect(screen.queryByRole('button', { name: 'sidebar.addBreakout' })).toBeNull();
 
     fireEvent.click(edge);

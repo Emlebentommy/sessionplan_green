@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useSortable } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { WorkshopItem, BlockType, Person } from '@/types/workshop';
+import { WorkshopItem, BlockType, Person, type ItemUpdate } from '@/types/workshop';
 import { SquareSplitHorizontal } from 'lucide-react';
 import { ContainerDurationInput } from './atoms/ContainerDurationInput';
 import { DragHandle } from './atoms/DragHandle';
@@ -44,7 +44,7 @@ interface BreakoutCardProps extends ChildItemCallbacks {
   persons: Person[];
   showFullPreviewText?: boolean;
   timeDisplay: string | null;
-  onUpdate: (updates: Partial<WorkshopItem>) => void;
+  onUpdate: (updates: ItemUpdate) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
@@ -202,7 +202,7 @@ export const BreakoutCard = ({
         }}
         className={cn(
           // No `.block-card` here: its hover outline would cover the rooms; only the header reacts.
-          'breakout-card relative overflow-hidden bg-block-breakout-bg rounded-lg border-2 border-dashed border-block-breakout/60 fade-in flex-1 transition-shadow',
+          'breakout-card relative overflow-hidden bg-block-breakout-bg rounded-lg border-2 border-dashed border-block-breakout fade-in flex-1 transition-shadow',
           'print:border-solid print:border-gray-300 print:shadow-none',
           isDragging && 'shadow-xl ring-2 ring-primary/20 opacity-50',
           // Live Mode: a ring, not the border colour (a breakout may have that colour itself).
