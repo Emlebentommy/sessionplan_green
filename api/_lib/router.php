@@ -71,6 +71,9 @@ function sp_routes(): array
         ['DELETE', 'admin/invites/{id}', 'h_admin_invites_delete', 'admin'],
         ['GET', 'admin/settings', 'h_admin_settings_get', 'admin'],
         ['PUT', 'admin/settings', 'h_admin_settings_put', 'admin'],
+        // WAVE3:P
+        // WAVE3:M
+        // WAVE3:FA
     ];
 }
 

@@ -47,6 +47,9 @@ require_once __DIR__ . '/handlers/public.php';
 require_once __DIR__ . '/handlers/admin.php';
 require_once __DIR__ . '/handlers/attachments.php';
 require_once __DIR__ . '/handlers/live.php';
+// WAVE3:P
+// WAVE3:M
+// WAVE3:FA
 require_once __DIR__ . '/router.php';
 
 sp_env_load();

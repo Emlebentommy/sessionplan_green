@@ -317,6 +317,9 @@ function sp_migrations(): array
                 'UPDATE attachments SET ever_referenced = 1',
             ],
         ],
+        // WAVE3:P
+        // WAVE3:M
+        // WAVE3:FA
     ];
 }
 
