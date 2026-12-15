@@ -315,10 +315,13 @@ function send_file(FileResponse $file, Request $request): void
     if ($request->method === 'HEAD') {
         return;
     }
-    while (ob_get_level() > 0) {
-        ob_end_clean();
+    // Ausgabepuffer (z. B. zlib.output_compression) verwerfen, damit große
+    // Dateien nicht im Speicher landen. Header sind gesetzt: Warnungen hier
+    // dürfen keine Exception mehr auslösen (daher @).
+    while (ob_get_level() > 0 && @ob_end_clean()) {
+        // weiter, bis alle entfernbaren Puffer weg sind
     }
-    if (readfile($file->path) === false) {
+    if (@readfile($file->path) === false) {
         error_log('[sessionplan] Datei konnte nicht gelesen werden: ' . $file->path);
     }
 }

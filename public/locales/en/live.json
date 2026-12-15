@@ -1,1 +1,97 @@
-{}
+{
+  "untitled": "(Untitled)",
+  "bar": {
+    "region": "Live Mode",
+    "live": "Live",
+    "controlledBy": "Live · run by {{name}}",
+    "sharedHint": "Everyone who has the session open sees this.",
+    "localHint": "Runs on this device only.",
+    "sessionEnded": "Session ended",
+    "waiting": "Continuing shortly",
+    "upNext": "Next",
+    "upNextAt": "at {{time}}",
+    "endOfSession": "End of the session",
+    "projectedEnd": "Ends around {{time}}",
+    "behind": "+{{count}} min",
+    "behindLong_one": "{{count}} minute behind schedule",
+    "behindLong_other": "{{count}} minutes behind schedule",
+    "ahead": "{{count}} min ahead",
+    "aheadLong_one": "{{count}} minute ahead of schedule",
+    "aheadLong_other": "{{count}} minutes ahead of schedule",
+    "onTime": "on time",
+    "notSynced": "Not saved – retrying"
+  },
+  "countdown": {
+    "remaining": "Time left",
+    "startsIn": "Starts in",
+    "overrun": "Over time",
+    "paused": "Paused",
+    "ended": "End",
+    "timerLabel": "Time left for the current item",
+    "stepStarted": "Now: {{title}}",
+    "oneMinuteLeft": "1 minute left"
+  },
+  "controls": {
+    "next": "Next",
+    "startNow": "Start now",
+    "previous": "Back",
+    "extend1": "1 minute longer",
+    "extend5": "5 minutes longer",
+    "shorten1": "1 minute shorter",
+    "pause": "Pause",
+    "resume": "Resume",
+    "more": "More Live actions",
+    "jumpTo": "Jump to …",
+    "autoAdvance": "Advance automatically",
+    "presenter": "Presenter view",
+    "follow": "Follow the current position",
+    "backToCurrent": "Go to the current position",
+    "sounds": "Sound cues",
+    "undo": "Undo the last Live action",
+    "stop": "Stop Live Mode",
+    "hide": "Hide Live",
+    "show": "Show Live"
+  },
+  "jump": {
+    "title": "Jump to …",
+    "running": "running"
+  },
+  "card": {
+    "jumpHere": "Continue here now",
+    "jumpHereNamed": "Continue with “{{title}}” now",
+    "startGroup": "Start group now",
+    "now": "Now",
+    "remaining": "{{count}} min left",
+    "overrun": "{{count}} min over",
+    "projected": "around {{time}}",
+    "projectedLong": "Expected to start at {{time}}",
+    "extended": "+{{count}} min",
+    "shortened": "−{{count}} min",
+    "extendedLong_one": "Extended by {{count}} minute in Live Mode",
+    "extendedLong_other": "Extended by {{count}} minutes in Live Mode",
+    "shortenedLong_one": "Shortened by {{count}} minute in Live Mode",
+    "shortenedLong_other": "Shortened by {{count}} minutes in Live Mode"
+  },
+  "presenter": {
+    "title": "Presenter view",
+    "description": "Large countdown for projector and stage. Close with Esc.",
+    "audience": "Audience",
+    "moderation": "Facilitation",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
+    "close": "Close",
+    "clock": "Time",
+    "notes": "Notes",
+    "material": "Material",
+    "persons": "Contributors",
+    "upNext": "Next",
+    "inactive": "Live Mode is not running right now.",
+    "inactiveHint": "As soon as it starts, the current state appears here."
+  },
+  "toast": {
+    "jumpedTo": "Continuing with “{{title}}”",
+    "jumped": "Live position changed",
+    "undo": "Undo",
+    "followingShared": "Live Mode is now run for everyone. You now see that run."
+  }
+}

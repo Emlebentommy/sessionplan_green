@@ -635,6 +635,53 @@ describe('session sync', () => {
       expect(hook.result.current.syncFailureReason).toBeNull();
     });
   });
+
+  describe('shared live state', () => {
+    const liveGets = () => server.api.requests.filter((r) => r.method === 'GET' && /\/(version|live)$/.test(r.path)).length;
+
+    it('hands the live state of the load and of each poll to Live Mode', async () => {
+      server.api.setLiveAs(server.sessionId, GUEST_ID, { hello: 1 });
+      const hook = await openSession();
+      const channel = hook.result.current.liveChannel!;
+      expect(channel.latest()?.live).toMatchObject({ version: 1, state: { hello: 1 } });
+
+      server.api.setLiveAs(server.sessionId, GUEST_ID, { hello: 2 });
+      await tick(POLLING_INTERVALS.IDLE);
+      expect(channel.latest()?.live).toMatchObject({ version: 2, state: { hello: 2 } });
+      // A live change is no plan change.
+      expect(hook.result.current.incomingUpdate).toBeNull();
+    });
+
+    it('polls every few seconds while Live Mode asks for it', async () => {
+      const hook = await openSession();
+      const channel = hook.result.current.liveChannel!;
+      await tick(POLLING_INTERVALS.IDLE);
+      const slow = liveGets();
+      act(() => channel.setFastPolling(true));
+      await tick(0);
+      await tick(POLLING_INTERVALS.LIVE);
+      await tick(POLLING_INTERVALS.LIVE);
+      expect(liveGets() - slow).toBeGreaterThanOrEqual(3);
+      act(() => channel.setFastPolling(false));
+      const fast = liveGets();
+      await tick(POLLING_INTERVALS.LIVE * 2);
+      expect(liveGets()).toBe(fast);
+    });
+
+    it('keeps the live state current while a plan conflict pauses plan polling', async () => {
+      const hook = await openSession();
+      const channel = hook.result.current.liveChannel!;
+      server.foreignWrite('Theirs');
+      edit(hook, 'Mine');
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(true);
+      act(() => channel.setFastPolling(true));
+      server.api.setLiveAs(server.sessionId, GUEST_ID, { during: 'conflict' });
+      await tick(POLLING_INTERVALS.LIVE);
+      expect(channel.latest()?.live.state).toEqual({ during: 'conflict' });
+      expect(server.api.requestsTo('GET', `/sessions/${server.sessionId}/live`).length).toBeGreaterThan(0);
+    });
+  });
 });
 
 describe('useBlockFormState', () => {

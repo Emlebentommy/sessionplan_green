@@ -111,6 +111,12 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 - **Blocktypen** (Name, Farbe; neue Pläne bekommen `DEFAULT_BLOCK_TYPES`: Antrag, Wahl,
   Abstimmung, Einbringung, Gegenrede, Pause, Inszenierung, Anweisung), **Personen** (Initialen,
   Farbe, optional ein Team über `teamId`) und optional **Teams** (`teams`: Name, Farbe)
+- **Eigene Felder** (`fields`, höchstens 20, planweit): zusätzliche Spalten neben Notizen und
+  Material für alle Einträge aller Tage – Text, langer Text, Links oder Dateien; Werte stehen in
+  `item.fieldValues[<feldId>]`. Dateien liegen als Anhänge an der Session auf dem Server
+  (`AttachmentRef`); JSON-Import, Vorlagen und Bibliothek tragen keine Dateien, „Als Kopie
+  speichern“ kopiert sie serverseitig (`attachmentsFrom`). Logik: `src/lib/plan-fields.ts`,
+  Karten und Dialog lesen Felder und Dateizugriff aus `PlanFieldsContext`.
 - **Mehrere Tage**: bis zu 14. Der erste Tag nutzt weiter `workshop` und `items`; das optionale
   Array `days` gibt es erst ab zwei Tagen. Nur `src/lib/workshop-days.ts` kennt diese Form,
   alles andere liest Tage über `getDays()` und `projectDay()`. Der aktive Tag steht in `?day=<n>`.

@@ -12,7 +12,13 @@ import {
   updateKeyboardShortcutsEnabled,
   useKeyboardShortcutsEnabled,
 } from '@/hooks/useKeyboardShortcutsEnabled';
-import { getAltKeyLabel, getShortcutKeyLabels, SHORTCUT_GROUPS, SHORTCUTS } from '@/lib/keyboard-shortcuts';
+import {
+  getAltKeyLabel,
+  getShortcutAltKeyLabels,
+  getShortcutKeyLabels,
+  SHORTCUT_GROUPS,
+  SHORTCUTS,
+} from '@/lib/keyboard-shortcuts';
 import { cn } from '@/lib/utils';
 
 interface KeyboardShortcutsDialogProps {
@@ -53,6 +59,12 @@ export const KeyboardShortcutsDialog = ({ open, onOpenChange }: KeyboardShortcut
                       {getShortcutKeyLabels(shortcut.id, t).map((key, index) => (
                         <Fragment key={index}>
                           {index > 0 && <span className="text-xs text-muted-foreground">+</span>}
+                          <Kbd>{key}</Kbd>
+                        </Fragment>
+                      ))}
+                      {getShortcutAltKeyLabels(shortcut.id, t)?.map((key) => (
+                        <Fragment key={`alt-${key}`}>
+                          <span className="px-0.5 text-xs text-muted-foreground">/</span>
                           <Kbd>{key}</Kbd>
                         </Fragment>
                       ))}

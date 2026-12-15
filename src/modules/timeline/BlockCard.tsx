@@ -13,6 +13,7 @@ import { BlockTitleInput } from './BlockTitleInput';
 import { BlockTypeSelector } from './BlockTypeSelector';
 import { cn } from '@/lib/utils';
 import { BlockPreview } from './BlockPreview';
+import { LiveCardStatus } from './atoms/LiveCardStatus';
 import { PlayState } from '@/lib/playModeUtils';
 import { useIsStripHighlighted, useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
 import { useIsDuplicatingDrag } from '@/hooks/useDragDropContext';
@@ -116,11 +117,11 @@ export const BlockCard = ({
   );
   const preview = (
     <BlockPreview
-      notes={item.notes}
-      material={item.material}
+      item={item}
       showFullText={showFullPreviewText}
       stackFields={stackPreviewFields}
-      showEmptyPlaceholders={parentType !== 'breakout'}
+      // Narrow rooms: the empty-field slots as icons.
+      compactSlots={stackPreviewFields}
       onUpdate={onUpdate}
     />
   );
@@ -167,6 +168,8 @@ export const BlockCard = ({
         {/* Unit dropped on phones so time & duration fit one line in a half-width lane */}
         <span className={cn('text-muted-foreground', stackTimeAboveTitle && 'hidden sm:inline print:inline')}>{t('units.min')}</span>
       </div>
+      {/* Live Mode: "now", projected start, "continue here" */}
+      <LiveCardStatus itemId={item.id} title={item.title} variant="inline" />
     </div>
   );
   const header = (
@@ -199,7 +202,8 @@ export const BlockCard = ({
         style={style}
         {...hoverHandlers}
         className={cn(
-          'relative',
+          // group/item: hovering or focusing anywhere in the card reveals its empty-field slots (BlockPreview).
+          'relative group/item',
           isDragging && 'opacity-50',
           isHighlighted && 'time-card-highlight',
         )}
@@ -256,6 +260,7 @@ export const BlockCard = ({
               />
               <span className="text-xs text-muted-foreground">{t('units.min')}</span>
             </div>
+            <LiveCardStatus itemId={item.id} title={item.title} variant="column" />
           </div>
           )}
 
@@ -276,7 +281,8 @@ export const BlockCard = ({
       data-item-id={item.id}
       {...hoverHandlers}
       className={cn(
-      'flex gap-4',
+      // group/item: the whole row (time column too) reveals the card's empty-field slots (BlockPreview).
+      'flex gap-4 group/item',
       playState === 'past' && 'is-past',
       isHighlighted && 'time-card-highlight',
     )}>
@@ -306,6 +312,7 @@ export const BlockCard = ({
             <span className="text-xs text-muted-foreground">{t('units.min')}</span>
           </div>
         </div>
+        <LiveCardStatus itemId={item.id} title={item.title} variant="column" />
       </div>
 
       {/* Block card - right side */}

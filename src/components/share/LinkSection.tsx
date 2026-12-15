@@ -18,9 +18,11 @@ interface LinkSectionProps {
   kind: SharingLinkKind;
   link: SharingLink;
   onChange(action: SharingLinkAction): void;
+  /** An extra hint below the description (e.g. that the public link also exposes the attachments). */
+  note?: string;
 }
 
-export function LinkSection({ kind, link, onChange }: LinkSectionProps) {
+export function LinkSection({ kind, link, onChange, note }: LinkSectionProps) {
   const { t } = useTranslation('share');
   const descriptionId = useId();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -46,6 +48,7 @@ export function LinkSection({ kind, link, onChange }: LinkSectionProps) {
       )}
     >
       <p id={descriptionId} className="text-sm text-muted-foreground">{t(`${prefix}.description`)}</p>
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
       {kind === 'edit' && (
         <p className="flex gap-2 rounded-md bg-warning/10 p-3 text-sm text-warning-text">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

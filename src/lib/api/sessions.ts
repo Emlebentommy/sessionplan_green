@@ -8,7 +8,7 @@
  * lost. Until the server supports it, `commitId` reads as null.
  */
 import { apiFetch, ApiError, type ApiFetchOptions } from './client';
-import type { SessionDetail, SessionStats, SessionSummary, SessionVersion, UserRef } from './types';
+import type { SessionDetail, SessionStats, SessionSummary, SessionVersion } from './types';
 import type { WorkshopData } from '@/types/workshop';
 
 type RequestOptions = Pick<ApiFetchOptions, 'signal' | 'timeoutMs' | 'retries'>;
@@ -33,6 +33,12 @@ export interface CreateSessionInput {
   /** Plan to start with; omitted = the server creates an empty session ("Neue Session"). */
   data?: WorkshopData;
   stats?: SessionStats;
+  /**
+   * "Als Kopie speichern": copy the attachments `data` refers to from this
+   * session (at least view permission) or public link. Invalid source or a
+   * quota exceeded → 422 `fields.attachmentsFrom`, nothing is created.
+   */
+  attachmentsFrom?: { sessionId: string } | { publicToken: string };
 }
 
 export interface SaveSessionInput {
@@ -67,7 +73,7 @@ export const getSession = async (id: string, options: RequestOptions = {}): Prom
 
 /** `GET /api/sessions/{id}/version` – cheap poll; load the detail only when `version` changed. */
 export const getSessionVersion = async (id: string, options: RequestOptions = {}): Promise<SessionVersion> => {
-  const raw = await apiFetch<{ version: number; updatedAt: string; updatedBy: UserRef | null; commitId?: string | null }>(
+  const raw = await apiFetch<Omit<SessionVersion, 'commitId'> & { commitId?: string | null }>(
     `${sessionPath(id)}/version`,
     options,
   );

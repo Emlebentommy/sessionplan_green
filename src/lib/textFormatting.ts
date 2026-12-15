@@ -32,7 +32,8 @@ import { ReactNode, createElement } from 'react';
 // is not http/https renders as raw text, not as an anchor.
 export const FORMATTING_REGEX = /(\*(.+?)\*)|(_(.+?)_)|(\[(.+?)\]\((.+?)\))/g;
 
-const isValidHttpUrl = (rawUrl: string): boolean => {
+/** True for an absolute http(s) URL; also used by link fields (`src/lib/plan-fields.ts`). */
+export const isValidHttpUrl = (rawUrl: string): boolean => {
   try {
     const url = new URL(rawUrl);
     return url.protocol === 'http:' || url.protocol === 'https:';

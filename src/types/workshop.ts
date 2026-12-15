@@ -43,7 +43,49 @@ export interface WorkshopItem {
    * derive them with `src/lib/theme/containerColor.ts`.
    */
   color?: string;
+  /**
+   * Values of the plan's own fields (`WorkshopData.fields`), keyed by field ID.
+   * Absent while the item has none; empty values are not stored. Read and
+   * write them with `src/lib/plan-fields.ts`, which checks the shape per type.
+   */
+  fieldValues?: Record<string, FieldValue>;
 }
+
+/**
+ * Type of an own field: one line of text, longer text with formatting, links
+ * or files. Fixed once created, except text ↔ longtext (same value shape).
+ */
+export type FieldType = 'text' | 'longtext' | 'link' | 'file';
+
+/** An own field ("Spalte") of a plan: every item of every day can have a value. */
+export interface PlanField {
+  id: string;
+  name: string;
+  type: FieldType;
+}
+
+/** A link value; only http(s) URLs. Shown as `label`, else the host name. */
+export interface LinkValue {
+  url: string;
+  label?: string;
+}
+
+/**
+ * A file stored with the session (`/api/sessions/{id}/attachments`). Exactly
+ * what the server returns on upload; it finds the references by `attachmentId`.
+ */
+export interface AttachmentRef {
+  attachmentId: string;
+  name: string;
+  size: number;
+  mime: string;
+}
+
+/** text/longtext → string, link → LinkValue[], file → AttachmentRef[]. */
+export type FieldValue = string | LinkValue[] | AttachmentRef[];
+
+/** Most own fields per plan. */
+export const MAX_FIELDS = 20;
 
 export interface WorkshopMetadata {
   title: string;
@@ -83,6 +125,12 @@ export interface WorkshopData {
    * with `getTeams()` from `src/lib/people.ts`.
    */
   teams?: Team[];
+  /**
+   * Optional own fields shown next to notes and material on every item of
+   * every day (plan-wide, like persons). Absent while a plan has none; read it
+   * with `getPlanFields()` from `src/lib/plan-fields.ts`.
+   */
+  fields?: PlanField[];
   items: WorkshopItem[];
   /** Optional; absent or a single entry means a regular single-day plan. */
   days?: WorkshopDay[];
@@ -97,7 +145,8 @@ export const MAX_DAYS = 14;
  * stored in German and shown translated while unchanged (see
  * `getBlockTypeName`). Each colour reaches 3:1 against light and dark cards and
  * stays apart from the default group (violet) and breakout (pink) colours.
- * Keep `empty_session_data()` in `api/_lib/models.php` and `src/test/fake-api.ts` in sync.
+ * Keep `SP_DEFAULT_BLOCK_TYPES` in `api/_lib/models.php` and `emptySessionData` in
+ * `src/test/fake-api.ts` in sync (checked by `src/test/libraryDefaults.test.ts`).
  */
 export const DEFAULT_BLOCK_TYPES: BlockType[] = [
   { id: 'motion', name: 'Antrag', color: '#3B82F6' },

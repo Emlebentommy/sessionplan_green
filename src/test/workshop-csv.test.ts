@@ -824,3 +824,52 @@ describe('buildWorkshopCsv — multiple days', () => {
     expect(lines.some((line) => line.startsWith('Summe'))).toBe(false);
   });
 });
+
+describe('buildWorkshopCsv — own fields', () => {
+  const fields = [
+    { id: 'f-text', name: 'Ansprechperson', type: 'text' as const },
+    { id: 'f-link', name: 'Unterlagen', type: 'link' as const },
+    { id: 'f-file', name: 'Anhänge', type: 'file' as const },
+    { id: 'f-empty', name: '=Leer', type: 'longtext' as const },
+  ];
+  const plan = () => makeWorkshop({
+    fields,
+    items: [
+      makeBlock({
+        title: 'Antrag A1',
+        duration: 10,
+        notes: 'Notiz',
+        fieldValues: {
+          'f-text': 'Alex',
+          'f-link': [{ url: 'https://example.org/a1', label: 'Antragstext' }, { url: 'https://example.org/b' }],
+          'f-file': [{ attachmentId: 'a1B2c3D4e5F6g7H8', name: 'A1.pdf', size: 1, mime: 'application/pdf' }],
+        },
+      }),
+      makeGroup([makeBlock({ title: 'Kind', duration: 5, fieldValues: { 'f-text': 'Kim' } })], { title: 'TOP 1' }),
+    ],
+  });
+
+  it('adds one column per field after the notes, named like the field', () => {
+    const lines = splitLines(buildWorkshopCsv(plan(), LABELS_DE, 'de'));
+    const header = lines.find((line) => line.startsWith('Nr.'))!;
+    expect(header).toBe('Nr.;Dauer (Min.);Typ;Titel;Notizen;Ansprechperson;Unterlagen;Anhänge');
+  });
+
+  it('writes text as is, links as "label (url)" and files by name', () => {
+    const lines = splitLines(buildWorkshopCsv(plan(), LABELS_DE, 'de'));
+    expect(lines.find((line) => line.includes('Antrag A1'))).toBe(
+      // The link cell contains the delimiter, so it is quoted.
+      '1;10;Block;Antrag A1;Notiz;Alex;"Antragstext (https://example.org/a1); https://example.org/b";A1.pdf',
+    );
+    // Nested items carry their own values; empty cells stay empty.
+    expect(lines.find((line) => line.includes('Kind'))).toBe('2.1;5;Block;Kind;;Kim;;');
+  });
+
+  it('drops a field column that is empty everywhere and neutralises formula-like names', () => {
+    const data = plan();
+    data.items[0].fieldValues = { 'f-empty': 'Lang' };
+    data.items[1].children![0].fieldValues = undefined;
+    const header = splitLines(buildWorkshopCsv(data, LABELS_DE, 'de')).find((line) => line.startsWith('Nr.'))!;
+    expect(header).toBe("Nr.;Dauer (Min.);Typ;Titel;Notizen;'=Leer");
+  });
+});

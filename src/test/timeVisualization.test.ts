@@ -364,33 +364,31 @@ describe('formatMinAsHHMM', () => {
 
 describe('computeLiveCurrentMinute', () => {
   it('returns null when Live Mode is off', () => {
-    expect(computeLiveCurrentMinute({ isActive: false, elapsedMinutes: 30 })).toBeNull();
+    expect(computeLiveCurrentMinute({ isActive: false, planPositionMin: 30 })).toBeNull();
   });
 
-  it('returns null when Live Mode is on but elapsed is unknown (null)', () => {
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: null })).toBeNull();
+  it('returns null when Live Mode is on but the position is unknown (null)', () => {
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: null })).toBeNull();
   });
 
-  it('returns the elapsed minute when Live Mode is active', () => {
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: 12.5 })).toBe(12.5);
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: 0 })).toBe(0);
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: 90 })).toBe(90);
+  it('returns the plan position when Live Mode is active', () => {
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: 12.5 })).toBe(12.5);
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: 0 })).toBe(0);
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: 90 })).toBe(90);
   });
 
-  it('clamps negative elapsed values to 0', () => {
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: -5 })).toBe(0);
+  it('clamps negative positions to 0', () => {
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: -5 })).toBe(0);
   });
 
-  it('returns null for non-finite elapsed values', () => {
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: NaN })).toBeNull();
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: Infinity })).toBeNull();
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: -Infinity })).toBeNull();
+  it('returns null for non-finite positions', () => {
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: NaN })).toBeNull();
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: Infinity })).toBeNull();
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: -Infinity })).toBeNull();
   });
 
   it('does not clamp values above the planned span — caller decides that', () => {
-    // Live Mode can run past the planned end (extend +5 min button).
-    // The helper surfaces the raw value; the strip component clamps visually.
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: 500 })).toBe(500);
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: 500 })).toBe(500);
   });
 });
 

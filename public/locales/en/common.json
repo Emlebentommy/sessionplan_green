@@ -6,11 +6,14 @@
     "enabledHint": "When off, the page no longer reacts to single keys, for example during voice input. Undo and redo stay active.",
     "altTip": "Tip: Hold {{key}} to see the shortcuts right on the buttons. Letters and digits work while holding it, the others after releasing it.",
     "keys": {
-      "space": "Space"
+      "space": "Space",
+      "pageDown": "Page Down",
+      "pageUp": "Page Up"
     },
     "groups": {
       "create": "Add",
       "session": "Session",
+      "live": "While Live Mode runs",
       "days": "Days",
       "editing": "Editing",
       "help": "Help"
@@ -33,7 +36,15 @@
       "undo": "Undo",
       "redo": "Redo",
       "showHelp": "Open this overview",
-      "showHints": "Show shortcuts on buttons (hold)"
+      "showHints": "Show shortcuts on buttons (hold)",
+      "liveNext": "On to the next item",
+      "livePrevious": "Back to the previous item",
+      "liveExtend1": "Extend the current item by 1 minute",
+      "liveShorten1": "Shorten the current item by 1 minute",
+      "liveExtend5": "Extend the current item by 5 minutes",
+      "livePause": "Pause or resume",
+      "liveJump": "Jump to …",
+      "livePresenter": "Open or close the presenter view"
     }
   },
   "settings": {
@@ -326,10 +337,8 @@
     "wholeTeamOf": "Whole team {{team}}",
     "notes": "Notes",
     "notesPlaceholder": "Notes about this block...",
-    "addNotes": "Add notes",
     "material": "Material",
     "materialPlaceholder": "Required materials...",
-    "addMaterial": "Add material",
     "cancel": "Cancel",
     "save": "Save",
     "done": "Done",
@@ -345,15 +354,6 @@
     "savedToLibrary": "Saved to library",
     "addedFromLibrary": "Block added from library",
     "librarySaveFailed": "Saving to the library failed. Please try again."
-  },
-  "playMode": {
-    "sessionEnded": "Session ended",
-    "remaining": "Left",
-    "next": "Next:",
-    "extend5Min": "Extend current block by 5 minutes",
-    "disableSounds": "Turn off audio notifications",
-    "enableSounds": "Turn on audio notifications",
-    "stop": "Stop Live Mode"
   },
   "timeStrip": {
     "ariaLabel": "Time overview of the session",

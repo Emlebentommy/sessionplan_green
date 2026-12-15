@@ -429,6 +429,19 @@
 
 :root[data-density='compact'] .item-header-meta { margin-bottom: 0.25rem; }
 
+/* Empty-field slots at the bottom of a card (BlockPreview / FieldSlotRow).
+   The row always keeps its place (it only fades in on hover or focus, so
+   nothing moves under the pointer) and reaches into the card's bottom
+   padding, so a card grows by a few pixels only. The overlap stays within
+   the padding of both densities (overflow-hidden cards would clip it).
+   While dragging (`data-dnd-active` on the timeline) the slots stay hidden. */
+.item-field-slots { margin-bottom: -0.625rem; }
+:root[data-density='compact'] .item-field-slots { margin-bottom: -0.25rem; }
+[data-dnd-active] .item-field-slots {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
 @media not all and (pointer: coarse) {
   :root[data-density='compact'] .sidebar-item { padding-top: 0.25rem; padding-bottom: 0.25rem; }
   :root[data-density='compact'] .sidebar-panel { padding-top: 0.125rem; padding-bottom: 0.125rem; }

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useEffect } from 'react';
 import { SortableContext } from '@dnd-kit/sortable';
-import { useSortingStrategy } from '@/hooks/useDragDropContext';
+import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
 import type { BlockType, Person, WorkshopItem } from '@/types/workshop';
 import type { DropIndicator } from '@/types/dnd';
 import type { PlayState } from '@/lib/playModeUtils';
@@ -82,6 +82,8 @@ export const Timeline = ({
   onEditFormUnsavedChange,
 }: TimelineProps) => {
   const sortingStrategy = useSortingStrategy();
+  // While anything is dragged the cards hide their empty-field slots (index.css).
+  const isDragActive = useDragDropContext().activeId !== null;
   const readOnly = usePlannerReadOnly();
   // Keep editingItem in sync when server data refreshes
   useEffect(() => {
@@ -134,7 +136,10 @@ export const Timeline = ({
   };
 
   return (
-    <main className='py-6 min-h-[calc(100vh_-_11rem)] md:min-h-[calc(100vh_-_7rem)]'>
+    <main
+      className='py-6 min-h-[calc(100vh_-_11rem)] md:min-h-[calc(100vh_-_7rem)]'
+      data-dnd-active={isDragActive ? '' : undefined}
+    >
       {description !== undefined && (
         <div className="max-w-5xl mx-auto px-0 md:px-6 mb-3 print:block sm:pl-[6rem] md:pl-[8rem]">
           <WorkshopDescription

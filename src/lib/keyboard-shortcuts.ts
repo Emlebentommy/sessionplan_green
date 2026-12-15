@@ -26,9 +26,17 @@ export type ShortcutId =
   | 'undo'
   | 'redo'
   | 'showHelp'
-  | 'showHints';
+  | 'showHints'
+  | 'liveNext'
+  | 'livePrevious'
+  | 'liveExtend1'
+  | 'liveShorten1'
+  | 'liveExtend5'
+  | 'livePause'
+  | 'liveJump'
+  | 'livePresenter';
 
-export type ShortcutGroup = 'create' | 'session' | 'days' | 'editing' | 'help';
+export type ShortcutGroup = 'create' | 'session' | 'live' | 'days' | 'editing' | 'help';
 
 export interface ShortcutDefinition {
   id: ShortcutId;
@@ -37,6 +45,8 @@ export interface ShortcutDefinition {
   keys: readonly string[];
   /** Not a character-key shortcut, so it survives the "shortcuts off" setting. */
   alwaysActive?: boolean;
+  /** Another key that does the same (e.g. a presenter clicker's PageDown for →). */
+  altKeys?: readonly string[];
 }
 
 const DIGIT = 'DIGIT';
@@ -54,6 +64,14 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'openShare', group: 'session', keys: ['Shift', 'C'] },
   { id: 'togglePlayMode', group: 'session', keys: ['Space'] },
   { id: 'closeSession', group: 'session', keys: ['Esc'] },
+  { id: 'liveNext', group: 'live', keys: ['ArrowRight'], altKeys: ['PageDown'], alwaysActive: true },
+  { id: 'livePrevious', group: 'live', keys: ['ArrowLeft'], altKeys: ['PageUp'], alwaysActive: true },
+  { id: 'liveExtend1', group: 'live', keys: ['+'] },
+  { id: 'liveShorten1', group: 'live', keys: ['-'] },
+  { id: 'liveExtend5', group: 'live', keys: ['E'] },
+  { id: 'livePause', group: 'live', keys: ['P'] },
+  { id: 'liveJump', group: 'live', keys: ['J'] },
+  { id: 'livePresenter', group: 'live', keys: ['F'] },
   { id: 'selectDay', group: 'days', keys: ['Shift', DIGIT] },
   { id: 'addDay', group: 'days', keys: ['Shift', 'T'] },
   { id: 'undo', group: 'editing', keys: ['Mod', 'Z'], alwaysActive: true },
@@ -62,7 +80,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'showHints', group: 'help', keys: ['Alt'] },
 ];
 
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['create', 'session', 'days', 'editing', 'help'];
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['create', 'session', 'live', 'days', 'editing', 'help'];
 
 const byId = new Map(SHORTCUTS.map((shortcut) => [shortcut.id, shortcut]));
 
@@ -73,15 +91,26 @@ type Translate = (key: string) => string;
 /** The Alt key as people know it on this platform. */
 export const getAltKeyLabel = (): string => (isMacPlatform() ? '⌥ Option' : 'Alt');
 
+const keyLabel = (key: string, t: Translate, digit?: number): string => {
+  if (key === DIGIT) return digit === undefined ? '1–9' : String(digit);
+  if (key === 'Mod') return isMacPlatform() ? '⌘' : 'Ctrl';
+  if (key === 'Space') return t('shortcuts.keys.space');
+  if (key === 'Alt') return getAltKeyLabel();
+  if (key === 'ArrowRight') return '→';
+  if (key === 'ArrowLeft') return '←';
+  if (key === 'PageDown') return t('shortcuts.keys.pageDown');
+  if (key === 'PageUp') return t('shortcuts.keys.pageUp');
+  if (key === '-') return '−';
+  return key;
+};
+
 /** Keys as shown to people. Without `digit`, the digit token reads "1–9". */
 export const getShortcutKeyLabels = (id: ShortcutId, t: Translate, digit?: number): string[] =>
-  getShortcut(id).keys.map((key) => {
-    if (key === DIGIT) return digit === undefined ? '1–9' : String(digit);
-    if (key === 'Mod') return isMacPlatform() ? '⌘' : 'Ctrl';
-    if (key === 'Space') return t('shortcuts.keys.space');
-    if (key === 'Alt') return getAltKeyLabel();
-    return key;
-  });
+  getShortcut(id).keys.map((key) => keyLabel(key, t, digit));
+
+/** The alternative key of a shortcut as shown to people, or null. */
+export const getShortcutAltKeyLabels = (id: ShortcutId, t: Translate): string[] | null =>
+  getShortcut(id).altKeys?.map((key) => keyLabel(key, t)) ?? null;
 
 export const formatShortcut = (id: ShortcutId, t: Translate, digit?: number): string =>
   getShortcutKeyLabels(id, t, digit).join('+');
@@ -93,14 +122,22 @@ export const formatShortcutCompact = (id: ShortcutId, t: Translate, digit?: numb
     ? 'Space'
     : formatShortcut(id, t, digit).replace('Shift+', '⇧').replace('⌘+', '⌘');
 
-/** Value for `aria-keyshortcuts`. */
-export const getAriaKeyShortcuts = (id: ShortcutId, digit?: number): string =>
-  getShortcut(id).keys.map((key) => {
+const ariaKeys = (keys: readonly string[], digit?: number): string =>
+  keys.map((key) => {
     if (key === DIGIT) return String(digit ?? 1);
     if (key === 'Mod') return isMacPlatform() ? 'Meta' : 'Control';
     if (key === 'Esc') return 'Escape';
+    // "+" separates keys in this attribute.
+    if (key === '+') return 'Plus';
+    if (key === '-') return 'Minus';
     return key;
   }).join('+');
+
+/** Value for `aria-keyshortcuts` (alternatives separated by a space). */
+export const getAriaKeyShortcuts = (id: ShortcutId, digit?: number): string => {
+  const { keys, altKeys } = getShortcut(id);
+  return altKeys ? `${ariaKeys(keys, digit)} ${ariaKeys(altKeys)}` : ariaKeys(keys, digit);
+};
 
 /** True when the event's target takes typed text, so shortcuts must not fire. */
 export const isEditableTarget = (target: EventTarget | null): boolean => {

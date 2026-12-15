@@ -1,0 +1,58 @@
+/**
+ * Live endpoints: the shared Live Mode state of a session (`session_live`),
+ * versioned on its own, separate from the plan (docs/API.md, "Live-Zustand").
+ *
+ * - `GET  /api/sessions/{id}/live` (view) and `GET /api/public/{token}/live`
+ * - `PUT  /api/sessions/{id}/live` (edit) with `{ state, baseVersion }`;
+ *   a stale `baseVersion` answers 409 with the current state, which is
+ *   returned here as a result, not thrown.
+ *
+ * `live` and `serverTime` also come with every version poll and session load,
+ * so these are only needed between polls and for writing.
+ */
+import { apiFetch, ApiError, type ApiFetchOptions } from './client';
+import type { LiveEnvelope, LiveResponse, PublicLiveEnvelope } from './types';
+
+type RequestOptions = Pick<ApiFetchOptions, 'signal' | 'timeoutMs' | 'retries'>;
+
+/** Result of {@link putSessionLive}: a version conflict is expected and returned. */
+export type PutLiveResult =
+  | { status: 'saved'; response: LiveResponse }
+  | { status: 'conflict'; response: LiveResponse };
+
+/** `GET /api/sessions/{id}/live`. */
+export const getSessionLive = (id: string, options: RequestOptions = {}): Promise<LiveResponse> =>
+  apiFetch<LiveResponse>(`/sessions/${encodeURIComponent(id)}/live`, options);
+
+/** `GET /api/public/{token}/live` – without `updatedBy`. */
+export const getPublicLive = (token: string, options: RequestOptions = {}): Promise<LiveResponse<PublicLiveEnvelope>> =>
+  apiFetch<LiveResponse<PublicLiveEnvelope>>(`/public/${encodeURIComponent(token)}/live`, options);
+
+/**
+ * `PUT /api/sessions/{id}/live` – replaces the state on top of `baseVersion`
+ * (0 = no state yet); `state: null` clears it (and also bumps the version).
+ *
+ * @throws {ApiError} for everything but a conflict (403 view-only, 404, 413, 422, network …).
+ */
+export const putSessionLive = async (
+  id: string,
+  state: object | null,
+  baseVersion: number,
+  options: Pick<ApiFetchOptions, 'signal' | 'timeoutMs' | 'keepalive'> = {},
+): Promise<PutLiveResult> => {
+  try {
+    const response = await apiFetch<LiveResponse>(`/sessions/${encodeURIComponent(id)}/live`, {
+      method: 'PUT',
+      body: { state, baseVersion },
+      ...options,
+    });
+    return { status: 'saved', response };
+  } catch (error) {
+    const body = error instanceof ApiError && error.status === 409 ? error.body : undefined;
+    const live = body?.live as LiveEnvelope | undefined;
+    if (live && typeof live === 'object' && typeof body?.serverTime === 'string') {
+      return { status: 'conflict', response: { live, serverTime: body.serverTime } };
+    }
+    throw error;
+  }
+};

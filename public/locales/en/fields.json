@@ -1,1 +1,77 @@
-{}
+{
+  "types": {
+    "text": "Text",
+    "longtext": "Long text",
+    "link": "Links",
+    "file": "Files"
+  },
+  "actions": {
+    "cancel": "Cancel"
+  },
+  "deleted": "Field deleted",
+  "panel": {
+    "title": "Fields",
+    "hint": "Extra columns for every block, group and breakout of this session.",
+    "builtin": "built-in",
+    "add": "Add field",
+    "edit": "Edit field “{{name}}”",
+    "moveUp": "Move “{{name}}” up",
+    "moveDown": "Move “{{name}}” down",
+    "delete": "Delete field “{{name}}”",
+    "limit": "At most {{count}} fields per session."
+  },
+  "form": {
+    "name": "Field name",
+    "namePlaceholder": "e.g. Contact person",
+    "type": "Type",
+    "add": "Add",
+    "uploadsOff": "Files: uploads are turned off on this server."
+  },
+  "dialog": {
+    "addForAll": "Add a field for all blocks",
+    "addForAllHint": "New fields appear on every block, group and breakout of this session."
+  },
+  "slot": {
+    "group": "Empty fields",
+    "addText": "Fill in {{name}}",
+    "addLink": "Add a link to “{{name}}”",
+    "addFile": "Add a file to “{{name}}”"
+  },
+  "link": {
+    "addTo": "Add a link to “{{name}}”",
+    "urlLabel": "Address",
+    "urlPlaceholder": "https://…",
+    "labelLabel": "Label (optional)",
+    "invalid": "Please enter a web address, e.g. https://example.org.",
+    "add": "Add",
+    "open": "Open “{{name}}” in a new tab",
+    "remove": "Remove link “{{name}}”"
+  },
+  "file": {
+    "addTo": "Add a file to “{{name}}”",
+    "download": "Download “{{name}}” ({{size}})",
+    "remove": "Remove file “{{name}}”",
+    "uploading": "Uploading “{{name}}” …",
+    "snapshotOnly": "Files are only available in the session itself, not in the snapshot link.",
+    "missing": "“{{name}}” no longer exists.",
+    "limit": "At most {{count}} files per field."
+  },
+  "upload": {
+    "off": "Uploads are turned off on this server.",
+    "tooLarge": "“{{name}}” is too large (at most {{max}}).",
+    "typeNotAllowed": "“{{name}}”: this kind of file is not allowed.",
+    "allowedTypes": "Allowed are PDF, images (PNG, JPG, GIF, WebP), text (TXT, CSV, MD), Office and OpenDocument files and ZIP.",
+    "empty": "“{{name}}” is empty.",
+    "rejected": "“{{name}}” was not accepted.",
+    "network": "“{{name}}” could not be uploaded: no connection to the server.",
+    "failed": "“{{name}}” could not be uploaded."
+  },
+  "copy": {
+    "attachmentsFailed": "The copy could not be saved with its files.",
+    "withoutAttachments": "Save without files"
+  },
+  "share": {
+    "publicLinkAttachments": "The link also lets people download the files of this session.",
+    "snapshotWithoutFiles": "The snapshot contains only the names of the files, not the files themselves."
+  }
+}

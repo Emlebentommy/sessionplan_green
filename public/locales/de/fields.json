@@ -1,1 +1,77 @@
-{}
+{
+  "types": {
+    "text": "Text",
+    "longtext": "Langer Text",
+    "link": "Links",
+    "file": "Dateien"
+  },
+  "actions": {
+    "cancel": "Abbrechen"
+  },
+  "deleted": "Feld gelöscht",
+  "panel": {
+    "title": "Felder",
+    "hint": "Zusätzliche Spalten für alle Blöcke, Gruppen und Breakouts dieser Session.",
+    "builtin": "fest",
+    "add": "Feld hinzufügen",
+    "edit": "Feld „{{name}}“ bearbeiten",
+    "moveUp": "„{{name}}“ nach oben",
+    "moveDown": "„{{name}}“ nach unten",
+    "delete": "Feld „{{name}}“ löschen",
+    "limit": "Höchstens {{count}} Felder je Session."
+  },
+  "form": {
+    "name": "Name des Feldes",
+    "namePlaceholder": "z. B. Ansprechperson",
+    "type": "Typ",
+    "add": "Hinzufügen",
+    "uploadsOff": "Dateien: Uploads sind auf diesem Server ausgeschaltet."
+  },
+  "dialog": {
+    "addForAll": "Feld für alle Blöcke hinzufügen",
+    "addForAllHint": "Neue Felder gibt es bei jedem Block, jeder Gruppe und jedem Breakout dieser Session."
+  },
+  "slot": {
+    "group": "Leere Felder",
+    "addText": "{{name}} eintragen",
+    "addLink": "Link zu „{{name}}“ hinzufügen",
+    "addFile": "Datei zu „{{name}}“ hinzufügen"
+  },
+  "link": {
+    "addTo": "Link zu „{{name}}“ hinzufügen",
+    "urlLabel": "Adresse",
+    "urlPlaceholder": "https://…",
+    "labelLabel": "Bezeichnung (optional)",
+    "invalid": "Bitte gib eine Webadresse an, z. B. https://beispiel.de.",
+    "add": "Hinzufügen",
+    "open": "„{{name}}“ in neuem Tab öffnen",
+    "remove": "Link „{{name}}“ entfernen"
+  },
+  "file": {
+    "addTo": "Datei zu „{{name}}“ hinzufügen",
+    "download": "„{{name}}“ herunterladen ({{size}})",
+    "remove": "Datei „{{name}}“ entfernen",
+    "uploading": "„{{name}}“ wird hochgeladen …",
+    "snapshotOnly": "Dateien gibt es nur in der Session selbst, nicht im Snapshot-Link.",
+    "missing": "„{{name}}“ ist nicht mehr vorhanden.",
+    "limit": "Höchstens {{count}} Dateien je Feld."
+  },
+  "upload": {
+    "off": "Uploads sind auf diesem Server ausgeschaltet.",
+    "tooLarge": "„{{name}}“ ist zu groß (höchstens {{max}}).",
+    "typeNotAllowed": "„{{name}}“: Diese Dateiart ist nicht erlaubt.",
+    "allowedTypes": "Erlaubt sind PDF, Bilder (PNG, JPG, GIF, WebP), Text (TXT, CSV, MD), Office- und OpenDocument-Dateien sowie ZIP.",
+    "empty": "„{{name}}“ ist leer.",
+    "rejected": "„{{name}}“ wurde nicht angenommen.",
+    "network": "„{{name}}“ konnte nicht hochgeladen werden: keine Verbindung zum Server.",
+    "failed": "„{{name}}“ konnte nicht hochgeladen werden."
+  },
+  "copy": {
+    "attachmentsFailed": "Die Kopie konnte nicht mit ihren Dateien gespeichert werden.",
+    "withoutAttachments": "Ohne Dateien speichern"
+  },
+  "share": {
+    "publicLinkAttachments": "Über den Link lassen sich auch die Dateien dieser Session herunterladen.",
+    "snapshotWithoutFiles": "Der Snapshot enthält nur die Namen der Dateien, nicht die Dateien selbst."
+  }
+}

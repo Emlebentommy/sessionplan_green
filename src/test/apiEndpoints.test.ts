@@ -24,6 +24,8 @@ import {
 import { getShares, leaveSession, removeShare, setEditLink, setPublicLink, setShare } from '@/lib/api/shares';
 import { getPublicSession, getPublicSessionVersion, joinSession } from '@/lib/api/publicLinks';
 import { searchUsers } from '@/lib/api/users';
+import { listAttachments, publicAttachmentUrl, sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
+import type { AttachmentRef } from '@/types/workshop';
 import { createFakeApi, emptySessionData, type FakeApi } from './fake-api';
 import { makeBlock } from './test-helpers';
 
@@ -249,5 +251,72 @@ describe('fault injection', () => {
     api.fail({ method: 'GET', path: '/sessions', status: 503, retryAfterSeconds: 5 });
     await expect(listSessions()).rejects.toMatchObject({ status: 503, retryAfterMs: 5_000 });
     await expect(listSessions()).resolves.toEqual([]);
+  });
+});
+
+describe('attachment endpoints', () => {
+  const pdf = (name = 'Antrag.pdf', content = '%PDF-1.4 x') => new File([content], name, { type: 'application/pdf' });
+  const planWith = (...refs: AttachmentRef[]) => ({
+    ...emptySessionData(),
+    fields: [{ id: 'f', name: 'Anhänge', type: 'file' as const }],
+    items: [makeBlock({ id: 'b', fieldValues: { f: refs } })],
+  });
+
+  it('names the upload limit in the auth state', async () => {
+    expect((await authApi.getAuthState()).limits).toEqual({ attachmentMaxBytes: 10 * 1024 * 1024 });
+  });
+
+  it('uploads as multipart without a JSON content type and lists the file', async () => {
+    loginAs(2);
+    const session = await createSession();
+    const ref = await uploadAttachment(session.id, pdf());
+
+    expect(ref).toMatchObject({ name: 'Antrag.pdf', mime: 'application/pdf', size: 10 });
+    expect(ref.attachmentId).toMatch(/^[A-Za-z0-9]{16}$/);
+    const request = api.requestsTo('POST', `/sessions/${session.id}/attachments`)[0];
+    expect(request.body).toBeInstanceOf(FormData);
+    expect(request.headers.get('Content-Type')).toBeNull();
+    expect(request.headers.get('X-CSRF-Token')).toBe(api.csrfToken);
+
+    const list = await listAttachments(session.id);
+    expect(list.attachments).toEqual([expect.objectContaining({ ...ref, referenced: false })]);
+    expect(list.usage.sessionBytes).toBe(10);
+    expect(sessionAttachmentUrl(session.id, ref.attachmentId)).toBe(`/api/sessions/${session.id}/attachments/${ref.attachmentId}`);
+    expect(publicAttachmentUrl('tok en', 'a')).toBe('/api/public/tok%20en/attachments/a');
+  });
+
+  it('rejects files that are too large, of a forbidden type, and uploads by view-only people', async () => {
+    loginAs(2);
+    const session = await createSession();
+    api.attachmentMaxBytes = 5;
+    await expect(uploadAttachment(session.id, pdf())).rejects.toMatchObject({ status: 413, code: 'payload_too_large' });
+    api.attachmentMaxBytes = 1024;
+    await expect(uploadAttachment(session.id, new File(['<svg/>'], 'bild.svg'))).rejects.toMatchObject({
+      status: 422,
+      fields: { file: expect.any(String) },
+    });
+    api.attachmentMaxBytes = 0;
+    await expect(uploadAttachment(session.id, pdf())).rejects.toMatchObject({ status: 422 });
+
+    api.attachmentMaxBytes = 1024;
+    await setShare(session.id, 3, 'view');
+    loginAs(3);
+    await expect(uploadAttachment(session.id, pdf())).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('copies the files a new session refers to with attachmentsFrom', async () => {
+    loginAs(2);
+    const source = await createSession();
+    const used = await uploadAttachment(source.id, pdf());
+    await uploadAttachment(source.id, pdf('Unbenutzt.pdf'));
+
+    const copy = await createSession({ data: planWith(used), attachmentsFrom: { sessionId: source.id } });
+    expect((await listAttachments(copy.id)).attachments.map((a) => a.attachmentId)).toEqual([used.attachmentId]);
+    expect(api.requestsTo('POST', '/sessions').at(-1)!.body).toMatchObject({ attachmentsFrom: { sessionId: source.id } });
+
+    await expect(createSession({ data: planWith(used), attachmentsFrom: { sessionId: 'nope' } })).rejects.toMatchObject({
+      status: 422,
+      fields: { attachmentsFrom: expect.any(String) },
+    });
   });
 });

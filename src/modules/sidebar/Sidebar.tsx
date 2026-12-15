@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BlockType, WorkshopItem, Person, Team } from '@/types/workshop';
+import { BlockType, WorkshopItem, Person, Team, PlanField } from '@/types/workshop';
 import { reportLibraryError, type WorkshopTemplate } from '@/lib/libraryApi';
 import { showUndoToast } from '@/hooks/useUndoToast';
 import { useLibrary } from '@/contexts/LibraryContext';
@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { DEFAULT_TYPE_COLOR, DEFAULT_PERSON_COLOR } from '@/lib/workshopDefaults';
 import { BlockTypesPanel } from './BlockTypesPanel';
 import { PersonsPanel } from './PersonsPanel';
+import { FieldsPanel } from './FieldsPanel';
 import { LibraryPanel, TemplatesPanel } from './LibraryAndTemplatesPanel';
 import { CollapsedView } from './CollapsedView';
 import { SettingsPanel } from './SettingsPanel';
@@ -39,6 +40,14 @@ interface SidebarProps {
   onAddTeam?: (team: Omit<Team, 'id'>) => void;
   onUpdateTeam?: (id: string, updates: Partial<Omit<Team, 'id'>>) => void;
   onDeleteTeam?: (id: string) => void;
+  /** The plan's own fields and their actions ("Felder"); without `onAddField` the section is not shown. */
+  fields?: PlanField[];
+  onAddField?: (field: Omit<PlanField, 'id'>) => void;
+  onUpdateField?: (id: string, updates: Partial<Pick<PlanField, 'name' | 'type'>>) => void;
+  onMoveField?: (id: string, toIndex: number) => void;
+  onDeleteField?: (id: string) => void;
+  /** Uploads are on: file fields can be created. */
+  canUploadFiles?: boolean;
   showFullPreviewText?: boolean;
   onSetShowFullPreviewText?: (value: boolean) => void;
   playModeSounds?: boolean;
@@ -75,6 +84,12 @@ export const Sidebar = ({
   onAddTeam,
   onUpdateTeam,
   onDeleteTeam,
+  fields = [],
+  onAddField,
+  onUpdateField,
+  onMoveField,
+  onDeleteField,
+  canUploadFiles = false,
   showFullPreviewText,
   onSetShowFullPreviewText,
   playModeSounds,
@@ -336,6 +351,19 @@ export const Sidebar = ({
                   setNewPersonColor(DEFAULT_PERSON_COLOR);
                 }}
               />
+
+              {onAddField && onUpdateField && onMoveField && onDeleteField && (
+                <FieldsPanel
+                  fields={fields}
+                  isOpen={expandedSections.fields}
+                  onToggle={() => handleSectionClick('fields')}
+                  onAddField={onAddField}
+                  onUpdateField={onUpdateField}
+                  onMoveField={onMoveField}
+                  onDeleteField={onDeleteField}
+                  canUploadFiles={canUploadFiles}
+                />
+              )}
 
               <LibraryPanel
                 library={library}

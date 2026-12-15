@@ -9,8 +9,9 @@
  * only keeps device-local UI state and reads what earlier versions left on
  * the device, so it can be taken over once.
  */
-import { MAX_DAYS, WorkshopData, WorkshopDay, WorkshopItem } from '@/types/workshop';
+import { MAX_DAYS, MAX_FIELDS, WorkshopData, WorkshopDay, WorkshopItem } from '@/types/workshop';
 import { withoutNegativeDurations } from '@/lib/workshopUtils';
+import { isFieldType, sanitizePlanFields } from '@/lib/plan-fields';
 
 // ── Storage keys ──────────────────────────────────────────────────────────────
 
@@ -227,7 +228,8 @@ export const parseWorkshopJson = (value: string): WorkshopData => {
   if (!isWorkshopData(data)) {
     throw new Error('Invalid workshop data');
   }
-  return withoutNegativeDurations(data);
+  // Own fields: values fit their field, files are dropped (a JSON file cannot carry them).
+  return withoutNegativeDurations(sanitizePlanFields(data));
 };
 
 /** Removes the Markdown fence users commonly copy from an LLM response. */
@@ -251,12 +253,13 @@ export const normalizeImportedWorkshop = (value: unknown): unknown => {
       }
     : value.workshop;
 
-  // `teams: null` means no teams: the key goes, as in plans that never had any.
-  const { teams, ...rest } = value;
+  // `teams: null` / `fields: null` mean none: the key goes, as in plans that never had any.
+  const { teams, fields, ...rest } = value;
 
   return {
     ...rest,
     ...(teams !== null && teams !== undefined && { teams }),
+    ...(fields !== null && fields !== undefined && { fields }),
     workshop,
     persons: Array.isArray(value.persons) ? value.persons.map(normalizeImportedPerson) : value.persons,
     items: Array.isArray(value.items) ? value.items.map(normalizeImportedItem) : value.items,
@@ -307,6 +310,21 @@ const isTeam = (value: unknown): boolean =>
   typeof value.name === 'string' &&
   typeof value.color === 'string';
 
+const isPlanField = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.id === 'string' &&
+  value.id.length > 0 &&
+  typeof value.name === 'string' &&
+  isFieldType(value.type);
+
+/** No own fields, or at most MAX_FIELDS valid fields with distinct IDs. */
+const hasValidFields = (data: Record<string, unknown>): boolean => {
+  if (data.fields === undefined) return true;
+  if (!Array.isArray(data.fields) || data.fields.length > MAX_FIELDS || !data.fields.every(isPlanField)) return false;
+  const ids = (data.fields as { id: string }[]).map((field) => field.id);
+  return new Set(ids).size === ids.length;
+};
+
 /** No teams, or a list of valid teams with distinct IDs. */
 const hasValidTeams = (data: Record<string, unknown>): boolean => {
   if (data.teams === undefined) return true;
@@ -325,7 +343,10 @@ const isWorkshopItem = (value: unknown): boolean => {
     typeof value.duration !== 'number' ||
     (value.notes !== undefined && typeof value.notes !== 'string') ||
     (value.material !== undefined && typeof value.material !== 'string') ||
-    (value.color !== undefined && typeof value.color !== 'string')
+    (value.color !== undefined && typeof value.color !== 'string') ||
+    // Own field values: an object (each value is checked against its field afterwards).
+    (value.fieldValues !== undefined && value.fieldValues !== null &&
+      (typeof value.fieldValues !== 'object' || Array.isArray(value.fieldValues)))
   ) {
     return false;
   }
@@ -380,6 +401,7 @@ const isWorkshopData = (value: unknown): value is WorkshopData => {
     Array.isArray(value.blockTypes) &&
     Array.isArray(value.persons) &&
     hasValidTeams(value) &&
+    hasValidFields(value) &&
     Array.isArray(value.items) &&
     value.items.every(isWorkshopItem) &&
     hasValidDays(value)

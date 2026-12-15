@@ -23,6 +23,7 @@ import { getItemConversions, type ItemConversionKind } from '@/lib/item-conversi
 import { BlockTitleInput } from './BlockTitleInput';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 import { ItemHeader } from './atoms/ItemHeader';
+import { LiveCardStatus } from './atoms/LiveCardStatus';
 import {
   DEFAULT_LANES,
   MIN_LANES,
@@ -165,7 +166,8 @@ export const BreakoutCard = ({
       )}
     >
       {/* Time column - left side */}
-      <div className="hidden sm:flex flex-col items-end w-20 print:w-10 shrink-0 pt-4 print:flex">
+      {/* group/live: hovering the time column reveals Live Mode's "continue here" (the header has its own scope) */}
+      <div className="group/live hidden sm:flex flex-col items-end w-20 print:w-10 shrink-0 pt-4 print:flex">
         {timeDisplay && (
           <ItemStartTime
             {...startTimeProps}
@@ -186,6 +188,7 @@ export const BreakoutCard = ({
           <ContainerDurationInput item={item} onUpdate={onUpdate} className="duration-input w-8 h-7 print:pb-0" />
           <span className="text-xs text-muted-foreground">{t('units.min')}</span>
         </div>
+        <LiveCardStatus itemId={item.id} title={item.title} variant="column" />
       </div>
 
       {/* Breakout card - right side */}
@@ -202,7 +205,8 @@ export const BreakoutCard = ({
           'breakout-card relative overflow-hidden bg-block-breakout-bg rounded-lg border-2 border-dashed border-block-breakout/60 fade-in flex-1 transition-shadow',
           'print:border-solid print:border-gray-300 print:shadow-none',
           isDragging && 'shadow-xl ring-2 ring-primary/20 opacity-50',
-          playState === 'current' && 'border-primary',
+          // Live Mode: a ring, not the border colour (a breakout may have that colour itself).
+          playState === 'current' && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
           isHighlighted && 'time-card-highlight',
         )}
       >
@@ -211,7 +215,8 @@ export const BreakoutCard = ({
           onClick={onEditDetails}
           {...hoverHandlers}
           className={cn(
-            'group flex items-start gap-3 p-4 pl-5 hover:bg-block-breakout/10 transition-colors',
+            // group/item: hovering or focusing the header reveals its empty-field slots (BlockPreview).
+            'group group/item flex items-start gap-3 p-4 pl-5 hover:bg-block-breakout/10 transition-colors',
             !readOnly && 'cursor-pointer',
             isExpanded && 'border-b border-b-block-breakout/20',
           )}
@@ -252,6 +257,7 @@ export const BreakoutCard = ({
                       iconClassName="h-3.5 w-3.5"
                     />
                   </div>
+                  <LiveCardStatus itemId={item.id} title={item.title} variant="inline" />
                 </div>
               }
               title={
@@ -328,7 +334,7 @@ export const BreakoutCard = ({
               classNames={{ meta: 'sm:hidden' }}
             />
 
-            <BlockPreview notes={item.notes} material={item.material} showFullText={showFullPreviewText} onUpdate={onUpdate} />
+            <BlockPreview item={item} showFullText={showFullPreviewText} onUpdate={onUpdate} />
           </div>
         </div>
 

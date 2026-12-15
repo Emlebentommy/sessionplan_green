@@ -21,8 +21,9 @@
  *    persons; like other optional columns it is left out when it is empty in
  *    every row (always for plans without teams).
  */
-import { WorkshopData, WorkshopItem, type Team } from '@/types/workshop';
+import { WorkshopData, WorkshopItem, type PlanField, type Team } from '@/types/workshop';
 import { getTeams } from '@/lib/people';
+import { formatFieldValueForCsv, getFieldValue, getPlanFields } from '@/lib/plan-fields';
 import { timeToMinutes } from '@/lib/playModeUtils';
 import { formatMinAsHHMM } from '@/lib/clock-time';
 import { getDays } from '@/lib/workshop-days';
@@ -157,6 +158,8 @@ interface CsvRow extends PeopleCells {
   breakoutGroup: string;
   material: string;
   notes: string;
+  /** One cell per own field of the plan, in field order. */
+  custom: string[];
   /** True for top-level (non-nested) rows; the footer total sums only these. */
   countsTowardTotal: boolean;
 }
@@ -169,6 +172,8 @@ interface BuildContext {
   teamIdByPersonId: Map<string, string>;
   /** The plan's teams in plan order (the order of the Teams cell). */
   teams: Team[];
+  /** The plan's own fields: one column each, after the notes. */
+  fields: PlanField[];
   sessionStartMinutes: number | null;
   includeTimes: boolean;
 }
@@ -215,6 +220,7 @@ const mkRow = (
     ...people,
     material: item.material ?? '',
     notes: item.notes ?? '',
+    custom: ctx.fields.map((field) => formatFieldValueForCsv(field, getFieldValue(item, field))),
     countsTowardTotal,
   };
 };
@@ -416,6 +422,7 @@ export const buildWorkshopCsv = (
   const teamIdByPersonId = new Map(
     data.persons.flatMap((p) => (p.teamId && teamIds.has(p.teamId) ? [[p.id, p.teamId] as const] : [])),
   );
+  const fields = getPlanFields(data);
 
   const days = getDays(data);
   const multiDay = days.length > 1;
@@ -430,6 +437,7 @@ export const buildWorkshopCsv = (
         personNameById,
         teamIdByPersonId,
         teams,
+        fields,
         sessionStartMinutes,
         includeTimes: sessionStartMinutes !== null,
       },
@@ -465,6 +473,8 @@ export const buildWorkshopCsv = (
     { header: labels.teams, cell: (r) => r.teams, droppable: true },
     { header: labels.material, cell: (r) => r.material, droppable: true },
     { header: labels.notes, cell: (r) => r.notes, droppable: true },
+    // Own fields: named by the plan (user text; escaping and formula neutralisation apply to headers too).
+    ...fields.map((field, index) => ({ header: field.name, cell: (r: CsvRow) => r.custom[index] ?? '', droppable: true })),
   );
   const keptColumns = allColumns.filter(
     (column) => !column.droppable || allRows.some((row) => column.cell(row) !== ''),

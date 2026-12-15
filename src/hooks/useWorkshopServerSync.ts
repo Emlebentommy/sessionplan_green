@@ -23,12 +23,17 @@
  *  - Edits that cannot be saved before the planner closes (login ended,
  *    network gone while leaving, reload) are kept in this tab and restored on
  *    the next visit (see lib/unsavedSessionEdits).
+ *  - Loads and polls also carry the shared Live Mode state: it is handed to
+ *    `liveChannel` for Live Mode. While Live Mode asks for it, polling runs
+ *    every few seconds, and when a plan poll is paused (PUT due, conflict)
+ *    the live state is fetched on its own.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { WorkshopData } from '@/types/workshop';
 import type { SessionPermission } from '@/lib/api/types';
 import { createCommitId } from '@/lib/api/sessions';
 import {
+  fetchLive,
   fetchPlanVersion,
   loadPlan,
   savePlan,
@@ -40,6 +45,7 @@ import {
   type WorkshopSource,
 } from '@/lib/workshopServer';
 import { clearUnsavedEdits, readUnsavedEdits, stashUnsavedEdits } from '@/lib/unsavedSessionEdits';
+import { createLiveChannel, type LiveChannel } from '@/lib/liveSync';
 import { POLLING_INTERVALS, POLLING_AGE_THRESHOLDS, DEBOUNCE_TIMES, SERVER_PUT_RETRY_MS, SERVER_PUT_RETRY_MAX_MS } from '@/lib/timing';
 
 /** Body size `fetch(…, { keepalive })` reliably carries (browsers allow 64 KB in total). */
@@ -114,6 +120,8 @@ export interface WorkshopServerSync {
    * closing now: a conflict is open, or unsaved edits cannot be saved.
    */
   getHasUnsavedCloseRisk: () => boolean;
+  /** Shared Live Mode state of a server source (null for snapshots). Stable for the mount. */
+  liveChannel: LiveChannel | null;
 }
 
 const isWritable = (permission: SessionPermission | null) => permission === 'owner' || permission === 'edit';
@@ -127,6 +135,7 @@ export const useWorkshopServerSync = ({
 }: UseWorkshopServerSyncArgs): WorkshopServerSync => {
   const [initialSource] = useState(source);
   const serverSource: ServerSource | null = initialSource.kind === 'snapshot' ? null : initialSource;
+  const [liveChannel] = useState<LiveChannel | null>(() => (initialSource.kind === 'snapshot' ? null : createLiveChannel()));
   const sessionId = initialSource.kind === 'session' ? initialSource.id : null;
 
   const [isLoading, setIsLoading] = useState(serverSource !== null);
@@ -261,6 +270,7 @@ export const useWorkshopServerSync = ({
     }
 
     const { plan } = result;
+    if (plan.live) liveChannel?.publish(plan.live);
     permissionRef.current = plan.info.permission;
     setSessionInfo(plan.info);
     const stash = sessionId && isWritable(plan.info.permission) ? readUnsavedEdits(sessionId, userIdRef.current) : null;
@@ -290,7 +300,7 @@ export const useWorkshopServerSync = ({
       applySyncedVersion(plan.version, plan.data);
     }
     setIsLoading(false);
-  }, [serverSource, sessionId, setWorkshop, applySyncedVersion, raiseConflict, updateUnsyncedState]);
+  }, [serverSource, sessionId, liveChannel, setWorkshop, applySyncedVersion, raiseConflict, updateUnsyncedState]);
 
   // The source is read once per mount.
   useEffect(() => {
@@ -510,19 +520,36 @@ export const useWorkshopServerSync = ({
     activityTimestampRef.current = Date.now();
   }, [workshop]);
 
+  /** Only the live state, while the plan poll pauses but Live Mode wants to stay current. */
+  const pollLiveOnly = useCallback(async () => {
+    if (!serverSource || !liveChannel?.wantsFastPolling()) return;
+    pollInFlightRef.current = true;
+    try {
+      const live = await fetchLive(serverSource);
+      if (live) liveChannel.publish(live);
+    } finally {
+      pollInFlightRef.current = false;
+    }
+  }, [serverSource, liveChannel]);
+
   const pollOnce = useCallback(async () => {
     if (!serverSource || isLoadingRef.current || loadErrorRef.current) return;
-    if (pollInFlightRef.current || isConflictedRef.current || inFlightPutRef.current) return;
+    if (pollInFlightRef.current) return;
     const failure = syncFailureReasonRef.current;
     if (failure === 'deleted' || failure === 'unauthenticated' || navigator.onLine === false) return;
     // A dirty writer has a PUT due, which runs the same check on the server.
-    if (isDirtyRef.current && canEditNow() && (failure === null || failure === 'server')) return;
+    const putDue = isDirtyRef.current && canEditNow() && (failure === null || failure === 'server');
+    if (isConflictedRef.current || inFlightPutRef.current || putDue) {
+      await pollLiveOnly();
+      return;
+    }
 
     const generation = generationRef.current;
     pollInFlightRef.current = true;
     try {
       const version = await fetchPlanVersion(serverSource);
       if (generationRef.current !== generation) return;
+      if (version.status === 'ok' && version.live) liveChannel?.publish(version.live);
       if (version.status === 'gone') {
         clearPutTimers();
         showSyncFailure('deleted');
@@ -557,6 +584,7 @@ export const useWorkshopServerSync = ({
         return;
       }
       const { plan } = loaded;
+      if (plan.live) liveChannel?.publish(plan.live);
       permissionRef.current = plan.info.permission;
       setSessionInfo(plan.info);
       if (inFlightPutRef.current || plan.version <= serverVersionRef.current) return;
@@ -581,7 +609,9 @@ export const useWorkshopServerSync = ({
     }
   }, [
     serverSource,
+    liveChannel,
     canEditNow,
+    pollLiveOnly,
     applySyncedVersion,
     clearPutTimers,
     confirmSentState,
@@ -600,19 +630,24 @@ export const useWorkshopServerSync = ({
     let cancelled = false;
 
     const getInterval = (): number => {
+      if (liveChannel?.wantsFastPolling()) return POLLING_INTERVALS.LIVE;
       const age = Date.now() - activityTimestampRef.current;
       if (age < POLLING_AGE_THRESHOLDS.ACTIVE_MS) return POLLING_INTERVALS.ACTIVE;
       if (age < POLLING_AGE_THRESHOLDS.COOLING_MS) return POLLING_INTERVALS.COOLING;
       return POLLING_INTERVALS.IDLE;
     };
 
+    let polling = false;
     const poll = async () => {
       if (cancelled || document.visibilityState === 'hidden') return;
 
+      polling = true;
       try {
         await pollOnce();
       } catch (error) {
         console.error('Polling failed:', error);
+      } finally {
+        polling = false;
       }
 
       if (!cancelled) {
@@ -638,19 +673,29 @@ export const useWorkshopServerSync = ({
       poll();
     };
 
+    // Live Mode just asked for (or gave up) fast polling: ask now, then at the new pace.
+    // A running poll picks the new pace itself when it schedules the next one.
+    const handleFastPollingChange = () => {
+      if (polling) return;
+      clearTimeout(timeoutId);
+      timeoutId = setTimeout(poll, liveChannel?.wantsFastPolling() ? 0 : getInterval());
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleFocus);
     window.addEventListener('online', handleOnline);
+    const stopFastPollingListener = liveChannel?.onFastPollingChange(handleFastPollingChange);
     timeoutId = setTimeout(poll, getInterval());
 
     return () => {
       cancelled = true;
+      stopFastPollingListener?.();
       clearTimeout(timeoutId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('online', handleOnline);
     };
-  }, [serverSource, isLoading, loadError, pollOnce, sendPut]);
+  }, [serverSource, liveChannel, isLoading, loadError, pollOnce, sendPut]);
 
   const acceptIncomingUpdate = useCallback(() => {
     const current = incomingUpdateRef.current;
@@ -715,5 +760,6 @@ export const useWorkshopServerSync = ({
     markDirty,
     setHasPendingFormEdits,
     getHasUnsavedCloseRisk,
+    liveChannel,
   };
 };

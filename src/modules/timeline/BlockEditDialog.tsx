@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState, type KeyboardEvent } from 'react';
 import { getBlockTypeName } from '@/lib/workshopUtils';
-import { WorkshopItem, BlockType, Person } from '@/types/workshop';
+import { WorkshopItem, BlockType, Person, MAX_FIELDS, type FieldValue } from '@/types/workshop';
 import { useBlockFormState } from '@/hooks/useBlockFormState';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useTranslation } from 'react-i18next';
@@ -41,6 +41,11 @@ import { getTeamMemberIds, groupPersonsByTeam, isWholeTeamSelected, toggleTeamMe
 import { usePlanTeams } from '@/modules/planner/planTeams';
 import type { ItemConversionKind, ItemConversionOption } from '@/lib/item-conversions';
 import { ItemTypeTitle } from './ItemTypeTitle';
+import { usePlanFields } from '@/modules/planner/planFields';
+import { getFileValues, withFieldValue } from '@/lib/plan-fields';
+import { FieldEditor } from './fields/FieldEditor';
+import { FieldForm } from './fields/FieldForm';
+import { useFieldUploads } from './fields/useFieldUploads';
 
 interface BlockEditDialogProps {
   item: WorkshopItem | null;
@@ -76,7 +81,9 @@ export const BlockEditDialog = ({
   const { formData, setFormData, handleSave, handleTextareaBlur, hasUnsavedChanges } =
     useBlockFormState(item, onSave);
   const { t } = useTranslation('common');
+  const { t: tFields } = useTranslation('fields');
   const teams = usePlanTeams();
+  const { fields, addField, maxUploadBytes } = usePlanFields();
 
   useEffect(() => {
     onUnsavedChangesChange?.(hasUnsavedChanges);
@@ -85,6 +92,8 @@ export const BlockEditDialog = ({
 
   const [showNewPersonForm, setShowNewPersonForm] = useState(false);
   useEffect(() => setShowNewPersonForm(false), [item?.id]);
+  const [showAddFieldForm, setShowAddFieldForm] = useState(false);
+  useEffect(() => setShowAddFieldForm(false), [item?.id]);
 
   const fixedStartTimeRef = useRef<HTMLInputElement>(null);
   const durationRef = useRef<HTMLInputElement>(null);
@@ -129,6 +138,27 @@ export const BlockEditDialog = ({
     autoSave(next);
   };
 
+  // Own fields: uploads finish later, so they build on the latest form state.
+  const formDataRef = useRef(formData);
+  formDataRef.current = formData;
+  const draftFieldValue = (fieldId: string, value: FieldValue | undefined) => {
+    setFormData((prev) => ({ ...prev, fieldValues: withFieldValue(prev.fieldValues, fieldId, value) }));
+  };
+  const commitFieldValue = (fieldId: string, value: FieldValue | undefined) => {
+    const current = formDataRef.current;
+    const next: Partial<WorkshopItem> = { ...current, fieldValues: withFieldValue(current.fieldValues, fieldId, value) };
+    formDataRef.current = next;
+    setFormData(next);
+    autoSave(next);
+  };
+  const uploads = useFieldUploads({
+    getFiles: (fieldId) => {
+      const field = fields.find((f) => f.id === fieldId);
+      return field ? getFileValues({ fieldValues: formDataRef.current.fieldValues }, field) : [];
+    },
+    setFiles: commitFieldValue,
+  });
+
   // A person created here is assigned to the item right away (in the team chosen in the form).
   const handleAddPerson = (name: string, color: string, teamId?: string | null) => {
     if (!onAddPerson) return;
@@ -137,11 +167,12 @@ export const BlockEditDialog = ({
     setShowNewPersonForm(false);
   };
 
-  // Escape closes the open person form before it closes the dialog.
+  // Escape closes the open person or field form before it closes the dialog.
   const handleEscapeKeyDown = (e: globalThis.KeyboardEvent) => {
-    if (!showNewPersonForm) return;
+    if (!showNewPersonForm && !showAddFieldForm) return;
     e.preventDefault();
     setShowNewPersonForm(false);
+    setShowAddFieldForm(false);
   };
 
   const renderPersonChip = (person: Person) => {
@@ -399,6 +430,46 @@ export const BlockEditDialog = ({
           toolbarSize="sm"
         />
       </div>
+
+      {/* Own fields of the plan (the same for every item), then "+ Feld für alle Blöcke" */}
+      {fields.map((field) => (
+        <FieldEditor
+          key={field.id}
+          field={field}
+          values={formData.fieldValues}
+          onDraft={draftFieldValue}
+          onCommit={commitFieldValue}
+          uploads={uploads}
+        />
+      ))}
+      {uploads.input}
+      {addField && (showAddFieldForm ? (
+        <FieldForm
+          className="max-w-sm"
+          label={tFields('dialog.addForAll')}
+          canUploadFiles={maxUploadBytes > 0}
+          submitLabel={tFields('form.add')}
+          onSubmit={(name, type) => {
+            addField({ name, type });
+            setShowAddFieldForm(false);
+          }}
+          onCancel={() => setShowAddFieldForm(false)}
+        />
+      ) : fields.length < MAX_FIELDS && (
+        <div>
+          <Button
+            type="button"
+            variant="link"
+            size="none"
+            onClick={() => setShowAddFieldForm(true)}
+            className="h-auto gap-1 px-0 text-xs"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            {tFields('dialog.addForAll')}
+          </Button>
+          <p className="text-xs text-muted-foreground">{tFields('dialog.addForAllHint')}</p>
+        </div>
+      ))}
 
       {/* Persons */}
       {(persons.length > 0 || onAddPerson) && (

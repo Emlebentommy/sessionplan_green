@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 
-type SectionKey = 'blockTypes' | 'persons' | 'library' | 'templates' | 'settings';
+type SectionKey = 'blockTypes' | 'persons' | 'fields' | 'library' | 'templates' | 'settings';
 
 interface UseSidebarSectionsOptions {
   onLibraryOpen: () => void;
@@ -18,6 +18,7 @@ export const useSidebarSections = ({
   const [expandedSections, setExpandedSections] = useState<Record<SectionKey, boolean>>({
     blockTypes: true,
     persons: false,
+    fields: false,
     library: false,
     templates: false,
     settings: false,

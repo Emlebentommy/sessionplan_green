@@ -9,7 +9,6 @@
  * Used by: useWorkshop, useActiveDay, useLiveDay, WorkshopPlanner, history stats
  */
 import { MAX_DAYS, WorkshopData, WorkshopDay, WorkshopItem, WorkshopMetadata, generateId } from '@/types/workshop';
-import { calculateEffectiveDuration } from '@/lib/workshopUtils';
 import type { TFunction } from 'i18next';
 
 /** Stored ID of the root day when a plan becomes multi-day. */
@@ -323,18 +322,6 @@ const toLocalIsoDate = (now: Date): string => {
 export const findDayForDate = (data: WorkshopData, now: Date): string | null => {
   const today = toLocalIsoDate(now);
   return getDays(data).find((day) => day.date === today)?.id ?? null;
-};
-
-/** Day whose scheduled window (date + start time + duration) contains `now`. */
-export const findScheduledDay = (data: WorkshopData, now: Date): string | null => {
-  for (const day of getDays(data)) {
-    if (!day.date || !day.startTime || day.items.length === 0) continue;
-    const start = new Date(`${day.date}T${day.startTime}`).getTime();
-    if (Number.isNaN(start)) continue;
-    const elapsed = (now.getTime() - start) / 60000;
-    if (elapsed >= 0 && elapsed <= calculateEffectiveDuration(day.items, day.startTime)) return day.id;
-  }
-  return null;
 };
 
 const TODAY_DAY_PARAM = 'today';

@@ -6,7 +6,6 @@ import {
   findChangedDayId,
   findDayForDate,
   findDayIdOfItem,
-  findScheduledDay,
   getDayParamValue,
   getDays,
   getPlanStats,
@@ -87,6 +86,18 @@ describe('workshop-days', () => {
     const encoded = encodeWorkshopToUrl(data);
     const roundTrip = projectDay(updateDayItems(decodeWorkshopFromUrl(encoded)!, null, (items) => items), null);
     expect(encodeWorkshopToUrl(roundTrip)).toBe(encoded);
+  });
+
+  it('keeps the plan-wide teams on every day and through day changes', () => {
+    const teams = [{ id: 'tech', name: 'Technik', color: '#0891B2' }];
+    const data: WorkshopData = { ...threeDays(), teams, persons: [{ id: 'p', name: 'Ada', color: '#123456', teamId: 'tech' }] };
+    const [, second, third] = getDays(data);
+    expect(projectDay(data, second.id).teams).toBe(teams);
+    expect(projectDay(data, second.id).persons[0].teamId).toBe('tech');
+    expect(addDay(data)!.data.teams).toBe(teams);
+    expect(duplicateDay(data, second.id)!.data.teams).toBe(teams);
+    expect(removeDay(data, third.id).teams).toBe(teams);
+    expect(moveDay(data, third.id, 0).teams).toBe(teams);
   });
 
   it('adds a day with the next date and the same start time', () => {
@@ -240,12 +251,10 @@ describe('workshop-days', () => {
     expect(getDayParamValue(singleDay(), null)).toBeNull();
   });
 
-  it('finds today and the scheduled day', () => {
+  it('finds today', () => {
     const data = threeDays();
     const days = getDays(data);
     expect(findDayForDate(data, new Date(2026, 9, 13, 7))).toBe(days[1].id);
-    expect(findScheduledDay(data, new Date(2026, 9, 13, 9, 30))).toBe(days[1].id);
-    expect(findScheduledDay(data, new Date(2026, 9, 13, 11))).toBeNull();
   });
 
   it('adds one calendar day across month borders', () => {

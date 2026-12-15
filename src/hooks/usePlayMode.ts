@@ -1,144 +1,145 @@
 /**
- * usePlayMode — Live Mode state: tracks the active block during a running session.
+ * usePlayMode — Where a Live Mode run stands, for the UI: schedule, item states, sounds.
  *
- * Role: Runtime companion to useWorkshop. Reads WorkshopData but manages its own
- *       timer (ticks every 5 s). Auto-activates when the scheduled start time is
- *       reached; supports manual start/stop with a guard that keeps a stopped
- *       scheduled window off, while a later window starts again.
- * Used by: WorkshopPlanner (live bar rendering + timeline highlighting)
+ * Role: Lays the run in effect (see useLiveRun) onto the clock with
+ *       liveSchedule, derives what the cards need (play state, projected
+ *       start, extension per item; as maps whose identity only changes when
+ *       their content does, so the timeline does not re-render every tick)
+ *       and plays the cues: a chime when Live Mode starts, a gong when the
+ *       step changes by itself or by someone else, a chime one minute before a
+ *       step ends and when a held step starts to overrun, a fanfare at the end.
+ *       It also tells when the next thing changes, so the clock can tick
+ *       exactly at step boundaries instead of up to 5 s late.
+ * Used by: useLiveDay
  */
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { WorkshopData } from '@/types/workshop';
-import { timeToMinutes } from '@/lib/clock-time';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  flattenTimeline,
-  computePlayStates,
-  resolveCurrentDisplay,
-  PlayState,
-  CurrentDisplay,
-} from '@/lib/playModeUtils';
-import { PLAY_MODE_TICK_MS } from '@/lib/timing';
+  computeItemStates,
+  computeItemTimes,
+  computeLiveSchedule,
+  MINUTE_MS,
+  type LiveSchedule,
+  type LiveStep,
+  type PlayState,
+  type ScheduledStep,
+} from '@/lib/liveSchedule';
+import type { LiveRunState } from '@/lib/liveRun';
 
 const DING_SOUND = '/assets/ding.mp3';
 const DINGDONG_SOUND = '/assets/dingdong.mp3';
 const SUCCESS_SOUND = '/assets/success.mp3';
 
-export interface PlayModeState {
-  isActive: boolean;
-  currentDisplay: CurrentDisplay | null;
-  blockPlayStates: Map<string, PlayState>;
-  /** Minutes elapsed since the live session started (clamped to ≥ 0).
-   *  Always defined when `isActive` is true; meaningless otherwise. */
-  elapsedMinutes: number;
-  elapsedInCurrentBlock: number;
-  currentBlockEffectiveDuration: number;
-  soundPulse: number;
-  activate: () => void;
-  deactivate: () => void;
+/** A step longer than this gets the one-minute warning. */
+const WARNING_MIN_STEP_MS = 2 * MINUTE_MS;
+const WARNING_BEFORE_END_MS = MINUTE_MS;
+/** Step changes within this time after an own action make no sound (the person just pressed it). */
+const OWN_ACTION_QUIET_MS = 2_000;
+
+/** What a card shows about its item while Live Mode runs. */
+export interface LiveItemInfo {
+  state: PlayState;
+  /** Projected start (epoch ms) of a future item, when it deviates from the plan or the run is a rehearsal; else null. */
+  projectedStartMs: number | null;
+  /** Whole minutes a step was lengthened (+) or shortened (−) in this run. */
+  extendedMin: number;
 }
 
-export function usePlayMode(
-  workshop: WorkshopData,
-  totalDuration: number,
-  soundsEnabled = true,
-): PlayModeState {
-  const [now, setNow] = useState(() => new Date());
-  // When the user manually pressed "Live", we record the timestamp so that
-  // elapsed is calculated from that moment (not from the scheduled sessionStart).
-  const [manualStartedAt, setManualStartedAt] = useState<Date | null>(null);
-  // Start of the scheduled window the user explicitly stopped — prevents its auto re-activation.
-  const [stoppedWindow, setStoppedWindow] = useState<number | null>(null);
+export interface PlayModeView {
+  schedule: LiveSchedule | null;
+  current: ScheduledStep | null;
+  upcoming: ScheduledStep | null;
+  previous: ScheduledStep | null;
+  blockPlayStates: Map<string, PlayState>;
+  itemInfo: Map<string, LiveItemInfo>;
+  /** Plan minute the run is at (time strip), null without a run. */
+  planPositionMin: number | null;
+  /** Epoch ms (server clock) of the next boundary, warning or overrun start; null if none ahead. */
+  nextChangeMs: number | null;
+  /** Bumped whenever a cue played (the bar flashes its bell). */
+  soundPulse: number;
+}
+
+export interface UsePlayModeArgs {
+  steps: LiveStep[];
+  /** The run in effect, null when Live Mode is off. */
+  run: LiveRunState | null;
+  /** Epoch ms of the day's scheduled start, null without date and start time. */
+  scheduledStartMs: number | null;
+  /** Server clock. */
+  now: number;
+  soundsEnabled: boolean;
+  /** Epoch ms (server clock) of the last action taken on this device. */
+  lastOwnActionAt: number;
+}
+
+const EMPTY_STATES = new Map<string, PlayState>();
+const EMPTY_INFO = new Map<string, LiveItemInfo>();
+
+/** Keeps a map's identity while its content stays the same. */
+const useStableMap = <V>(map: Map<string, V>, keyOf: (value: V) => string): Map<string, V> => {
+  const cache = useRef<{ key: string; map: Map<string, V> } | null>(null);
+  const key = [...map].map(([id, value]) => `${id}:${keyOf(value)}`).join('|');
+  if (!cache.current || cache.current.key !== key) cache.current = { key, map };
+  return cache.current.map;
+};
+
+export function usePlayMode({
+  steps,
+  run,
+  scheduledStartMs,
+  now,
+  soundsEnabled,
+  lastOwnActionAt,
+}: UsePlayModeArgs): PlayModeView {
+  const schedule = useMemo(() => (run ? computeLiveSchedule(steps, run, now) : null), [steps, run, now]);
+  const followsSchedule = !!run && scheduledStartMs !== null && run.origin === scheduledStartMs;
+
+  const states = useMemo(() => (schedule ? computeItemStates(schedule) : EMPTY_STATES), [schedule]);
+  const info = useMemo(() => {
+    if (!schedule || !run) return EMPTY_INFO;
+    const times = computeItemTimes(schedule);
+    const result = new Map<string, LiveItemInfo>();
+    for (const [id, state] of states) {
+      const time = times.get(id);
+      const deviates = !!time && Math.abs(time.shiftMs) >= MINUTE_MS;
+      const extension = run.extendMs[id] ?? 0;
+      result.set(id, {
+        state,
+        projectedStartMs: state === 'future' && time && (deviates || !followsSchedule)
+          ? Math.round(time.startMs / MINUTE_MS) * MINUTE_MS
+          : null,
+        extendedMin: Math.round(extension / MINUTE_MS),
+      });
+    }
+    return result;
+  }, [schedule, run, states, followsSchedule]);
+
+  const blockPlayStates = useStableMap(states, (state) => state);
+  const itemInfo = useStableMap(info, (value) => `${value.state},${value.projectedStartMs},${value.extendedMin}`);
+
+  const current = schedule?.current !== null && schedule ? schedule.steps[schedule.current] : null;
+  const upcoming = schedule?.upcoming !== null && schedule ? schedule.steps[schedule.upcoming] : null;
+  const previous = schedule?.previous !== null && schedule ? schedule.steps[schedule.previous] : null;
+
+  const nextChangeMs = useMemo(() => {
+    if (!schedule || schedule.paused) return null;
+    const candidates: number[] = [];
+    if (current) {
+      candidates.push(current.endMs, current.endMs - WARNING_BEFORE_END_MS);
+      for (const lane of current.step.lanes ?? []) {
+        const laneStart = current.startMs + lane.offsetMin * MINUTE_MS;
+        candidates.push(laneStart, laneStart + lane.durationMin * MINUTE_MS);
+      }
+    }
+    if (upcoming) candidates.push(upcoming.startMs);
+    const ahead = candidates.filter((ms) => ms > now);
+    return ahead.length > 0 ? Math.min(...ahead) : null;
+  }, [schedule, current, upcoming, now]);
+
+  // ── Sounds ─────────────────────────────────────────────────────────────────
   const [soundPulse, setSoundPulse] = useState(0);
-
-  useEffect(() => {
-    const interval = setInterval(() => setNow(new Date()), PLAY_MODE_TICK_MS);
-    return () => clearInterval(interval);
-  }, []);
-
-  const { date, startTime } = workshop.workshop;
-
-  const sessionStart = useMemo(() => {
-    if (!date || !startTime) return null;
-    return new Date(`${date}T${startTime}`);
-  }, [date, startTime]);
-
-  // Elapsed from scheduled session start (for auto mode)
-  const autoElapsedMinutes = useMemo(() => {
-    if (!sessionStart) return -Infinity;
-    return (now.getTime() - sessionStart.getTime()) / 60000;
-  }, [now, sessionStart]);
-
-  // Auto-activate when we're within the session's scheduled time window
-  const isAutoActive = useMemo(() => {
-    if (!sessionStart || totalDuration === 0) return false;
-    return autoElapsedMinutes >= 0 && autoElapsedMinutes <= totalDuration;
-  }, [sessionStart, autoElapsedMinutes, totalDuration]);
-
-  const scheduledWindow = isAutoActive ? sessionStart?.getTime() ?? null : null;
-
-  // Active when:
-  //  - manually started (overrides everything), OR
-  //  - auto condition is met AND the user hasn't manually stopped this window
-  const isActive =
-    manualStartedAt !== null || (isAutoActive && stoppedWindow !== scheduledWindow);
-
-  // Effective elapsed minutes:
-  //  - Manual mode: from the moment the button was pressed
-  //  - Auto mode: from the scheduled session start
-  const elapsedMinutes = useMemo(() => {
-    if (manualStartedAt !== null) {
-      return Math.max(0, (now.getTime() - manualStartedAt.getTime()) / 60000);
-    }
-    return Math.max(0, autoElapsedMinutes);
-  }, [manualStartedAt, now, autoElapsedMinutes]);
-
-  const flatBlocks = useMemo(() => {
-    const sessionStartMinutes = startTime ? timeToMinutes(startTime) : undefined;
-    return flattenTimeline(workshop.items, 0, sessionStartMinutes);
-  }, [workshop.items, startTime]);
-
-  const blockPlayStates = useMemo((): Map<string, PlayState> => {
-    if (!isActive) return new Map();
-    return computePlayStates(flatBlocks, elapsedMinutes);
-  }, [isActive, flatBlocks, elapsedMinutes]);
-
-  const currentDisplay = useMemo((): CurrentDisplay | null => {
-    if (!isActive) return null;
-    return resolveCurrentDisplay(flatBlocks, elapsedMinutes);
-  }, [isActive, flatBlocks, elapsedMinutes]);
-
-  const { elapsedInCurrentBlock, currentBlockEffectiveDuration } = useMemo(() => {
-    if (!currentDisplay?.current) {
-      return { elapsedInCurrentBlock: 0, currentBlockEffectiveDuration: 1 };
-    }
-    const { current } = currentDisplay;
-    return {
-      elapsedInCurrentBlock: Math.max(0, elapsedMinutes - current.startMin),
-      currentBlockEffectiveDuration: Math.max(1, current.endMin - current.startMin),
-    };
-  }, [currentDisplay, elapsedMinutes]);
-
-  const activate = useCallback(() => {
-    // Start immediately from now, independent of scheduled time
-    setManualStartedAt(new Date());
-    setStoppedWindow(null);
-  }, []);
-
-  const deactivate = useCallback(() => {
-    setManualStartedAt(null);
-    setStoppedWindow(scheduledWindow);
-  }, [scheduledWindow]);
-
-  const previousAudioState = useRef<{
-    isActive: boolean;
-    currentBlockId: string | null;
-  }>({ isActive: false, currentBlockId: null });
   const soundsEnabledRef = useRef(soundsEnabled);
   soundsEnabledRef.current = soundsEnabled;
-
-  // One element per sound, reused for every playback. Once Live Mode runs
-  // with sounds on, the later cues are fetched ahead of time so they play
-  // on the second the block ends, even if the connection drops meanwhile.
   const audioCache = useRef(new Map<string, HTMLAudioElement>());
   const getAudio = useCallback((src: string) => {
     let audio = audioCache.current.get(src);
@@ -150,67 +151,76 @@ export function usePlayMode(
     return audio;
   }, []);
 
+  const isActive = run !== null;
+  // Fetched ahead of time, so the cues play on the second even if the connection drops.
   useEffect(() => {
     if (!isActive || !soundsEnabled) return;
     getAudio(DINGDONG_SOUND);
     getAudio(SUCCESS_SOUND);
   }, [isActive, soundsEnabled, getAudio]);
 
-  useEffect(() => {
-    const previous = previousAudioState.current;
-    const currentBlockId = currentDisplay?.current?.id ?? null;
-    previousAudioState.current = { isActive, currentBlockId };
-
-    if (!soundsEnabled) return;
-
-    let sound: string | null = null;
-    // Play Mode has just started.
-    if (isActive && !previous.isActive) {
-      sound = DING_SOUND;
-    // The current block has ended without another block to switch to.
-    } else if (isActive && currentBlockId === null && previous.currentBlockId !== null) {
-      sound = SUCCESS_SOUND;
-    // The current block's time is up and Play Mode switches to the next block.
-    } else if (
-      isActive &&
-      currentBlockId !== null &&
-      previous.currentBlockId !== null &&
-      currentBlockId !== previous.currentBlockId
-    ) {
-      sound = DINGDONG_SOUND;
-    // The automatically running session has reached its total duration.
-    } else if (!isActive && previous.isActive && elapsedMinutes >= totalDuration) {
-      sound = SUCCESS_SOUND;
-    }
-
-    if (!sound) return;
-
+  const play = useCallback((sound: string, vibrate = false) => {
+    if (!soundsEnabledRef.current) return;
+    if (vibrate) navigator.vibrate?.(200);
     const audio = getAudio(sound);
     audio.currentTime = 0;
     void audio
       .play()
       .then(() => {
-        if (soundsEnabledRef.current) {
-          setSoundPulse((pulse) => pulse + 1);
-        }
+        if (soundsEnabledRef.current) setSoundPulse((pulse) => pulse + 1);
       })
       .catch(() => {
-        // Browsers may block playback when Play Mode starts automatically.
+        // Browsers may block playback when Live Mode starts by itself.
       });
-  }, [currentDisplay, elapsedMinutes, isActive, soundsEnabled, totalDuration, getAudio]);
+  }, [getAudio]);
+
+  const previousCue = useRef<{ isActive: boolean; stepId: string | null; ended: boolean; warned: string | null; overrun: string | null }>({
+    isActive: false, stepId: null, ended: false, warned: null, overrun: null,
+  });
+  const stepId = current?.step.id ?? null;
+  const ended = !!schedule?.ended;
+  const remainingMs = current && schedule ? current.endMs - schedule.effectiveNow : null;
+  const stepKey = current ? `${current.step.id}@${current.startMs}` : null;
+  const warnDue = !!current && !schedule?.paused && current.overrunMs === 0
+    && current.endMs - current.startMs > WARNING_MIN_STEP_MS
+    && remainingMs !== null && remainingMs > 0 && remainingMs <= WARNING_BEFORE_END_MS;
+  const overrunDue = !!current && current.overrunMs > 0;
+
+  useEffect(() => {
+    const before = previousCue.current;
+    const quiet = now - lastOwnActionAt < OWN_ACTION_QUIET_MS;
+    previousCue.current = {
+      isActive,
+      stepId,
+      ended,
+      warned: warnDue ? stepKey : before.warned,
+      overrun: overrunDue ? stepKey : before.overrun,
+    };
+    if (isActive && !before.isActive) {
+      play(DING_SOUND);
+    } else if (isActive && ended && !before.ended && before.stepId !== null) {
+      play(SUCCESS_SOUND, true);
+    } else if (isActive && stepId !== null && before.stepId !== null && stepId !== before.stepId) {
+      if (!quiet) play(DINGDONG_SOUND, true);
+    } else if (!isActive && before.isActive && before.stepId !== null && !quiet) {
+      // The scheduled window closed while its last step ran.
+      play(SUCCESS_SOUND);
+    } else if (warnDue && before.warned !== stepKey) {
+      play(DING_SOUND, true);
+    } else if (overrunDue && before.overrun !== stepKey) {
+      play(DING_SOUND, true);
+    }
+  }, [isActive, stepId, ended, warnDue, overrunDue, stepKey, now, lastOwnActionAt, play]);
 
   return {
-    isActive,
-    currentDisplay,
-    blockPlayStates,
-    // Surface the total elapsed minutes (clamped) so consumers like the time-
-    // visualization strip can show a "current position" marker even when no
-    // specific block is active (e.g. between blocks during a fixedStartTime gap).
-    elapsedMinutes: isActive ? Math.max(0, elapsedMinutes) : 0,
-    elapsedInCurrentBlock,
-    currentBlockEffectiveDuration,
+    schedule,
+    current,
+    upcoming,
+    previous,
+    blockPlayStates: run ? blockPlayStates : EMPTY_STATES,
+    itemInfo: run ? itemInfo : EMPTY_INFO,
+    planPositionMin: schedule?.planPositionMin ?? null,
+    nextChangeMs,
     soundPulse,
-    activate,
-    deactivate,
   };
 }

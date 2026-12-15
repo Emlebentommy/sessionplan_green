@@ -6,7 +6,8 @@
  *       add actions create. No React, no side effects.
  * Used by: useWorkshop, useDragHandlers, the planner and timeline
  */
-import { WorkshopData, WorkshopItem, BlockType, DEFAULT_WORKSHOP_TITLE, generateId } from '@/types/workshop';
+import { WorkshopData, WorkshopItem, BlockType, DEFAULT_WORKSHOP_TITLE, generateId, type PlanField } from '@/types/workshop';
+import { filterFieldValuesForPlan, hasAnyFieldValue } from '@/lib/plan-fields';
 import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, DEFAULT_LANES } from '@/lib/workshopDefaults';
 import { minutesToTime, timeToMinutes } from '@/lib/clock-time';
 import type { TFunction } from 'i18next';
@@ -245,11 +246,12 @@ export const calculateBreakoutDuration = (item: WorkshopItem): number => {
   return Math.max(...laneDurations, 0);
 };
 
-/** Nothing would be lost without it: no title, notes, material, people or content. */
+/** Nothing would be lost without it: no title, notes, material, field values, people or content. */
 export const isBlankItem = (item: WorkshopItem): boolean =>
   !item.title.trim() &&
   !item.notes?.trim() &&
   !item.material?.trim() &&
+  !hasAnyFieldValue(item) &&
   !item.personIds?.length &&
   !item.children?.length;
 
@@ -400,10 +402,13 @@ const withoutPersons = ({ personIds: _personIds, lanePersons: _lanePersons, ...i
  * of its settings, gives every nested item its own ID so that an entry can be
  * added repeatedly, and leaves the room to the place it is dropped in. Persons
  * belong to the plan the entry was saved from, so their assignments are dropped
- * at every depth.
+ * at every depth. Field values are kept only for fields of the target plan
+ * (`planFields`, same ID and a fitting type), files never.
  */
-export const createItemFromLibrary = (libraryItem: WorkshopItem): Omit<WorkshopItem, 'id'> => {
-  const { id: _id, laneIndex: _laneIndex, ...item } = copyWithNewIds(withoutPersons(libraryItem));
+export const createItemFromLibrary = (libraryItem: WorkshopItem, planFields: PlanField[] = []): Omit<WorkshopItem, 'id'> => {
+  const { id: _id, laneIndex: _laneIndex, ...item } = copyWithNewIds(
+    filterFieldValuesForPlan(withoutPersons(libraryItem), planFields),
+  );
   return item;
 };
 

@@ -30,6 +30,13 @@ services:
       # requests with X-Forwarded-Proto: https). Set to 1 to allow plain HTTP,
       # e.g. for a test instance on a LAN address.
       SP_ALLOW_HTTP: "${SP_ALLOW_HTTP:-}"
+      # Attachments (field type "file"). Defaults: 10M per file (at most 12M
+      # unless php.ini is raised too), 100M per session, 500M per owner;
+      # removed files are kept for 168 hours (undo). 0 = uploads off / no quota.
+      SP_ATTACHMENT_MAX_BYTES: "${SP_ATTACHMENT_MAX_BYTES:-}"
+      SP_ATTACHMENT_SESSION_QUOTA: "${SP_ATTACHMENT_SESSION_QUOTA:-}"
+      SP_ATTACHMENT_USER_QUOTA: "${SP_ATTACHMENT_USER_QUOTA:-}"
+      SP_ATTACHMENT_GRACE_HOURS: "${SP_ATTACHMENT_GRACE_HOURS:-}"
       # Optional MySQL/MariaDB instead of SQLite:
       SP_DB_DSN: "${SP_DB_DSN:-}"
       SP_DB_USER: "${SP_DB_USER:-}"

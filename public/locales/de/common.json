@@ -6,11 +6,14 @@
     "enabledHint": "Ausgeschaltet reagiert die Seite nicht mehr auf einzelne Tasten, zum Beispiel bei Spracheingabe. Rückgängig und Wiederholen bleiben aktiv.",
     "altTip": "Tipp: Halte {{key}} gedrückt, um die Kürzel direkt an den Buttons zu sehen. Buchstaben und Ziffern kannst du dabei gleich drücken, die übrigen nach dem Loslassen.",
     "keys": {
-      "space": "Leertaste"
+      "space": "Leertaste",
+      "pageDown": "Bild ↓",
+      "pageUp": "Bild ↑"
     },
     "groups": {
       "create": "Hinzufügen",
       "session": "Session",
+      "live": "Während der Live-Modus läuft",
       "days": "Tage",
       "editing": "Bearbeiten",
       "help": "Hilfe"
@@ -33,7 +36,15 @@
       "undo": "Rückgängig",
       "redo": "Wiederholen",
       "showHelp": "Diese Übersicht öffnen",
-      "showHints": "Kürzel an den Buttons zeigen (halten)"
+      "showHints": "Kürzel an den Buttons zeigen (halten)",
+      "liveNext": "Weiter zum nächsten Element",
+      "livePrevious": "Zurück zum vorigen Element",
+      "liveExtend1": "Aktuelles Element 1 Minute verlängern",
+      "liveShorten1": "Aktuelles Element 1 Minute kürzen",
+      "liveExtend5": "Aktuelles Element 5 Minuten verlängern",
+      "livePause": "Pausieren oder fortsetzen",
+      "liveJump": "Springen zu …",
+      "livePresenter": "Präsentationsansicht öffnen oder schließen"
     }
   },
   "settings": {
@@ -326,10 +337,8 @@
     "wholeTeamOf": "Ganzes Team {{team}}",
     "notes": "Notizen",
     "notesPlaceholder": "Notizen zum Block...",
-    "addNotes": "Notizen hinzufügen",
     "material": "Material",
     "materialPlaceholder": "Benötigte Materialien...",
-    "addMaterial": "Material hinzufügen",
     "cancel": "Abbrechen",
     "save": "Speichern",
     "done": "Fertig",
@@ -345,15 +354,6 @@
     "savedToLibrary": "In Bibliothek gespeichert",
     "addedFromLibrary": "Block aus Bibliothek hinzugefügt",
     "librarySaveFailed": "Speichern in der Bibliothek ist fehlgeschlagen. Bitte versuche es erneut."
-  },
-  "playMode": {
-    "sessionEnded": "Session abgeschlossen",
-    "remaining": "Noch",
-    "next": "Danach:",
-    "extend5Min": "Aktuellen Block um 5 Minuten verlängern",
-    "disableSounds": "Audio-Benachrichtigungen ausschalten",
-    "enableSounds": "Audio-Benachrichtigungen einschalten",
-    "stop": "Live-Modus beenden"
   },
   "timeStrip": {
     "ariaLabel": "Zeitlicher Verlauf der Session",

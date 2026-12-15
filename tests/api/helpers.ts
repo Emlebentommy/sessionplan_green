@@ -238,7 +238,8 @@ export class Client {
     opts: ReqOptions & { extra?: Array<{ field: string; name: string; data: string | Uint8Array }> } = {},
   ): Promise<Res> {
     const form = new FormData();
-    const blob = (data: string | Uint8Array, type?: string) => new Blob([data], { type: type ?? "application/octet-stream" });
+    const blob = (data: string | Uint8Array, type?: string) =>
+      new Blob([typeof data === "string" ? data : new Uint8Array(data)], { type: type ?? "application/octet-stream" });
     if (file) form.append(file.field ?? "file", blob(file.data, file.type), file.name);
     for (const extra of opts.extra ?? []) form.append(extra.field, blob(extra.data), extra.name);
     return this.send("POST", path, form, opts);

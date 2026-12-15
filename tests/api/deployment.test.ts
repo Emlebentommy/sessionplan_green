@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { repoRoot } from "./helpers";
+import { PHP_INI, repoRoot } from "./helpers";
 
 /*
  * Checks of the deployment defaults that cannot run as live integration tests
@@ -34,5 +34,29 @@ describe("deployment defaults", () => {
     // The redirect comes before the API and SPA rules.
     expect(redirect).toBeLessThan(rules.findIndex((l) => l.startsWith("RewriteRule ^api/")));
     expect(rules.some((l) => /^Header always set Strict-Transport-Security "max-age=\d+" env=HTTPS$/.test(l))).toBe(true);
+  });
+
+  it("uses the same PHP upload limits in Docker, on shared hosting, in dev:api and in the tests", () => {
+    const keys = ["upload_max_filesize", "post_max_size", "max_file_uploads"];
+    const iniValues = (lines: string[]) =>
+      Object.fromEntries(
+        lines
+          .map((l) => /^(?:echo ')?([a-z_]+) = ([^';]+)/.exec(l))
+          .filter((m): m is RegExpExecArray => m !== null && keys.includes(m[1]))
+          .map((m) => [m[1], m[2].trim()]),
+      );
+    const expected = Object.fromEntries(keys.map((k) => [k, PHP_INI[k]]));
+    expect(iniValues(active(read("Dockerfile")))).toEqual(expected);
+    expect(iniValues(read("api/.user.ini").split("\n").filter((l) => !l.startsWith(";")))).toEqual(expected);
+    const devApi = JSON.parse(read("package.json")).scripts["dev:api"] as string;
+    for (const key of keys) expect(devApi).toContain(`-d ${key}=${PHP_INI[key]}`);
+    // 12M per file must stay above the default SP_ATTACHMENT_MAX_BYTES (10 MB),
+    // 16M must cover a file plus the form and a 2 MB + 64 KB session body.
+    expect(expected).toEqual({ upload_max_filesize: "12M", post_max_size: "16M", max_file_uploads: "5" });
+  });
+
+  it("never serves api/.user.ini", () => {
+    const deny = active(read("api/.htaccess")).find((l) => l.startsWith("<FilesMatch"));
+    expect(deny).toContain("\\.user\\.ini");
   });
 });

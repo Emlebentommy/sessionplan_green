@@ -12,7 +12,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as authApi from '@/lib/api/auth';
 import { ApiError, setCsrfRejectedHandler, setCsrfToken, setUnauthenticatedHandler } from '@/lib/api/client';
-import type { AuthSession, AuthState, Branding, Registration, User } from '@/lib/api/types';
+import type { AuthSession, AuthState, Branding, Registration, ServerLimits, User } from '@/lib/api/types';
 import { flushPrefs, hydratePrefs, resetPrefs } from '@/lib/userPrefsStore';
 import { setAppName } from '@/lib/metaConfig';
 
@@ -30,6 +30,9 @@ export const DEFAULT_BRANDING: Branding = {
 
 export const DEFAULT_REGISTRATION: Registration = { mode: 'invite', allowedDomains: [] };
 
+/** Limits until the server named its own (or when it is too old to name them): no uploads. */
+export const DEFAULT_LIMITS: ServerLimits = { attachmentMaxBytes: 0 };
+
 export interface AuthContextValue {
   /** `loading` until the first `/api/auth/state` answer; `error` if that failed (see {@link refresh}). */
   status: AuthStatus;
@@ -42,6 +45,8 @@ export interface AuthContextValue {
   setupRequired: boolean;
   /** Setup needs the server's `SP_SETUP_TOKEN`. */
   setupTokenRequired: boolean;
+  /** Server limits (largest upload; 0 = uploads off). */
+  limits: ServerLimits;
   /** `expired` after a 401 (login ended elsewhere or timed out), `logout` after {@link logout}. */
   signOutReason: SignOutReason;
   /** Logs in and loads the person's state. Rejects with the ApiError (401 wrong data, 429 …). */
@@ -72,6 +77,7 @@ interface AuthData {
   registration: Registration;
   setupRequired: boolean;
   setupTokenRequired: boolean;
+  limits: ServerLimits;
   signOutReason: SignOutReason;
 }
 
@@ -83,6 +89,7 @@ const LOADING: AuthData = {
   registration: DEFAULT_REGISTRATION,
   setupRequired: false,
   setupTokenRequired: false,
+  limits: DEFAULT_LIMITS,
   signOutReason: null,
 };
 
@@ -103,6 +110,7 @@ const toData = (state: AuthState, signOutReason: SignOutReason): AuthData => ({
   registration: state.registration,
   setupRequired: state.setupRequired,
   setupTokenRequired: state.setupTokenRequired,
+  limits: state.limits ?? DEFAULT_LIMITS,
   signOutReason,
 });
 

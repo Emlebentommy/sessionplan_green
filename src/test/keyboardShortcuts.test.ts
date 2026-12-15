@@ -1,7 +1,7 @@
 import { fireEvent, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
-import { SHORTCUTS, type ShortcutId } from '@/lib/keyboard-shortcuts';
+import { useKeyboardShortcuts, type LiveShortcutHandlers } from '@/hooks/useKeyboardShortcuts';
+import { getAriaKeyShortcuts, getShortcutAltKeyLabels, getShortcutKeyLabels, SHORTCUTS, type ShortcutId } from '@/lib/keyboard-shortcuts';
 
 
 const options = () => ({
@@ -17,9 +17,16 @@ const options = () => ({
 type Options = ReturnType<typeof options>;
 const blockType = { id: 'input', name: 'Input', color: '#000' };
 
+const liveHandlers = (): { [K in keyof LiveShortcutHandlers]: ReturnType<typeof vi.fn> } => ({
+  onNext: vi.fn(), onPrevious: vi.fn(), onExtend1: vi.fn(), onShorten1: vi.fn(), onExtend5: vi.fn(),
+  onTogglePause: vi.fn(), onOpenJump: vi.fn(), onTogglePresenter: vi.fn(),
+});
+type LiveKey = `live.${keyof LiveShortcutHandlers}`;
+
 /** How each registered shortcut is pressed and what it must call. The Record
- *  type makes a new registry entry fail to compile until it is covered here. */
-const REGISTRY_CASES: Record<Exclude<ShortcutId, 'showHints'>, [KeyboardEventInit, keyof Options]> = {
+ *  type makes a new registry entry fail to compile until it is covered here.
+ *  Live Mode keys are pressed while Live Mode runs. */
+const REGISTRY_CASES: Record<Exclude<ShortcutId, 'showHints'>, [KeyboardEventInit, keyof Options | LiveKey]> = {
   addBlock: [{ key: 'n', code: 'KeyN' }, 'onAddBlock'],
   appendBlock: [{ key: 'Enter', code: 'Enter' }, 'onAppendBlock'],
   addGroup: [{ key: 'g', code: 'KeyG' }, 'onAddGroup'],
@@ -37,14 +44,26 @@ const REGISTRY_CASES: Record<Exclude<ShortcutId, 'showHints'>, [KeyboardEventIni
   undo: [{ key: 'z', code: 'KeyZ', ctrlKey: true }, 'onUndo'],
   redo: [{ key: 'z', code: 'KeyZ', ctrlKey: true, shiftKey: true }, 'onRedo'],
   showHelp: [{ key: '?', code: 'Minus', shiftKey: true }, 'onShowHelp'],
+  liveNext: [{ key: 'ArrowRight', code: 'ArrowRight' }, 'live.onNext'],
+  livePrevious: [{ key: 'ArrowLeft', code: 'ArrowLeft' }, 'live.onPrevious'],
+  liveExtend1: [{ key: '+', code: 'BracketRight' }, 'live.onExtend1'],
+  liveShorten1: [{ key: '-', code: 'Slash' }, 'live.onShorten1'],
+  liveExtend5: [{ key: 'e', code: 'KeyE' }, 'live.onExtend5'],
+  livePause: [{ key: 'p', code: 'KeyP' }, 'live.onTogglePause'],
+  liveJump: [{ key: 'j', code: 'KeyJ' }, 'live.onOpenJump'],
+  livePresenter: [{ key: 'f', code: 'KeyF' }, 'live.onTogglePresenter'],
 };
 
 describe('shortcut registry', () => {
   it.each(Object.entries(REGISTRY_CASES))('%s fires what the help dialog promises', (_id, [init, callback]) => {
-    const callbacks = { ...options(), blockTypes: [blockType] };
+    const live = liveHandlers();
+    const callbacks = { ...options(), blockTypes: [blockType], live };
     renderHook(() => useKeyboardShortcuts(callbacks));
     fireEvent.keyDown(window, init);
-    expect(callbacks[callback]).toHaveBeenCalledOnce();
+    const mock = callback.startsWith('live.')
+      ? live[callback.slice(5) as keyof LiveShortcutHandlers]
+      : callbacks[callback as keyof Options];
+    expect(mock).toHaveBeenCalledOnce();
   });
 
   it('covers every entry except the Alt overlay, which has its own hook', () => {
@@ -256,5 +275,59 @@ describe('day shortcuts', () => {
     expect(callbacks.onSelectDay).not.toHaveBeenCalled();
     expect(callbacks.onAddDay).not.toHaveBeenCalled();
     input.remove();
+  });
+});
+
+describe('Live Mode keys', () => {
+  it('do nothing while Live Mode is off, and leave the page scrolling alone', () => {
+    const callbacks = options();
+    renderHook(() => useKeyboardShortcuts({ ...callbacks, live: null }));
+    expect(fireEvent.keyDown(window, { key: 'PageDown', code: 'PageDown' })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: 'ArrowRight', code: 'ArrowRight' })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: 'e', code: 'KeyE' })).toBe(true);
+  });
+
+  it('take PageDown / PageUp from a presenter clicker while live, also with character keys off', () => {
+    const live = liveHandlers();
+    renderHook(() => useKeyboardShortcuts({ ...options(), live, characterKeysEnabled: false }));
+    expect(fireEvent.keyDown(window, { key: 'PageDown', code: 'PageDown' })).toBe(false);
+    expect(fireEvent.keyDown(window, { key: 'PageUp', code: 'PageUp' })).toBe(false);
+    expect(live.onNext).toHaveBeenCalledOnce();
+    expect(live.onPrevious).toHaveBeenCalledOnce();
+    // Letters stay off with the setting.
+    fireEvent.keyDown(window, { key: 'e', code: 'KeyE' });
+    expect(live.onExtend5).not.toHaveBeenCalled();
+  });
+
+  it('read "+" by character, also when the layout needs Shift for it', () => {
+    const live = liveHandlers();
+    const callbacks = options();
+    renderHook(() => useKeyboardShortcuts({ ...callbacks, live }));
+    fireEvent.keyDown(window, { key: '+', code: 'Equal', shiftKey: true });
+    expect(live.onExtend1).toHaveBeenCalledOnce();
+    expect(callbacks.onOpenStartTime).not.toHaveBeenCalled();
+  });
+
+  it('leave the arrows to controls that use them and to text fields', () => {
+    const live = liveHandlers();
+    renderHook(() => useKeyboardShortcuts({ ...options(), live }));
+    const tab = document.createElement('button');
+    tab.setAttribute('role', 'tab');
+    const input = document.createElement('input');
+    document.body.append(tab, input);
+    expect(fireEvent.keyDown(tab, { key: 'ArrowRight', code: 'ArrowRight' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'ArrowRight', code: 'ArrowRight' })).toBe(true);
+    expect(live.onNext).not.toHaveBeenCalled();
+    tab.remove();
+    input.remove();
+  });
+
+  it('describe both keys of a step for people and assistive technology', () => {
+    const t = (key: string) => key;
+    expect(getShortcutKeyLabels('liveNext', t)).toEqual(['→']);
+    expect(getShortcutAltKeyLabels('liveNext', t)).toEqual(['shortcuts.keys.pageDown']);
+    expect(getAriaKeyShortcuts('liveNext')).toBe('ArrowRight PageDown');
+    expect(getAriaKeyShortcuts('liveExtend1')).toBe('Plus');
+    expect(getShortcutKeyLabels('liveShorten1', t)).toEqual(['−']);
   });
 });

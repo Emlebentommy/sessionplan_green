@@ -20,17 +20,23 @@ RUN npm run build
 # ── Runtime: PHP 8.3 + Apache ────────────────────────────────────────────────
 FROM php:8.3-apache
 
-# pdo_sqlite is part of the official image; pdo_mysql is added here.
+# pdo_sqlite and fileinfo (MIME check of attachments) are part of the
+# official image; pdo_mysql is added here.
 RUN docker-php-ext-install pdo_mysql \
     && php -m | grep -qi '^pdo_sqlite$' \
     && php -m | grep -qi '^pdo_mysql$' \
+    && php -m | grep -qi '^fileinfo$' \
     && a2enmod rewrite headers expires deflate \
     && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && { \
         echo 'expose_php = Off'; \
         echo 'memory_limit = 128M'; \
-        echo 'post_max_size = 8M'; \
-        echo 'upload_max_filesize = 2M'; \
+        echo '; Attachments: 10 MB per file (SP_ATTACHMENT_MAX_BYTES) plus form overhead;'; \
+        echo '; post_max_size must also cover session bodies (2 MB + 64 KB).'; \
+        echo 'upload_max_filesize = 12M'; \
+        echo 'post_max_size = 16M'; \
+        echo 'max_file_uploads = 5'; \
+        echo 'max_input_time = 300'; \
         echo 'session.auto_start = 0'; \
     } > "$PHP_INI_DIR/conf.d/sessionplan.ini" \
     && { \

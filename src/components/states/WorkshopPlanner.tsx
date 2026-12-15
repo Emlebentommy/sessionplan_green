@@ -5,7 +5,8 @@
  *       link or a snapshot link) and orchestrates the planning UI: owns the
  *       DndContext (drag handling, reordering, imports from the sidebar),
  *       renders header, timeline, sidebar, share dialog and banners, and wires
- *       useWorkshop + Live Mode together. Without edit permission it renders
+ *       useWorkshop + Live Mode together (bar, presenter view, the cards' live
+ *       context, follow/auto-scroll, its keys). Without edit permission it renders
  *       a read-only planner: no sidebar, drag and drop, inline editing or
  *       editing shortcuts; Live Mode, day switching, print and export stay.
  * Used by: SessionPage, PublicSessionPage, SnapshotPage — keyed by their source.
@@ -55,7 +56,12 @@ import { Sidebar } from '@/modules/sidebar/Sidebar';
 import { DragOverlayContent } from '@/modules/timeline/DragOverlayContent';
 import { PageFooter } from '../layout/PageFooter';
 import { useLiveDay } from '@/hooks/useLiveDay';
-import { getDayLabel, getDayParamValue, hasAnyItems } from '@/lib/workshop-days';
+import { useLiveFollow } from '@/hooks/useLiveFollow';
+import { PlannerLiveContext, type PlannerLive } from '@/modules/planner/plannerLive';
+import { LiveTabTitle } from '@/modules/planner/LiveTabTitle';
+import type { LiveShortcutHandlers } from '@/hooks/useKeyboardShortcuts';
+import { MINUTE_MS } from '@/lib/liveSchedule';
+import { getDay, getDayLabel, getDayParamValue, hasAnyItems } from '@/lib/workshop-days';
 import { DayBoxes } from '@/modules/planner/DayBoxes';
 import { DayStrip } from '@/modules/planner/DayStrip';
 import { DayControls } from '@/modules/planner/DayControls';
@@ -69,6 +75,9 @@ import { SyncStatusBanners } from '@/modules/planner/SyncStatusBanners';
 import { ReadOnlyViewBanner } from '@/modules/planner/SessionBanners';
 import { PlannerReadOnlyContext } from '@/modules/planner/plannerReadOnly';
 import { PlanTeamsContext } from '@/modules/planner/planTeams';
+import { PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
+import { collectAttachmentIds, getPlanFields } from '@/lib/plan-fields';
+import { publicAttachmentUrl, sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
 import { getTeams } from '@/lib/people';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { encodeWorkshopToUrl } from '@/lib/workshopUrl';
@@ -102,12 +111,12 @@ const TimeVisualizationStrip = lazy(() =>
 // Surfaces that only some sessions ever show: loaded when they first open.
 const keyboardShortcutsDialogLoader = createModuleLoader(() => import('@/components/sections/KeyboardShortcutsDialog'));
 const playModeBarLoader = createModuleLoader(() => import('@/modules/planner/PlayModeBar'));
+const livePresenterLoader = createModuleLoader(() => import('@/modules/planner/LivePresenterView'));
 const shareDialogLoader = createModuleLoader(() => import('@/modules/planner/ShareDialog'));
 
 const POINTER_DRAG_ACTIVATION_DISTANCE_PX = 8;
 const TOUCH_DRAG_ACTIVATION_DELAY_MS = 250;
 const TOUCH_DRAG_ACTIVATION_TOLERANCE_PX = 5;
-const LIVE_MODE_EXTENSION_MINUTES = 5;
 
 interface SharingState {
   isPublic: boolean;
@@ -124,7 +133,11 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   const { t } = useTranslation('common');
   const { dateLocale } = useLocale();
   const navigate = useNavigate();
-  const isLoggedIn = !!useOptionalAuth()?.user;
+  const { t: tFields } = useTranslation('fields');
+  const auth = useOptionalAuth();
+  const isLoggedIn = !!auth?.user;
+  // Largest upload the server takes (auth state); 0 = uploads off.
+  const attachmentMaxBytes = auth?.limits?.attachmentMaxBytes ?? 0;
   const {
     // `plan` is the full document; `activeDay` is the shown day as a regular
     // single-day plan, so day-agnostic components keep working unchanged.
@@ -156,6 +169,10 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     addTeam,
     updateTeam,
     deleteTeam,
+    addField,
+    updateField,
+    moveField,
+    deleteField,
     canEdit,
     isLoading,
     loadError,
@@ -170,6 +187,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     discardUnsavedChanges,
     setHasPendingFormEdits,
     getHasUnsavedCloseRisk,
+    liveChannel,
     undo,
     undoStep,
     redo,
@@ -229,7 +247,12 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   // to compute the viewport indicator.
   const timelineContentRef = useRef<HTMLDivElement | null>(null);
 
-  const { playMode, liveDayId } = useLiveDay(plan, activeDayId, playModeSounds);
+  const { playMode, liveDayId } = useLiveDay(plan, activeDayId, {
+    soundsEnabled: playModeSounds,
+    source,
+    canEdit,
+    liveChannel,
+  });
   const liveDayLabel = multiDay && playMode.isActive
     ? getDayLabel(days, liveDayId, t)
     : null;
@@ -248,10 +271,55 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
 
   // Live Mode's current minute, fed into the strip's "now" marker. null when
   // Live Mode is off or the elapsed value isn't determinable.
+  const liveOnShownDay = playMode.isActive && liveDayId === activeDayId;
   const liveCurrentMinute = computeLiveCurrentMinute({
-    isActive: playMode.isActive && liveDayId === activeDayId,
-    elapsedMinutes: playMode.elapsedMinutes,
+    isActive: liveOnShownDay,
+    planPositionMin: playMode.planPositionMin,
   });
+
+  // The cards' view of Live Mode: changes when their content does, not every tick.
+  const liveCurrent = liveOnShownDay ? playMode.current : null;
+  const liveCurrentId = liveCurrent?.step.id ?? null;
+  const liveCurrentEnd = liveCurrent?.endMs ?? 0;
+  const liveCurrentHeld = (liveCurrent?.overrunMs ?? 0) > 0;
+  const livePaused = !!playMode.schedule?.paused;
+  const plannerLive = useMemo<PlannerLive>(() => ({
+    active: liveOnShownDay,
+    canControl: playMode.canControl,
+    items: playMode.itemInfo,
+    current: liveCurrentId ? { id: liveCurrentId, endMs: liveCurrentEnd, held: liveCurrentHeld, paused: livePaused } : null,
+    skewMs: playMode.skewMs,
+    jumpTo: playMode.jumpTo,
+  }), [liveOnShownDay, playMode.canControl, playMode.itemInfo, liveCurrentId, liveCurrentEnd, liveCurrentHeld, livePaused, playMode.skewMs, playMode.jumpTo]);
+
+  // Presenter view (`?present=1` opens it, e.g. for a projector), jump menu, follow.
+  const { search: locationSearch } = useLocation();
+  const [presenterOpen, setPresenterOpen] = useState(() => new URLSearchParams(locationSearch).get('present') === '1');
+  const [jumpMenuOpen, setJumpMenuOpen] = useState(false);
+  const liveFollow = useLiveFollow({
+    active: playMode.isActive,
+    defaultFollow: readOnly,
+    currentItemId: (playMode.current ?? playMode.upcoming)?.step.id ?? null,
+    liveDayId,
+    activeDayId,
+    selectDay,
+  });
+  const { isActive: liveActive, canControl: liveCanControl, next: liveNext, previousStep: livePrevious, extend: liveExtend, togglePause: liveTogglePause } = playMode;
+  const liveShortcuts = useMemo<LiveShortcutHandlers | null>(() => {
+    if (!liveActive) return null;
+    const ignore = () => {};
+    const control = <T,>(action: T): T | typeof ignore => (liveCanControl ? action : ignore);
+    return {
+      onNext: control(liveNext),
+      onPrevious: control(livePrevious),
+      onExtend1: control(() => liveExtend(MINUTE_MS)),
+      onShorten1: control(() => liveExtend(-MINUTE_MS)),
+      onExtend5: control(() => liveExtend(5 * MINUTE_MS)),
+      onTogglePause: control(liveTogglePause),
+      onOpenJump: control(() => setJumpMenuOpen(true)),
+      onTogglePresenter: () => setPresenterOpen((open) => !open),
+    };
+  }, [liveActive, liveCanControl, liveNext, livePrevious, liveExtend, liveTogglePause]);
 
   // Auto-expand sidebar when first block is added, but only if the user hasn't
   // explicitly set a sidebar preference yet (don't persist this expansion).
@@ -306,6 +374,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     moveItem,
     reorderItems,
     t,
+    planFields: activeDay.fields,
   });
 
   const dataActions = usePlannerDataActions({ plan });
@@ -335,6 +404,10 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       successMessage: t('planner.copySaved'),
       // Local edits of a session live on in the copy: closing must not keep them for this one.
       onCreated: discardUnsavedChanges,
+      // The files the plan refers to are copied on the server (same IDs in the copy).
+      ...(collectAttachmentIds(plan).length > 0 && {
+        attachmentsFrom: source.kind === 'session' ? { sessionId: source.id } : { publicToken: source.token },
+      }),
     });
   };
   /** Logged out on a public page: log in first, then come back. */
@@ -363,7 +436,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   };
 
   const handleAddFromLibrary = (item: WorkshopItem) => {
-    addItem(createItemFromLibrary(item));
+    addItem(createItemFromLibrary(item, planFields));
     setSidebarOpen(false);
     toast.success(t('dialog.addedFromLibrary'));
   };
@@ -418,6 +491,29 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   const planTeams = activeDay.teams;
   const teams = useMemo(() => getTeams({ teams: planTeams }), [planTeams]);
 
+  // A field goes with its values on every day; Undo brings both back.
+  const handleDeleteField = (id: string) => {
+    showUndoToast(tFields('deleted'), deleteField(id));
+  };
+
+  // Own fields, plan-wide as well; cards and the details dialog read them (and file access) from the context.
+  const planFieldList = activeDay.fields;
+  const planFields = useMemo(() => getPlanFields({ fields: planFieldList }), [planFieldList]);
+  const planFieldsValue = useMemo<PlanFieldsContextValue>(() => ({
+    fields: planFields,
+    // Snapshot links carry no files: their chips show the names only.
+    attachmentHref: source.kind === 'session'
+      ? (ref) => sessionAttachmentUrl(source.id, ref.attachmentId)
+      : source.kind === 'public'
+        ? (ref) => publicAttachmentUrl(source.token, ref.attachmentId)
+        : () => null,
+    upload: canEdit && source.kind === 'session' && attachmentMaxBytes > 0
+      ? (file, options) => uploadAttachment(source.id, file, options)
+      : undefined,
+    maxUploadBytes: attachmentMaxBytes,
+    addField: canEdit ? addField : undefined,
+  }), [planFields, source, canEdit, attachmentMaxBytes, addField]);
+
   const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
   const dayIds = useMemo(() => days.map((day) => day.id), [days]);
   const ignoreClose = useCallback(() => {}, []);
@@ -432,6 +528,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     isPlayModeActive: playMode.isActive,
     activatePlayMode: playMode.activate,
     deactivatePlayMode: playMode.deactivate,
+    liveShortcuts,
     addItem,
     addBlockOfType: handleAddBlock,
     addDay,
@@ -444,6 +541,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
 
   const KeyboardShortcutsDialog = useLoadedModule(keyboardShortcutsDialogLoader, shortcuts.shortcutsHelpOpen)?.KeyboardShortcutsDialog;
   const PlayModeBar = useLoadedModule(playModeBarLoader, playMode.isActive)?.PlayModeBar;
+  const LivePresenterView = useLoadedModule(livePresenterLoader, presenterOpen)?.LivePresenterView;
   const ShareDialog = useLoadedModule(shareDialogLoader, shareOpen)?.ShareDialog;
 
   // Read by the effect below: it must not re-run for each new shortcuts object.
@@ -507,6 +605,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   return (
     <PlannerReadOnlyContext.Provider value={readOnly}>
     <PlanTeamsContext.Provider value={teams}>
+    <PlanFieldsContext.Provider value={planFieldsValue}>
     <DndContext
       sensors={sensors}
       collisionDetection={customCollisionDetection}
@@ -569,24 +668,19 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
           </div>
           {playMode.isActive && PlayModeBar && (
             <PlayModeBar
+              playMode={playMode}
               dayLabel={liveDayLabel}
-              label={playMode.currentDisplay?.label ?? null}
-              prevLabel={playMode.currentDisplay?.prevLabel ?? null}
-              nextLabel={playMode.currentDisplay?.nextLabel ?? null}
-              elapsedInCurrentBlock={playMode.elapsedInCurrentBlock}
-              currentBlockDuration={playMode.currentBlockEffectiveDuration}
-              soundPulse={playMode.soundPulse}
-              onExtendBlock={canEdit ? () => {
-                const currentBlock = playMode.currentDisplay?.current;
-                if (currentBlock) {
-                  updateItem(currentBlock.id, { duration: currentBlock.endMin - currentBlock.startMin + LIVE_MODE_EXTENSION_MINUTES });
-                }
-              } : undefined}
               soundsEnabled={playModeSounds}
               onToggleSounds={() => preferences.setPlayModeSounds(!playModeSounds)}
-              onDeactivate={playMode.deactivate}
+              follow={liveFollow.follow}
+              onFollowChange={liveFollow.setFollow}
+              onBackToCurrent={liveFollow.backToCurrent}
+              onOpenPresenter={() => setPresenterOpen(true)}
+              jumpMenuOpen={jumpMenuOpen}
+              onJumpMenuOpenChange={setJumpMenuOpen}
             />
           )}
+          {playMode.isActive && <LiveTabTitle playMode={playMode} title={displayTitle || t('planner.titlePlaceholder')} />}
           {syncBanner}
           {readOnlyBanner}
         </div>
@@ -613,6 +707,12 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
                 onAddTeam={addTeam}
                 onUpdateTeam={updateTeam}
                 onDeleteTeam={handleDeleteTeam}
+                fields={planFields}
+                onAddField={addField}
+                onUpdateField={updateField}
+                onMoveField={moveField}
+                onDeleteField={handleDeleteField}
+                canUploadFiles={attachmentMaxBytes > 0}
                 showFullPreviewText={showFullPreviewText}
                 onSetShowFullPreviewText={preferences.setShowFullPreviewText}
                 playModeSounds={playModeSounds}
@@ -643,6 +743,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
               data-testid="timeline-content"
               className="mx-auto px-4 sm:px-6 md:px-0 overflow-x-clip lg:overflow-x-visible"
             >
+              <PlannerLiveContext.Provider value={plannerLive}>
               <Timeline
                 key={multiDay ? activeDayId : undefined}
                 renderWhenEmpty
@@ -673,6 +774,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
                 onEditingItemChange={setEditingItem}
                 onEditFormUnsavedChange={setHasPendingFormEdits}
               />
+              </PlannerLiveContext.Provider>
 
               <PageFooter className="mt-12" />
             </div>
@@ -692,6 +794,17 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
           />
         )}
       </DragOverlay>
+
+      {LivePresenterView && (
+        <LivePresenterView
+          open={presenterOpen}
+          onOpenChange={setPresenterOpen}
+          playMode={playMode}
+          items={playMode.isActive ? getDay(plan, liveDayId).items : activeDay.items}
+          persons={activeDay.persons || []}
+          sessionTitle={displayTitle || t('planner.titlePlaceholder')}
+        />
+      )}
 
       <PlannerDialogs
         saveTemplateDialog={dataActions.saveTemplateDialogOpen}
@@ -740,6 +853,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       )}
     </DndContext>
     {isDraggingJson && <FileDropOverlay label={t('planner.dropJsonToImport')} />}
+    </PlanFieldsContext.Provider>
     </PlanTeamsContext.Provider>
     </PlannerReadOnlyContext.Provider>
   );

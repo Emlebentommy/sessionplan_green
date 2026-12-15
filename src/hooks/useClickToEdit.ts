@@ -1,8 +1,8 @@
 /**
  * useClickToEdit — shared click-to-edit transition for the inline preview /
- * editor pairs in BlockPreview and WorkshopDescription.
+ * editor pairs of the card fields and WorkshopDescription.
  *
- * Two consumers (BlockPreview's `InlineEditableField` and
+ * Two consumers (`InlineEditableField` in src/modules/timeline/fields and
  * `WorkshopDescription`) used to duplicate the same state machine:
  *  - `editing` (also called `focused` or `open`) — whether the editor view
  *    is mounted.
@@ -22,8 +22,8 @@
  *     `caretPoint = { x: e.clientX, y: e.clientY }`.
  * Either branch ends with `setEditing(true)`.
  *
- * The two callers diverge on blur: BlockPreview's InlineEditableField
- * calls a `onEmptyBlur` only if the field's value became empty;
+ * The two callers diverge on blur: InlineEditableField also tells its card
+ * (`onBlur`), which then shows an emptied field as a slot again;
  * WorkshopDescription just closes unconditionally. The hook returns
  * `stopEditing()` and lets each caller wrap it with its own contract.
  */

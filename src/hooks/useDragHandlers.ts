@@ -20,6 +20,7 @@ import { arrayMove } from '@dnd-kit/sortable';
 import {
   WorkshopItem,
   generateId,
+  type PlanField,
 } from '@/types/workshop';
 import {
   createBlockOfType,
@@ -58,6 +59,8 @@ interface UseDragHandlersArgs {
   ) => void;
   reorderItems: (items: WorkshopItem[]) => void;
   t: TFunction;
+  /** The plan's own fields: a library entry keeps only the values that fit them. */
+  planFields?: PlanField[];
 }
 
 export interface DragHandlers {
@@ -76,7 +79,9 @@ export interface DragHandlers {
 
 type SidebarDragData = Exclude<ActiveData, { type: 'breakout-lane' }>;
 
-const buildNewItem = (data: SidebarDragData, t: TFunction): Omit<WorkshopItem, 'id'> => {
+const NO_FIELDS: PlanField[] = [];
+
+const buildNewItem = (data: SidebarDragData, t: TFunction, planFields: PlanField[]): Omit<WorkshopItem, 'id'> => {
   switch (data.type) {
     case 'blocktype':
       return createBlockOfType(data.blockType, t);
@@ -87,7 +92,7 @@ const buildNewItem = (data: SidebarDragData, t: TFunction): Omit<WorkshopItem, '
     case 'new-breakout':
       return createNewBreakout(t);
     default:
-      return createItemFromLibrary(data.item);
+      return createItemFromLibrary(data.item, planFields);
   }
 };
 
@@ -287,6 +292,7 @@ export const useDragHandlers = ({
   moveItem,
   reorderItems,
   t,
+  planFields = NO_FIELDS,
 }: UseDragHandlersArgs): DragHandlers => {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeData, setActiveData] = useState<ActiveData | undefined>(undefined);
@@ -360,7 +366,7 @@ export const useDragHandlers = ({
       const { over } = event;
       if (!over) return;
 
-      const newBlock = buildNewItem(activeDataCurrent, t);
+      const newBlock = buildNewItem(activeDataCurrent, t, planFields);
 
       const overData = over.data?.current as ActiveData | undefined;
       if (overData?.type === 'breakout-lane') {
@@ -404,7 +410,7 @@ export const useDragHandlers = ({
         addItem(newBlock);
       }
     },
-    [addItem, reorderItems, workshopItems, t],
+    [addItem, reorderItems, workshopItems, t, planFields],
   );
 
   const resetDrag = useCallback(() => {

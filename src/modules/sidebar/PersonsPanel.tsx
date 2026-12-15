@@ -34,8 +34,8 @@ interface PersonsPanelProps {
   onDeleteTeam?: (id: string) => void;
 }
 
-/** A colour for styles: only a valid hex colour, else the fallback. */
-const safeColor = (color: string, fallback: string) => normalizeHexColor(color) ?? fallback;
+/** A colour for styles and forms: the colour as stored when it is a valid hex colour, else the fallback. */
+const safeColor = (color: string, fallback: string) => (normalizeHexColor(color) ? color : fallback);
 
 /** Hover/focus action of a sidebar row (pencil, trash, plus). */
 const RowAction = ({
@@ -131,7 +131,7 @@ export const PersonsPanel = ({
     editingTeamId === team.id ? (
       <InlineEntityForm
         initialName={team.name}
-        initialColor={team.color}
+        initialColor={safeColor(team.color, DEFAULT_TEAM_COLOR)}
         namePlaceholder={t('sidebar.teamNamePlaceholder')}
         label={t('sidebar.editTeam')}
         onSave={(name, color) => {

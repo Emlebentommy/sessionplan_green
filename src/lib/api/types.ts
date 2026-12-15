@@ -82,6 +82,10 @@ export interface SessionDetail extends SessionSummary {
    * not support it yet — callers must treat a missing value as null.
    */
   commitId: string | null;
+  /** Shared Live Mode state (always sent by the current server; absent on older ones). */
+  live?: LiveEnvelope;
+  /** Server clock when answering, ISO with milliseconds; next to every `live`. */
+  serverTime?: string;
 }
 
 /** Plan statistics the client may send along with `data` (else the server derives them). */
@@ -99,6 +103,31 @@ export interface SessionVersion {
   updatedBy: UserRef | null;
   /** See {@link SessionDetail.commitId}. */
   commitId: string | null;
+  /** See {@link SessionDetail.live}. */
+  live?: LiveEnvelope;
+  serverTime?: string;
+}
+
+/**
+ * Shared Live Mode state of a session (`session_live`): its own version,
+ * separate from the plan's. `state` is a `LiveRunState` (src/lib/liveRun.ts)
+ * that the server stores as opaque JSON; version 0 = never set.
+ */
+export interface LiveEnvelope {
+  version: number;
+  updatedAt: string | null;
+  /** Who wrote it last; null at version 0 or for a deleted person. */
+  updatedBy: UserRef | null;
+  state: unknown | null;
+}
+
+/** The public link's view of {@link LiveEnvelope}: it names no one. */
+export type PublicLiveEnvelope = Omit<LiveEnvelope, 'updatedBy'>;
+
+/** `GET/PUT /api/sessions/{id}/live`, `GET /api/public/{token}/live`. */
+export interface LiveResponse<Envelope = LiveEnvelope> {
+  live: Envelope;
+  serverTime: string;
 }
 
 /** One person a session is shared with. */
@@ -121,12 +150,16 @@ export interface PublicSession {
   data: WorkshopData;
   version: number;
   updatedAt: string;
+  live?: PublicLiveEnvelope;
+  serverTime?: string;
 }
 
 /** `GET /api/public/{token}/version`. */
 export interface PublicSessionVersion {
   version: number;
   updatedAt: string;
+  live?: PublicLiveEnvelope;
+  serverTime?: string;
 }
 
 /** An invitation (admin list). The token itself is only returned once, on creation. */
@@ -215,6 +248,14 @@ export interface AuthState {
   csrfToken: string | null;
   /** Stored prefs of the logged-in person; null if not logged in or never saved. */
   prefs: UserPrefs | null;
+  /** Server limits; absent on older servers (then treat uploads as off). */
+  limits?: ServerLimits;
+}
+
+/** `AuthState.limits`. */
+export interface ServerLimits {
+  /** Largest file an upload may have, in bytes; 0 = uploads are off on this server. */
+  attachmentMaxBytes: number;
 }
 
 /** Response of login, registration, setup and password reset (the cookie is set too). */

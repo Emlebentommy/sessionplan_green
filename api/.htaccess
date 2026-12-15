@@ -17,7 +17,7 @@
 </IfModule>
 
 # Fallback ohne mod_rewrite bzw. zusätzliche Absicherung einzelner Dateien.
-<FilesMatch "^(cli\.php|dev-router\.php|README\.md|\.env.*|.*\.(sqlite|sqlite-wal|sqlite-shm|log|lock))$">
+<FilesMatch "^(cli\.php|dev-router\.php|README\.md|\.env.*|\.user\.ini|.*\.(sqlite|sqlite-wal|sqlite-shm|log|lock))$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

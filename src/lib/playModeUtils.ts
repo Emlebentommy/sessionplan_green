@@ -1,9 +1,8 @@
 /**
- * playModeUtils — Barrel re-export for Live Mode computation modules.
+ * playModeUtils — Short import path for what other modules need from Live Mode.
  *
- * Actual implementation is split into playModeTimeline.ts, playModeState.ts,
- * and playModeDisplay.ts.
+ * The timetable itself lives in liveSchedule.ts (steps, schedule, item
+ * states) and liveRun.ts (the run and its actions).
  */
-export { flattenTimeline, timeToMinutes, type FlatBlock } from './playModeTimeline';
-export { computePlayStates, type PlayState } from './playModeState';
-export { resolveCurrentDisplay, type CurrentDisplay } from './playModeDisplay';
+export type { PlayState } from './liveSchedule';
+export { timeToMinutes } from './clock-time';

@@ -9,13 +9,16 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
   Feldnamen in camelCase, Zeitstempel als ISO-8601 in UTC mit `Z` (`2026-12-14T10:00:00Z`).
 - Jede Antwort trägt `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: same-origin` und `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
+  Ausnahme: Datei-Downloads (Anhänge) haben eigene Header, siehe „Anhänge“. Uploads sind
+  `multipart/form-data`.
 - Fehler haben immer die Form
   `{ "error": "<code>", "message": "<deutscher Klartext>", "fields"?: { "<feld>": "<meldung>" } }`.
-  Ausnahme: 409 `conflict` enthält zusätzlich `session`; 500 enthält nur bei `SP_ENV=development`
-  zusätzlich `detail`. Feldnamen in `fields` verschachtelter Objekte sind mit Punkt notiert
-  (z. B. `branding.appName`).
+  Ausnahme: 409 `conflict` enthält zusätzlich `session` (bzw. beim Live-Zustand `live` und
+  `serverTime`); 500 enthält nur bei `SP_ENV=development` zusätzlich `detail`. Feldnamen in
+  `fields` verschachtelter Objekte sind mit Punkt notiert (z. B. `branding.appName`).
 - Body-Limits: Standard 64 KB; Session-Endpunkte 2 MB + 64 KB (davon `data` max. 2 MB); Bibliothek
-  1 MB (+16 KB Hülle); Einstellungen 512 KB. Größer → 413. Zusätzlich darf ein Body höchstens
+  1 MB (+16 KB Hülle); Einstellungen 512 KB; Live-Zustand 16 KB (davon `state` max. 8 KB);
+  Datei-Uploads siehe „Anhänge“. Größer → 413. Zusätzlich darf ein Body höchstens
   100 000 Objekte und Arrays (`{…}`/`[…]`) enthalten, sonst 413 (Speicherschutz: dekodiert kostet
   jedes davon in PHP ein Vielfaches seiner Länge). Leerer Body zählt als `{}`;
   kein gültiges JSON oder kein JSON-Objekt (z. B. Array) → 400.
@@ -35,9 +38,9 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
 | 403  | `csrf`               | CSRF-Header fehlt oder passt nicht |
 | 404  | `not_found`          | Ressource existiert nicht oder ist für diese Person unsichtbar |
 | 405  | `method_not_allowed` | |
-| 409  | `conflict`           | Versionskonflikt beim Speichern einer Session |
+| 409  | `conflict`           | Versionskonflikt beim Speichern einer Session oder des Live-Zustands |
 | 409  | `setup_done`         | Ersteinrichtung bereits erfolgt |
-| 413  | `payload_too_large`  | Body größer als erlaubt oder zu viele Objekte/Arrays |
+| 413  | `payload_too_large`  | Body bzw. Datei größer als erlaubt oder zu viele Objekte/Arrays |
 | 422  | `validation`         | Eingaben ungültig, Details in `fields` |
 | 429  | `rate_limited`       | Zu viele Versuche, `Retry-After` in Sekunden |
 | 500  | `server_error`       | |
@@ -118,11 +121,22 @@ invites        id, token_hash (unique), email (null), role, created_by, created_
 password_resets token_hash (PK), user_id, created_by, created_at, expires_at, used_at
 app_settings   key (PK), value_json, updated_at
 rate_limits    bucket (PK), hits, window_start
+attachments    session_id, id (16 Zeichen base62), blob_sha256, name, mime, size, created_at,
+               created_by (null), unreferenced_since (null)          PK (session_id, id)
+session_live   session_id (PK), state_json (null), version, updated_at, updated_by (null)
 schema_migrations version (PK), applied_at
 ```
 
 Fremdschlüssel mit `ON DELETE CASCADE` für logins, session_shares, user_library,
-password_resets. Migrationen laufen beim ersten Request automatisch (mit Lock).
+password_resets, attachments und session_live (beide an der Session). Migrationen laufen beim
+ersten Request automatisch (mit Lock); Version 3 legt `attachments`, Version 4 `session_live` an.
+
+Dateien von Anhängen liegen nicht in der Datenbank, sondern inhaltsadressiert unter
+`SP_DATA_DIR/blobs/<erste 2 Hex-Zeichen>/<sha256>` (Verzeichnisse `0700`, Dateien `0600`,
+Nutzer-Dateinamen kommen in Pfaden nie vor; `blobs/tmp/` nimmt laufende Uploads auf). Gleicher
+Inhalt wird nur einmal gespeichert; eine Datei wird gelöscht, sobald keine Zeile mehr auf ihren
+Hash verweist (`api/_lib/blobs.php`, Verweis-Tabellen als Registry `SP_BLOB_REFERENCES`).
+`attachments.created_by` und `session_live.updated_by` werden beim Löschen der Person `NULL`.
 
 Details: `sessions.owner_id` hat kein Cascade (beim Löschen einer Person werden ihre Sessions
 vorher übertragen); `updated_by`, `invites.created_by/used_by`, `password_resets.created_by` und
@@ -165,9 +179,36 @@ Tokens `ascii_bin` (Groß-/Kleinschreibung zählt), E-Mails `utf8mb4_bin`, `data
   "data": { /* WorkshopData, siehe src/types/workshop.ts */ },
   "commitId": "…",      // commitId des PUT, der diesen Stand erzeugt hat, sonst null
   "publicToken": "…",   // nur für owner, sonst null
-  "editToken": "…"      // nur für owner, sonst null
+  "editToken": "…",     // nur für owner, sonst null
+  "live": LiveEnvelope, // geteilter Live-Zustand, siehe unten
+  "serverTime": "2026-12-14T10:00:00.123Z"   // Serveruhr beim Antworten (mit Millisekunden)
 }
 ```
+Gilt für jede Antwort mit einer Session im Detail (GET, Anlegen, Duplizieren, Umbenennen,
+Übertragen, 409 beim Speichern).
+
+### LiveEnvelope
+```json
+{
+  "version": 3,                     // 0 = noch nie gesetzt
+  "updatedAt": "…",                 // null bei version 0
+  "updatedBy": { "id": 2, "name": "Alex" },  // null bei version 0 oder gelöschter Person
+  "state": { /* LiveRunState (src/lib/liveRun.ts) */ }   // oder null
+}
+```
+Öffentliche Endpunkte liefern `LiveEnvelope` **ohne** `updatedBy`. Wo `live` vorkommt, steht
+immer `serverTime` daneben (Uhrabgleich der Clients: Zeitstempel im Live-Zustand sind
+Server-Millisekunden).
+
+### AttachmentRef / AttachmentInfo
+```json
+{ "attachmentId": "a1B2c3D4e5F6g7H8", "name": "Antrag.pdf", "size": 48213,
+  "mime": "application/pdf" }
+```
+`AttachmentRef` ist genau die Form, die der Client als Wert eines Datei-Feldes in `data`
+speichert (`WorkshopItem.fieldValues[<feldId>]: AttachmentRef[]`). `AttachmentInfo` (Liste) =
+`AttachmentRef` plus `createdAt`, `createdBy` (`{ id, name }` oder null) und `referenced`
+(Boolean: `data` erwähnt den Anhang gerade).
 
 ## Endpunkte
 
@@ -194,7 +235,8 @@ Tokens `ascii_bin` (Groß-/Kleinschreibung zählt), E-Mails `utf8mb4_bin`, `data
                 "loginMessage": "" },
   "user": null,                     // oder User
   "csrfToken": null,                // oder Token des aktuellen Logins
-  "prefs": null                     // oder gespeicherte prefs der Person (Objekt)
+  "prefs": null,                    // oder gespeicherte prefs der Person (Objekt)
+  "limits": { "attachmentMaxBytes": 10485760 }   // größte erlaubte Datei, 0 = Uploads aus
 }
 ```
 
@@ -248,9 +290,9 @@ Registrierung sollte `allowedDomains` gesetzt sein.
 | Methode | Pfad | Recht | Beschreibung |
 |---|---|---|---|
 | GET    | `/api/sessions` | Login | `{ sessions: SessionSummary[] }` – eigene und geteilte, neueste zuerst |
-| POST   | `/api/sessions` | Login | `{ data?, stats? }` → 201 `{ session }` (leere Session, wenn `data` fehlt) |
+| POST   | `/api/sessions` | Login | `{ data?, stats?, attachmentsFrom? }` → 201 `{ session }` (leere Session, wenn `data` fehlt) |
 | GET    | `/api/sessions/{id}` | view | `{ session }` |
-| GET    | `/api/sessions/{id}/version` | view | `{ version, updatedAt, updatedBy, commitId }` (günstiges Polling) |
+| GET    | `/api/sessions/{id}/version` | view | `{ version, updatedAt, updatedBy, commitId, live, serverTime }` (günstiges Polling) |
 | PUT    | `/api/sessions/{id}` | edit | `{ data, baseVersion, stats?, commitId? }` → `{ version, updatedAt }` oder 409 |
 | PATCH  | `/api/sessions/{id}` | edit | `{ title }` setzt `data.workshop.title` → `{ session }` |
 | DELETE | `/api/sessions/{id}` | owner | Löscht die Session endgültig |
@@ -277,18 +319,130 @@ sein, maximal 2 MB.
   verloren, erkennt der Client an einem 409 mit seiner eigenen `commitId`, dass sein Stand
   gespeichert wurde. Ein PUT ohne `commitId` und `PATCH` setzen ihn auf null.
 - `PATCH` erhöht ebenfalls die Version; leerer Titel oder > 500 Zeichen → 422 `fields.title`.
-- `POST /api/sessions` ohne `data` legt eine leere Session („Neue Session“) an. `DELETE` →
-  `{ ok: true }`.
+- `POST /api/sessions` ohne `data` legt eine leere Session („Neue Session“) an, mit den
+  Standardkategorien (`blockTypes`, wie `DEFAULT_BLOCK_TYPES` im Frontend, gespeicherte Namen
+  deutsch): `motion` Antrag `#3B82F6`, `election` Wahl `#C026D3`, `vote` Abstimmung `#059669`,
+  `introduction` Einbringung `#0891B2`, `counter-speech` Gegenrede `#E11D48`, `break` Pause
+  `#6B7280`, `staging` Inszenierung `#D97706`, `instruction` Anweisung `#C2410C`.
+- `attachmentsFrom` (optional, „Als Kopie speichern“): `{ sessionId }` (mindestens Leserecht)
+  oder `{ publicToken }` (öffentlicher Lese-Link). Kopiert werden die Anhänge der Quelle, die
+  die neuen `data` erwähnen (gleiche IDs, gleiche Dateien); mit nur Leserecht bzw. über den
+  Link nur solche, die die Quelle gerade verwendet. Unbekannte Quelle, kein Zugriff oder falsche
+  Form → 422 `fields.attachmentsFrom`; würden die Kopien ein Kontingent überschreiten → 422
+  `fields.attachmentsFrom`, und die Session wird nicht angelegt.
+- `DELETE` → `{ ok: true }`; löscht auch die Anhänge (Dateien, auf die nichts mehr verweist,
+  werden entfernt) und den Live-Zustand.
 - Höchstens `SP_MAX_SESSIONS_PER_USER` (Standard 1000, `0` = unbegrenzt) eigene Sessions je
   Person: `POST /api/sessions` und `duplicate` antworten darüber mit 422 `validation` (ohne
   `fields`). Weiche Grenze (parallele Anfragen können sie knapp überschreiten); Übertragungen und
   das Löschen von Personen zählen nicht dagegen.
-- `duplicate`: Standardtitel `„<Titel> (Kopie)“`; die Kopie hat Version 1, keine Freigaben und
-  keine Links. Auch Personen mit `view` dürfen duplizieren.
+- `duplicate`: Standardtitel `„<Titel> (Kopie)“`; die Kopie hat Version 1, keine Freigaben,
+  keine Links und keinen Live-Zustand. Auch Personen mit `view` dürfen duplizieren. Anhänge, die
+  `data` erwähnt, werden mitkopiert (mit `view` nur verwendete); sie zählen gegen das
+  Kontingent der neuen Owner-Person (über dem Kontingent → 422 ohne `fields`).
+- Nach jedem erfolgreichen `PUT` gleicht der Server die Anhänge mit `data` ab (siehe „Anhänge“).
+  `PUT` und `PATCH` ändern den Live-Zustand nicht und umgekehrt.
 - `transfer` → `{ session }` aus Sicht der aufrufenden Person (danach `edit`). Ziel muss eine
   andere, aktive Person sein, sonst 422 `fields.userId`. Eine bestehende Freigabe der neuen
   Owner-Person wird entfernt; Links bleiben gültig.
 - Die Liste sortiert nach `updatedAt` absteigend (sekundengenau, bei Gleichstand nach `id`).
+
+### Anhänge
+
+Dateien für Felder vom Typ „Datei“. Eine Datei gehört zu genau einer Session; `data` verweist
+per `attachmentId` auf sie (beliebig tief, z. B. `items[].fieldValues.<feldId>[]`, auch in
+`days`).
+
+| Methode | Pfad | Recht | Beschreibung |
+|---|---|---|---|
+| GET  | `/api/sessions/{id}/attachments` | view | `{ attachments: AttachmentInfo[], usage: { sessionBytes, ownerBytes }, limits }` |
+| POST | `/api/sessions/{id}/attachments` | edit | `multipart/form-data`, Feld `file` → 201 `{ attachment: AttachmentRef }` |
+| GET  | `/api/sessions/{id}/attachments/{attachmentId}` | view | Datei |
+| GET  | `/api/public/{token}/attachments/{attachmentId}` | – | Datei (öffentlicher Lese-Link) |
+
+Es gibt kein DELETE: Wer einen Anhang aus `data` entfernt und speichert, gibt ihn frei (siehe
+Aufräumen); so funktionieren Rückgängig und Konfliktkopien.
+
+- **Upload:** genau eine Datei im Feld `file` (sonst 422 `fields.file`), Anmeldung und
+  `X-CSRF-Token` wie bei allen schreibenden Endpunkten. Größer als `limits.attachmentMaxBytes`,
+  über PHPs `upload_max_filesize` oder Body über `post_max_size` → 413 `payload_too_large` mit
+  `fields.file`. Uploads deaktiviert (`attachmentMaxBytes` 0) → 422 `fields.file`.
+- **Erlaubte Typen** (Endung und Inhalt müssen passen; geprüft wird per `finfo`, nie der vom
+  Browser gemeldete Typ; gespeichert und ausgeliefert wird der kanonische Typ):
+  `pdf`, `png`, `jpg`/`jpeg`, `gif`, `webp`, `txt`/`csv`/`md` (als `text/plain`), `docx`, `xlsx`,
+  `pptx`, `odt`, `ods`, `odp`, `doc`, `xls`, `ppt`, `zip`. Office-/ZIP-Formate müssen mit der
+  passenden ZIP- bzw. OLE-Signatur beginnen. Alles andere (u. a. HTML, SVG, XML, JavaScript,
+  PHP, ausführbare Dateien, Dateien ohne Endung, leere Dateien, Text mit HTML-/PHP-Inhalt) → 422
+  `fields.file`. Die Meldung steht auch in `message`.
+- **Dateiname:** letzter Pfadteil, gültiges UTF-8, ohne Steuer- und Formatzeichen (auch keine
+  Bidi-Overrides), Leerraum zusammengefasst, ohne Punkte/Leerzeichen am Rand, höchstens 200 Byte
+  (Endung bleibt erhalten); leer → `Datei.<endung>`. `%22` (so kodieren Browser `"`) wird zu `"`.
+- **Frische Uploads** gelten als unbenutzt (`referenced: false`), bis ein Speichern sie in
+  `data` erwähnt.
+- **Liste:** sortiert nach `createdAt`. Personen mit `view` sehen nur verwendete Anhänge und
+  `usage.ownerBytes: null`. `usage.sessionBytes` = Summe aller Anhänge der Session,
+  `usage.ownerBytes` = Speicher aller Sessions der Owner-Person (gleiche Dateien einmal).
+  `limits` = `{ attachmentMaxBytes, sessionQuotaBytes, ownerQuotaBytes, maxAttachmentsPerSession }`
+  (Quoten 0 = unbegrenzt).
+- **Download:** `owner`/`edit` erhalten jeden noch vorhandenen Anhang (auch frisch hochgeladene),
+  `view` und der öffentliche Link nur verwendete. Sonst, bei ungültiger ID oder ungültigem
+  Link → 404. Header:
+
+  ```
+  Content-Type: <mime>            (text/plain; charset=utf-8 für Text)
+  Content-Length: <Bytes>
+  Content-Disposition: attachment; filename="<ASCII-Ersatz>"; filename*=UTF-8''<Name>
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'
+  Cross-Origin-Resource-Policy: same-origin
+  Cache-Control: private, no-cache
+  Expires: Thu, 01 Jan 1970 00:00:00 GMT
+  ETag: "<sha256 des Inhalts>"
+  ```
+  `If-None-Match` mit passendem ETag → 304 ohne Body. `HEAD` liefert die Header ohne Body.
+  Unter Apache ergänzt `public/.htaccess` eine zweite (SPA-)CSP; Browser wenden beide an, die
+  Sandbox bleibt also wirksam. `Expires` verhindert, dass `mod_expires` (z. B. für `image/png`)
+  eine lange Cache-Dauer ergänzt.
+- **Kontingente** (zählen auch noch nicht aufgeräumte, unbenutzte Anhänge): höchstens 500
+  Anhänge je Session, `SP_ATTACHMENT_SESSION_QUOTA` je Session (Summe), `SP_ATTACHMENT_USER_QUOTA`
+  je Owner-Person über alle eigenen Sessions (gleiche Dateien zählen einmal; Uploads von Personen
+  mit `edit` zählen bei der Owner-Person). Überschreitung → 422 `fields.file`; vorher werden
+  abgelaufene Anhänge aufgeräumt. Übertragungen zählen nicht dagegen.
+- **Verweisabgleich:** Nach jedem `PUT` setzt der Server `unreferenced_since` für Anhänge, die
+  `data` nicht mehr erwähnt, und löscht es für erwähnte (Kopien beim Anlegen/Duplizieren gelten
+  sofort als verwendet). Erkannt werden Schlüssel `"attachmentId"` mit einer 16-stelligen ID als
+  String-Wert, beliebig tief; derselbe Text innerhalb eines Strings zählt nicht.
+- **Aufräumen:** Anhänge, die länger als `SP_ATTACHMENT_GRACE_HOURS` (Standard 168 h) unbenutzt
+  sind, werden gelöscht – gelegentlich nebenbei beim Speichern (je PUT mit Wahrscheinlichkeit
+  1/50, höchstens 200) und mit `php api/cli.php gc-attachments` (alle; `--full` entfernt zusätzlich
+  Dateien ohne Verweis und verwaiste temporäre Dateien älter als 1 h, z. B. nach Abstürzen).
+  Dateien werden gelöscht, sobald keine Zeile mehr auf sie verweist.
+
+### Live-Zustand
+
+Geteilter Zustand des Live-Modus (z. B. aktueller Block, Verlängerungen, Pause). Getrennt von
+`data`: Live-Änderungen ändern weder `version` noch `updatedAt`/`updatedBy` der Session, erzeugen
+keine Plan-Konflikte und erscheinen nicht in der Liste.
+
+| Methode | Pfad | Recht | Beschreibung |
+|---|---|---|---|
+| GET | `/api/sessions/{id}/live` | view | `{ live: LiveEnvelope, serverTime }` |
+| PUT | `/api/sessions/{id}/live` | edit | `{ state: object \| null, baseVersion }` → `{ live, serverTime }` oder 409 |
+| GET | `/api/public/{token}/live` | – | `{ live: { version, updatedAt, state }, serverTime }` |
+
+- `state` behandelt der Server als undurchsichtiges JSON-Objekt (oder `null`); er prüft nur die
+  Form und die Größe (≤ 8 KB als JSON, sonst 413; Body ≤ 16 KB). Fehlt `state` oder ist es kein
+  Objekt/null → 422 `fields.state`; `baseVersion` keine ganze Zahl ≥ 0 → 422 `fields.baseVersion`.
+- Optimistisch versioniert wie Sessions: `baseVersion` ist die Version, auf der die Änderung
+  beruht (0 = noch kein Zustand). Passt sie nicht →
+  `409 { error: "conflict", message, live: LiveEnvelope, serverTime }`. Von gleichzeitigen
+  Schreibvorgängen mit derselben `baseVersion` gewinnt genau einer. Auch `state: null` erhöht die
+  Version.
+- `live` und `serverTime` stehen zusätzlich in `GET /api/sessions/{id}/version`, in jeder
+  Session-Detail-Antwort, in `GET /api/public/{token}` (`session.live`, `session.serverTime`)
+  und in `GET /api/public/{token}/version` – ein Poll deckt Plan und Live-Zustand ab.
+- `duplicate` übernimmt den Live-Zustand nicht; `transfer` behält ihn; Löschen der Session
+  löscht ihn.
 
 ### Freigaben (nur Owner)
 
@@ -314,11 +468,14 @@ Freigaben an sich selbst oder an den Owner → 422. Inaktive Personen → 422.
 
 | Methode | Pfad | Auth | Beschreibung |
 |---|---|---|---|
-| GET  | `/api/public/{token}` | – | `{ session: { title, data, version, updatedAt } }` – nur lesen |
-| GET  | `/api/public/{token}/version` | – | `{ version, updatedAt }` |
+| GET  | `/api/public/{token}` | – | `{ session: { title, data, version, updatedAt, live, serverTime } }` – nur lesen |
+| GET  | `/api/public/{token}/version` | – | `{ version, updatedAt, live, serverTime }` |
+| GET  | `/api/public/{token}/live` | – | `{ live, serverTime }` (siehe „Live-Zustand“) |
+| GET  | `/api/public/{token}/attachments/{attachmentId}` | – | Datei (siehe „Anhänge“) |
 | POST | `/api/join/{token}` | Login | Bearbeiten-per-Link einlösen: legt `edit`-Freigabe an (Owner: nichts), → `{ sessionId }` |
 
-Ungültige, deaktivierte oder ersetzte Tokens → 404. Eine bestehende `view`-Freigabe wird beim
+Ungültige, deaktivierte oder ersetzte Tokens → 404. Öffentliches `live` enthält kein
+`updatedBy`. Über den Lese-Link sind auch alle Anhänge abrufbar, die `data` gerade verwendet. Eine bestehende `view`-Freigabe wird beim
 Beitritt zu `edit`. Bereits eingelöste Freigaben bleiben bestehen, wenn der Link später
 deaktiviert oder neu erzeugt wird. Umgekehrt kann eine Person, deren Freigabe entzogen wurde,
 über einen noch aktiven Bearbeiten-Link sofort wieder beitreten – zum dauerhaften Ausschluss den
@@ -390,7 +547,7 @@ Das Frontend baut Links selbst aus `window.location.origin`:
 |---|---|---|
 | `SP_DB_DSN` | `sqlite:<SP_DATA_DIR>/sessionplan.sqlite` | PDO-DSN, z. B. `mysql:host=127.0.0.1;port=3306;dbname=sessionplan;charset=utf8mb4` |
 | `SP_DB_USER` / `SP_DB_PASSWORD` | leer | Zugangsdaten für MySQL |
-| `SP_DATA_DIR` | `<Verzeichnis über dem Webroot>/sessionplan-data` | Ablage für SQLite, außerhalb des Webroots; wird mit `0700` angelegt. Relative Pfade gelten relativ zum Verzeichnis, das `api/` enthält |
+| `SP_DATA_DIR` | `<Verzeichnis über dem Webroot>/sessionplan-data` | Ablage für SQLite und Anhänge (`blobs/`), außerhalb des Webroots; wird mit `0700` angelegt. Relative Pfade gelten relativ zum Verzeichnis, das `api/` enthält |
 | `SP_SETUP_TOKEN` | leer | Schützt die Ersteinrichtung |
 | `SP_ENV` | `production` | `development` liefert ausführlichere Fehler |
 | `SP_TRUSTED_PROXY_HEADER` | leer | Hinter einem Reverse-Proxy Pflicht: Header, an den der Proxy die Client-IP anhängt bzw. in den er sie schreibt (z. B. `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`) |
@@ -398,6 +555,10 @@ Das Frontend baut Links selbst aus `window.location.origin`:
 | `SP_PASSWORD_COST` | leer | bcrypt-Kosten 10–15; leer = PHP-Standard. Bestehende Hashes werden beim nächsten Login angepasst |
 | `SP_MAX_SESSIONS_PER_USER` | `1000` | Höchstzahl eigener Sessions je Person, `0` = unbegrenzt |
 | `SP_FORCE_SECURE_COOKIE` | leer | `1` erzwingt `Secure`/`__Host-` auch hinter TLS-terminierendem Proxy |
+| `SP_ATTACHMENT_MAX_BYTES` | `10M` | Höchstgröße je Anhang in Byte (Suffixe `K`/`M`/`G` erlaubt), `0` = Uploads aus. Wirksam ist das Minimum aus diesem Wert, PHPs `upload_max_filesize` und `post_max_size` − 64 KB (`limits.attachmentMaxBytes`); ohne PHP-Erweiterung `fileinfo` oder mit `file_uploads = Off` sind Uploads aus |
+| `SP_ATTACHMENT_SESSION_QUOTA` | `100M` | Summe aller Anhänge einer Session, `0` = unbegrenzt |
+| `SP_ATTACHMENT_USER_QUOTA` | `500M` | Speicher für Anhänge je Owner-Person (gleiche Dateien einmal gezählt), `0` = unbegrenzt |
+| `SP_ATTACHMENT_GRACE_HOURS` | `168` | Stunden (auch mit Nachkommastellen), die ein nicht mehr verwendeter Anhang erhalten bleibt (Rückgängig, Konfliktkopien), bevor das Aufräumen ihn löscht |
 
 Nur für Apache (`public/.htaccess`, nicht die API): Die Seite leitet HTTP auf HTTPS um, außer
 bei `localhost`, bei `X-Forwarded-Proto: https` (TLS-terminierender Proxy) oder wenn die
@@ -410,4 +571,11 @@ Repo-Wurzel). Die erste gefundene Datei wird geladen; echte Umgebungsvariablen h
 Betrieb über die Kommandozeile (nur CLI, nicht per Web erreichbar):
 `php api/cli.php create-admin --email=… --name=… [--password=…]`,
 `php api/cli.php reset-password --email=… [--password=…]` (beendet alle Logins und offenen
-Reset-Links der Person), `php api/cli.php migrate`.
+Reset-Links der Person), `php api/cli.php migrate`, `php api/cli.php gc-attachments [--full]`
+(abgelaufene Anhänge löschen; `--full` gleicht zusätzlich `blobs/` mit der Datenbank ab).
+
+PHP-Einstellungen für Uploads (Dockerfile, `api/.user.ini` für PHP-FPM/Shared Hosting,
+`npm run dev:api`): `upload_max_filesize = 12M`, `post_max_size = 16M`, `max_file_uploads = 5`,
+`max_input_time = 300`. `post_max_size` muss auch Session-Bodies (2 MB + 64 KB) abdecken. Ein
+vorgeschalteter nginx braucht `client_max_body_size` ≥ 16m; Apache (`LimitRequestBody`, Standard
+1 GiB) und Traefik begrenzen nicht.

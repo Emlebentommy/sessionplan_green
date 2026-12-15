@@ -1,6 +1,7 @@
 # Sessionplan-API (PHP)
 
-JSON-API für Konten, gespeicherte Sessions, Freigaben und Administration.
+JSON-API für Konten, gespeicherte Sessions, Freigaben, Anhänge, geteilten Live-Zustand und
+Administration.
 PHP 8.3, nur PDO (keine Composer-Abhängigkeiten), SQLite (Standard) oder MySQL/MariaDB.
 Der vollständige Vertrag (Pfade, Statuscodes, Fehlercodes, JSON-Formen) steht in
 [`docs/API.md`](../docs/API.md).
@@ -11,7 +12,8 @@ Der vollständige Vertrag (Pfade, Statuscodes, Fehlercodes, JSON-Formen) steht i
 api/
 ├── index.php          Front-Controller: alle Anfragen unter /api/ landen hier
 ├── .htaccess          Apache: leitet /api/* auf index.php, sperrt Interna
-├── cli.php            Kommandozeile (create-admin, reset-password, migrate)
+├── .user.ini          PHP-Upload-Grenzen für PHP-FPM/Shared Hosting (wie im Dockerfile)
+├── cli.php            Kommandozeile (create-admin, reset-password, migrate, gc-attachments)
 ├── dev-router.php     Router für `php -S` (nur Entwicklung, wird nicht deployt)
 └── _lib/              Interne Module (per .htaccess gesperrt)
     ├── bootstrap.php  Lädt alles, prüft PHP-Version, liest .env
@@ -24,9 +26,16 @@ api/
     ├── ratelimit.php  Fehlversuchs-Zähler in der Tabelle rate_limits
     ├── auth.php       Login-Cookie, Logins, CSRF, require_login/require_admin
     ├── settings.php   Registrierung & Branding (app_settings), Logo-Prüfung
-    ├── models.php     Personen/Sessions lesen & darstellen, session_permission()
+    ├── models.php     Personen/Sessions lesen & darstellen, session_permission(),
+    │                  Standardkategorien (SP_DEFAULT_BLOCK_TYPES)
+    ├── blobs.php      Inhaltsadressierte Dateiablage (SP_DATA_DIR/blobs), Registry der
+    │                  Verweis-Tabellen (SP_BLOB_REFERENCES), Freigeben, Abgleich
+    ├── attachments.php Anhänge: erlaubte Typen (finfo), Dateinamen, Kontingente,
+    │                  Verweisabgleich mit data, Kopieren, Aufräumen (GC)
+    ├── live.php       Geteilter Live-Zustand (session_live, eigene Version)
     ├── router.php     Routing-Tabelle und Request-Lebenszyklus
-    └── handlers/      Ein Handler pro Bereich: auth, me, sessions, shares, public, admin
+    └── handlers/      Ein Handler pro Bereich: auth, me, sessions, shares, public, admin,
+                       attachments, live
 ```
 
 Ablauf einer Anfrage (`router.php`): Basis-Header setzen → Pfad nach `/api/` bestimmen →
@@ -34,7 +43,9 @@ Route suchen (404/405) → Migrationen prüfen (eine billige Abfrage; nur bei Be
 migrieren) → Zugriffsstufe prüfen (`public`: `X-Requested-With: sessionplan` für schreibende
 Methoden; `user`/`admin`: Login, `X-CSRF-Token`, ggf. Rolle) → Handler. Fehler werden als
 `ApiError` geworfen und einheitlich als JSON ausgegeben; alle anderen Exceptions werden
-geloggt und als 500 beantwortet (Details nur mit `SP_ENV=development`).
+geloggt und als 500 beantwortet (Details nur mit `SP_ENV=development`). Gibt ein Handler eine
+`FileResponse` zurück (Anhänge), ersetzt `send_file()` die JSON-Header durch Download-Header,
+beantwortet `If-None-Match` mit 304 und streamt die Datei.
 
 Wichtige Regeln im Code:
 
@@ -45,7 +56,14 @@ Wichtige Regeln im Code:
   (`UPDATE … SET version = version + 1 … WHERE id = ? AND version = ?`).
 - **Tokens:** Login-, Einladungs- und Reset-Tokens liegen nur als SHA-256 in der Datenbank.
 - **SQL** nur als Prepared Statements mit `?`; Tabellen-/Spaltennamen kommen nur aus dem Code.
-- **Zeitstempel** sind Strings `YYYY-MM-DDTHH:MM:SSZ` (sortierbar, identisch in SQLite/MySQL).
+- **Zeitstempel** sind Strings `YYYY-MM-DDTHH:MM:SSZ` (sortierbar, identisch in SQLite/MySQL);
+  `serverTime` in Antworten trägt Millisekunden.
+- **Dateien** (Anhänge, später z. B. Profilbilder) liegen nur in der Blob-Ablage
+  (`blobs.php`): gespeichert unter ihrem SHA-256, nie unter Nutzer-Dateinamen. Wer Blobs
+  referenziert, trägt Tabelle und Spalte in `SP_BLOB_REFERENCES` ein; Anlegen von Verweisen und
+  Freigeben laufen unter demselben Lock (`blob_locked()`), Freigeben erst nach dem Commit.
+- **Live-Zustand** liegt in `session_live` mit eigener Version und ändert nie `version` oder
+  `updated_at` der Session.
 
 ## Lokal entwickeln
 
@@ -57,7 +75,9 @@ npm run dev           # Frontend
 npm run dev:api       # API: php -S 127.0.0.1:8081 api/dev-router.php
 ```
 
-`dev:api` setzt `SP_ENV=development` und `SP_DATA_DIR=./.dev-data` (SQLite im Repo, per
+`dev:api` setzt `SP_ENV=development`, die Upload-Grenzen wie im Dockerfile (`-d
+upload_max_filesize=12M -d post_max_size=16M -d max_file_uploads=5`) und
+`SP_DATA_DIR=./.dev-data` (SQLite und Anhänge im Repo, per
 `.gitignore` ausgeschlossen; der Vite-Dev-Server liefert `.dev-data/` und `*.sqlite*` per
 `server.fs.deny` nicht aus, obwohl er auf allen Schnittstellen lauscht). Beim ersten Aufruf zeigt `/api/auth/state` `setupRequired: true`;
 das Frontend führt dann durch die Ersteinrichtung – oder:
@@ -91,6 +111,19 @@ Webroot**, dann `api/.env`; echte Umgebungsvariablen gewinnen). Vorlage: `.env.e
 | `SP_FORCE_SECURE_COOKIE` | `1` hinter TLS-terminierendem Proxy ohne `HTTPS=on` |
 | `SP_PASSWORD_COST` | bcrypt-Kosten 10–15 (Standard: PHP-Standard) |
 | `SP_MAX_SESSIONS_PER_USER` | Höchstzahl eigener Sessions je Person (Standard 1000, `0` = unbegrenzt) |
+| `SP_ATTACHMENT_MAX_BYTES` | Höchstgröße je Anhang (Standard `10M`, `0` = Uploads aus; zusätzlich begrenzt durch `upload_max_filesize`/`post_max_size`) |
+| `SP_ATTACHMENT_SESSION_QUOTA` | Summe der Anhänge je Session (Standard `100M`, `0` = unbegrenzt) |
+| `SP_ATTACHMENT_USER_QUOTA` | Speicher für Anhänge je Owner-Person, gleiche Dateien einmal gezählt (Standard `500M`, `0` = unbegrenzt) |
+| `SP_ATTACHMENT_GRACE_HOURS` | Stunden, die nicht mehr verwendete Anhänge erhalten bleiben (Standard 168) |
+
+PHP-Grenzen für Uploads: `upload_max_filesize = 12M`, `post_max_size = 16M`,
+`max_file_uploads = 5`, `max_input_time = 300`. Das Docker-Image setzt sie in der php.ini; unter
+PHP-FPM/FastCGI (die meisten Shared-Hosting-Angebote) liest PHP `api/.user.ini` (wird mit
+deployt; Änderungen wirken nach bis zu 5 Minuten). Unter mod_php gilt `.user.ini` nicht: dort die
+Werte im Hosting-Panel bzw. in der php.ini setzen (oder `php_value` in `api/.htaccess`, sofern
+`AllowOverride Options` erlaubt ist – sonst antwortet Apache mit 500). Die wirksame Höchstgröße
+meldet `GET /api/auth/state` als `limits.attachmentMaxBytes`. Ein vorgeschalteter nginx braucht
+`client_max_body_size 16m;`.
 
 ## Deployment auf Shared Hosting (z. B. Hostinger)
 
@@ -111,7 +144,8 @@ Webroot**, dann `api/.env`; echte Umgebungsvariablen gewinnen). Vorlage: `.env.e
    Aus der App heraus immer `127.0.0.1` (oder `localhost`) verwenden, nicht den externen
    Datenbank-Hostnamen. Ohne `SP_DB_DSN` wird SQLite in `../sessionplan-data/` neben dem
    Webroot angelegt (das Verzeichnis muss für PHP beschreibbar sein).
-5. PHP-Version im Panel auf 8.3 stellen; `pdo_mysql` (bzw. `pdo_sqlite`) muss aktiv sein.
+5. PHP-Version im Panel auf 8.3 stellen; `pdo_mysql` (bzw. `pdo_sqlite`) muss aktiv sein, für
+   Anhänge außerdem `fileinfo` (ohne sie meldet die API Uploads als deaktiviert).
 6. HTTPS: `public_html/.htaccess` leitet HTTP auf HTTPS um (außer `localhost`) und sendet über
    HTTPS `Strict-Transport-Security`; dafür muss das Zertifikat im Panel aktiv sein.
 7. Seite öffnen und die Ersteinrichtung mit dem `SP_SETUP_TOKEN` durchführen – oder per SSH:
@@ -120,6 +154,12 @@ Webroot**, dann `api/.env`; echte Umgebungsvariablen gewinnen). Vorlage: `.env.e
 Die Tabellen werden beim ersten Request automatisch angelegt (oder vorab mit
 `php public_html/api/cli.php migrate`). Bei Updates einfach den neuen `dist/`-Inhalt hochladen;
 Daten liegen in der Datenbank bzw. außerhalb des Webroots und bleiben erhalten.
+
+Anhänge liegen auch bei MySQL im Dateisystem unter `SP_DATA_DIR/blobs/` (Standard
+`../sessionplan-data/blobs/` neben dem Webroot) – das Verzeichnis muss für PHP beschreibbar sein.
+Nicht mehr verwendete Anhänge räumt die API beim Speichern gelegentlich selbst auf; zuverlässiger
+ist ein täglicher Cronjob (Hosting-Panel): `php /home/<konto>/…/public_html/api/cli.php
+gc-attachments`.
 
 ## Deployment mit Docker
 
@@ -139,7 +179,10 @@ Apache leitet HTTP auf HTTPS um, außer für `localhost` und bei `X-Forwarded-Pr
 Proxy muss diesen Header senden); für eine reine HTTP-Testinstanz im LAN `SP_ALLOW_HTTP=1` setzen.
 Für MySQL `SP_DB_DSN`, `SP_DB_USER` und `SP_DB_PASSWORD` setzen. CLI-Befehle im Container
 immer als `www-data` ausführen (`docker compose exec -u www-data …`), damit SQLite-Dateien
-(inkl. `-wal`/`-shm`) nicht root gehören.
+(inkl. `-wal`/`-shm`) und Anhänge nicht root gehören. Anhänge liegen im selben Volume unter
+`/var/lib/sessionplan/blobs`; die Grenzen `SP_ATTACHMENT_*` lassen sich über `.env` setzen
+(über 12 MB je Datei nur zusammen mit einer angepassten php.ini). Aufräumen per Cron auf dem Host:
+`docker compose exec -T -u www-data sessionplan php /var/www/html/api/cli.php gc-attachments`.
 
 ## Erstes Admin-Konto
 
@@ -157,6 +200,14 @@ immer als `www-data` ausführen (`docker compose exec -u www-data …`), damit S
 
 ## Backups
 
+Zu sichern sind **die Datenbank und das Verzeichnis `SP_DATA_DIR/blobs/`** (Dateien der
+Anhänge, auch bei MySQL). Erst die Datenbank sichern, dann `blobs/` kopieren (z. B. `rsync -a`
+oder `tar`): Dateien sind unveränderlich und werden nur hinzugefügt oder (nach Ablauf der
+Karenzzeit) gelöscht, so passt die Kopie zur Datenbank. Temporäre Dateien in `blobs/tmp/`
+müssen nicht mit. Beim Wiederherstellen beides zurückspielen; danach entfernt
+`php api/cli.php gc-attachments --full` Dateien, auf die die wiederhergestellte Datenbank nicht
+mehr verweist.
+
 - **SQLite:** Die Datenbank im laufenden Betrieb konsistent kopieren (WAL-Modus, daher nicht
   einfach die Datei kopieren, solange geschrieben wird):
 
@@ -171,7 +222,10 @@ immer als `www-data` ausführen (`docker compose exec -u www-data …`), damit S
   ```bash
   docker compose exec -u www-data sessionplan php -r '$p = new PDO("sqlite:/var/lib/sessionplan/sessionplan.sqlite"); $p->exec("VACUUM INTO " . $p->quote("/var/lib/sessionplan/backup.sqlite"));'
   docker compose cp sessionplan:/var/lib/sessionplan/backup.sqlite ./sessionplan-backup.sqlite
+  docker compose cp sessionplan:/var/lib/sessionplan/blobs ./sessionplan-blobs
   ```
 - **MySQL/MariaDB:** `mysqldump --single-transaction --default-character-set=utf8mb4 -u USER -p DBNAME > sessionplan.sql`
   (bei Hostinger auch über phpMyAdmin → Export).
-- Wiederherstellen: Datei zurückkopieren bzw. `mysql -u USER -p DBNAME < sessionplan.sql`.
+- **Anhänge:** `SP_DATA_DIR/blobs/` als Verzeichnis kopieren (siehe oben).
+- Wiederherstellen: Datei zurückkopieren bzw. `mysql -u USER -p DBNAME < sessionplan.sql`, dazu
+  `blobs/` (Rechte: Verzeichnisse `0700`, Dateien `0600`, Eigentümer der PHP-Prozess).

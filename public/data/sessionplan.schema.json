@@ -41,6 +41,14 @@
       },
       "description": "Optional teams that group the declared persons (e.g. \"Moderation\", \"Technik\"); persons refer to them with teamId. Omit it when there are no teams."
     },
+    "fields": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/field"
+      },
+      "description": "Optional own fields (extra columns) every item of every day can have, next to notes and material, e.g. \"Ansprechperson\" (text), \"Antragstext\" (longtext) or \"Unterlagen\" (link). Items store their values in fieldValues under the field id. Omit it when the session needs no extra columns."
+    },
     "items": {
       "type": "array",
       "maxItems": 500,
@@ -242,6 +250,37 @@
         }
       }
     },
+    "field": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Non-empty identifier, unique among the fields; the key of the values in fieldValues."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Column name shown on the cards, in the details and as CSV header."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "text",
+            "longtext",
+            "link",
+            "file"
+          ],
+          "description": "text: one line; longtext: longer text with the same formatting as notes; link: a list of web links; file: files uploaded to the session (an import cannot carry files, their values are dropped)."
+        }
+      }
+    },
     "item": {
       "type": "object",
       "required": [
@@ -362,6 +401,32 @@
           "type": "string",
           "pattern": "^#[0-9A-Fa-f]{6}$(?![\\s\\S])",
           "description": "Optional colour of a group or breakout as #rrggbb, e.g. to tell agenda items apart; omit it for the default colour (violet groups, pink breakouts). Not used on blocks, which take the colour of their category."
+        },
+        "fieldValues": {
+          "type": "object",
+          "description": "Values of the declared fields, keyed by field id: a string for text and longtext fields, an array of links for link fields. Values of file fields and of unknown fields are dropped on import; leave out empty values.",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/linkValue"
+                }
+              },
+              {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/attachmentRef"
+                }
+              }
+            ]
+          }
         }
       },
       "allOf": [
@@ -435,6 +500,52 @@
           }
         }
       ]
+    },
+    "linkValue": {
+      "type": "object",
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://",
+          "description": "Absolute http or https address."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional text shown instead of the host name."
+        }
+      }
+    },
+    "attachmentRef": {
+      "type": "object",
+      "required": [
+        "attachmentId",
+        "name",
+        "size",
+        "mime"
+      ],
+      "additionalProperties": false,
+      "description": "A file stored with a session (export only; an import drops it).",
+      "properties": {
+        "attachmentId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mime": {
+          "type": "string"
+        }
+      }
     }
   },
   "description": "Canonical format for newly generated Sessionplan documents. Include all required fields and only documented properties. Use declared category/person/team IDs and the supported item hierarchy."

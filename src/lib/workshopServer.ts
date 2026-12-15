@@ -10,7 +10,9 @@
 import { isApiError } from '@/lib/api/client';
 import { getSession, getSessionVersion, saveSession } from '@/lib/api/sessions';
 import { getPublicSession, getPublicSessionVersion } from '@/lib/api/publicLinks';
+import { getPublicLive, getSessionLive, putSessionLive } from '@/lib/api/live';
 import type { SessionDetail, SessionPermission, SessionStats, UserRef } from '@/lib/api/types';
+import { toLiveSnapshot, type LiveSnapshot } from '@/lib/liveSync';
 import { getPlanStats } from '@/lib/workshop-days';
 import { withoutNegativeDurations } from '@/lib/workshopUtils';
 import type { WorkshopData } from '@/types/workshop';
@@ -75,12 +77,14 @@ export interface LoadedPlan {
   /** `commitId` of the write that produced this version (null if unknown). */
   commitId: string | null;
   info: SessionInfo;
+  /** Shared Live Mode state that came with it (null from servers without it). */
+  live: LiveSnapshot | null;
 }
 
 export type LoadPlanResult = { status: 'ok'; plan: LoadedPlan } | { status: 'error'; kind: LoadErrorKind };
 
 export type PlanVersionResult =
-  | { status: 'ok'; version: number; commitId: string | null }
+  | { status: 'ok'; version: number; commitId: string | null; live: LiveSnapshot | null }
   /** The session or link is gone (404). */
   | { status: 'gone' }
   | { status: 'unauthenticated' }
@@ -113,11 +117,12 @@ const infoOfSession = (session: SessionDetail): SessionInfo => ({
   shareCount: session.shareCount,
 });
 
-const planOfSession = (session: SessionDetail): LoadedPlan => ({
+const planOfSession = (session: SessionDetail, live: LiveSnapshot | null = null): LoadedPlan => ({
   data: withoutNegativeDurations(session.data),
   version: session.version,
   commitId: session.commitId,
   info: infoOfSession(session),
+  live,
 });
 
 const loadErrorKind = (error: unknown, source: ServerSource): LoadErrorKind => {
@@ -130,11 +135,14 @@ const loadErrorKind = (error: unknown, source: ServerSource): LoadErrorKind => {
 
 /** Loads the current state of a server source. */
 export const loadPlan = async (source: ServerSource): Promise<LoadPlanResult> => {
+  const startedAt = Date.now();
   try {
     if (source.kind === 'session') {
-      return { status: 'ok', plan: planOfSession(await getSession(source.id, { retries: 1 })) };
+      const session = await getSession(source.id, { retries: 1 });
+      return { status: 'ok', plan: planOfSession(session, toLiveSnapshot(session, startedAt, Date.now())) };
     }
     const session = await getPublicSession(source.token, { retries: 1 });
+    const live = toLiveSnapshot(session, startedAt, Date.now());
     return {
       status: 'ok',
       plan: {
@@ -151,6 +159,7 @@ export const loadPlan = async (source: ServerSource): Promise<LoadPlanResult> =>
           hasEditLink: false,
           shareCount: 0,
         },
+        live,
       },
     };
   } catch (error) {
@@ -160,13 +169,14 @@ export const loadPlan = async (source: ServerSource): Promise<LoadPlanResult> =>
 
 /** The current version of a server source, without its content (cheap polling). */
 export const fetchPlanVersion = async (source: ServerSource): Promise<PlanVersionResult> => {
+  const startedAt = Date.now();
   try {
     if (source.kind === 'session') {
-      const { version, commitId } = await getSessionVersion(source.id);
-      return { status: 'ok', version, commitId };
+      const answer = await getSessionVersion(source.id);
+      return { status: 'ok', version: answer.version, commitId: answer.commitId, live: toLiveSnapshot(answer, startedAt, Date.now()) };
     }
-    const { version } = await getPublicSessionVersion(source.token);
-    return { status: 'ok', version, commitId: null };
+    const answer = await getPublicSessionVersion(source.token);
+    return { status: 'ok', version: answer.version, commitId: null, live: toLiveSnapshot(answer, startedAt, Date.now()) };
   } catch (error) {
     if (isApiError(error) && error.status === 404) return { status: 'gone' };
     if (isApiError(error) && error.status === 401) return { status: 'unauthenticated' };
@@ -218,3 +228,33 @@ export const savePlan = async (
 /** Byte size of the body {@link savePlan} sends, to decide whether `keepalive` may carry it. */
 export const savePlanBodySize = (data: WorkshopData, baseVersion: number, commitId: string): number =>
   new TextEncoder().encode(JSON.stringify({ data, baseVersion, stats: planStats(data), commitId })).length;
+
+/** The shared Live Mode state alone (between plan polls); null when it cannot be read now. */
+export const fetchLive = async (source: ServerSource): Promise<LiveSnapshot | null> => {
+  const startedAt = Date.now();
+  try {
+    const answer = source.kind === 'session' ? await getSessionLive(source.id) : await getPublicLive(source.token);
+    return toLiveSnapshot(answer, startedAt, Date.now());
+  } catch {
+    return null;
+  }
+};
+
+export type SaveLiveResult =
+  | { status: 'saved'; live: LiveSnapshot }
+  /** Someone else wrote first: `live` is the current state to rebase on. */
+  | { status: 'conflict'; live: LiveSnapshot }
+  | { status: 'failed'; reason: SyncFailureReason };
+
+/** Writes the shared Live Mode state on top of `baseVersion` (edit permission). */
+export const saveLive = async (sessionId: string, state: object | null, baseVersion: number): Promise<SaveLiveResult> => {
+  const startedAt = Date.now();
+  try {
+    const result = await putSessionLive(sessionId, state, baseVersion);
+    const live = toLiveSnapshot(result.response, startedAt, Date.now());
+    if (!live) return { status: 'failed', reason: 'server' };
+    return { status: result.status, live };
+  } catch (error) {
+    return { status: 'failed', reason: failureReasonForError(error) };
+  }
+};

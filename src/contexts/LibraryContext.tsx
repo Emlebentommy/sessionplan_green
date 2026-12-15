@@ -43,6 +43,7 @@ import {
   type WorkshopTemplate,
 } from '@/lib/libraryApi';
 import { generateId, type WorkshopData, type WorkshopItem } from '@/types/workshop';
+import { stripAttachmentValues, stripItemAttachments } from '@/lib/plan-fields';
 
 export type LibraryStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -228,13 +229,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   /** Re-reads the library; after a failed first load it starts that load again. */
   const refreshAll = useCallback(() => (status === 'error' ? loadInitial() : refresh()), [status, loadInitial, refresh]);
 
+  // Files belong to their session: library entries keep the fields' other values only.
   const saveBlock = useCallback(async (name: string, item: WorkshopItem) => {
-    const entry: BlockTemplate = { id: generateId(), name, createdAt: new Date().toISOString(), item: { ...item, id: generateId() } };
+    const entry: BlockTemplate = {
+      id: generateId(),
+      name,
+      createdAt: new Date().toISOString(),
+      item: { ...stripItemAttachments(item), id: generateId() },
+    };
     await mutate((library) => appendEntries(library, 'blocks', [entry]));
   }, [mutate]);
 
   const saveTemplate = useCallback(async (name: string, data: WorkshopData) => {
-    const entry: WorkshopTemplate = { id: generateId(), name, createdAt: new Date().toISOString(), data };
+    const entry: WorkshopTemplate = { id: generateId(), name, createdAt: new Date().toISOString(), data: stripAttachmentValues(data) };
     await mutate((library) => appendEntries(library, 'templates', [entry]));
   }, [mutate]);
 

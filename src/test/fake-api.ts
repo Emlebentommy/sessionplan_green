@@ -33,7 +33,7 @@ import type {
   User,
   UserPrefs,
 } from '@/lib/api/types';
-import { DEFAULT_BLOCK_TYPES, type WorkshopData } from '@/types/workshop';
+import { DEFAULT_BLOCK_TYPES, type AttachmentRef, type WorkshopData } from '@/types/workshop';
 
 // ── Public types ─────────────────────────────────────────────────────────────
 
@@ -83,6 +83,16 @@ export interface FakeSession {
   editToken: string | null;
   commitId: string | null;
   shares: Map<number, { permission: SharePermission; createdAt: string }>;
+  /** Shared Live Mode state (`session_live`); version 0 = never written. */
+  live: FakeLive;
+}
+
+/** `session_live` of a fake session. */
+export interface FakeLive {
+  version: number;
+  updatedAt: string | null;
+  updatedBy: number | null;
+  state: unknown | null;
 }
 
 export interface FakeInvite extends Omit<Invite, 'createdBy' | 'usedBy'> {
@@ -100,6 +110,15 @@ export interface FakeApiOptions {
   setupToken?: string | null;
   /** Failed login attempts before 429 (default 10, like the server). */
   loginAttemptLimit?: number;
+  /** `limits.attachmentMaxBytes` of the auth state and the upload check (default 10 MiB, 0 = uploads off). */
+  attachmentMaxBytes?: number;
+}
+
+/** A stored attachment of a fake session (`content` is what a download returns). */
+export interface FakeAttachment extends AttachmentRef {
+  createdAt: string;
+  createdBy: number | null;
+  content: string;
 }
 
 export interface RecordedRequest {
@@ -169,10 +188,20 @@ export interface FakeApi {
   sessionDetail(id: string, userId: number): SessionDetail;
   /** Change a session as another person would (bumps the version). */
   editSessionAs(id: string, userId: number, data: WorkshopData, commitId?: string | null): FakeSession;
+  /** Write the shared live state as another person would (bumps the live version only). */
+  setLiveAs(id: string, userId: number | null, state: unknown | null): FakeLive;
+  /** Server clock minus `Date.now()` in ms, for `serverTime` (default 0). Mutable. */
+  serverClockOffsetMs: number;
   /** Queue a fault for matching requests. */
   fail(spec: FaultSpec): void;
   /** Override or add a route; checked before the built-in ones. */
   on(method: string, pattern: RegExp, handler: FakeRouteHandler): void;
+  /** Attachments per session ID. */
+  attachments: Map<string, FakeAttachment[]>;
+  /** Largest upload in bytes (`limits.attachmentMaxBytes`); 0 = uploads off. Mutable. */
+  attachmentMaxBytes: number;
+  /** Stores an attachment for a session as if it had been uploaded; returns its reference. */
+  addAttachment(sessionId: string, seed: { name: string; size?: number; mime?: string; attachmentId?: string; content?: string }): AttachmentRef;
 }
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -325,6 +354,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     setupToken: options.setupToken ?? null,
     currentUserId: null as number | null,
     csrfToken: null as string | null,
+    attachments: new Map<string, FakeAttachment[]>(),
+    attachmentMaxBytes: options.attachmentMaxBytes ?? 10 * 1024 * 1024,
   } as FakeApi;
 
   // ── State helpers ──────────────────────────────────────────────────────────
@@ -390,12 +421,27 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     shareCount: session.shares.size,
   });
 
+  /** `serverTime`: the real (possibly fake-timer) clock plus the configured offset, with milliseconds. */
+  const serverTime = () => new Date(Date.now() + api.serverClockOffsetMs).toISOString();
+  const liveOf = (session: FakeSession) => ({
+    version: session.live.version,
+    updatedAt: session.live.updatedAt,
+    updatedBy: ref(session.live.updatedBy),
+    state: structuredClone(session.live.state),
+  });
+  const publicLiveOf = (session: FakeSession) => {
+    const { updatedBy: _updatedBy, ...live } = liveOf(session);
+    return live;
+  };
+
   const detailOf = (session: FakeSession, permission: SessionPermission): SessionDetail => ({
     ...summaryOf(session, permission),
     data: structuredClone(session.data),
     publicToken: permission === 'owner' ? session.publicToken : null,
     editToken: permission === 'owner' ? session.editToken : null,
     commitId: session.commitId,
+    live: liveOf(session),
+    serverTime: serverTime(),
   });
 
   const sharesOf = (session: FakeSession) => ({
@@ -461,6 +507,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       user: user ? publicUser(user) : null,
       csrfToken: user ? api.csrfToken : null,
       prefs: user?.prefs ? structuredClone(user.prefs) : null,
+      limits: { attachmentMaxBytes: api.attachmentMaxBytes },
     };
   };
 
@@ -606,7 +653,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   route('POST', '/sessions', 'user', (req) => {
     const b = body(req);
     const data = b.data === undefined || b.data === null ? emptySessionData() : validData(b.data);
+    const copies = b.attachmentsFrom === undefined ? [] : attachmentsToCopy(b.attachmentsFrom, data);
     const session = api.addSession({ ownerId: me(), data, updatedBy: me() });
+    if (copies.length > 0) api.attachments.set(session.id, copies);
     return { session: detailOf(session, 'owner') };
   }, 201);
   route('GET', '/sessions/{id}', 'user', (_req, [id]) => {
@@ -615,7 +664,33 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   });
   route('GET', '/sessions/{id}/version', 'user', (_req, [id]) => {
     const [session] = requireSession(id, me(), 'view');
-    return { version: session.version, updatedAt: session.updatedAt, updatedBy: ref(session.updatedBy), commitId: session.commitId };
+    return {
+      version: session.version, updatedAt: session.updatedAt, updatedBy: ref(session.updatedBy), commitId: session.commitId,
+      live: liveOf(session), serverTime: serverTime(),
+    };
+  });
+  route('GET', '/sessions/{id}/live', 'user', (_req, [id]) => {
+    const [session] = requireSession(id, me(), 'view');
+    return { live: liveOf(session), serverTime: serverTime() };
+  });
+  route('PUT', '/sessions/{id}/live', 'user', (req, [id]) => {
+    const [session] = requireSession(id, me(), 'edit');
+    const b = body(req);
+    if (!('state' in b) || (b.state !== null && !isPlainObject(b.state))) {
+      throw validation({ state: 'state muss ein Objekt oder null sein.' });
+    }
+    if (typeof b.baseVersion !== 'number' || !Number.isInteger(b.baseVersion) || b.baseVersion < 0) {
+      throw validation({ baseVersion: 'baseVersion muss eine ganze Zahl ≥ 0 sein.' });
+    }
+    if (JSON.stringify(b.state).length > 8192) throw new HttpError(413, 'payload_too_large', 'Der Live-Zustand ist zu groß.');
+    if (b.baseVersion !== session.live.version) {
+      throw new HttpError(409, 'conflict', 'Der Live-Zustand wurde inzwischen geändert.', undefined, {
+        live: liveOf(session),
+        serverTime: serverTime(),
+      });
+    }
+    session.live = { version: session.live.version + 1, updatedAt: now(), updatedBy: me(), state: structuredClone(b.state) };
+    return { live: liveOf(session), serverTime: serverTime() };
   });
   route('PUT', '/sessions/{id}', 'user', (req, [id]) => {
     const [session] = requireSession(id, me(), 'edit');
@@ -653,15 +728,19 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   route('DELETE', '/sessions/{id}', 'user', (_req, [id]) => {
     requireSession(id, me(), 'owner');
     api.sessions.delete(id);
+    api.attachments.delete(id);
     return { ok: true };
   });
   route('POST', '/sessions/{id}/duplicate', 'user', (req, [id]) => {
-    const [source] = requireSession(id, me(), 'view');
+    const [source, permission] = requireSession(id, me(), 'view');
     const requested = body(req).title;
     const title = typeof requested === 'string' && requested.trim() ? requested.trim() : `${metaOf(source.data).title} (Kopie)`;
     const data = structuredClone(source.data);
     data.workshop = { ...data.workshop, title };
+    const referenced = referencedIds(data);
+    const files = visibleAttachments(source, permission === 'view').filter((a) => referenced.has(a.attachmentId));
     const copy = api.addSession({ ownerId: me(), data, updatedBy: me() });
+    if (files.length > 0) api.attachments.set(copy.id, files.map((file) => ({ ...file, createdAt: now(), createdBy: me() })));
     return { session: detailOf(copy, 'owner') };
   }, 201);
   route('POST', '/sessions/{id}/transfer', 'user', (req, [id]) => {
@@ -716,17 +795,162 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   };
   route('GET', '/public/{token}', 'public', (_req, [token]) => {
     const session = byPublicToken(token);
-    return { session: { title: metaOf(session.data).title, data: structuredClone(session.data), version: session.version, updatedAt: session.updatedAt } };
+    return {
+      session: {
+        title: metaOf(session.data).title, data: structuredClone(session.data), version: session.version, updatedAt: session.updatedAt,
+        live: publicLiveOf(session), serverTime: serverTime(),
+      },
+    };
   });
   route('GET', '/public/{token}/version', 'public', (_req, [token]) => {
     const session = byPublicToken(token);
-    return { version: session.version, updatedAt: session.updatedAt };
+    return { version: session.version, updatedAt: session.updatedAt, live: publicLiveOf(session), serverTime: serverTime() };
+  });
+  route('GET', '/public/{token}/live', 'public', (_req, [token]) => {
+    const session = byPublicToken(token);
+    return { live: publicLiveOf(session), serverTime: serverTime() };
   });
   route('POST', '/join/{token}', 'user', (_req, [token]) => {
     const session = [...api.sessions.values()].find((s) => s.editToken === token);
     if (!session) throw notFound('Dieser Link ist ungültig oder wurde deaktiviert.');
     if (session.ownerId !== me()) session.shares.set(me(), { permission: 'edit', createdAt: now() });
     return { sessionId: session.id };
+  });
+
+  // ── Attachments ──────────────────────────────────────────────────────────
+
+  const ATTACHMENT_TYPES: Record<string, string> = {
+    pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+    webp: 'image/webp', txt: 'text/plain', csv: 'text/plain', md: 'text/plain',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet',
+    odp: 'application/vnd.oasis.opendocument.presentation', doc: 'application/msword',
+    xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint', zip: 'application/zip',
+  };
+  const extensionOf = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '');
+  const newAttachmentId = () => randomToken().replace(/[-_]/g, 'x').slice(0, 16);
+
+  /** Every `"attachmentId": "<16 chars>"` anywhere in `data`, like the server's reference sync. */
+  const referencedIds = (data: unknown): Set<string> => {
+    const ids = new Set<string>();
+    const walk = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (isPlainObject(value)) {
+        for (const [key, entry] of Object.entries(value)) {
+          if (key === 'attachmentId' && typeof entry === 'string' && /^[A-Za-z0-9]{16}$/.test(entry)) ids.add(entry);
+          else walk(entry);
+        }
+      }
+    };
+    walk(data);
+    return ids;
+  };
+  /** The session's attachments; with `usedOnly` (view permission, public link) only those its plan refers to. */
+  const visibleAttachments = (session: FakeSession, usedOnly: boolean): FakeAttachment[] => {
+    const all = api.attachments.get(session.id) ?? [];
+    if (!usedOnly) return all;
+    const used = referencedIds(session.data);
+    return all.filter((attachment) => used.has(attachment.attachmentId));
+  };
+  const refOf = ({ attachmentId, name, size, mime }: FakeAttachment): AttachmentRef => ({ attachmentId, name, size, mime });
+  const attachmentsToCopy = (from: unknown, data: WorkshopData): FakeAttachment[] => {
+    const invalid = () => validation({ attachmentsFrom: 'Die Quelle der Anhänge ist ungültig.' });
+    if (!isPlainObject(from)) throw invalid();
+    let files: FakeAttachment[];
+    if (typeof from.sessionId === 'string') {
+      const source = api.sessions.get(from.sessionId);
+      const permission = source ? permissionOf(source, me()) : 'none';
+      if (!source || permission === 'none') throw invalid();
+      files = visibleAttachments(source, permission === 'view');
+    } else if (typeof from.publicToken === 'string') {
+      const source = [...api.sessions.values()].find((s) => s.publicToken === from.publicToken);
+      if (!source) throw invalid();
+      files = visibleAttachments(source, true);
+    } else {
+      throw invalid();
+    }
+    const wanted = referencedIds(data);
+    return files.filter((file) => wanted.has(file.attachmentId)).map((file) => ({ ...file, createdAt: now(), createdBy: me() }));
+  };
+  // jsdom's File has no text(): read it like a browser without it would.
+  const readText = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(file);
+    });
+  const fileResponse = (attachment: FakeAttachment): Response =>
+    new Response(attachment.content, {
+      status: 200,
+      headers: {
+        'Content-Type': attachment.mime,
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(attachment.name)}`,
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+
+  route('GET', '/sessions/{id}/attachments', 'user', (_req, [id]) => {
+    const [session, permission] = requireSession(id, me(), 'view');
+    const used = referencedIds(session.data);
+    const all = api.attachments.get(id) ?? [];
+    const attachments = visibleAttachments(session, permission === 'view').map((attachment) => ({
+      ...refOf(attachment),
+      createdAt: attachment.createdAt,
+      createdBy: ref(attachment.createdBy),
+      referenced: used.has(attachment.attachmentId),
+    }));
+    return {
+      attachments,
+      usage: {
+        sessionBytes: all.reduce((sum, attachment) => sum + attachment.size, 0),
+        ownerBytes: permission === 'view' ? null : all.reduce((sum, attachment) => sum + attachment.size, 0),
+      },
+      limits: {
+        attachmentMaxBytes: api.attachmentMaxBytes,
+        sessionQuotaBytes: 100 * 1024 * 1024,
+        ownerQuotaBytes: 500 * 1024 * 1024,
+        maxAttachmentsPerSession: 500,
+      },
+    };
+  });
+  route('POST', '/sessions/{id}/attachments', 'user', async (req, [id]) => {
+    requireSession(id, me(), 'edit');
+    const file = req.body instanceof FormData ? req.body.get('file') : null;
+    if (!(file instanceof File)) throw validation({ file: 'Bitte wähle eine Datei aus.' }, 'Bitte wähle eine Datei aus.');
+    if (api.attachmentMaxBytes === 0) {
+      throw validation({ file: 'Uploads sind auf diesem Server ausgeschaltet.' }, 'Uploads sind auf diesem Server ausgeschaltet.');
+    }
+    if (file.size > api.attachmentMaxBytes) {
+      throw new HttpError(413, 'payload_too_large', 'Die Datei ist zu groß.', { file: 'Die Datei ist zu groß.' });
+    }
+    const mime = ATTACHMENT_TYPES[extensionOf(file.name)];
+    if (!mime) throw validation({ file: 'Dieser Dateityp ist nicht erlaubt.' }, 'Dieser Dateityp ist nicht erlaubt.');
+    if (file.size === 0) throw validation({ file: 'Die Datei ist leer.' }, 'Die Datei ist leer.');
+    const attachment: FakeAttachment = {
+      attachmentId: newAttachmentId(),
+      name: file.name,
+      size: file.size,
+      mime,
+      createdAt: now(),
+      createdBy: me(),
+      content: await readText(file),
+    };
+    api.attachments.set(id, [...(api.attachments.get(id) ?? []), attachment]);
+    return { attachment: refOf(attachment) };
+  }, 201);
+  route('GET', '/sessions/{id}/attachments/{attachmentId}', 'user', (_req, [id, attachmentId]) => {
+    const [session, permission] = requireSession(id, me(), 'view');
+    const attachment = visibleAttachments(session, permission === 'view').find((a) => a.attachmentId === attachmentId);
+    if (!attachment) throw notFound('Anhang nicht gefunden.');
+    return fileResponse(attachment);
+  });
+  route('GET', '/public/{token}/attachments/{attachmentId}', 'public', (_req, [token, attachmentId]) => {
+    const attachment = visibleAttachments(byPublicToken(token), true).find((a) => a.attachmentId === attachmentId);
+    if (!attachment) throw notFound('Anhang nicht gefunden.');
+    return fileResponse(attachment);
   });
 
   const adminTarget = (raw: string) => {
@@ -853,7 +1077,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       if (match) return custom.handler(request, { ...match.groups, ...Object.fromEntries(match.slice(1).map((v, i) => [i, v])) });
     }
     const candidates = routes.filter((r) => r.pattern.test(request.path));
-    const matched = candidates.find((r) => r.method === request.method);
+    // HEAD is answered like GET (the router does the same; downloads check files with it).
+    const method = request.method === 'HEAD' ? 'GET' : request.method;
+    const matched = candidates.find((r) => r.method === method);
     if (!matched) {
       return errorResponse(candidates.length > 0
         ? new HttpError(405, 'method_not_allowed', 'Methode nicht erlaubt.')
@@ -874,7 +1100,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         if (matched.access === 'admin' && user.role !== 'admin') throw forbidden();
       }
       const result = await matched.handler(request, matched.pattern.exec(request.path)!.slice(1).map(decodeURIComponent));
-      return json(matched.status ?? 200, result);
+      // Downloads answer with a file, not JSON.
+      return result instanceof Response ? result : json(matched.status ?? 200, result);
     } catch (error) {
       if (error instanceof HttpError) return errorResponse(error);
       throw error;
@@ -885,7 +1112,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://localhost');
     if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
     let parsedBody: unknown = undefined;
-    if (typeof init.body === 'string' && init.body !== '') {
+    // Uploads: the FormData itself (its `file` entry is read by the route).
+    if (typeof FormData !== 'undefined' && init.body instanceof FormData) parsedBody = init.body;
+    else if (typeof init.body === 'string' && init.body !== '') {
       try {
         parsedBody = JSON.parse(init.body);
       } catch {
@@ -967,6 +1196,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       editToken: seed.editToken ?? null,
       commitId: seed.commitId ?? null,
       shares: new Map(Object.entries(seed.shares ?? {}).map(([userId, permission]) => [Number(userId), { permission, createdAt }])),
+      live: { version: 0, updatedAt: null, updatedBy: null, state: null },
     };
     api.sessions.set(id, session);
     return session;
@@ -981,6 +1211,13 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const [session, permission] = requireSession(id, userId, 'view');
     return detailOf(session, permission);
   };
+  api.serverClockOffsetMs = 0;
+  api.setLiveAs = (id, userId, state) => {
+    const session = api.sessions.get(id);
+    if (!session) throw new Error(`Unknown session ${id}`);
+    session.live = { version: session.live.version + 1, updatedAt: now(), updatedBy: userId, state: structuredClone(state) };
+    return session.live;
+  };
   api.editSessionAs = (id, userId, data, commitId = null) => {
     const session = api.sessions.get(id);
     if (!session) throw new Error(`Unknown session ${id}`);
@@ -990,6 +1227,19 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     session.updatedBy = userId;
     session.commitId = commitId;
     return session;
+  };
+  api.addAttachment = (sessionId, seed) => {
+    const attachment: FakeAttachment = {
+      attachmentId: seed.attachmentId ?? newAttachmentId(),
+      name: seed.name,
+      size: seed.size ?? (seed.content ?? 'x').length,
+      mime: seed.mime ?? ATTACHMENT_TYPES[extensionOf(seed.name)] ?? 'application/octet-stream',
+      createdAt: now(),
+      createdBy: api.sessions.get(sessionId)?.ownerId ?? null,
+      content: seed.content ?? 'x',
+    };
+    api.attachments.set(sessionId, [...(api.attachments.get(sessionId) ?? []), attachment]);
+    return refOf(attachment);
   };
   api.fail = (spec) => {
     faults.push({ ...spec, remaining: spec.times ?? 1 });

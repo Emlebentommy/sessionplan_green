@@ -4,11 +4,12 @@
  * Holds undo, the Live Mode toggle, sharing (the share dialog of a stored
  * session, or an export menu where there is none) and the close button. A
  * read-only plan shows a badge instead of undo; the sidebar menu button only
- * appears where there is a sidebar.
+ * appears where there is a sidebar. Someone who follows a shared Live Mode
+ * run cannot stop it: for them the toggle shows or hides it on this device.
  */
 import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Braces, Download, FileSpreadsheet, Menu, Play, Printer, Share2, Square, Undo2, Users, X } from 'lucide-react';
+import { Braces, Download, Eye, EyeOff, FileSpreadsheet, Menu, Play, Printer, Share2, Square, Undo2, Users, X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Badge } from '@/components/primitives/badge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/primitives/tooltip';
@@ -20,6 +21,8 @@ interface PlayModeControls {
   isActive: boolean;
   activate: () => void;
   deactivate: () => void;
+  /** A shared run this person follows: the toggle shows or hides it instead of starting or stopping. */
+  isFollowing?: boolean;
 }
 
 interface HeaderActionButtonsProps {
@@ -102,8 +105,13 @@ export const HeaderActionButtons = ({
   onClose,
 }: HeaderActionButtonsProps) => {
   const { t } = useTranslation('common');
+  const { t: tLive } = useTranslation('live');
   const { withHint, hintAttrs } = useShortcutLabels();
   const ShareIcon = isShared ? Users : Share2;
+  const liveLabel = playMode.isFollowing
+    ? tLive(playMode.isActive ? 'controls.hide' : 'controls.show')
+    : t(playMode.isActive ? 'planner.stopLiveMode' : 'planner.startLiveMode');
+  const LiveIcon = playMode.isFollowing ? (playMode.isActive ? EyeOff : Eye) : playMode.isActive ? Square : Play;
 
   return (
     <div ref={actionBarRef} data-shortcut-bar className={cn(
@@ -162,20 +170,13 @@ export const HeaderActionButtons = ({
             }
           }}
           className="gap-2"
-          title={withHint(
-            playMode.isActive ? t('planner.stopLiveMode') : t('planner.startLiveMode'),
-            'togglePlayMode',
-          )}
-          aria-label={playMode.isActive ? t('planner.stopLiveMode') : t('planner.startLiveMode')}
+          title={withHint(liveLabel, 'togglePlayMode')}
+          aria-label={liveLabel}
           aria-pressed={playMode.isActive}
           data-play-mode-trigger
           {...hintAttrs('togglePlayMode')}
         >
-          {playMode.isActive ? (
-            <Square className="h-4 w-4" />
-          ) : (
-            <Play className="h-4 w-4" />
-          )}
+          <LiveIcon className="h-4 w-4" />
         </Button>
 
         {onOpenShare ? (

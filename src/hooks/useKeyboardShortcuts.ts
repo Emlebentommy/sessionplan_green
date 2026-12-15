@@ -9,13 +9,29 @@
  *       (input, textarea, contenteditable) so text editing is never
  *       hijacked. Esc additionally blurs the current input (so the user
  *       can leave a field) and is skipped when any Radix dialog or popover
- *       is open so the user can dismiss those first. Shortcuts are described
- *       for people in lib/keyboard-shortcuts; a new one belongs in both places.
+ *       is open so the user can dismiss those first. While Live Mode runs,
+ *       → / PageDown and ← / PageUp (presenter clickers send these) move on and
+ *       back, + / − change the current step by a minute, E adds five, P pauses,
+ *       J opens the jump menu and F the presenter view; otherwise these keys
+ *       keep their usual meaning. Shortcuts are described for people in
+ *       lib/keyboard-shortcuts; a new one belongs in both places.
  * Used by: WorkshopPlanner
  */
 import { useEffect } from 'react';
 import type { BlockType } from '@/types/workshop';
 import { isEditableTarget, isRadixOverlayOpen } from '@/lib/keyboard-shortcuts';
+
+/** What the Live Mode keys do; pass it only while Live Mode runs. */
+export interface LiveShortcutHandlers {
+  onNext: () => void;
+  onPrevious: () => void;
+  onExtend1: () => void;
+  onShorten1: () => void;
+  onExtend5: () => void;
+  onTogglePause: () => void;
+  onOpenJump: () => void;
+  onTogglePresenter: () => void;
+}
 
 export interface KeyboardShortcutsOptions {
   blockTypes: BlockType[];
@@ -41,6 +57,8 @@ export interface KeyboardShortcutsOptions {
   onShowHelp: () => void;
   /** True while the Alt overlay is up, which makes Alt+key act like the bare key. */
   isAltChordActive?: () => boolean;
+  /** Live Mode keys; null/absent while Live Mode is off. */
+  live?: LiveShortcutHandlers | null;
   /** The user's setting: false leaves only undo/redo and leaving a text field. */
   characterKeysEnabled?: boolean;
   enabled?: boolean;
@@ -49,6 +67,10 @@ export interface KeyboardShortcutsOptions {
 /** Controls that Space and Enter activate themselves. */
 const INTERACTIVE_SELECTOR =
   'button, a[href], [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"], [role="slider"]';
+
+/** Controls that use the arrow keys themselves (menus, tabs, sliders, radio groups, lists). */
+const ARROW_KEY_SELECTOR =
+  '[role="slider"], [role="tab"], [role="tablist"], [role="radio"], [role="radiogroup"], [role="menu"], [role="menuitem"], [role="option"], [role="listbox"], [role="combobox"]';
 
 /** The letter of an Alt chord. Option on a Mac turns N into a dead key or a
  *  symbol, so that falls back to the physical key. */
@@ -76,6 +98,7 @@ export const useKeyboardShortcuts = ({
   onRedo,
   onShowHelp,
   isAltChordActive,
+  live = null,
   characterKeysEnabled = true,
   enabled = true,
 }: KeyboardShortcutsOptions): void => {
@@ -119,6 +142,22 @@ export const useKeyboardShortcuts = ({
         return;
       }
 
+      // Live Mode: → / PageDown and ← / PageUp, also with character keys off (presenter clickers).
+      const plainKey = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+      const ownsArrows = event.target instanceof Element && event.target.closest(ARROW_KEY_SELECTOR);
+      if (live && plainKey && !ownsArrows) {
+        if (event.key === 'ArrowRight' || event.key === 'PageDown') {
+          event.preventDefault();
+          live.onNext();
+          return;
+        }
+        if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+          event.preventDefault();
+          live.onPrevious();
+          return;
+        }
+      }
+
       if (!characterKeysEnabled) return;
 
       // Meta/Ctrl/Alt combinations are reserved for browser shortcuts, except
@@ -132,6 +171,14 @@ export const useKeyboardShortcuts = ({
       if (event.key === '?') {
         event.preventDefault();
         onShowHelp();
+        return;
+      }
+
+      // Live Mode, by character: on US layouts "+" comes with Shift.
+      if (live && !isAltChord && (event.key === '+' || event.key === '-')) {
+        event.preventDefault();
+        if (event.key === '+') live.onExtend1();
+        else live.onShorten1();
         return;
       }
 
@@ -206,6 +253,15 @@ export const useKeyboardShortcuts = ({
         onFocusSessionTitle();
         return;
       }
+      const liveKeys: Record<string, () => void> = live
+        ? { e: live.onExtend5, p: live.onTogglePause, j: live.onOpenJump, f: live.onTogglePresenter }
+        : {};
+      const liveKey = liveKeys[bareKey];
+      if (liveKey) {
+        event.preventDefault();
+        liveKey();
+        return;
+      }
       if (bareKey === 'd') {
         event.preventDefault();
         onFocusSessionDescription();
@@ -249,6 +305,7 @@ export const useKeyboardShortcuts = ({
     onRedo,
     onShowHelp,
     isAltChordActive,
+    live,
     characterKeysEnabled,
   ]);
 };

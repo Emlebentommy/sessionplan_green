@@ -79,12 +79,13 @@ const SP_ATTACHMENT_TYPES_HINT = 'Erlaubt sind PDF, Bilder (PNG, JPEG, GIF, WebP
 /**
  * Wirksame Höchstgröße je Datei in Byte: SP_ATTACHMENT_MAX_BYTES, begrenzt
  * durch upload_max_filesize und post_max_size (minus 64 KB für den Rest des
- * Formulars). 0 = Uploads aus (auch wenn file_uploads in PHP aus ist).
+ * Formulars). 0 = Uploads aus – auch wenn file_uploads in PHP aus ist oder
+ * die Erweiterung fileinfo fehlt (ohne sie lässt sich der Inhalt nicht prüfen).
  */
 function attachment_max_bytes(): int
 {
     $configured = sp_attachment_max_bytes_setting();
-    if ($configured <= 0 || !filter_var(ini_get('file_uploads'), FILTER_VALIDATE_BOOLEAN)) {
+    if ($configured <= 0 || !filter_var(ini_get('file_uploads'), FILTER_VALIDATE_BOOLEAN) || !class_exists('finfo')) {
         return 0;
     }
     $limits = [$configured];

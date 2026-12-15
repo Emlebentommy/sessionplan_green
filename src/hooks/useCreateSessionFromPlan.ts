@@ -4,14 +4,17 @@
  *
  * Imports (file, drop, AI text), templates, "Als Kopie speichern" and taking
  * over a snapshot all go through here, so they never overwrite the open
- * session.
+ * session. File values of own fields only survive with `attachmentsFrom`
+ * ("Als Kopie speichern": the server copies the files); every other path
+ * drops them, since the new session would not have the files.
  */
 import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { createSession } from '@/lib/api/sessions';
+import { createSession, type CreateSessionInput } from '@/lib/api/sessions';
 import { isApiError } from '@/lib/api/client';
+import { stripAttachmentValues } from '@/lib/plan-fields';
 import { sessionPath } from '@/lib/routes';
 import { planStats } from '@/lib/workshopServer';
 import type { WorkshopData } from '@/types/workshop';
@@ -25,6 +28,8 @@ export interface CreateSessionFromPlanOptions {
   onCreated?: (sessionId: string) => void;
   /** Replace the current history entry instead of adding one (the page left has no way back). */
   replace?: boolean;
+  /** Copy the files the plan refers to from this session or public link (else file values are dropped). */
+  attachmentsFrom?: CreateSessionInput['attachmentsFrom'];
 }
 
 export interface CreateSessionFromPlan {
@@ -35,24 +40,38 @@ export interface CreateSessionFromPlan {
 
 export function useCreateSessionFromPlan(): CreateSessionFromPlan {
   const { t } = useTranslation('common');
+  const { t: tFields } = useTranslation('fields');
   const navigate = useNavigate();
   const [isCreating, setIsCreating] = useState(false);
   // A second click while the first request runs must not create a second session.
   const creatingRef = useRef(false);
 
   const createSessionFromPlan = useCallback(
-    async (data: WorkshopData, { title, successMessage, onCreated, replace = false }: CreateSessionFromPlanOptions = {}) => {
+    async function create(data: WorkshopData, options: CreateSessionFromPlanOptions = {}): Promise<string | null> {
+      const { title, successMessage, onCreated, replace = false, attachmentsFrom } = options;
       if (creatingRef.current) return null;
       creatingRef.current = true;
       setIsCreating(true);
-      const plan = title === undefined ? data : { ...data, workshop: { ...data.workshop, title } };
+      const titled = title === undefined ? data : { ...data, workshop: { ...data.workshop, title } };
+      const plan = attachmentsFrom ? titled : stripAttachmentValues(titled);
       try {
-        const session = await createSession({ data: plan, stats: planStats(plan) });
+        const session = await createSession({ data: plan, stats: planStats(plan), ...(attachmentsFrom && { attachmentsFrom }) });
         onCreated?.(session.id);
         if (successMessage) toast.success(successMessage);
         navigate(sessionPath(session.id), { replace });
         return session.id;
       } catch (error) {
+        if (attachmentsFrom && isApiError(error) && error.status === 422 && error.fields?.attachmentsFrom) {
+          // The files could not be copied (no access any more, storage full): offer the copy without them.
+          toast.error(tFields('copy.attachmentsFailed'), {
+            description: error.fields.attachmentsFrom,
+            action: {
+              label: tFields('copy.withoutAttachments'),
+              onClick: () => void create(data, { ...options, attachmentsFrom: undefined }),
+            },
+          });
+          return null;
+        }
         const tooLarge = isApiError(error) && error.status === 413;
         toast.error(t(tooLarge ? 'planner.createSession.tooLarge' : 'planner.createSession.failed'));
         return null;
@@ -61,7 +80,7 @@ export function useCreateSessionFromPlan(): CreateSessionFromPlan {
         setIsCreating(false);
       }
     },
-    [navigate, t],
+    [navigate, t, tFields],
   );
 
   return { createSessionFromPlan, isCreating };

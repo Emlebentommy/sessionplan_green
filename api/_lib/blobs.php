@@ -231,7 +231,7 @@ function blob_reconcile(): array
     if (is_dir($staging)) {
         foreach (scandir($staging) ?: [] as $name) {
             $path = $staging . '/' . $name;
-            if ($name !== '.' && $name !== '..' && is_file($path) && (int) filemtime($path) < time() - SP_BLOB_STAGING_TTL && @unlink($path)) {
+            if ($name !== '.' && $name !== '..' && is_file($path) && (int) @filemtime($path) < time() - SP_BLOB_STAGING_TTL && @unlink($path)) {
                 $result['staging']++;
             }
         }

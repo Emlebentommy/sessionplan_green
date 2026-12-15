@@ -26,6 +26,7 @@ import { getItemConversions, type ItemConversionKind } from '@/lib/item-conversi
 import { GapIndicator } from './atoms/GapIndicator';
 import { BlockTitleInput } from './BlockTitleInput';
 import { ItemHeader } from './atoms/ItemHeader';
+import { LiveCardStatus } from './atoms/LiveCardStatus';
 import { AddChildEdge } from './atoms/AddChildEdge';
 import { useIsLg } from '@/hooks/use-lg';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -154,6 +155,8 @@ export const GroupCard = ({
         'group-container group/container fade-in -mx-6 sm:-mx-8 my-6 print:mx-0',
         isDragging && 'opacity-50',
         playState === 'past' && 'is-past',
+        // Live Mode: a ring, not the border colour (a group may be blue itself).
+        playState === 'current' && 'rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background',
       )}
     >
       {/* Title area with background */}
@@ -162,12 +165,14 @@ export const GroupCard = ({
         <div
           onClick={onEditDetails}
           {...hoverHandlers}
+          // Live Mode scrolls an empty group (a step itself) into view by this.
+          data-live-anchor={item.id}
           className={cn(
-            'group-title-area group bg-block-group-bg border-2 border-dashed border-block-group/60 p-4 hover:bg-block-group/10 transition-colors print:border-gray-200 print:pr-1',
+            // group/item: hovering or focusing the title card reveals its empty-field slots (BlockPreview).
+            'group-title-area group group/item bg-block-group-bg border-2 border-dashed border-block-group/60 p-4 hover:bg-block-group/10 transition-colors print:border-gray-200 print:pr-1',
             'relative',
             !readOnly && 'cursor-pointer',
             isExpanded ? 'rounded-t-lg border-b-block-group/40' : 'rounded-lg',
-            playState === 'current' && 'border-primary',
           )}
           style={{ borderBottomStyle: isExpanded ? 'solid' : 'dashed', borderBottomWidth: isExpanded ? '.5px' : '2px' }}
         >
@@ -207,6 +212,7 @@ export const GroupCard = ({
                 <ContainerDurationInput item={item} onUpdate={onUpdate} className="w-10 h-6" />
               </div>
             <span className="text-xs text-muted-foreground mr-2">{t('units.min')}</span>
+            <LiveCardStatus itemId={item.id} title={item.title} isGroup variant="column" className="mr-2" />
             </div>
 
             {/* Expand/collapse - desktop position */}
@@ -237,6 +243,7 @@ export const GroupCard = ({
                       <ContainerDurationInput item={item} onUpdate={onUpdate} className="w-12 h-6 print:w-8" />
                       <span className="text-muted-foreground">{t('units.min')}</span>
                     </div>
+                    <LiveCardStatus itemId={item.id} title={item.title} isGroup variant="inline" />
                   </div>
                 }
                 title={
@@ -278,7 +285,7 @@ export const GroupCard = ({
                 classNames={{ meta: 'sm:hidden print:block print:mb-0' }}
               />
 
-              <BlockPreview notes={item.notes} material={item.material} showFullText={showFullPreviewText} onUpdate={onUpdate} />
+              <BlockPreview item={item} showFullText={showFullPreviewText} onUpdate={onUpdate} />
             </div>
           </div>
         </div>
@@ -292,7 +299,6 @@ export const GroupCard = ({
             'group-children-area pt-6 pb-4 px-[1.375rem] sm:px-8 print:px-0 print:pr-1',
             'border-2 border-dashed border-block-group/60 border-t-0 rounded-b-lg  print:border-gray-200',
             'bg-block-group-bg',
-            playState === 'current' && 'border-primary',
             isOver && 'border-block-group/90 bg-block-group/10',
             (!item.children || item.children.length === 0) && 'min-h-[120px] sm:pl-40 '
           )}

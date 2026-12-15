@@ -14,6 +14,7 @@ const toFormData = (item: WorkshopItem): Partial<WorkshopItem> => ({
   personIds: item.personIds || [],
   fixedStartTime: item.fixedStartTime,
   color: item.color,
+  fieldValues: item.fieldValues,
 });
 
 /**

@@ -18,6 +18,7 @@ import {
   BlockType,
   Person,
   Team,
+  PlanField,
   createEmptyWorkshop,
   generateId,
 } from '@/types/workshop';
@@ -47,6 +48,14 @@ import {
   removeBreakoutLane,
 } from '@/lib/workshopUtils';
 import { getTeams } from '@/lib/people';
+import {
+  addField as addFieldToPlan,
+  canAddField,
+  createPlanField,
+  moveField as moveFieldInPlan,
+  removeField as removeFieldFromPlan,
+  updateField as updateFieldInPlan,
+} from '@/lib/plan-fields';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useWorkshopServerSync } from './useWorkshopServerSync';
@@ -487,6 +496,46 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified, nextUndoStepKey],
   );
 
+  /** Adds an own field for all items of all days; returns its ID, or null (read-only, at the limit, no name). */
+  const addField = useCallback(
+    (field: Omit<PlanField, 'id'>): string | null => {
+      if (!canEditRef.current || !canAddField(workshopRef.current)) return null;
+      const newField = createPlanField(field.name, field.type);
+      if (!newField.name) return null;
+      mutate((prev) => withLastModified(addFieldToPlan(prev, newField)));
+      return newField.id;
+    },
+    [mutate, withLastModified],
+  );
+
+  /** Renames a field or switches it between text and longtext; values stay. */
+  const updateField = useCallback(
+    (id: string, updates: Partial<Pick<PlanField, 'name' | 'type'>>) => {
+      mutate((prev) => withLastModified(updateFieldInPlan(prev, id, updates), `field:${id}`));
+    },
+    [mutate, withLastModified],
+  );
+
+  const moveField = useCallback(
+    (id: string, toIndex: number) => {
+      mutate((prev) => withLastModified(moveFieldInPlan(prev, id, toIndex), `field-move:${id}`));
+    },
+    [mutate, withLastModified],
+  );
+
+  /**
+   * Deletes a field with its values on every item of every day. Returns the
+   * history key of the deletion (its own undo step, which restores the values).
+   */
+  const deleteField = useCallback(
+    (id: string): string => {
+      const stepKey = nextUndoStepKey(`field-delete:${id}`);
+      mutate((prev) => withLastModified(removeFieldFromPlan(prev, id), stepKey));
+      return stepKey;
+    },
+    [mutate, withLastModified, nextUndoStepKey],
+  );
+
   const addDay = useCallback((): string | null => {
     if (!canEditRef.current) return null;
     const result = addDayToPlan(workshopRef.current, getDays(workshopRef.current).at(-1)?.id);
@@ -597,6 +646,10 @@ export const useWorkshop = (source: WorkshopSource) => {
     addTeam,
     updateTeam,
     deleteTeam,
+    addField,
+    updateField,
+    moveField,
+    deleteField,
     undo,
     undoStep,
     redo,
@@ -618,5 +671,7 @@ export const useWorkshop = (source: WorkshopSource) => {
     discardUnsavedChanges: sync.discardUnsavedChanges,
     setHasPendingFormEdits: sync.setHasPendingFormEdits,
     getHasUnsavedCloseRisk: sync.getHasUnsavedCloseRisk,
+    /** Shared Live Mode state of a server source (null for snapshots). */
+    liveChannel: sync.liveChannel,
   };
 };

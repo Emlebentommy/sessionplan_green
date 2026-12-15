@@ -51,6 +51,31 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
     expect(decoded).toEqual(data);
   });
 
+  it('keeps teams, memberships and container colours', () => {
+    const data = makeWorkshop({
+      teams: [{ id: 'tech', name: 'Technik', color: '#0891B2' }],
+      persons: [
+        { id: 'p1', name: 'Ada', color: '#123456', teamId: 'tech' },
+        { id: 'p2', name: 'Bo', color: '#654321' },
+      ],
+      items: [
+        {
+          id: 'g1',
+          type: 'group',
+          blockTypeId: null,
+          title: 'TOP 1',
+          duration: 0,
+          notes: '',
+          material: '',
+          color: '#16A34A',
+          personIds: ['p1'],
+          children: [],
+        },
+      ],
+    });
+    expect(decodeWorkshopFromUrl(encodeWorkshopToUrl(data))).toEqual(data);
+  });
+
   it('decodes a legacy base64 URL-encoded string', () => {
     const data = makeWorkshop({ items: [] });
     const json = JSON.stringify(data);

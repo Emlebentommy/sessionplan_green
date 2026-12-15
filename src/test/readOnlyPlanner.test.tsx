@@ -4,7 +4,7 @@
  * item menus, add buttons or editing shortcuts. Live Mode, export and the way
  * to an own copy stay. Taking over a copy creates a new session.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -53,6 +53,7 @@ const expectReadOnlyTimeline = () => {
   expect(screen.queryByRole('button', { name: 'planner.undo' })).toBeNull();
   expect(screen.queryByText('block.newBlock')).toBeNull();
   expect(screen.queryByText('block.addBlock')).toBeNull();
+  expect(document.querySelector('[data-add-child-edge]')).toBeNull();
   expect(screen.getByText('Intro')).toBeInTheDocument();
   expect(screen.getByText('Room work')).toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Klausur');
@@ -189,5 +190,71 @@ describe('a session shared for viewing', () => {
     expect(document.querySelector('input[data-session-title-input]')).toBeNull();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Mine');
     expect(api.sessions.get(sessionId)!.data.workshop.title).toBe('Klausur');
+  });
+});
+
+describe('Live Mode without edit permission', () => {
+  it('runs on this device in a snapshot: next, +5, jump and keys work, the plan stays as it is', async () => {
+    const data = plan();
+    const before = JSON.stringify(data);
+    renderPlanner({ kind: 'snapshot', data }, null);
+
+    fireEvent.click(screen.getByRole('button', { name: 'planner.startLiveMode' }));
+    const bar = await screen.findByRole('region', { name: 'bar.region' });
+    expect(within(bar).getByRole('button', { name: 'controls.extend1' })).toBeEnabled();
+    expect(within(bar).getByRole('button', { name: 'controls.extend5' })).toBeEnabled();
+    expect(within(bar).getByText('Intro')).toBeInTheDocument();
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'controls.next' }));
+    expect(within(bar).getByText('Phase → Inside')).toBeInTheDocument();
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'controls.extend5' }));
+    expect(document.querySelector('[data-live-card-status="inner"]')?.textContent).toContain('card.extended');
+
+    // "Continue here" on a card (the room's block starts the breakout from there).
+    const [jump] = screen.getAllByRole('button', { name: 'card.jumpHereNamed' });
+    expect(jump).toBeInTheDocument();
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-live-card-status="intro"] [data-live-jump]')!);
+    expect(within(bar).getByText('Intro')).toBeInTheDocument();
+
+    // → moves on while Live Mode runs.
+    act(() => { fireEvent.keyDown(document.body, { key: 'ArrowRight', code: 'ArrowRight' }); });
+    expect(within(bar).getByText('Phase → Inside')).toBeInTheDocument();
+
+    expect(JSON.stringify(data)).toBe(before);
+    fireEvent.click(within(bar).getByRole('button', { name: 'controls.stop' }));
+    expect(screen.queryByRole('region', { name: 'bar.region' })).toBeNull();
+  });
+
+  it('opens the presenter view with F and closes it again', async () => {
+    renderPlanner({ kind: 'snapshot', data: plan() }, null);
+    fireEvent.click(screen.getByRole('button', { name: 'planner.startLiveMode' }));
+    await screen.findByRole('region', { name: 'bar.region' });
+    act(() => { fireEvent.keyDown(document.body, { key: 'f', code: 'KeyF' }); });
+    const presenter = await screen.findByRole('dialog');
+    expect(within(presenter).getByText('Intro')).toBeInTheDocument();
+    expect(within(presenter).getByRole('timer')).toBeInTheDocument();
+    fireEvent.keyDown(presenter, { key: 'f', code: 'KeyF' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('the presenter link', () => {
+  it('opens the presenter view right away and shows the shared run once it starts', async () => {
+    const api = createFakeApi({ users: [{ id: 1, name: 'Olga' }] });
+    const session = api.addSession({ ownerId: 1, data: plan(), publicToken: 'beamer' });
+    api.install();
+    render(
+      <AuthProvider initialState={api.authState()}>
+        <MemoryRouter initialEntries={['/p/beamer?present=1']}>
+          <Routes>
+            <Route path="/p/:token" element={<WorkshopPlanner source={{ kind: 'public', token: 'beamer' }} />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    const presenter = await screen.findByRole('dialog');
+    expect(within(presenter).getByText('presenter.inactive')).toBeInTheDocument();
+    expect(api.sessions.get(session.id)!.live.version).toBe(0);
   });
 });

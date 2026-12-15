@@ -15,7 +15,7 @@ import {
 } from '@/lib/workshopLocalStorage';
 import { makeWorkshop } from './test-helpers';
 import { vi } from 'vitest';
-import { MAX_DAYS, type WorkshopData } from '@/types/workshop';
+import { MAX_DAYS, MAX_FIELDS, type WorkshopData } from '@/types/workshop';
 
 describe('LLM JSON import helpers', () => {
   it('removes JSON Markdown code fences and surrounding whitespace', () => {
@@ -378,9 +378,61 @@ describe('teams and container colours in imported plans', () => {
     expect(parsed.items[1]).not.toHaveProperty('color');
   });
 
-  it('rejects a colour that is not a string', () => {
-    expect(() => parseWorkshopJson(plan({
+  it('drops a colour that is not a string instead of rejecting the plan', () => {
+    const parsed = parseWorkshopJson(plan({
       items: [{ id: 'g', type: 'group', title: 'G', duration: 0, color: 12, children: [] }],
-    }))).not.toThrow();
+    }));
+    expect(parsed.items[0]).not.toHaveProperty('color');
+  });
+});
+
+describe('own fields in imported plans', () => {
+  const fields = [
+    { id: 'f-text', name: 'Ansprechperson', type: 'text' },
+    { id: 'f-link', name: 'Unterlagen', type: 'link' },
+    { id: 'f-file', name: 'Anhänge', type: 'file' },
+  ];
+  const pdf = { attachmentId: 'a1B2c3D4e5F6g7H8', name: 'A1.pdf', size: 1, mime: 'application/pdf' };
+  const plan = (overrides: Record<string, unknown> = {}) => JSON.stringify({ ...makeWorkshop(), ...overrides });
+  const item = (fieldValues: unknown, extra: Record<string, unknown> = {}) => ({
+    id: 'b', type: 'block', title: 'B', duration: 5, fieldValues, ...extra,
+  });
+
+  it('keeps fields and fitting values, but never files (a JSON file cannot carry them)', () => {
+    const parsed = parseWorkshopJson(plan({
+      fields,
+      items: [item({ 'f-text': 'Alex', 'f-link': [{ url: 'https://example.org' }], 'f-file': [pdf] })],
+      days: [
+        { id: 'day-1' },
+        { id: 'day-2', items: [item({ 'f-file': [pdf] }, { id: 'b2' })] },
+      ],
+    }));
+    expect(parsed.fields).toEqual(fields);
+    expect(parsed.items[0].fieldValues).toEqual({ 'f-text': 'Alex', 'f-link': [{ url: 'https://example.org' }] });
+    expect(parsed.days![1].items![0]).not.toHaveProperty('fieldValues');
+  });
+
+  it('drops values of unknown fields, of the wrong shape and unsafe links', () => {
+    const parsed = parseWorkshopJson(plan({
+      fields,
+      items: [item({ 'f-text': ['kein Text'], 'f-link': [{ url: 'javascript:alert(1)' }, { url: 'https://ok.example' }], gone: 'x' })],
+    }));
+    expect(parsed.items[0].fieldValues).toEqual({ 'f-link': [{ url: 'https://ok.example' }] });
+  });
+
+  it('accepts plans without fields and drops fields: null and fieldValues: null', () => {
+    expect(parseWorkshopJson(plan())).not.toHaveProperty('fields');
+    const parsed = parseWorkshopJson(plan({ fields: null, items: [item(null)] }));
+    expect(parsed).not.toHaveProperty('fields');
+    expect(parsed.items[0]).not.toHaveProperty('fieldValues');
+  });
+
+  it('rejects malformed fields, unknown types, duplicate ids and too many fields', () => {
+    expect(() => parseWorkshopJson(plan({ fields: 'Ansprechperson' }))).toThrow();
+    expect(() => parseWorkshopJson(plan({ fields: [{ id: 'x', name: 'X', type: 'date' }] }))).toThrow();
+    expect(() => parseWorkshopJson(plan({ fields: [fields[0], { ...fields[1], id: 'f-text' }] }))).toThrow();
+    const many = Array.from({ length: MAX_FIELDS + 1 }, (_, i) => ({ id: `f${i}`, name: `F${i}`, type: 'text' }));
+    expect(() => parseWorkshopJson(plan({ fields: many }))).toThrow();
+    expect(() => parseWorkshopJson(plan({ fields, items: [item(['a'])] }))).toThrow();
   });
 });

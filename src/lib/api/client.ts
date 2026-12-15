@@ -198,7 +198,10 @@ const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
 export interface ApiFetchOptions {
   method?: HttpMethod;
-  /** Serialised as JSON. Omit for requests without a body. */
+  /**
+   * Serialised as JSON. A `FormData` body (file uploads) is sent as is: the
+   * browser sets the multipart Content-Type. Omit for requests without a body.
+   */
   body?: unknown;
   /** Aborting rejects with the abort reason (a DOMException), not with an ApiError. */
   signal?: AbortSignal;
@@ -248,12 +251,14 @@ async function requestOnce<T>(
   const forwardAbort = () => controller.abort();
   signal?.addEventListener('abort', forwardAbort, { once: true });
 
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       method,
-      headers: buildApiHeaders(method, body !== undefined),
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      // No JSON Content-Type for FormData: the browser adds the multipart boundary.
+      headers: buildApiHeaders(method, body !== undefined && !isFormData),
+      body: isFormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
       credentials: 'same-origin',
       cache: 'no-store',
       signal: controller.signal,

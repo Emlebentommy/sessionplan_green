@@ -1,1 +1,97 @@
-{}
+{
+  "untitled": "(Ohne Titel)",
+  "bar": {
+    "region": "Live-Modus",
+    "live": "Live",
+    "controlledBy": "Live · gesteuert von {{name}}",
+    "sharedHint": "Alle, die die Session geöffnet haben, sehen diesen Stand.",
+    "localHint": "Läuft nur auf diesem Gerät.",
+    "sessionEnded": "Session abgeschlossen",
+    "waiting": "Gleich geht es weiter",
+    "upNext": "Danach",
+    "upNextAt": "ab {{time}}",
+    "endOfSession": "Ende der Session",
+    "projectedEnd": "Ende ca. {{time}}",
+    "behind": "+{{count}} Min",
+    "behindLong_one": "{{count}} Minute hinter dem Plan",
+    "behindLong_other": "{{count}} Minuten hinter dem Plan",
+    "ahead": "{{count}} Min voraus",
+    "aheadLong_one": "{{count}} Minute vor dem Plan",
+    "aheadLong_other": "{{count}} Minuten vor dem Plan",
+    "onTime": "im Plan",
+    "notSynced": "Nicht gespeichert – wird erneut versucht"
+  },
+  "countdown": {
+    "remaining": "Restzeit",
+    "startsIn": "Beginnt in",
+    "overrun": "Überzogen",
+    "paused": "Pausiert",
+    "ended": "Ende",
+    "timerLabel": "Restzeit des aktuellen Elements",
+    "stepStarted": "Jetzt: {{title}}",
+    "oneMinuteLeft": "Noch 1 Minute"
+  },
+  "controls": {
+    "next": "Weiter",
+    "startNow": "Jetzt starten",
+    "previous": "Zurück",
+    "extend1": "1 Minute länger",
+    "extend5": "5 Minuten länger",
+    "shorten1": "1 Minute kürzer",
+    "pause": "Pausieren",
+    "resume": "Fortsetzen",
+    "more": "Weitere Live-Aktionen",
+    "jumpTo": "Springen zu …",
+    "autoAdvance": "Automatisch weiter",
+    "presenter": "Präsentationsansicht",
+    "follow": "Aktueller Position folgen",
+    "backToCurrent": "Zur aktuellen Position",
+    "sounds": "Ton-Signale",
+    "undo": "Letzte Live-Aktion rückgängig",
+    "stop": "Live-Modus beenden",
+    "hide": "Live ausblenden",
+    "show": "Live anzeigen"
+  },
+  "jump": {
+    "title": "Springen zu …",
+    "running": "läuft"
+  },
+  "card": {
+    "jumpHere": "Jetzt hier weitermachen",
+    "jumpHereNamed": "Jetzt bei „{{title}}“ weitermachen",
+    "startGroup": "Gruppe jetzt starten",
+    "now": "Jetzt",
+    "remaining": "noch {{count}} Min",
+    "overrun": "{{count}} Min drüber",
+    "projected": "ca. {{time}}",
+    "projectedLong": "Beginnt voraussichtlich um {{time}}",
+    "extended": "+{{count}} Min",
+    "shortened": "−{{count}} Min",
+    "extendedLong_one": "Im Live-Modus um {{count}} Minute verlängert",
+    "extendedLong_other": "Im Live-Modus um {{count}} Minuten verlängert",
+    "shortenedLong_one": "Im Live-Modus um {{count}} Minute gekürzt",
+    "shortenedLong_other": "Im Live-Modus um {{count}} Minuten gekürzt"
+  },
+  "presenter": {
+    "title": "Präsentationsansicht",
+    "description": "Großer Countdown für Beamer und Bühne. Mit Esc schließen.",
+    "audience": "Publikum",
+    "moderation": "Moderation",
+    "fullscreen": "Vollbild",
+    "exitFullscreen": "Vollbild beenden",
+    "close": "Schließen",
+    "clock": "Uhrzeit",
+    "notes": "Notizen",
+    "material": "Material",
+    "persons": "Mitwirkende",
+    "upNext": "Danach",
+    "inactive": "Der Live-Modus läuft gerade nicht.",
+    "inactiveHint": "Sobald er startet, erscheint hier der aktuelle Stand."
+  },
+  "toast": {
+    "jumpedTo": "Weiter bei „{{title}}“",
+    "jumped": "Live-Position geändert",
+    "undo": "Rückgängig",
+    "followingShared": "Der Live-Modus wird jetzt für alle gesteuert. Du siehst ab sofort diesen Stand."
+  }
+}

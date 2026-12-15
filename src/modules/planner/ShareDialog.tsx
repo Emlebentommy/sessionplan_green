@@ -36,6 +36,7 @@ import type { SessionDetail, SessionPermission, UserRef, UserSearchResult } from
 import { ROUTES } from '@/lib/routes';
 import { getDayParamValue } from '@/lib/workshop-days';
 import { buildSnapshotUrl } from '@/lib/workshopUrl';
+import { hasAttachmentValues } from '@/lib/plan-fields';
 import { withoutNegativeDurations } from '@/lib/workshopUtils';
 import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
 import type { WorkshopData } from '@/types/workshop';
@@ -143,6 +144,7 @@ interface CopiesSectionsProps extends Pick<ShareDialogProps, 'activeDayId' | 'on
 /** Snapshot link and exports: for everyone who can open the session. */
 const CopiesSections = ({ plan, hasError, onRetry, activeDayId, onExportJson, onExportCsv, onPrint }: CopiesSectionsProps) => {
   const { t } = useTranslation('share');
+  const { t: tFields } = useTranslation('fields');
   const { dateLocale } = useLocale();
   const { exportJson, exportCsv } = usePlanExports();
   const [copied, triggerCopied, resetCopied] = useCopiedState();
@@ -174,6 +176,7 @@ const CopiesSections = ({ plan, hasError, onRetry, activeDayId, onExportJson, on
     <>
       <ShareSection title={t('snapshot.title')} aside={stand && <span className="text-xs text-muted-foreground">{stand}</span>}>
         <p className="text-sm text-muted-foreground">{t('snapshot.description')}</p>
+        {hasAttachmentValues(plan) && <p className="text-xs text-muted-foreground">{tFields('share.snapshotWithoutFiles')}</p>}
         <CopyButton copied={copied} label={t('snapshot.copy')} copiedLabel={t('snapshot.copied')} onClick={copySnapshotLink} />
         <span className="sr-only" aria-live="polite">{copied ? t('snapshot.copied') : ''}</span>
       </ShareSection>
@@ -272,6 +275,7 @@ export const ShareDialog = ({
   onTransferred,
 }: ShareDialogProps) => {
   const { t } = useTranslation('share');
+  const { t: tFields } = useTranslation('fields');
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const currentUser = useOptionalAuth()?.user ?? null;
@@ -314,7 +318,13 @@ export const ShareDialog = ({
       ownerControls = (
         <>
           <PeopleSection sharing={sharing} owner={currentUser} />
-          <LinkSection kind="public" link={sharing.publicLink} onChange={(action) => void sharing.changeLink('public', action)} />
+          <LinkSection
+            kind="public"
+            link={sharing.publicLink}
+            onChange={(action) => void sharing.changeLink('public', action)}
+            // Files of the plan can be downloaded through the link as well.
+            note={shownPlan && hasAttachmentValues(shownPlan) ? tFields('share.publicLinkAttachments') : undefined}
+          />
           <LinkSection kind="edit" link={sharing.editLink} onChange={(action) => void sharing.changeLink('edit', action)} />
         </>
       );

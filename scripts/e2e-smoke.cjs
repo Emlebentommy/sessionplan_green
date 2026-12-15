@@ -10,10 +10,16 @@
  * - Fails on page errors, console errors and 5xx responses.
  *
  * Flow: first-admin setup → empty overview → new session with a block and a
- * title, saved and still there after a reload → dark mode and accent colour →
- * invitation → second account → sharing for viewing (read-only) → edit
- * permission → the second person's change reaches the owner by polling →
- * public read link without login → logout, protected routes go to /login.
+ * title, saved and still there after a reload → the default categories in the
+ * sidebar → a team with a person → a coloured group, a block added into it
+ * through the hover edge → own fields (text and files): text filled through
+ * the card's hover row, a PDF uploaded and downloaded → dark mode and accent
+ * colour → invitation → second account → sharing for viewing (read-only, sees
+ * the field values and the file) → edit permission → the second person's
+ * change reaches the owner by polling → public read link without login (field
+ * values, file download) → Live Mode: start, "Weiter", +1/+5 on the countdown
+ * without changing the plan, jump to a block, the public link follows; stop →
+ * logout, protected routes go to /login.
  *
  * Environment: E2E_PORT (default: a free port), E2E_HEADED=1 to watch,
  * E2E_KEEP=1 to keep the data directory and screenshots.
@@ -43,9 +49,39 @@ const OWNER = { name: 'Olga Owner', email: 'olga@example.org' };
 const GUEST = { name: 'Bea Berg', email: 'bea@example.org' };
 const SESSION_TITLE = 'E2E Klausurtagung';
 const BLOCK_TITLE = 'Begrüßung';
+const SECOND_BLOCK_TITLE = 'Bericht des Vorstands';
 const EDITED_BLOCK_TITLE = 'Begrüßung und Check-in';
 /** Drag handles of timeline items (dnd-kit marks them as sortable). */
 const DRAG_HANDLES = '[aria-roledescription="sortable"]';
+/** Categories of a new session, in sidebar order (DEFAULT_BLOCK_TYPES / SP_DEFAULT_BLOCK_TYPES). */
+const DEFAULT_CATEGORIES = ['Antrag', 'Wahl', 'Abstimmung', 'Einbringung', 'Gegenrede', 'Pause', 'Inszenierung', 'Anweisung'];
+const PERSON_NAME = 'Karla Kommission';
+const TEAM_NAME = 'Antragskommission';
+const GROUP_TITLE = 'Antragsberatung';
+const GROUP_BLOCKS = ['Antrag A1', 'Antrag A2'];
+/** A preset group colour ("Farbe" submenu of the item menu). */
+const GROUP_COLOR = { name: 'Smaragdgrün', value: '#059669' };
+const TEXT_FIELD = 'Ansprechperson';
+const TEXT_FIELD_VALUE = 'Vorstand';
+const FILE_FIELD = 'Unterlagen';
+/** A tiny but real PDF: the server checks the content type with finfo. */
+const ATTACHMENT = {
+  name: 'tagesordnung.pdf',
+  mimeType: 'application/pdf',
+  buffer: Buffer.from(
+    [
+      '%PDF-1.4',
+      '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+      '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+      '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj',
+      'trailer << /Root 1 0 R >>',
+      '%%EOF',
+      '',
+    ].join('\n'),
+  ),
+};
+/** Upload limits of the PHP server, as in Docker, api/.user.ini and `npm run dev:api`. */
+const PHP_UPLOAD_INI = ['-d', 'upload_max_filesize=12M', '-d', 'post_max_size=16M', '-d', 'max_file_uploads=5'];
 
 let playwright;
 try {
@@ -101,7 +137,7 @@ const startServer = async (port, dataDir) => {
     SP_TRUSTED_PROXY_HEADER: '',
   };
   const log = fs.openSync(path.join(dataDir, 'php.log'), 'a');
-  const php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', DIST, ROUTER], { env, stdio: ['ignore', log, log] });
+  const php = spawn('php', [...PHP_UPLOAD_INI, '-S', `127.0.0.1:${port}`, '-t', DIST, ROUTER], { env, stdio: ['ignore', log, log] });
   php.on('error', (error) => {
     console.error(`Could not start PHP: ${error.message}`);
     process.exit(2);
@@ -176,6 +212,73 @@ async function main() {
     return status === 200 ? JSON.stringify(body.session.data) : '';
   };
 
+  /** The stored plan (`session.data`), or null. */
+  const sessionData = async (page, id) => {
+    const { status, body } = await apiGet(page, `/sessions/${id}`);
+    return status === 200 ? body.session.data : null;
+  };
+
+  /** All items of a plan (all days, at every depth). */
+  const allItems = (data) => {
+    const result = [];
+    const walk = (items) => {
+      for (const item of items ?? []) {
+        result.push(item);
+        walk(item.children);
+      }
+    };
+    walk(data?.items);
+    for (const day of data?.days ?? []) walk(day.items);
+    return result;
+  };
+  const itemByTitle = (data, title) => allItems(data).find((item) => item.title === title);
+
+  /** Waits until the stored plan passes `check` and returns that plan. */
+  const waitForData = (page, id, check, what) =>
+    waitFor(
+      async () => {
+        const data = await sessionData(page, id);
+        return data && check(data) ? data : null;
+      },
+      { what },
+    );
+
+  /** Downloads a URL the way the browser's download does (cookies, no API headers). */
+  const fetchFile = (page, url) =>
+    page.evaluate(async (target) => {
+      const res = await fetch(target, { credentials: 'same-origin', cache: 'no-store' });
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return {
+        status: res.status,
+        type: res.headers.get('content-type'),
+        disposition: res.headers.get('content-disposition'),
+        bytes: Array.from(bytes),
+      };
+    }, url);
+
+  const expectAttachmentResponse = (res, label) => {
+    expect(res.status === 200, `${label}: HTTP 200`);
+    expect(res.type === ATTACHMENT.mimeType, `${label}: Content-Type ${res.type}`);
+    expect(
+      /^attachment;/.test(res.disposition ?? '') && res.disposition.includes(`filename*=UTF-8''${encodeURIComponent(ATTACHMENT.name)}`),
+      `${label}: Content-Disposition ${res.disposition}`,
+    );
+    expect(Buffer.from(res.bytes).equals(ATTACHMENT.buffer), `${label}: the file is unchanged`);
+  };
+
+  /** "12:34" or "1:02:03" in seconds. */
+  const parseCountdown = (text) => {
+    const parts = text.trim().replace(/^\+/, '').split(':').map(Number);
+    if (parts.length < 2 || parts.some((part) => !Number.isFinite(part))) return null;
+    return parts.reduce((total, part) => total * 60 + part, 0);
+  };
+
+  /** Fails when a page shows the old Live Mode message "um X Minuten überschritten" (or any "überschritten"). */
+  const expectNoOverrunMessage = async (page, label) => {
+    const text = await page.locator('body').innerText();
+    expect(!/überschritten/i.test(text), `${label}: no "überschritten" message`);
+  };
+
   const openShareDialog = async (page) => {
     await page.getByRole('button', { name: /^Teilen/ }).click();
     const dialog = page.getByRole('dialog');
@@ -214,22 +317,206 @@ async function main() {
     await firstBlock.waitFor();
     await firstBlock.fill(BLOCK_TITLE);
     await firstBlock.press('Enter');
+    // Enter adds a block below and moves the cursor there (after a short delay):
+    // wait for it, or the next typing could land in the new block.
+    const secondBlock = owner.locator('input[data-block-id]').nth(1);
+    await waitFor(() => secondBlock.evaluate((el) => el === document.activeElement).catch(() => false), {
+      what: 'Enter to add a block below and focus it',
+    });
+    ok('Enter adds a block below and puts the cursor there');
+    await secondBlock.fill(SECOND_BLOCK_TITLE);
     const titleInput = owner.locator('input[data-session-title-input]');
     await titleInput.fill(SESSION_TITLE);
     await titleInput.press('Enter');
     await waitFor(
       async () => {
-        const text = await sessionText(owner, sessionId);
-        return text.includes(BLOCK_TITLE) && text.includes(SESSION_TITLE);
+        const data = await sessionData(owner, sessionId);
+        return (
+          data?.workshop?.title === SESSION_TITLE &&
+          JSON.stringify(data.items.map((item) => item.title)) === JSON.stringify([BLOCK_TITLE, SECOND_BLOCK_TITLE])
+        );
       },
       { what: 'the session to be saved' },
     );
-    ok('block and title are saved on the server');
+    ok('blocks and title are saved on the server');
     await owner.reload();
     await owner.locator('input[data-session-title-input]').waitFor();
     expect((await owner.locator('input[data-session-title-input]').inputValue()) === SESSION_TITLE, 'title is still there after a reload');
     expect((await owner.locator('input[data-block-id]').first().inputValue()) === BLOCK_TITLE, 'block is still there after a reload');
     expect((await owner.locator(DRAG_HANDLES).count()) > 0, 'the owner can drag blocks');
+
+    // ── Default categories ────────────────────────────────────────────
+    step('The sidebar offers the default categories of a new session');
+    const sidebar = owner.locator('aside');
+    // The sidebar starts collapsed to icons: the menu button expands it.
+    if ((await sidebar.locator('.sidebar-panel').count()) === 0) {
+      await owner.getByRole('button', { name: 'Menü öffnen', exact: true }).click();
+    }
+    const categoryPanel = sidebar.locator('.sidebar-panel').first();
+    await categoryPanel.getByText(DEFAULT_CATEGORIES[0], { exact: true }).waitFor();
+    const panelEntries = (await categoryPanel.locator('.sidebar-item > span.flex-1').allTextContents()).map((text) => text.trim());
+    const shownCategories = panelEntries.slice(0, panelEntries.indexOf('Gruppe'));
+    expect(
+      JSON.stringify(shownCategories) === JSON.stringify(DEFAULT_CATEGORIES),
+      `categories in the sidebar: ${shownCategories.join(', ')}`,
+    );
+    const createdData = await sessionData(owner, sessionId);
+    expect(
+      JSON.stringify(createdData.blockTypes.map((type) => type.name)) === JSON.stringify(DEFAULT_CATEGORIES),
+      'the session stores the same categories',
+    );
+
+    // ── Teams ─────────────────────────────────────────────────────────
+    step('Mitwirkende: a person, a team, and the person assigned to it');
+    await sidebar.getByRole('button', { name: /^Mitwirkende/ }).click();
+    await sidebar.getByRole('button', { name: 'Person hinzufügen', exact: true }).click();
+    let entityForm = sidebar.getByRole('group', { name: 'Person hinzufügen', exact: true });
+    await entityForm.getByRole('textbox').first().fill(PERSON_NAME);
+    await entityForm.getByRole('textbox').first().press('Enter');
+    await entityForm.waitFor({ state: 'detached' });
+    await sidebar.getByRole('button', { name: 'Team hinzufügen', exact: true }).click();
+    entityForm = sidebar.getByRole('group', { name: 'Team hinzufügen', exact: true });
+    await entityForm.getByRole('textbox').first().fill(TEAM_NAME);
+    await entityForm.getByRole('textbox').first().press('Enter');
+    await entityForm.waitFor({ state: 'detached' });
+    ok(`team "${TEAM_NAME}" created`);
+    await sidebar.locator('.sidebar-item', { hasText: PERSON_NAME }).getByRole('button', { name: 'Bearbeiten' }).click();
+    entityForm = sidebar.getByRole('group', { name: 'Person bearbeiten', exact: true });
+    await entityForm.getByRole('combobox').click();
+    await owner.getByRole('option', { name: TEAM_NAME, exact: true }).click();
+    await entityForm.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await entityForm.waitFor({ state: 'detached' });
+    await sidebar.getByRole('group', { name: TEAM_NAME, exact: true }).getByText(PERSON_NAME, { exact: true }).waitFor();
+    ok('the person is listed under the team');
+    await waitForData(
+      owner,
+      sessionId,
+      (data) => {
+        const team = (data.teams ?? []).find((entry) => entry.name === TEAM_NAME);
+        return !!team && data.persons.some((person) => person.name === PERSON_NAME && person.teamId === team.id);
+      },
+      'the team and its member to be saved',
+    );
+    ok('team and assignment are saved');
+
+    // ── Group colour and adding into a group ──────────────────────────
+    step('A coloured group; a block added into it through the hover edge');
+    await sidebar.getByRole('button', { name: 'Gruppe', exact: true }).click();
+    const group = owner.locator('.group-container').first();
+    await group.waitFor();
+    await group.locator('.group-title-area input[data-block-id]').fill(GROUP_TITLE);
+    await group.locator('.group-children-area').getByRole('button', { name: 'Block hinzufügen', exact: true }).click();
+    const focusedTitle = owner.locator('input[data-block-id]:focus');
+    await focusedTitle.waitFor();
+    await focusedTitle.fill(GROUP_BLOCKS[0]);
+    await waitForData(
+      owner,
+      sessionId,
+      (data) => itemByTitle(data, GROUP_TITLE)?.children?.some((child) => child.title === GROUP_BLOCKS[0]),
+      'the group and its first block to be saved',
+    );
+    ok('group with its first block saved');
+    await group.locator('.group-title-area').getByRole('button', { name: 'Aktionen' }).click();
+    await owner.getByRole('menuitem', { name: 'Farbe' }).click();
+    await owner.getByRole('menuitemradio', { name: GROUP_COLOR.name }).click();
+    await waitFor(async () => (await group.getAttribute('data-container-color')) === 'group', { what: 'the group to take its colour' });
+    expect(((await group.getAttribute('style')) ?? '').includes('--cc-l:'), 'the group is drawn in its own colour');
+    await waitForData(
+      owner,
+      sessionId,
+      (data) => itemByTitle(data, GROUP_TITLE)?.color?.toLowerCase() === GROUP_COLOR.value.toLowerCase(),
+      'the group colour to be saved',
+    );
+    ok(`group colour ${GROUP_COLOR.value} saved`);
+    await group.locator('.group-title-area').hover();
+    const addEdge = group.getByRole('button', { name: 'Block in Gruppe hinzufügen', exact: true });
+    await waitFor(async () => Number(await addEdge.evaluate((el) => getComputedStyle(el).opacity)) === 1, {
+      what: 'the "+ Block" edge to appear on hover',
+    });
+    ok('hovering the group reveals "+ Block"');
+    await addEdge.click();
+    await focusedTitle.waitFor();
+    await focusedTitle.fill(GROUP_BLOCKS[1]);
+    await waitForData(
+      owner,
+      sessionId,
+      (data) => JSON.stringify(itemByTitle(data, GROUP_TITLE)?.children?.map((child) => child.title)) === JSON.stringify(GROUP_BLOCKS),
+      'the second block to be saved in the group',
+    );
+    ok(`the group holds ${GROUP_BLOCKS.join(', ')}`);
+
+    // ── Own fields and attachments ────────────────────────────────────
+    step('Own fields: text filled through the hover row, a file uploaded and downloaded');
+    await sidebar.getByRole('button', { name: /^Felder/ }).click();
+    const addFieldButton = sidebar.getByRole('button', { name: 'Feld hinzufügen', exact: true });
+    await addFieldButton.click();
+    let fieldForm = sidebar.getByRole('group', { name: 'Feld hinzufügen', exact: true });
+    await fieldForm.getByRole('textbox', { name: 'Name des Feldes' }).fill(TEXT_FIELD);
+    await fieldForm.getByRole('textbox', { name: 'Name des Feldes' }).press('Enter');
+    await fieldForm.waitFor({ state: 'detached' });
+    await addFieldButton.click();
+    fieldForm = sidebar.getByRole('group', { name: 'Feld hinzufügen', exact: true });
+    await fieldForm.getByRole('textbox', { name: 'Name des Feldes' }).fill(FILE_FIELD);
+    await fieldForm.getByText('Dateien', { exact: true }).click();
+    expect(await fieldForm.getByRole('radio', { name: 'Dateien' }).isChecked(), 'file fields can be created (uploads are on)');
+    await fieldForm.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+    await fieldForm.waitFor({ state: 'detached' });
+    const fieldData = await waitForData(
+      owner,
+      sessionId,
+      (data) => (data.fields ?? []).length === 2,
+      'both fields to be saved',
+    );
+    const textField = fieldData.fields.find((field) => field.name === TEXT_FIELD);
+    const fileField = fieldData.fields.find((field) => field.name === FILE_FIELD);
+    expect(textField?.type === 'text' && fileField?.type === 'file', 'fields saved: a text field and a file field');
+
+    const blockId = itemByTitle(fieldData, BLOCK_TITLE).id;
+    const blockCard = owner.locator(`[data-item-id="${blockId}"]`);
+    await blockCard.hover();
+    const textSlot = blockCard.locator(`[data-field-slot="${textField.id}"]`);
+    await waitFor(async () => Number(await textSlot.evaluate((el) => getComputedStyle(el.parentElement).opacity)) > 0.9, {
+      what: 'the empty-field row to appear on hover',
+    });
+    ok('hovering the block reveals its empty fields');
+    await textSlot.click();
+    const textEditor = blockCard.getByRole('textbox', { name: TEXT_FIELD });
+    await waitFor(() => textEditor.evaluate((el) => el === document.activeElement), { what: 'the cursor in the new field' });
+    await owner.keyboard.type(TEXT_FIELD_VALUE);
+    await owner.keyboard.press('Tab');
+    await waitForData(
+      owner,
+      sessionId,
+      (data) => itemByTitle(data, BLOCK_TITLE)?.fieldValues?.[textField.id] === TEXT_FIELD_VALUE,
+      'the field value to be saved',
+    );
+    ok(`"${TEXT_FIELD}" = "${TEXT_FIELD_VALUE}" saved`);
+
+    await blockCard.hover();
+    const [fileChooser] = await Promise.all([
+      owner.waitForEvent('filechooser'),
+      blockCard.locator(`[data-field-slot="${fileField.id}"]`).click(),
+    ]);
+    await fileChooser.setFiles(ATTACHMENT);
+    const fileChip = (page) => page.getByRole('link', { name: new RegExp(`^„${ATTACHMENT.name.replace('.', '\\.')}“ herunterladen`) });
+    await fileChip(owner).waitFor();
+    const uploadData = await waitForData(
+      owner,
+      sessionId,
+      (data) => (itemByTitle(data, BLOCK_TITLE)?.fieldValues?.[fileField.id] ?? []).length === 1,
+      'the attachment reference to be saved',
+    );
+    const [attachment] = itemByTitle(uploadData, BLOCK_TITLE).fieldValues[fileField.id];
+    expect(
+      attachment.name === ATTACHMENT.name && attachment.mime === ATTACHMENT.mimeType && attachment.size === ATTACHMENT.buffer.length,
+      `uploaded: ${attachment.name}, ${attachment.mime}, ${attachment.size} bytes`,
+    );
+    const [download] = await Promise.all([owner.waitForEvent('download'), fileChip(owner).click()]);
+    expect(download.suggestedFilename() === ATTACHMENT.name, `the chip downloads "${download.suggestedFilename()}"`);
+    const downloadPath = await download.path();
+    expect(!!downloadPath && fs.readFileSync(downloadPath).equals(ATTACHMENT.buffer), 'the downloaded file is the uploaded one');
+    const ownerFileUrl = await fileChip(owner).getAttribute('href');
+    expectAttachmentResponse(await fetchFile(owner, ownerFileUrl), 'owner download');
 
     // ── Design settings ───────────────────────────────────────────────
     step('Settings: dark mode and accent colour');
@@ -300,6 +587,12 @@ async function main() {
     expect((await guest.locator('input[data-session-title-input]').count()) === 0, 'no editable title');
     expect((await guest.locator('input[data-block-id]').count()) === 0, 'no editable block titles');
     expect((await guest.locator(DRAG_HANDLES).count()) === 0, 'nothing to drag');
+    await guest.getByText(TEXT_FIELD_VALUE, { exact: true }).waitFor();
+    ok(`the field value "${TEXT_FIELD_VALUE}" is shown`);
+    expect((await guest.locator('[data-field-slots]').count()) === 0, 'no empty fields to fill in');
+    expect((await guest.locator('.group-container[data-container-color="group"]').count()) === 1, 'the group has its colour');
+    await fileChip(guest).waitFor();
+    expectAttachmentResponse(await fetchFile(guest, await fileChip(guest).getAttribute('href')), 'download with view permission');
 
     // ── Edit permission ───────────────────────────────────────────────
     step('Owner allows editing; the change reaches the owner');
@@ -315,7 +608,8 @@ async function main() {
     await guestBlock.waitFor();
     ok('the second person can edit now');
     await guestBlock.fill(EDITED_BLOCK_TITLE);
-    await guestBlock.press('Enter');
+    // Blur rather than Enter: Enter would add an empty block below.
+    await guestBlock.blur();
     await waitFor(async () => (await sessionText(guest, sessionId)).includes(EDITED_BLOCK_TITLE), {
       what: 'the second person’s change to be saved',
     });
@@ -342,6 +636,81 @@ async function main() {
     await anonymous.getByText('Öffentliche Ansicht.').waitFor();
     await anonymous.getByText(EDITED_BLOCK_TITLE, { exact: true }).waitFor();
     expect((await anonymous.locator('input[data-session-title-input], input[data-block-id]').count()) === 0, 'read-only for anonymous visitors');
+    await anonymous.getByText(TEXT_FIELD_VALUE, { exact: true }).waitFor();
+    ok(`the field value "${TEXT_FIELD_VALUE}" is shown`);
+    const publicFileUrl = await fileChip(anonymous).getAttribute('href');
+    expect(publicFileUrl.startsWith('/api/public/'), `the file is linked through the public link (${publicFileUrl.replace(/public\/[^/]+/, 'public/…')})`);
+    expectAttachmentResponse(await fetchFile(anonymous, publicFileUrl), 'public download');
+
+    // ── Live Mode ─────────────────────────────────────────────────────
+    step('Live Mode: start, "Weiter", +1/+5, jump; the public link follows');
+    const livePlan = await sessionData(owner, sessionId);
+    const jumpTarget = itemByTitle(livePlan, GROUP_BLOCKS[1]);
+    // "Weiter" leads to the second top-level item (a group: its first block).
+    const firstStepTitle = (item) => (item.type === 'group' && item.children?.length ? firstStepTitle(item.children[0]) : item.title);
+    const secondStepTitle = firstStepTitle(livePlan.items[1]);
+    expect(secondStepTitle === SECOND_BLOCK_TITLE, `the second step is "${secondStepTitle}"`);
+    const durationsOf = (data) => JSON.stringify(allItems(data).map((item) => [item.id, item.duration]));
+    await owner.getByRole('button', { name: 'Live-Modus starten', exact: true }).click();
+    const liveBar = owner.locator('[data-live-bar]');
+    await liveBar.waitFor();
+    const liveTitle = (page) => page.locator('[data-live-bar] [data-live-title]').innerText().catch(() => '');
+    await waitFor(async () => (await liveTitle(owner)).includes(EDITED_BLOCK_TITLE), { what: 'the first block to run' });
+    ok(`running: ${await liveTitle(owner)}`);
+    await liveBar.getByRole('button', { name: 'Weiter', exact: true }).click();
+    await waitFor(async () => (await liveTitle(owner)).includes(secondStepTitle), { what: '"Weiter" to move to the next block' });
+    ok(`"Weiter": ${await liveTitle(owner)}`);
+    const countdown = liveBar.locator('[data-live-countdown] [role="timer"]');
+    const secondsLeft = async () => parseCountdown(await countdown.innerText());
+    const beforeExtend = await secondsLeft();
+    expect(beforeExtend !== null && beforeExtend > 0, `countdown shows ${await countdown.innerText()}`);
+    await liveBar.getByRole('button', { name: '1 Minute länger', exact: true }).click();
+    const afterOne = await waitFor(
+      async () => {
+        const left = await secondsLeft();
+        return left !== null && left >= beforeExtend + 50 && left <= beforeExtend + 61 ? left : null;
+      },
+      { what: '+1 to add a minute to the countdown' },
+    );
+    ok(`+1: ${beforeExtend} s → ${afterOne} s left`);
+    await liveBar.getByRole('button', { name: '5 Minuten länger', exact: true }).click();
+    const afterFive = await waitFor(
+      async () => {
+        const left = await secondsLeft();
+        return left !== null && left >= afterOne + 290 && left <= afterOne + 301 ? left : null;
+      },
+      { what: '+5 to add five minutes to the countdown' },
+    );
+    ok(`+5: ${afterOne} s → ${afterFive} s left`);
+    await expectNoOverrunMessage(owner, 'owner');
+    expect(
+      durationsOf(await sessionData(owner, sessionId)) === durationsOf(livePlan),
+      'extending in Live Mode leaves the plan unchanged',
+    );
+
+    const jumpCard = owner.locator(`[data-item-id="${jumpTarget.id}"]`);
+    await jumpCard.hover();
+    await jumpCard.getByRole('button', { name: `Jetzt bei „${GROUP_BLOCKS[1]}“ weitermachen`, exact: true }).click();
+    await waitFor(async () => (await liveTitle(owner)).includes(GROUP_BLOCKS[1]), { what: 'the jump to the block' });
+    // Cards carry the status twice (time column and phone row); one is visible at a time.
+    await owner.locator(`[data-live-card-status="${jumpTarget.id}"] [data-live-now]:visible`).waitFor();
+    ok(`jumped: ${await liveTitle(owner)}`);
+    const jumpedAt = Date.now();
+    await waitFor(async () => (await liveTitle(anonymous)).includes(GROUP_BLOCKS[1]), {
+      timeout: POLL_TIMEOUT_MS,
+      interval: 250,
+      what: 'the public link to follow the jump',
+    });
+    await anonymous.locator(`[data-live-card-status="${jumpTarget.id}"] [data-live-now]:visible`).waitFor();
+    ok(`the public link follows after ${((Date.now() - jumpedAt) / 1000).toFixed(1)} s: ${await liveTitle(anonymous)}`);
+    expect((await anonymous.locator('[data-live-bar]').getByRole('button', { name: 'Weiter', exact: true }).count()) === 0, 'the public link cannot control the run');
+    await expectNoOverrunMessage(anonymous, 'public link');
+
+    await liveBar.getByRole('button', { name: 'Live-Modus beenden', exact: true }).click();
+    await liveBar.waitFor({ state: 'detached' });
+    ok('stopped on the owner’s device');
+    await anonymous.locator('[data-live-bar]').waitFor({ state: 'detached', timeout: POLL_TIMEOUT_MS });
+    ok('the public link no longer shows Live Mode');
 
     // ── Logout ────────────────────────────────────────────────────────
     step('Logout; protected routes lead to the login');

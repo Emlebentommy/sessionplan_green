@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, setCsrfToken } from '@/lib/api/client';
-import { failureReasonForError, fetchPlanVersion, loadPlan, planStats, savePlan } from '@/lib/workshopServer';
+import { failureReasonForError, fetchLive, fetchPlanVersion, loadPlan, planStats, saveLive, savePlan } from '@/lib/workshopServer';
 import { makeBlock, makeWorkshop } from './test-helpers';
 import { createFakeApi, type FakeApi } from './fake-api';
 
@@ -77,7 +77,9 @@ describe('against the API', () => {
     api.addSession({ ownerId: 1, data: makeWorkshop(), publicToken: 'tok', version: 3 });
     const result = await loadPlan({ kind: 'public', token: 'tok' });
     expect(result).toMatchObject({ status: 'ok', plan: { version: 3, commitId: null, info: { permission: 'view', owner: null, isPublic: true } } });
-    expect(await fetchPlanVersion({ kind: 'public', token: 'tok' })).toEqual({ status: 'ok', version: 3, commitId: null });
+    expect(await fetchPlanVersion({ kind: 'public', token: 'tok' })).toMatchObject({
+      status: 'ok', version: 3, commitId: null, live: { live: { version: 0, updatedBy: null, state: null } },
+    });
   });
 
   it('saves with baseVersion, stats and commitId, and returns a conflict with the server state', async () => {
@@ -93,10 +95,53 @@ describe('against the API', () => {
 
     const conflict = await savePlan(session.id, makeWorkshop(), 2, 'second');
     expect(conflict).toMatchObject({ status: 'conflict', plan: { version: 3, commitId: 'first' } });
-    expect(await fetchPlanVersion({ kind: 'session', id: session.id })).toEqual({ status: 'ok', version: 3, commitId: 'first' });
+    expect(await fetchPlanVersion({ kind: 'session', id: session.id })).toMatchObject({ status: 'ok', version: 3, commitId: 'first' });
   });
 
   it('reports a gone session while polling', async () => {
     expect(await fetchPlanVersion({ kind: 'session', id: 'missing00000' })).toEqual({ status: 'gone' });
+  });
+});
+
+describe('shared live state', () => {
+  let api: FakeApi;
+
+  beforeEach(() => {
+    api = createFakeApi({ users: [{ name: 'Olga' }, { name: 'Vera' }] });
+    api.loginAs(1);
+    setCsrfToken(api.csrfToken);
+    api.install();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setCsrfToken(null);
+  });
+
+  it('comes with loads and version polls, with the server clock', async () => {
+    const session = api.addSession({ ownerId: 1, data: makeWorkshop(), publicToken: 'tok' });
+    api.setLiveAs(session.id, 2, { hello: 1 });
+    api.serverClockOffsetMs = 90_000;
+    const loaded = await loadPlan({ kind: 'session', id: session.id });
+    expect(loaded.status === 'ok' && loaded.plan.live).toMatchObject({ live: { version: 1, updatedBy: { id: 2, name: 'Vera' }, state: { hello: 1 } } });
+    const snapshot = loaded.status === 'ok' ? loaded.plan.live! : null;
+    expect(Math.abs(snapshot!.serverMs - snapshot!.localMs - 90_000)).toBeLessThan(1_000);
+    const publicVersion = await fetchPlanVersion({ kind: 'public', token: 'tok' });
+    expect(publicVersion).toMatchObject({ live: { live: { version: 1, updatedBy: null, state: { hello: 1 } } } });
+    expect(await fetchLive({ kind: 'public', token: 'tok' })).toMatchObject({ live: { version: 1 } });
+  });
+
+  it('writes on top of a version and returns a conflict with the current state', async () => {
+    const session = api.addSession({ ownerId: 1, data: makeWorkshop() });
+    const saved = await saveLive(session.id, { a: 1 }, 0);
+    expect(saved).toMatchObject({ status: 'saved', live: { live: { version: 1, state: { a: 1 }, updatedBy: { id: 1 } } } });
+    expect(await saveLive(session.id, { a: 2 }, 0)).toMatchObject({ status: 'conflict', live: { live: { version: 1, state: { a: 1 } } } });
+    // The plan's own version is untouched.
+    expect(api.sessions.get(session.id)!.version).toBe(1);
+  });
+
+  it('refuses writes without edit permission', async () => {
+    const session = api.addSession({ ownerId: 2, data: makeWorkshop(), shares: { 1: 'view' } });
+    expect(await saveLive(session.id, { a: 1 }, 0)).toEqual({ status: 'failed', reason: 'forbidden' });
   });
 });

@@ -1,53 +1,230 @@
 /**
- * useLiveDay — Live Mode of a whole plan: which day runs, and its runtime state.
+ * useLiveDay — Live Mode of a whole plan: which day runs, where it stands, and its controls.
  *
- * Role: Live Mode follows the running day: a manually started day, else the day
- *       scheduled for now, else the visible day. Deleting a manually started day
- *       ends its run instead of carrying its elapsed time over to another day.
+ * Role: Composes the run (useLiveRun: shared, local or implicit) with its
+ *       schedule (usePlayMode) and a clock that ticks every few seconds and
+ *       exactly at the next step boundary. The live day is the run's day,
+ *       otherwise the shown day. A run of a deleted day ends with it.
+ *       Followers of a shared run cannot change it; for them start/stop only
+ *       shows or hides it on their device.
  * Used by: WorkshopPlanner
  */
-import { useEffect, useMemo, useState } from 'react';
-import { WorkshopData } from '@/types/workshop';
-import { usePlayMode, type PlayModeState } from '@/hooks/usePlayMode';
-import { useScheduledDay } from '@/hooks/useScheduledDay';
-import { getDays, isMultiDay, projectDay, resolveDayId } from '@/lib/workshop-days';
-import { calculateEffectiveDuration } from '@/lib/workshopUtils';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import type { WorkshopData } from '@/types/workshop';
+import type { UserRef } from '@/lib/api/types';
+import type { LiveChannel } from '@/lib/liveSync';
+import type { WorkshopSource } from '@/lib/workshopServer';
+import { describeStep, resolveJumpTarget, type LiveSchedule, type PlayState, type ScheduledStep } from '@/lib/liveSchedule';
+import { scheduledStartOf, type LiveAction, type LiveDayPlan, type LiveRunState } from '@/lib/liveRun';
+import { findDayIdOfItem } from '@/lib/workshop-days';
+import { PLAY_MODE_TICK_MS } from '@/lib/timing';
+import { useLiveRun, type LiveSyncState } from '@/hooks/useLiveRun';
+import { usePlayMode, type LiveItemInfo } from '@/hooks/usePlayMode';
+
+export type { LiveItemInfo } from '@/hooks/usePlayMode';
+
+const AUTO_ADVANCE_KEY = 'sp:live:autoAdvance';
+
+const readAutoAdvance = (): boolean => {
+  try {
+    return localStorage.getItem(AUTO_ADVANCE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+};
+
+export interface PlayModeState {
+  /** A run is in effect on this device (and not hidden). */
+  isActive: boolean;
+  run: LiveRunState | null;
+  /** The live day's steps and schedule data. */
+  day: LiveDayPlan;
+  schedule: LiveSchedule | null;
+  current: ScheduledStep | null;
+  upcoming: ScheduledStep | null;
+  previous: ScheduledStep | null;
+  blockPlayStates: Map<string, PlayState>;
+  itemInfo: Map<string, LiveItemInfo>;
+  planPositionMin: number | null;
+  soundPulse: number;
+  /** This person may change the run (followers of a shared run may not). */
+  canControl: boolean;
+  isShared: boolean;
+  isFollowing: boolean;
+  /** A shared run is hidden on this device. */
+  isHidden: boolean;
+  controlledBy: UserRef | null;
+  syncState: LiveSyncState;
+  /** Server clock minus local clock in ms: `Date.now() + skewMs` is the run's clock. */
+  skewMs: number;
+  canUndo: boolean;
+  /** Starts Live Mode on the shown day (followers: shows the shared run again). */
+  activate: () => void;
+  /** Stops it (followers: hides the shared run on this device). */
+  deactivate: () => void;
+  /** Continues at an item now (see liveRun); false when it cannot be jumped to. */
+  jumpTo: (itemId: string) => boolean;
+  next: () => void;
+  previousStep: () => void;
+  /** Lengthens (+) or shortens (−) the current step by ms. */
+  extend: (ms: number) => void;
+  togglePause: () => void;
+  setAutoAdvance: (value: boolean) => void;
+  undo: () => void;
+}
+
+export interface UseLiveDayOptions {
+  soundsEnabled: boolean;
+  /** Where the plan comes from (storage key, sharing). Default: a plan of its own (local only). */
+  source?: WorkshopSource;
+  /** May change the shared run. */
+  canEdit?: boolean;
+  liveChannel?: LiveChannel | null;
+}
 
 export function useLiveDay(
   plan: WorkshopData,
   activeDayId: string,
-  soundsEnabled: boolean,
+  { soundsEnabled, source, canEdit = false, liveChannel = null }: UseLiveDayOptions,
 ): { playMode: PlayModeState; liveDayId: string } {
-  const scheduledDayId = useScheduledDay(plan);
-  const [manualDayId, setManualDayId] = useState<string | null>(null);
-  const liveDayId = resolveDayId(plan, manualDayId ?? scheduledDayId ?? activeDayId);
-  const liveDay = useMemo(() => projectDay(plan, liveDayId), [plan, liveDayId]);
-  const liveDayDuration = calculateEffectiveDuration(liveDay.items, liveDay.workshop.startTime);
-  const basePlayMode = usePlayMode(liveDay, liveDayDuration, soundsEnabled);
-  const { activate: activateDay, deactivate: deactivateDay } = basePlayMode;
+  const { t } = useTranslation('live');
+  const [initialSource] = useState<WorkshopSource>(() => source ?? { kind: 'snapshot', data: plan });
+  const [autoAdvanceDefault, setAutoAdvanceDefault] = useState(readAutoAdvance);
+  const [localNow, setLocalNow] = useState(() => Date.now());
+  const lastOwnActionAt = useRef(-Infinity);
 
-  // Only a multi-day plan can tell: collapsing to one day drops the stored day IDs.
-  const manualDayDeleted = manualDayId !== null && isMultiDay(plan)
-    && !getDays(plan).some((day) => day.id === manualDayId);
+  const controls = useLiveRun({
+    plan,
+    activeDayId,
+    source: initialSource,
+    canEdit,
+    liveChannel,
+    now: localNow + (liveChannel?.skewMs() ?? 0),
+    autoAdvanceDefault,
+  });
+  const now = localNow + controls.skewMs;
+  const { run, day } = controls;
 
+  // A hidden (followed) run shows nothing and makes no sound on this device.
+  const view = usePlayMode({
+    steps: day.steps,
+    run: controls.isHidden ? null : run,
+    scheduledStartMs: scheduledStartOf(day),
+    now,
+    soundsEnabled,
+    lastOwnActionAt: lastOwnActionAt.current,
+  });
+
+  // The clock: every few seconds, and right at the next boundary.
   useEffect(() => {
-    if (!manualDayDeleted) return;
-    setManualDayId(null);
-    deactivateDay();
-  }, [manualDayDeleted, deactivateDay]);
+    const interval = setInterval(() => setLocalNow(Date.now()), PLAY_MODE_TICK_MS);
+    return () => clearInterval(interval);
+  }, []);
+  const nextChangeMs = view.nextChangeMs;
+  useEffect(() => {
+    if (nextChangeMs === null) return;
+    const delay = nextChangeMs - (Date.now() + controls.skewMs);
+    if (delay > PLAY_MODE_TICK_MS) return;
+    const timeout = setTimeout(() => setLocalNow(Date.now()), Math.max(0, delay) + 20);
+    return () => clearTimeout(timeout);
+  }, [nextChangeMs, controls.skewMs]);
 
-  return {
-    liveDayId,
-    playMode: {
-      ...basePlayMode,
+  // Read by the stable actions below, so consumers (the cards' context) keep their identity.
+  const latest = useRef({ controls, view, plan, day, t });
+  latest.current = { controls, view, plan, day, t };
+
+  const actions = useMemo(() => {
+    const dispatch = (action: LiveAction): boolean => {
+      const { controls: current } = latest.current;
+      const changed = current.dispatch(action);
+      if (changed) {
+        lastOwnActionAt.current = current.serverNow();
+        setLocalNow(Date.now());
+      }
+      return changed;
+    };
+    const reference = () => {
+      const { view: current } = latest.current;
+      return (current.current ?? current.upcoming)?.step.id ?? null;
+    };
+    const undo = () => latest.current.controls.undo();
+    return {
       activate: () => {
-        setManualDayId(activeDayId);
-        activateDay();
+        if (latest.current.controls.isFollowing) latest.current.controls.setHidden(false);
+        else dispatch({ type: 'start' });
       },
       deactivate: () => {
-        setManualDayId(null);
-        deactivateDay();
+        if (latest.current.controls.isFollowing) latest.current.controls.setHidden(true);
+        else dispatch({ type: 'stop' });
       },
+      jumpTo: (itemId: string): boolean => {
+        const { plan: currentPlan, day: currentDay, t: translate } = latest.current;
+        const dayId = findDayIdOfItem(currentPlan, itemId);
+        if (!dayId || !dispatch({ type: 'jump', itemId })) return false;
+        const target = dayId === currentDay.dayId ? resolveJumpTarget(currentDay.steps, itemId) : null;
+        const title = target ? describeStep(currentDay.steps[target.index], translate('untitled')) : null;
+        toast(title ? translate('toast.jumpedTo', { title }) : translate('toast.jumped'), {
+          action: { label: translate('toast.undo'), onClick: undo },
+        });
+        return true;
+      },
+      next: () => { dispatch({ type: 'next', fromStepId: reference() }); },
+      previousStep: () => { dispatch({ type: 'previous', fromStepId: reference() }); },
+      extend: (ms: number) => { dispatch({ type: 'extend', ms }); },
+      togglePause: () => {
+        dispatch({ type: latest.current.controls.run?.pausedAt != null ? 'resume' : 'pause' });
+      },
+      setAutoAdvance: (value: boolean) => {
+        setAutoAdvanceDefault(value);
+        try {
+          localStorage.setItem(AUTO_ADVANCE_KEY, value ? '1' : '0');
+        } catch {
+          // Unavailable storage: the choice still applies to this run.
+        }
+        dispatch({ type: 'setAutoAdvance', value });
+      },
+      undo,
+    };
+  }, []);
+
+  // A shared run appeared while this person ran Live Mode on their own: it now follows.
+  const { isFollowing } = controls;
+  const wasFollowing = useRef(isFollowing);
+  useEffect(() => {
+    if (isFollowing && !wasFollowing.current) toast.info(t('toast.followingShared'));
+    wasFollowing.current = isFollowing;
+  }, [isFollowing, t]);
+
+  const isActive = run !== null && !controls.isHidden;
+
+  return {
+    liveDayId: run ? run.dayId : activeDayId,
+    playMode: {
+      isActive,
+      run: isActive ? run : null,
+      day,
+      schedule: isActive ? view.schedule : null,
+      current: isActive ? view.current : null,
+      upcoming: isActive ? view.upcoming : null,
+      previous: isActive ? view.previous : null,
+      blockPlayStates: isActive ? view.blockPlayStates : EMPTY_STATES,
+      itemInfo: isActive ? view.itemInfo : EMPTY_INFO,
+      planPositionMin: isActive ? view.planPositionMin : null,
+      soundPulse: view.soundPulse,
+      canControl: controls.canControl,
+      isShared: controls.isShared,
+      isFollowing,
+      isHidden: controls.isHidden,
+      controlledBy: controls.controlledBy,
+      syncState: controls.syncState,
+      skewMs: controls.skewMs,
+      canUndo: controls.canUndo,
+      ...actions,
     },
   };
 }
+
+const EMPTY_STATES = new Map<string, PlayState>();
+const EMPTY_INFO = new Map<string, LiveItemInfo>();

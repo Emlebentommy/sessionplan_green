@@ -55,7 +55,7 @@ const GROUP_FALLBACK_COLOR = 'hsl(var(--block-group))';
 /**
  * Walks the workshop item tree once and returns a Map<id, blockTypeId>.
  * Used to enrich items (the Strip model is intentionally decoupled from
- * FlatBlock, which doesn't carry blockTypeId).
+ * Live Mode's steps, which don't carry blockTypeId).
  */
 function buildBlockTypeIdIndex(items: WorkshopItem[]): Map<string, string | null> {
   const out = new Map<string, string | null>();
@@ -110,8 +110,8 @@ interface WalkResult {
 /**
  * Recursively walks a list of items, emitting Segments and tracking offsets.
  *
- * Semantics intentionally differ from `flattenTimeline` (which is used by Live
- * Mode and doesn't recurse into nested groups):
+ * Semantics intentionally differ from Live Mode's `buildLiveSteps` (which
+ * makes a group's children its steps and gives the group its own duration):
  *  - Blocks at any depth are emitted as their own segment.
  *  - Groups ARE emitted as a decorative 'group' segment AND the walker
  *    recurses into their children. The group's end spans the union of its
@@ -156,8 +156,8 @@ function walkItems(
         colorByBlockTypeId,
         result,
       );
-      // Outer offset advances by the group's declared duration (sum of child
-      // durations), matching flattenTimeline's group semantics. Wall-clock
+      // Outer offset advances by the sum of the child durations (a locked
+      // group's own duration is not used here, unlike Live Mode). Wall-clock
       // jumps inside the group are surfaced via childResult.maxEndMin.
       const groupDuration = (item.children ?? []).reduce((sum, c) => sum + c.duration, 0);
       const groupEnd = itemStart + groupDuration;
@@ -238,25 +238,24 @@ export { formatMinAsHHMM };
 /**
  * Resolve the "current minute" of a running Live Mode session for the time-
  * visualization strip. Returns `null` whenever the position isn't meaningful
- * (Live Mode off, elapsed not yet known, or value isn't finite).
+ * (Live Mode off, position not known, or value isn't finite).
  *
- * The minute is computed from the elapsed minutes since the session started
- * — the same number `usePlayMode` already tracks. This works in all
- * situations, including between blocks during a `fixedStartTime` gap where
- * the active block is undefined but the session is still advancing.
+ * The minute is the run's position in the plan (`planPositionMin` of the
+ * live schedule): it stops at the end of a step that runs over and moves on
+ * through a planned gap, so the marker stays on the card that is running even
+ * when the run is late, early or paused.
  *
  * Negative values are clamped to 0; positive values are returned as-is so
- * the caller can clamp them to the strip's total span (Live Mode can run
- * past the planned span via the "extend +5 min" button).
+ * the caller can clamp them to the strip's total span.
  */
 export function computeLiveCurrentMinute(input: {
   isActive: boolean;
-  elapsedMinutes: number | null;
+  planPositionMin: number | null;
 }): number | null {
   if (!input.isActive) return null;
-  if (input.elapsedMinutes === null) return null;
-  if (!Number.isFinite(input.elapsedMinutes)) return null;
-  return Math.max(0, input.elapsedMinutes);
+  if (input.planPositionMin === null) return null;
+  if (!Number.isFinite(input.planPositionMin)) return null;
+  return Math.max(0, input.planPositionMin);
 }
 
 // ── Viewport indicator: piecewise linear pixel ↔ minute mapping ─────────────

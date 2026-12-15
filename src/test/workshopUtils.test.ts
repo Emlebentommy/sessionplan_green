@@ -248,8 +248,33 @@ describe('getBlockTypeName', () => {
     ['break', '☕ Pause'],
     ['break', '☕ Break'],
     ['energizer', '⚡ Energizer'],
+    ['break', 'Pause'],
+    ['break', 'Break'],
+    ['motion', 'Antrag'],
+    ['motion', 'Motion'],
+    ['election', 'Wahl'],
+    ['election', 'Election'],
+    ['vote', 'Abstimmung'],
+    ['vote', 'Vote'],
+    ['introduction', 'Einbringung'],
+    ['introduction', 'Introduction'],
+    ['counter-speech', 'Gegenrede'],
+    ['counter-speech', 'Counter-speech'],
+    ['staging', 'Inszenierung'],
+    ['staging', 'Staging'],
+    ['instruction', 'Anweisung'],
+    ['instruction', 'Instruction'],
   ])('translates the built-in type %s stored as %s', (id, name) => {
     expect(getBlockTypeName({ id, name, color: '' }, fakeT)).toBe(`t:blockTypes.${id}`);
+  });
+
+  it('has the assembly categories as defaults, in sidebar order', () => {
+    expect(DEFAULT_BLOCK_TYPES.map((type) => type.id)).toEqual([
+      'motion', 'election', 'vote', 'introduction', 'counter-speech', 'break', 'staging', 'instruction',
+    ]);
+    expect(DEFAULT_BLOCK_TYPES.map((type) => type.name)).toEqual([
+      'Antrag', 'Wahl', 'Abstimmung', 'Einbringung', 'Gegenrede', 'Pause', 'Inszenierung', 'Anweisung',
+    ]);
   });
 
   it('translates every default block type', () => {

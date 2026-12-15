@@ -2,12 +2,14 @@
  * usePlannerShortcuts — Connects the planner's keyboard shortcuts and the Alt
  * overlay to their actions. A read-only plan keeps only the shortcuts that
  * change nothing: Live Mode, switching days, sharing/export, help and closing.
+ * The Live Mode keys are passed in while Live Mode runs (already limited to
+ * what this person may do with the run).
  */
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useAltShortcutHints } from '@/hooks/useAltShortcutHints';
-import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
+import { useKeyboardShortcuts, type LiveShortcutHandlers } from '@/hooks/useKeyboardShortcuts';
 import { useKeyboardShortcutsEnabled } from '@/hooks/useKeyboardShortcutsEnabled';
 import { focusLastBlockTitleInput, focusSessionElement, focusSessionInput, scrollToLastBlock } from '@/lib/domUtils';
 import { createNewBlock, createNewBreakout, createNewGroup } from '@/lib/workshopUtils';
@@ -30,6 +32,8 @@ interface UsePlannerShortcutsArgs {
   isPlayModeActive: boolean;
   activatePlayMode: () => void;
   deactivatePlayMode: () => void;
+  /** Live Mode keys while it runs; null otherwise. */
+  liveShortcuts?: LiveShortcutHandlers | null;
   addItem: (item: Omit<WorkshopItem, 'id'>) => void;
   addBlockOfType: (blockTypeId: string) => void;
   addDay: () => string | null;
@@ -57,6 +61,7 @@ export const usePlannerShortcuts = ({
   isPlayModeActive,
   activatePlayMode,
   deactivatePlayMode,
+  liveShortcuts = null,
   addItem,
   addBlockOfType,
   addDay,
@@ -133,6 +138,7 @@ export const usePlannerShortcuts = ({
     onRedo: editing(redo),
     onShowHelp: showHelpFromKey,
     isAltChordActive: altHints.isAltChordActive,
+    live: liveShortcuts,
     characterKeysEnabled: keyboardShortcutsEnabled,
     enabled: isAvailable,
   });

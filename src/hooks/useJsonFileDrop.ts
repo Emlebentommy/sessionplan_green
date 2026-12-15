@@ -5,8 +5,9 @@
  *       file to `onDropFile`. Only drags that carry files are touched, so
  *       dnd-kit (pointer events), text and link drags keep working. Files that
  *       are recognisably not JSON keep the browser's default behaviour.
- *       Stays inactive while a dialog or popover is open and over file inputs,
- *       which handle drops themselves.
+ *       Stays inactive while a dialog or popover is open, over file inputs and
+ *       over file fields of cards (`[data-file-drop-zone]`), which handle
+ *       drops themselves.
  * Used by: WorkshopPlanner
  */
 import { useEffect, useRef, useState } from 'react';
@@ -42,8 +43,12 @@ const hasOpenDialog = (): boolean =>
 const isFileInput = (target: EventTarget | null): boolean =>
   target instanceof HTMLInputElement && target.type === 'file';
 
+/** Drop zones of file fields upload the files themselves (see FileFieldValue). */
+const isFileDropZone = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('[data-file-drop-zone]') !== null;
+
 const shouldIgnore = (event: DragEvent): boolean =>
-  !carriesFiles(event) || hasOpenDialog() || isFileInput(event.target);
+  !carriesFiles(event) || hasOpenDialog() || isFileInput(event.target) || isFileDropZone(event.target);
 
 export const useJsonFileDrop = ({ enabled, onDropFile }: UseJsonFileDropOptions): { isDraggingJson: boolean } => {
   const [isDraggingJson, setIsDraggingJson] = useState(false);
