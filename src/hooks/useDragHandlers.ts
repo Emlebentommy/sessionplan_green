@@ -32,7 +32,6 @@ import {
   findItemAndParent,
   findParentId,
   getItemIndex,
-  getBlockTypeName,
   moveItemInTree,
   updateItemInTree,
 } from '@/lib/workshopUtils';
@@ -77,24 +76,18 @@ export interface DragHandlers {
 
 type SidebarDragData = Exclude<ActiveData, { type: 'breakout-lane' }>;
 
-const buildNewItem = (
-  data: SidebarDragData,
-  t: TFunction,
-): { newBlock: Omit<WorkshopItem, 'id'>; sidebarBlockTypeName?: string } => {
+const buildNewItem = (data: SidebarDragData, t: TFunction): Omit<WorkshopItem, 'id'> => {
   switch (data.type) {
     case 'blocktype':
-      return {
-        newBlock: createBlockOfType(data.blockType, t),
-        sidebarBlockTypeName: getBlockTypeName(data.blockType, t),
-      };
+      return createBlockOfType(data.blockType, t);
     case 'new-block':
-      return { newBlock: createNewBlock(t) };
+      return createNewBlock(t);
     case 'new-group':
-      return { newBlock: createNewGroup(t) };
+      return createNewGroup(t);
     case 'new-breakout':
-      return { newBlock: createNewBreakout(t) };
+      return createNewBreakout(t);
     default:
-      return { newBlock: createItemFromLibrary(data.item) };
+      return createItemFromLibrary(data.item);
   }
 };
 
@@ -367,14 +360,7 @@ export const useDragHandlers = ({
       const { over } = event;
       if (!over) return;
 
-      const { newBlock, sidebarBlockTypeName } = buildNewItem(activeDataCurrent, t);
-
-      const trackSidebarCreated = () => {
-        if (newBlock.type === 'block') {
-        } else if (newBlock.type === 'group') {
-        } else if (newBlock.type === 'breakout') {
-        }
-      };
+      const newBlock = buildNewItem(activeDataCurrent, t);
 
       const overData = over.data?.current as ActiveData | undefined;
       if (overData?.type === 'breakout-lane') {
@@ -383,7 +369,6 @@ export const useDragHandlers = ({
           { ...newBlock, laneIndex: overData.laneIndex },
           overData.parentId,
         );
-        trackSidebarCreated();
         return;
       }
 
@@ -392,13 +377,11 @@ export const useDragHandlers = ({
         const newItemWithId = { ...newBlock, id: generateId() };
         newItems.splice(0, 0, newItemWithId);
         reorderItems(newItems);
-        trackSidebarCreated();
         return;
       }
 
       if (over.id === DROP_ZONE_BOTTOM) {
         addItem(newBlock);
-        trackSidebarCreated();
         return;
       }
 
@@ -408,7 +391,6 @@ export const useDragHandlers = ({
         if (newBlock.type === 'group') return;
         if (newBlock.type === 'breakout' && targetContainer?.type === 'breakout') return;
         addItem(newBlock, containerId);
-        trackSidebarCreated();
         return;
       }
 
@@ -421,7 +403,6 @@ export const useDragHandlers = ({
       } else {
         addItem(newBlock);
       }
-      trackSidebarCreated();
     },
     [addItem, reorderItems, workshopItems, t],
   );

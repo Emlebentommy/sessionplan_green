@@ -1,18 +1,18 @@
 import { useEffect } from 'react';
 import { act, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useWorkshop } from '@/hooks/useWorkshop';
-import { encodeWorkshopToUrl } from '@/lib/workshopUrl';
-import { getSessionHistory } from '@/lib/workshopLocalStorage';
+import type { WorkshopSource } from '@/lib/workshopServer';
 import { getDays } from '@/lib/workshop-days';
 import { clearAllStorage } from './test-helpers';
-import { createEmptyWorkshop, WorkshopData, WorkshopPrefillData } from '@/types/workshop';
+import { serveSession, stopServing } from './planner-session';
+import { createEmptyWorkshop, WorkshopData } from '@/types/workshop';
 
 type Hook = ReturnType<typeof useWorkshop>;
 
-function Probe({ onReady, prefillData }: { onReady: (hook: Hook) => void; prefillData?: WorkshopPrefillData }) {
-  const hook = useWorkshop(prefillData);
+function Probe({ source, onReady }: { source: WorkshopSource; onReady: (hook: Hook) => void }) {
+  const hook = useWorkshop(source);
   useEffect(() => onReady(hook), [hook, onReady]);
   return null;
 }
@@ -33,26 +33,30 @@ const twoDayPlan = (): WorkshopData => ({
   days: [{ id: 'day-1' }, { id: 'day-2', date: '2026-10-13', startTime: '10:00', items: [{ ...newBlock('Second'), id: 'b' }] }],
 });
 
-const emptyFirstDayPlan = (): WorkshopData => ({ ...twoDayPlan(), items: [] });
-
-const renderProbe = () => {
+/** Renders the planner state for `source` and waits until its plan has loaded. */
+const renderProbe = async (source: WorkshopSource) => {
   let hook!: Hook;
   render(
-    <MemoryRouter initialEntries={['/']}>
-      <Probe onReady={(next) => { hook = next; }} />
+    <MemoryRouter>
+      <Probe source={source} onReady={(next) => { hook = next; }} />
     </MemoryRouter>,
   );
+  await waitFor(() => expect(hook.isLoading).toBe(false));
   return () => hook;
 };
+
+/** An own session: editable. */
+const renderSession = (data: WorkshopData = createEmptyWorkshop()) => renderProbe(serveSession(data).source);
 
 describe('useWorkshop with multiple days', () => {
   beforeEach(() => {
     clearAllStorage();
     window.history.replaceState(null, '', '/');
   });
+  afterEach(stopServing);
 
-  it('adds a day and routes new items and metadata to the active day', () => {
-    const hook = renderProbe();
+  it('adds a day and routes new items and metadata to the active day', async () => {
+    const hook = await renderSession();
     act(() => { hook().addItem(newBlock('Day one')); });
     act(() => { hook().addDay(); });
 
@@ -74,8 +78,8 @@ describe('useWorkshop with multiple days', () => {
     expect(hook().workshop.workshop.title).toBe('Retreat');
   });
 
-  it('routes a block added in the same batch to the day just added', () => {
-    const hook = renderProbe();
+  it('routes a block added in the same batch to the day just added', async () => {
+    const hook = await renderSession();
     act(() => { hook().addItem(newBlock('Day one')); });
     act(() => {
       hook().addDay();
@@ -87,8 +91,8 @@ describe('useWorkshop with multiple days', () => {
     expect(days[1].items.map((i) => i.title)).toEqual(['Day two']);
   });
 
-  it('shows the affected day after undo', () => {
-    const hook = renderProbe();
+  it('shows the affected day after undo', async () => {
+    const hook = await renderSession();
     act(() => { hook().addItem(newBlock('Day one')); });
     act(() => { hook().addDay(); });
     act(() => { hook().addItem(newBlock('Day two')); });
@@ -100,8 +104,8 @@ describe('useWorkshop with multiple days', () => {
   });
 
   it('opens the day requested by ?day= and mirrors the selection into the URL', async () => {
-    window.history.replaceState(null, '', `/?day=2#data=${encodeWorkshopToUrl(twoDayPlan())}`);
-    const hook = renderProbe();
+    window.history.replaceState(null, '', '/snapshot?day=2');
+    const hook = await renderProbe({ kind: 'snapshot', data: twoDayPlan() });
 
     await waitFor(() => expect(hook().activeDayId).toBe('day-2'));
     expect(hook().dayWorkshop.items.map((i) => i.title)).toEqual(['Second']);
@@ -113,101 +117,38 @@ describe('useWorkshop with multiple days', () => {
     await waitFor(() => expect(window.location.search).toBe('?day=2'));
   });
 
+  it('waits for a session to load before it opens the day requested by ?day=', async () => {
+    window.history.replaceState(null, '', '/s/abc?day=2');
+    const hook = await renderSession(twoDayPlan());
+
+    await waitFor(() => expect(hook().activeDayId).toBe('day-2'));
+    expect(window.location.search).toBe('?day=2');
+  });
+
   it('never drops ?day= from the URL while opening a day', async () => {
-    window.history.replaceState(null, '', `/?day=2#data=${encodeWorkshopToUrl(twoDayPlan())}`);
+    window.history.replaceState(null, '', '/snapshot?day=2');
     const replaceState = vi.spyOn(window.history, 'replaceState');
-    const hook = renderProbe();
+    const hook = await renderProbe({ kind: 'snapshot', data: twoDayPlan() });
     await waitFor(() => expect(hook().activeDayId).toBe('day-2'));
 
     const urls = replaceState.mock.calls.map(([, , url]) => url).filter(Boolean).map(String);
     replaceState.mockRestore();
-    expect(urls.filter((url) => !url.startsWith('#') && !url.includes('day=2'))).toEqual([]);
+    expect(urls.filter((url) => !url.includes('day=2'))).toEqual([]);
   });
 
-  it('updates an item on another day without switching the view', () => {
-    window.history.replaceState(null, '', `/#data=${encodeWorkshopToUrl(twoDayPlan())}`);
-    const hook = renderProbe();
+  it('updates an item on another day without switching the view', async () => {
+    const hook = await renderSession(twoDayPlan());
 
     act(() => { hook().updateItem('b', { duration: 25 }); });
     expect(hook().activeDayId).toBe('day-1');
     expect(getDays(hook().workshop)[1].items[0].duration).toBe(25);
   });
 
-  it('collapses back to a single-day plan when a day is removed', () => {
-    window.history.replaceState(null, '', `/#data=${encodeWorkshopToUrl(twoDayPlan())}`);
-    const hook = renderProbe();
+  it('collapses back to a single-day plan when a day is removed', async () => {
+    const hook = await renderSession(twoDayPlan());
 
     act(() => { hook().removeDay('day-2'); });
     expect(hook().workshop.days).toBeUndefined();
     expect(hook().workshop.items.map((i) => i.title)).toEqual(['First']);
-  });
-
-  it('keeps a plan with an empty first day in the session history, counting all days', async () => {
-    window.history.replaceState(null, '', `/#data=${encodeWorkshopToUrl(emptyFirstDayPlan())}`);
-    renderProbe();
-
-    await waitFor(() => expect(getSessionHistory()).toHaveLength(1), { timeout: 2000 });
-    expect(getSessionHistory()[0]).toMatchObject({ title: 'Retreat', itemCount: 1, totalDuration: 20, dayCount: 2 });
-  });
-
-  it('saves a plan with an empty first day before another plan replaces it', () => {
-    window.history.replaceState(null, '', `/#data=${encodeWorkshopToUrl(emptyFirstDayPlan())}`);
-    const hook = renderProbe();
-
-    act(() => { hook().loadWorkshop(createEmptyWorkshop()); });
-    expect(getSessionHistory()[0]).toMatchObject({ title: 'Retreat', dayCount: 2 });
-  });
-
-  it('resolves the day again when browser navigation changes the plan', async () => {
-    window.history.replaceState(null, '', `/?day=2#data=${encodeWorkshopToUrl(twoDayPlan())}`);
-    const hook = renderProbe();
-    await waitFor(() => expect(hook().activeDayId).toBe('day-2'));
-
-    const other = { ...twoDayPlan(), workshop: { ...twoDayPlan().workshop, title: 'Other' } };
-    window.history.pushState(null, '', `/#data=${encodeWorkshopToUrl(other)}`);
-    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
-    await waitFor(() => expect(hook().workshop.workshop.title).toBe('Other'));
-    expect(hook().activeDayId).toBe('day-1');
-
-    window.history.replaceState(null, '', `/?day=2#data=${encodeWorkshopToUrl(twoDayPlan())}`);
-    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
-    await waitFor(() => expect(hook().workshop.workshop.title).toBe('Retreat'));
-    await waitFor(() => expect(hook().activeDayId).toBe('day-2'));
-    expect(window.location.search).toBe('?day=2');
-  });
-
-  describe('from a template', () => {
-    const template: WorkshopPrefillData = {
-      workshopTitle: 'Hackathon',
-      startTime: '18:00',
-      items: [{ ...newBlock('Kick-off'), id: 'a' }],
-      days: [
-        { id: 'day-1', title: 'Kick-off' },
-        { id: 'day-2', title: 'Prototyping', startTime: '09:00', items: [{ ...newBlock('Build'), id: 'b' }] },
-      ],
-    };
-    const renderTemplate = () => {
-      let hook!: Hook;
-      render(
-        <MemoryRouter initialEntries={['/templates/hackathon']}>
-          <Probe prefillData={template} onReady={(next) => { hook = next; }} />
-        </MemoryRouter>,
-      );
-      return () => hook;
-    };
-
-    it('loads every day', () => {
-      const hook = renderTemplate();
-      expect(getDays(hook().workshop).map((day) => day.title)).toEqual(['Kick-off', 'Prototyping']);
-      expect(hook().dayWorkshop.items.map((item) => item.id)).toEqual(['a']);
-    });
-
-    it('opens the day named by the URL', async () => {
-      window.history.replaceState(null, '', '/templates/hackathon?day=2');
-      const hook = renderTemplate();
-      await waitFor(() => expect(hook().activeDayId).toBe('day-2'));
-      expect(hook().dayWorkshop.items.map((item) => item.id)).toEqual(['b']);
-      expect(hook().dayWorkshop.workshop.startTime).toBe('09:00');
-    });
   });
 });

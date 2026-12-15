@@ -1,101 +1,197 @@
-# Architecture
+# Architektur
 
-Sessionplan is a single-page Progressive Web App built with React and Vite.
+Sessionplan besteht aus einer Single-Page-App (React, Vite, PWA) und einer JSON-API in PHP.
+Beide laufen auf demselben Origin: Die SPA liegt in der Webroot, die API unter `/api/`.
+Personen melden sich mit einem Konto an; Sessions, Freigaben, Einstellungen und die Bibliothek
+liegen in der Datenbank des Servers.
 
-## Overview
+- API-Vertrag (Pfade, Statuscodes, JSON-Formen, Datenmodell): [`docs/API.md`](./docs/API.md)
+- Aufbau, Konfiguration, Deployment und Backups der API: [`api/README.md`](./api/README.md)
+
+## Verzeichnisse
 
 ```
 sessionplan/
-├── data/             # Optional Dynamic-Link API (PHP)
-│   ├── sessions.php  # Sessions endpoint
-│   └── _shared/      # Modules loaded by the endpoint, not served directly
-├── public/           # Static assets, PWA icons, locale files, content JSON
-│   ├── data/         # Blog posts, landing pages, templates (JSON)
-│   ├── locales/      # i18next translation files (de/en)
-│   └── pwa/          # PWA icons and manifest assets
+├── api/                  # PHP-API (Front-Controller index.php, _lib/, cli.php, dev-router.php)
+├── docs/API.md           # API-Vertrag
+├── public/               # Statische Dateien, werden unverändert nach dist/ kopiert
+│   ├── .htaccess         # Apache: SPA-Fallback, /api/ → api/index.php, HTTPS, Sicherheits-Header
+│   ├── assets/           # Schrift, Töne, ui-theme.css (Design-Tokens), pre-paint.js
+│   ├── data/             # Standard-Bibliothek (de/en) und JSON-Schema für den KI-Import
+│   ├── locales/{de,en}/  # i18next-Namespaces
+│   └── pwa/              # Icons
+├── scripts/e2e-smoke.cjs # End-to-End-Smoke-Test (Playwright)
 ├── src/
-│   ├── components/   # React components
-│   │   ├── atoms/    # Small, reusable building blocks
-│   │   ├── landingcontent/ # Content sections of landing pages
-│   │   ├── layout/   # Layout components (header, footer)
-│   │   ├── primitives/ # shadcn/ui wrapping components
-│   │   ├── sections/ # Feature-specific section components
-│   │   └── states/   # Top-level state components (planner, loading, error)
-│   ├── contexts/     # React context providers
-│   ├── hooks/        # Custom React hooks
-│   ├── lib/          # Utility functions, API clients, config
-│   ├── modules/      # Planner feature areas
-│   │   ├── planner/  # Header, day tabs, live mode bar, dialogs, banners
-│   │   ├── sidebar/  # Block types, persons, library, settings, AI import
-│   │   └── timeline/ # Timeline rows and their controls
-│   ├── pages/        # Route-level page components
-│   ├── test/         # Vitest test files
-│   └── types/        # TypeScript type definitions
-├── index.html        # Vite entry HTML
-├── vite.config.ts    # Vite + PWA configuration
-└── tailwind.config.ts
+│   ├── App.tsx           # Provider und Routen
+│   ├── components/
+│   │   ├── atoms/        # Kleine Bausteine (Eingaben, Marke, Sprachumschalter …)
+│   │   ├── auth/         # RequireAuth, Formularfelder und Layout der Anmeldeseiten
+│   │   ├── dashboard/    # Sessions-Übersicht: Liste, Werkzeugleiste, Dialoge, Datenhooks
+│   │   ├── layout/       # AppShell (Kopfleiste für Übersicht/Einstellungen), Header, Footer
+│   │   ├── primitives/   # shadcn/ui-Komponenten (Radix)
+│   │   ├── sections/     # Größere Bereiche (Fehlerseite für Links, Tastenkürzel-Dialog)
+│   │   ├── settings/     # Einstellungs-Tabs inkl. admin/; PreferencesSync
+│   │   ├── share/        # Teile des Teilen-Dialogs (Personen, Links, Übertragen)
+│   │   └── states/       # Planer (WorkshopPlanner), Lade- und Fehlerzustände
+│   ├── contexts/         # AuthContext, LocaleContext, LibraryContext
+│   ├── hooks/            # Planer-, Sync-, Teilen- und UI-Hooks
+│   ├── lib/
+│   │   ├── api/          # Typisierter API-Client und eine Datei je Endpunktgruppe
+│   │   ├── theme/        # Akzentfarben, Design anwenden, Branding
+│   │   └── …             # Planer-Logik, Snapshot-Links, Zeitberechnung, Export, Routen
+│   ├── modules/          # Bereiche des Planers
+│   │   ├── planner/      # Kopfzeile, Tage, Live-Modus, Banner, Teilen-Dialog
+│   │   ├── sidebar/      # Blocktypen, Personen, Bibliothek, Planer-Einstellungen, KI-Import
+│   │   └── timeline/     # Zeitleiste und ihre Bedienelemente
+│   ├── pages/            # Eine Datei je Route (per lazy import geladen)
+│   ├── test/             # Vitest (jsdom) inkl. Fake-API
+│   └── types/            # Datentypen des Plans
+├── tests/
+│   ├── api/              # Integrationstests der API (`npm run test:api`)
+│   └── e2e/router.php    # Router für `php -S` im End-to-End-Test
+├── index.html            # Einstieg; lädt public/assets/pre-paint.js vor dem ersten Rendern
+└── vite.config.ts        # Vite, Dev-Proxy /api/, PWA, Spiegelung von api/ nach dist/api/
 ```
 
-## Key Concepts
+## Routen
 
-### Workshop Data Model
+| Route | Zugriff | Inhalt |
+|---|---|---|
+| `/login`, `/register?invite=…`, `/setup`, `/reset/:token` | öffentlich | Anmeldung, Registrierung (Einladung oder offen), Ersteinrichtung, neues Passwort |
+| `/p/:token` | öffentlich | Öffentlicher Lese-Link: Planer nur lesend, Live-Modus möglich |
+| `/snapshot#data=…` | öffentlich | Snapshot mit eingebettetem Plan, nur lesend, „In meine Sessions übernehmen“ |
+| `/` | angemeldet | Sessions-Übersicht |
+| `/s/:sessionId` | angemeldet | Planer (Vollbild mit Seitenleiste) |
+| `/settings/:tab?` | angemeldet | Einstellungen: `profile`, `design`, `planner`, `library`; für Admins `users`, `invites`, `registration`, `branding` |
+| `/join/:token` | angemeldet | Bearbeiten-per-Link einlösen, weiter zu `/s/:id` |
 
-A workshop plan consists of:
-- **Workshop metadata** — title, description, start time, date
-- **Days** — optional additional days of a multi-day plan
-- **Items** — an ordered list of agenda entries. Each item is one of:
-  - `block` — a single agenda point (title, duration, notes, material, facilitator)
-  - `group` — a collapsible container with children (e.g., "Theory Block")
-  - `breakout` — parallel sessions across configurable lanes
-- **Block types** — custom categories with name and color
-- **Persons** — facilitators with initials and color markers
+`App.tsx` definiert die Routen mit `createBrowserRouter`; jede Seite wird per `lazyPage` erst bei
+Bedarf geladen. `RequireAuth` ist eine Layout-Route: Sie zeigt beim Start einen Ladebildschirm,
+leitet ohne Konto auf `/setup` und ohne Anmeldung auf `/login?next=<pfad>` um. `AppShell` ist die
+Kopfleiste von Übersicht, Einstellungen und Beitritt; der Planer hat sein eigenes Layout. Alte
+Snapshot-Links (`/#data=…`) leitet `RootLayout` auf `/snapshot` um. Es gibt kein Sprachpräfix
+in URLs.
 
-### Multi-day Plans
+Provider-Reihenfolge: `AuthProvider` → `LocaleProvider` → `PreferencesSync` / Tooltip / Toasts →
+Router. `LibraryProvider` sitzt innerhalb von `RequireAuth`.
 
-A plan can span up to 14 days. The first day keeps using the regular `workshop` and `items` fields, so single-day plans, templates and links stay unchanged. The optional `days` array exists only with two or more days and holds the other days with their own title, description, date, start time, target duration and items.
+## Anmeldung und API-Client
 
-Only `src/lib/workshop-days.ts` knows this layout. Everything else reads days through `getDays()` and `projectDay()`. The active day is mirrored into `?day=<n>` (1-based, omitted for day 1).
+- `src/lib/api/client.ts` – `apiFetch()` ruft `/api…` mit `credentials: 'same-origin'` auf,
+  sendet immer `X-Requested-With: sessionplan` und bei schreibenden Anfragen `X-CSRF-Token`.
+  Fehler werden zu `ApiError { status, code, message, fields, retryAfterMs }`; ohne Antwort
+  (offline, Timeout, Netzwerk) mit `status 0`. Ein 401 außerhalb von `/auth/` meldet die
+  abgelaufene Anmeldung an den `AuthContext`.
+- `src/lib/api/{auth,me,users,sessions,shares,publicLinks,admin}.ts` – eine dünne, typisierte
+  Funktion je Endpunkt; Typen in `types.ts`.
+- `AuthContext` lädt beim Start einmal `GET /api/auth/state` (Person, CSRF-Token, Branding,
+  Registrierung, `setupRequired`, persönliche Einstellungen) und stellt `login`, `logout`,
+  `register`, `setup`, `resetPassword` bereit.
 
-### Persistence
+## Datenmodell (Kurzfassung)
 
-Data is stored using multiple layers:
-1. **localStorage** (`sp:*` namespace) — the session history is the auto-save and also holds the block library and templates
-2. **URL hash** — LZ-string compressed snapshot of a plan, created when sharing a link
-3. **Dynamic Links** (optional) — encrypted plans stored by the sessions API behind a stable link
+Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodell).
 
-### Dynamic Links
+- **Personen** (`users`) mit Rolle `admin` oder `user`, persönlichen Einstellungen (`prefs`)
+  und einer Bibliothek (`user_library`). Anmeldungen sind Cookies mit serverseitigem Token.
+- **Sessions** gehören einer Person. `data` ist der Plan als JSON (`WorkshopData`, siehe
+  unten), dazu Titel, Kennzahlen für die Übersicht, `version` (optimistisches Speichern) und
+  `commitId` (Kennung des letzten Schreibvorgangs).
+- **Freigaben**: `session_shares` mit `view` oder `edit`; `public_token` (öffentlicher Lese-Link)
+  und `edit_token` (Bearbeiten per Link) je Session.
+- **Administration**: Einladungen, Reset-Links, `app_settings` mit `registration` und `branding`.
 
-The browser encrypts a Dynamic Link's content before upload. The server stores only the encrypted envelope, the cleartext title, technical metadata and a hash of the write capability. The encryption key and the capability stay in the URL fragment.
+### Der Plan (`WorkshopData`)
 
-`data/sessions.php` keeps one JSON file per session outside the webroot, applies rate limits and capacity counters, and uses optimistic versioning so conflicting edits are detected in the browser. Without the API, the planner keeps working locally.
+- **Metadaten** – Titel, Beschreibung, Startzeit, Datum
+- **Einträge** – geordnete Liste aus `block` (Titel, Dauer, Notizen, Material, Moderation),
+  `group` (aufklappbarer Container) und `breakout` (parallele Räume mit eigenen Spuren)
+- **Blocktypen** (Name, Farbe) und **Personen** (Initialen, Farbe)
+- **Mehrere Tage**: bis zu 14. Der erste Tag nutzt weiter `workshop` und `items`; das optionale
+  Array `days` gibt es erst ab zwei Tagen. Nur `src/lib/workshop-days.ts` kennt diese Form,
+  alles andere liest Tage über `getDays()` und `projectDay()`. Der aktive Tag steht in `?day=<n>`.
 
-### Export
+## Planer und Synchronisation
 
-Plans can be exported as JSON for re-import, as CSV (`src/lib/workshop-csv.ts`) and through the print view as PDF. CSV files use UTF-8 with BOM and CRLF line endings, and multi-day plans list their days one below the other.
+- `WorkshopPlanner({ source })` mit `source = {kind:'session', id} | {kind:'public', token} |
+  {kind:'snapshot', data}`; die Seiten `SessionPage`, `PublicSessionPage` und `SnapshotPage`
+  wählen die Quelle.
+- `useWorkshop(source)` hält den Plan, alle Änderungen und Rückgängig/Wiederholen.
+  `useWorkshopServerSync` lädt die Session (`src/lib/workshopServer.ts`) und speichert:
+  - Änderungen gehen gebündelt (1 s, höchstens 5 s Verzug) als `PUT /api/sessions/{id}` mit
+    `baseVersion` und einer neuen `commitId`, immer nur eine Anfrage gleichzeitig.
+  - Polling über `GET …/version` (8 s aktiv, seltener bei Ruhe); eine neue Version wird geladen
+    und ohne eigene offene Änderungen direkt übernommen. Eine Version mit der eigenen `commitId`
+    bestätigt einen Schreibvorgang, dessen Antwort verloren ging.
+  - 409 mit fremder Version → Konflikt-Banner (übernehmen oder eigene Fassung als Kopie
+    speichern); 403 → nur noch lesend mit Hinweis; 401 → Anmeldung, offene Änderungen werden in
+    `sessionStorage` (`sp:unsaved:<id>`) aufbewahrt und beim nächsten Öffnen wiederhergestellt.
+- **Nur lesend** (Freigabe `view`, `/p/`, `/snapshot`, nach 403): `PlannerReadOnlyContext`
+  schaltet Bearbeitung, Drag & drop, Mutations-Tastenkürzel und Datei-Drop ab; Live-Modus,
+  Tageswechsel, Druck und Export bleiben.
+- Import (Datei, Drop, KI-Text), Vorlage und „Als Kopie speichern“ legen immer eine neue Session
+  an (`useCreateSessionFromPlan`) und öffnen sie.
 
-### Keyboard Shortcuts
+## Teilen
 
-`src/lib/keyboard-shortcuts.ts` describes every shortcut once. The help dialog, the Alt overlay, tooltips and `aria-keyshortcuts` read from it, and the key handling lives in `useKeyboardShortcuts`. A test fires each entry at that hook, so the two cannot drift apart. Character keys can be switched off in the settings.
+`ShareDialog` (Dialog am Desktop, Drawer mobil) wird aus Planer und Übersicht geöffnet.
+Eigentümer\*innen verwalten darin Personen (Suche über `GET /api/users?q=`), den öffentlichen
+Lese-Link, Bearbeiten per Link und die Übertragung des Eigentums (`useSessionSharing`, optimistisch
+mit Rücknahme bei Fehlern). Alle sehen Snapshot-Link und Exporte. Snapshot-Links tragen den Plan
+LZ-komprimiert im Fragment (`/snapshot#data=…`, `src/lib/workshopUrl.ts`). Exporte: JSON (für
+den Re-Import), CSV (`src/lib/workshop-csv.ts`, UTF-8 mit BOM) und PDF über die Druckansicht.
 
-### Routing
+## Einstellungen, Design und Sprache
 
-Routes are defined with `react-router-dom`'s `createBrowserRouter`. Both German (`/`) and English (`/en/`) routes exist for:
-- Home (`/`, `/en`)
-- Blog listing and articles (`/blog`, `/blog/:slug`, `/en/blog`, `/en/blog/:slug`)
-- Templates (`/templates`, `/templates/:slug`, `/en/templates`, `/en/templates/:slug`)
-- Landing pages (`/landing-pages`, `/:slug`, `/en/landing-pages`, `/en/:slug`)
+- `src/lib/userPrefsStore.ts` hält die persönlichen Einstellungen (`UserPrefs`: Sprache,
+  Planer-Schalter, Design), speichert Änderungen gebündelt per `PUT /api/me/prefs` (beim Verlassen
+  der Seite mit `keepalive`) und spiegelt sie in `localStorage['sp:prefs-cache']`.
+- `PreferencesSync` wendet Design und Branding auf das Dokument an. Akzentfarben leitet
+  `src/lib/theme/deriveAccent.ts` so ab, dass Kontraste (WCAG) in Hell und Dunkel stimmen.
+  Vorrang: Person → Branding der Organisation → Standard. Die Design-Tokens stehen in
+  `public/assets/ui-theme.css`.
+- `public/assets/pre-paint.js` setzt Farbschema, Design (`sp:design`) und Logo-Favicon
+  (`sp:branding`) vor dem ersten Rendern. Es ist eine eigene Datei, weil die
+  Content-Security-Policy in `public/.htaccess` keine Inline-Skripte erlaubt.
+- i18next mit den Namespaces `common` (Planer), `app` (Rahmen, Fehlerseiten), `auth`,
+  `dashboard`, `share`, `account` (Einstellungen, Administration); Deutsch ist Standard, Englisch
+  eine persönliche Einstellung (`prefs.locale`, vor der Anmeldung `localStorage['sp:lang']`).
+  Deutsch und Englisch haben dieselben Schlüssel (`src/test/localeJsonSanity.test.ts`).
 
-Content for blog, templates, and landing pages is loaded from JSON files in `public/data/`.
+## Bibliothek
 
-### PWA
+`LibraryContext` lädt Bausteine und Vorlagen einmal je Anmeldung von `GET /api/me/library`. Ist
+dort noch nichts gespeichert, wird die Standard-Bibliothek aus `public/data/defaultLibrary*.json`
+in der aktuellen Sprache übernommen. Änderungen erscheinen sofort und werden nacheinander als
+Lesen-Ändern-Schreiben gespeichert, damit Änderungen von anderen Geräten erhalten bleiben.
 
-The app registers a Service Worker via `vite-plugin-pwa` for offline support. The manifest declares `display: standalone` and includes maskable icons for installability on Android and iOS (via `apple-touch-icon`).
+## Lokale Speicherung im Browser
 
-## Build
+Inhalte liegen auf dem Server; der Browser speichert nur Geräte-Zustand und Caches:
+`sp:theme` (Farbschema, next-themes), `sp:lang`, `sp:prefs` (eingeklappte Seitenleiste),
+`sp:prefs-cache`, `sp:design`, `sp:branding`, `sp:dashboard-sort`. Daten früherer Versionen
+(`sp:sessions`, `sp:lib:*`, `sp:templates:*`) liest die App nur noch, um sie einmalig in das
+Konto zu übernehmen (Hinweis in der Übersicht bzw. im Bibliotheks-Tab).
 
-```bash
-npm run build     # Production build → dist/
-npm run preview   # Preview production build locally
-```
+## Tastenkürzel
 
-The build produces static files in `dist/` that can be served by any static file server (Apache, nginx, Netlify, Vercel, etc.). Dynamic Links additionally need a PHP runtime for `data/sessions.php`; see the self-hosting section in the [README](./README.md).
+`src/lib/keyboard-shortcuts.ts` beschreibt jedes Kürzel genau einmal. Hilfedialog, Alt-Overlay,
+Tooltips und `aria-keyshortcuts` lesen daraus, die Tastenverarbeitung liegt in
+`useKeyboardShortcuts`. Ein Test löst jeden Eintrag an diesem Hook aus. Zeichentasten lassen sich
+in den Einstellungen abschalten.
+
+## PWA
+
+`vite-plugin-pwa` erzeugt einen Service Worker, der die App-Hülle, Übersetzungen und die
+Standard-Bibliothek vorab speichert. API-Antworten werden nie zwischengespeichert, und
+Navigationen unter `/api/` und `/data/` bekommen nie die App-Hülle (`navigateFallbackDenylist`).
+
+## Build und Tests
+
+- `npm run build` → `dist/`: SPA plus Kopie von `api/` unter `dist/api/` (ohne `tests/`,
+  `dev-router.php`, `README.md` und `.env*`). Deployment: siehe [README](./README.md#deployment).
+- `npm test` – Vitest; `src/test/fake-api.ts` bildet alle Endpunkte aus `docs/API.md` nach
+  (CSRF, Versionen, Fehlerformen, Fehlerinjektion).
+- `npm run test:api` – Integrationstests der echten API mit `php -S`.
+- `npm run e2e` – Build und `scripts/e2e-smoke.cjs`: Chromium gegen `dist/` und die echte API,
+  mit der Content-Security-Policy aus `.htaccess`.

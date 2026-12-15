@@ -7,7 +7,7 @@
  * so it stays on the device (`workshopLocalStorage`).
  */
 import { useCallback, useState } from 'react';
-import { getPrefs, setPrefs, useUserPrefs } from '@/lib/userPrefsStore';
+import { setPrefs, useUserPrefs } from '@/lib/userPrefsStore';
 import type { UserPrefs } from '@/lib/api/types';
 import {
   getSidebarCollapsed,
@@ -24,10 +24,6 @@ export const PLANNER_DEFAULTS: PlannerPrefs = {
   timeVisualizationStrip: false,
   keyboardShortcutsEnabled: true,
 };
-
-/** One planner preference with its default applied (outside React). */
-export const getPlannerPref = <K extends keyof PlannerPrefs>(key: K): PlannerPrefs[K] =>
-  getPrefs().planner?.[key] ?? PLANNER_DEFAULTS[key];
 
 /** Stores one planner preference for the person. */
 export const setPlannerPref = <K extends keyof PlannerPrefs>(key: K, value: PlannerPrefs[K]): void =>

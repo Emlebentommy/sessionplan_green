@@ -11,6 +11,7 @@ import { showUndoToast } from '@/hooks/useUndoToast';
 import {
   LIBRARY_EXPORT_FILE_NAME,
   normalizeLibrary,
+  reportLibraryError,
   parseLibraryFile,
   serializeLibrary,
   type BlockTemplate,
@@ -21,9 +22,6 @@ import { clearLegacyLibrary, readLegacyLibrary } from '@/lib/workshopLocalStorag
 import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
 import { SettingsCard, SettingsSection } from './SettingsParts';
 import { downloadTextFile, formatDateTime, readFileAsText } from './settingsUtils';
-
-/** Failed library requests are reported (and rolled back) by the LibraryProvider. */
-const ignoreFailure = () => undefined;
 
 type Entry = BlockTemplate | WorkshopTemplate;
 
@@ -46,22 +44,22 @@ function LibraryList({ kind, title, entries }: LibraryListProps) {
     const name = draftName.trim();
     if (!name || name === entry.name) return;
     const rename = kind === 'blocks' ? library.renameBlock : library.renameTemplate;
-    rename(entry.id, name).catch(ignoreFailure);
+    rename(entry.id, name).catch(reportLibraryError);
   };
 
   const handleDelete = async (entry: Entry) => {
     if (kind === 'blocks') {
-      const deleted = await library.deleteBlock(entry.id).catch(ignoreFailure);
+      const deleted = await library.deleteBlock(entry.id).catch(reportLibraryError);
       if (deleted) {
         showUndoToast(t('library.deleted', { name: entry.name }), t('library.undo'), () => {
-          library.restoreBlock(deleted).catch(ignoreFailure);
+          library.restoreBlock(deleted).catch(reportLibraryError);
         });
       }
     } else {
-      const deleted = await library.deleteTemplate(entry.id).catch(ignoreFailure);
+      const deleted = await library.deleteTemplate(entry.id).catch(reportLibraryError);
       if (deleted) {
         showUndoToast(t('library.deleted', { name: entry.name }), t('library.undo'), () => {
-          library.restoreTemplate(deleted).catch(ignoreFailure);
+          library.restoreTemplate(deleted).catch(reportLibraryError);
         });
       }
     }
@@ -156,8 +154,9 @@ function LegacyLibraryNotice() {
       const added = await importEntries(missing);
       toast.success(t('library.legacy.imported', { count: added }));
       dismiss();
-    } catch {
-      // Reported by the LibraryProvider; the local copy stays for another try.
+    } catch (error) {
+      // The local copy stays for another try.
+      reportLibraryError(error);
     } finally {
       setBusy(false);
     }
@@ -206,8 +205,8 @@ export function LibrarySettings() {
     try {
       const added = await library.importEntries(parsed);
       toast.success(t('library.imported', { count: added }));
-    } catch {
-      // Reported by the LibraryProvider.
+    } catch (error) {
+      reportLibraryError(error);
     }
   };
 
@@ -216,8 +215,8 @@ export function LibrarySettings() {
     try {
       await library.resetToDefaults();
       toast.success(t('library.resetDone'));
-    } catch {
-      // Reported by the LibraryProvider.
+    } catch (error) {
+      reportLibraryError(error);
     }
   };
 

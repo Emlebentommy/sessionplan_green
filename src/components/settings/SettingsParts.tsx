@@ -102,7 +102,13 @@ export function OptionGroup<T extends string>({ label, description, value, optio
         aria-describedby={description ? descriptionId : undefined}
         value={value ?? ''}
         onValueChange={(next) => onChange(next as T)}
-        className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2"
+        className={cn(
+          'grid gap-2',
+          // Options with a description need room for a few words per line.
+          options.some((option) => option.description)
+            ? 'grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]'
+            : 'grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))]',
+        )}
       >
         {options.map((option) => (
           <RadioGroupPrimitive.Item

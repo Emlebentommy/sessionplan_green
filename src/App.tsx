@@ -1,7 +1,6 @@
 import { Toaster as Sonner } from "@/components/primitives/sonner";
 import { TooltipProvider } from "@/components/primitives/tooltip";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router-dom";
-import { HelmetProvider } from "react-helmet-async";
 import { Suspense, useEffect } from "react";
 import { lazyPage } from "./lib/lazyRoute";
 import { ROUTES } from "./lib/routes";
@@ -74,19 +73,17 @@ const router = createBrowserRouter([
 ]);
 
 const App = () => (
-  <HelmetProvider>
-    <AuthProvider>
-      <LocaleProvider>
-        <PreferencesSync />
-        <TooltipProvider>
-          <Sonner />
-          <Suspense fallback={<LoadingScreen />}>
-            <RouterProvider router={router} />
-          </Suspense>
-        </TooltipProvider>
-      </LocaleProvider>
-    </AuthProvider>
-  </HelmetProvider>
+  <AuthProvider>
+    <LocaleProvider>
+      <PreferencesSync />
+      <TooltipProvider>
+        <Sonner />
+        <Suspense fallback={<LoadingScreen />}>
+          <RouterProvider router={router} />
+        </Suspense>
+      </TooltipProvider>
+    </LocaleProvider>
+  </AuthProvider>
 );
 
 export default App;

@@ -411,7 +411,8 @@ export const BlockEditDialog = ({
   if (isMobile) {
     return (
       <Drawer open={!!item} onOpenChange={(open) => { if (!open) onClose(); }}>
-        <DrawerContent className="max-h-[92dvh]" onEscapeKeyDown={handleEscapeKeyDown}>
+        {/* The form explains itself; there is no separate description. */}
+        <DrawerContent className="max-h-[92dvh]" onEscapeKeyDown={handleEscapeKeyDown} aria-describedby={undefined}>
           <DrawerHeader className="text-left">
             <DrawerTitle>{getDialogTitle()}</DrawerTitle>
           </DrawerHeader>
@@ -434,6 +435,8 @@ export const BlockEditDialog = ({
       <DialogContent
         className="max-w-lg flex flex-col overflow-hidden"
         onEscapeKeyDown={handleEscapeKeyDown}
+        // The form explains itself; there is no separate description.
+        aria-describedby={undefined}
         // A toast (e.g. "Undo" after a conversion) stays usable while the dialog is open.
         onInteractOutside={(e) => {
           if (e.target instanceof Element && e.target.closest('[data-sonner-toaster]')) e.preventDefault();

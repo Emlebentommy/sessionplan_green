@@ -7,7 +7,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { HelmetProvider } from 'react-helmet-async';
 import { DndContext } from '@dnd-kit/core';
 import { LocaleProvider } from '@/contexts/LocaleContext';
 import { LibraryProvider } from '@/contexts/LibraryContext';
@@ -59,37 +58,35 @@ describe('GroupCard: breakout inside a group', () => {
 
   it('times the blocks in the rooms from the breakout start', () => {
     render(
-      <HelmetProvider>
-        <MemoryRouter>
-          <LocaleProvider>
-            <LibraryProvider>
-              <DndContext>
-                <DragDropProvider value={{ activeId: null, activeData: undefined, activeParentId: null, dropIndicator: null }}>
-                  <GroupCard
-                    item={group}
-                    blockTypes={[]}
-                    persons={[]}
-                    showFullPreviewText={false}
-                    timeDisplay="09:25"
-                    onUpdate={noop}
-                    onDelete={noop}
-                    onDuplicate={noop}
-                    onSaveToLibrary={noop}
-                    onEditDetails={noop}
-                    onConvert={noop}
-                    onCreateBelow={noop}
-                    onCreateInside={noop}
-                    onDeleteAndFocusPrev={noop}
-                    onAddChild={noop}
-                    onAddToChild={noop}
-                    onCalculateChildTime={(parent, index) => calculateNestedBlockTime('09:25', parent, index)}
-                  />
-                </DragDropProvider>
-              </DndContext>
-            </LibraryProvider>
-          </LocaleProvider>
-        </MemoryRouter>
-      </HelmetProvider>,
+      <MemoryRouter>
+        <LocaleProvider>
+          <LibraryProvider>
+            <DndContext>
+              <DragDropProvider value={{ activeId: null, activeData: undefined, activeParentId: null, dropIndicator: null }}>
+                <GroupCard
+                  item={group}
+                  blockTypes={[]}
+                  persons={[]}
+                  showFullPreviewText={false}
+                  timeDisplay="09:25"
+                  onUpdate={noop}
+                  onDelete={noop}
+                  onDuplicate={noop}
+                  onSaveToLibrary={noop}
+                  onEditDetails={noop}
+                  onConvert={noop}
+                  onCreateBelow={noop}
+                  onCreateInside={noop}
+                  onDeleteAndFocusPrev={noop}
+                  onAddChild={noop}
+                  onAddToChild={noop}
+                  onCalculateChildTime={(parent, index) => calculateNestedBlockTime('09:25', parent, index)}
+                />
+              </DragDropProvider>
+            </DndContext>
+          </LibraryProvider>
+        </LocaleProvider>
+      </MemoryRouter>,
     );
 
     // Each room's first block starts with the breakout at 09:45, not at the group start.

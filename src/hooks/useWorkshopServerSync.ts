@@ -298,6 +298,10 @@ export const useWorkshopServerSync = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const retryLoad = useCallback(() => {
+    void load();
+  }, [load]);
+
   /** Sync bookkeeping once `sent` is known to be the server state at `version`. */
   const confirmSentState = useCallback((sent: SentState, version: number) => {
     serverVersionRef.current = version;
@@ -321,6 +325,11 @@ export const useWorkshopServerSync = ({
     if (reason !== 'server') {
       failedPutAttemptsRef.current = 0;
       if (reason !== 'rejected') clearPutTimers();
+      if (reason === 'forbidden') {
+        // The write permission is gone for good (until reloaded): view only from now on.
+        permissionRef.current = 'view';
+        setSessionInfo((info) => info && { ...info, permission: 'view' });
+      }
       showSyncFailure(reason);
       // The app redirects to the login page next; the edits wait in this tab.
       if (reason === 'unauthenticated') stashIfUnsaved();
@@ -693,7 +702,7 @@ export const useWorkshopServerSync = ({
   return {
     isLoading,
     loadError,
-    retryLoad: () => void load(),
+    retryLoad,
     sessionInfo,
     canEdit,
     incomingUpdate,

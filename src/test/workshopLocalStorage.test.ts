@@ -1,11 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
   migrateStorageKeys,
-  getSessionHistory,
-  upsertSessionToHistory,
-  removeSessionFromHistory,
-  updateSessionLastOpened,
-  markSessionVersionSeen,
   readLegacyLibrary,
   clearLegacyLibrary,
   takeLegacyPlannerPrefs,
@@ -128,126 +123,6 @@ describe('migrateStorageKeys', () => {
       sidebarCollapsed: true,
       showFullPreviewText: true,
     });
-  });
-});
-
-// ── Session history ───────────────────────────────────────────────────────────
-
-describe('session history', () => {
-  it('upserts new entries and updates existing ones by id', () => {
-    const now = Date.now();
-    upsertSessionToHistory({
-      id: 's1',
-      title: 'One',
-      createdAt: now,
-      updatedAt: now,
-      lastOpenedAt: now,
-      itemCount: 1,
-      totalDuration: 10,
-      type: 'local',
-    });
-    upsertSessionToHistory({
-      id: 's2',
-      title: 'Two',
-      createdAt: now + 1,
-      updatedAt: now + 1,
-      lastOpenedAt: now + 1,
-      itemCount: 2,
-      totalDuration: 20,
-      type: 'local',
-    });
-
-    let history = getSessionHistory();
-    expect(history.map((s) => s.id)).toEqual(['s2', 's1']);
-
-    upsertSessionToHistory({
-      id: 's1',
-      title: 'One (renamed)',
-      createdAt: now,
-      updatedAt: now + 100,
-      lastOpenedAt: now + 100,
-      itemCount: 3,
-      totalDuration: 30,
-      type: 'local',
-    });
-
-    history = getSessionHistory();
-    const updated = history.find((s) => s.id === 's1');
-    expect(updated?.title).toBe('One (renamed)');
-    expect(updated?.itemCount).toBe(3);
-  });
-
-  it('removes entries by id', () => {
-    const t = Date.now();
-    upsertSessionToHistory({
-      id: 'a', title: 'A', createdAt: t, updatedAt: t, lastOpenedAt: t,
-      itemCount: 1, totalDuration: 1, type: 'local',
-    });
-    upsertSessionToHistory({
-      id: 'b', title: 'B', createdAt: t, updatedAt: t, lastOpenedAt: t,
-      itemCount: 1, totalDuration: 1, type: 'local',
-    });
-    removeSessionFromHistory('a');
-    expect(getSessionHistory().map((s) => s.id)).toEqual(['b']);
-  });
-
-  it('prunes entries older than 3 months', () => {
-    const old = Date.now() - 4 * 30 * 24 * 60 * 60 * 1000;
-    const recent = Date.now() - 1 * 24 * 60 * 60 * 1000;
-    upsertSessionToHistory({
-      id: 'old', title: 'Old', createdAt: old, updatedAt: old, lastOpenedAt: old,
-      itemCount: 1, totalDuration: 1, type: 'local',
-    });
-    upsertSessionToHistory({
-      id: 'recent', title: 'Recent', createdAt: recent, updatedAt: recent, lastOpenedAt: recent,
-      itemCount: 1, totalDuration: 1, type: 'local',
-    });
-    const history = getSessionHistory();
-    expect(history.find((s) => s.id === 'old')).toBeUndefined();
-    expect(history.find((s) => s.id === 'recent')).toBeTruthy();
-  });
-
-  it('updates the lastOpenedAt of an existing entry', () => {
-    vi.useFakeTimers();
-    const t = Date.now();
-    vi.setSystemTime(t);
-    upsertSessionToHistory({
-      id: 'x', title: 'X', createdAt: t, updatedAt: t, lastOpenedAt: t,
-      itemCount: 1, totalDuration: 1, type: 'local',
-    });
-    vi.setSystemTime(t + 5000);
-    updateSessionLastOpened('x');
-    vi.useRealTimers();
-    const entry = getSessionHistory().find((s) => s.id === 'x');
-    expect(entry?.lastOpenedAt).toBe(t + 5000);
-  });
-
-  it('marks a seen dynamic-link version without ever lowering it', () => {
-    const now = Date.now();
-    const base = {
-      title: 'T', createdAt: now, updatedAt: now, lastOpenedAt: now,
-      itemCount: 0, totalDuration: 0, type: 'dynamic' as const,
-    };
-    upsertSessionToHistory({ ...base, id: 'a', serverKey: 'K1', seenVersion: 3 });
-    upsertSessionToHistory({ ...base, id: 'b', serverKey: 'K2' });
-
-    markSessionVersionSeen('K1', 5);
-    markSessionVersionSeen('K1', 4);
-    markSessionVersionSeen('K2', 1);
-    markSessionVersionSeen('unknown', 9);
-
-    const byId = Object.fromEntries(getSessionHistory().map((entry) => [entry.id, entry.seenVersion]));
-    expect(byId).toEqual({ a: 5, b: 1 });
-  });
-
-  it('updateSessionLastOpened is a no-op for unknown ids', () => {
-    const t = Date.now();
-    upsertSessionToHistory({
-      id: 'y', title: 'Y', createdAt: t, updatedAt: t, lastOpenedAt: t,
-      itemCount: 1, totalDuration: 1, type: 'local',
-    });
-    updateSessionLastOpened('does-not-exist');
-    expect(getSessionHistory()).toHaveLength(1);
   });
 });
 

@@ -96,7 +96,7 @@ function ProfileForm() {
           error={fieldErrors.email}
         />
         <p className="text-sm text-muted-foreground">
-          {t('profile.account.role', { role: t(`roles.${user.role}`) })}
+          {t('profile.account.roleInfo', { role: t(`roles.${user.role}`) })}
         </p>
         <Button type="submit" disabled={saving || !changed} aria-busy={saving}>
           {saving && <Loader2 className="animate-spin" aria-hidden="true" />}

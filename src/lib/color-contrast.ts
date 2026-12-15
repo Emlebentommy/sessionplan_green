@@ -18,10 +18,6 @@ export const parseHex = (color: string): Rgb | null => {
   return [0, 2, 4].map((offset) => parseInt(expanded.slice(offset, offset + 2), 16)) as unknown as Rgb;
 };
 
-/** RGB 0–255 → `#rrggbb` (lower case). */
-export const rgbToHex = ([r, g, b]: Rgb): string =>
-  `#${[r, g, b].map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0')).join('')}`;
-
 /** WCAG relative luminance (0 = black, 1 = white). */
 export const relativeLuminance = ([r, g, b]: Rgb): number => {
   const [lr, lg, lb] = [r, g, b].map((value) => {

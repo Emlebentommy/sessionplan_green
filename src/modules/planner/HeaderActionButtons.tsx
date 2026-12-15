@@ -184,8 +184,8 @@ export const HeaderActionButtons = ({
             size="sm"
             className="gap-2 print:hidden"
             onClick={onOpenShare}
-            title={withHint(t('planner.share'), 'openShare')}
-            aria-label={t('planner.share')}
+            title={withHint(t(isShared ? 'planner.shareShared' : 'planner.share'), 'openShare')}
+            aria-label={t(isShared ? 'planner.shareShared' : 'planner.share')}
             aria-haspopup="dialog"
             data-share-trigger
             {...hintAttrs('openShare')}

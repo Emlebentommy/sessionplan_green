@@ -203,7 +203,10 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   const planHasItems = hasAnyItems(plan);
   const multiDay = days.length > 1;
   const displayTitle = getWorkshopTitle(plan.workshop.title, t);
-  usePageTitle(isLoading || loadError ? null : displayTitle || t('planner.titlePlaceholder'));
+  // An error page names its error; it is a child, so its own title would be overwritten.
+  usePageTitle(
+    isLoading ? null : loadError ? t(`errors.link.${loadError}.title`) : displayTitle || t('planner.titlePlaceholder'),
+  );
 
   // Ref + observed height of the sticky planner chrome. The TimeVisualizationStrip
   // positions itself just below this element so it never collides with the
@@ -263,23 +266,22 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     if (restoredEdits === 'applied') toast.info(t('planner.restoredEdits'));
   }, [restoredEdits, t]);
 
-  const pointerSensor = useSensor(PointerSensor, {
-    activationConstraint: {
-      distance: POINTER_DRAG_ACTIVATION_DISTANCE_PX,
-    },
-  });
-  const touchSensor = useSensor(TouchSensor, {
-    activationConstraint: {
-      delay: TOUCH_DRAG_ACTIVATION_DELAY_MS,
-      tolerance: TOUCH_DRAG_ACTIVATION_TOLERANCE_PX,
-    },
-  });
-  const keyboardSensor = useSensor(KeyboardSensor, {
-    coordinateGetter: sortableKeyboardCoordinates,
-  });
-  const editingSensors = useSensors(pointerSensor, touchSensor, keyboardSensor);
-  // Nothing can be dragged in a read-only plan.
-  const noSensors = useSensors();
+  // Nothing can be dragged in a read-only plan: its drags never get far enough
+  // to start (and it renders no drag handles for the keyboard). The sensors
+  // themselves stay, DndContext expects the same ones on every render.
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: readOnly ? Infinity : POINTER_DRAG_ACTIVATION_DISTANCE_PX },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: readOnly
+        ? { distance: Infinity }
+        : { delay: TOUCH_DRAG_ACTIVATION_DELAY_MS, tolerance: TOUCH_DRAG_ACTIVATION_TOLERANCE_PX },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
 
   const {
     activeId,
@@ -491,7 +493,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   return (
     <PlannerReadOnlyContext.Provider value={readOnly}>
     <DndContext
-      sensors={readOnly ? noSensors : editingSensors}
+      sensors={sensors}
       collisionDetection={customCollisionDetection}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
@@ -690,6 +692,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
           sessionId={sessionId}
           title={displayTitle}
           permission={sessionInfo.permission}
+          owner={sessionInfo.owner}
           plan={plan}
           activeDayId={activeDayId}
           onExportJson={dataActions.handleExport}

@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { blurOnEnter } from '@/lib/domUtils';
 import { useShortcutLabels } from '@/hooks/useShortcutLabels';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { useBranding } from '@/contexts/AuthContext';
 
 interface WorkshopHeaderProps {
   metadata: WorkshopMetadata;
@@ -47,6 +48,7 @@ export const WorkshopHeader = ({
   printDayLabel,
 }: WorkshopHeaderProps) => {
   const { t } = useTranslation('common');
+  const { appName } = useBranding();
   const { withHint, hintAttrs } = useShortcutLabels();
   const readOnly = usePlannerReadOnly();
   const TitleWrapper = asHeading ? 'h1' : 'div';
@@ -129,7 +131,7 @@ export const WorkshopHeader = ({
             )}
             {/* Print-only credit */}
             <span className="hidden print:inline text-xs text-muted-foreground shrink-0 mt-2">
-              {t('planner.printCredit')}
+              {t('planner.printCredit', { appName })}
             </span>
           </div>
           {titleOnly ? (

@@ -44,27 +44,13 @@
     "exportData": "Daten sichern",
     "exportPdf": "Als PDF exportieren",
     "exportCsv": "Als Tabelle exportieren (CSV)",
-    "importData": "Daten importieren",
     "aiHelp": "Session per KI erstellen",
     "aiTitle": "Session per KI erstellen",
-    "aiDescription": "Drei Wege, deine Session mit KI zu erstellen.",
-    "aiTabConnect": "Direkt verbinden (MCP)",
-    "aiTabConnectShort": "Verbinden",
-    "aiTabManual": "Chat + Einfügen",
-    "aiTabManualShort": "Einfügen",
-    "aiTabAgent": "Code-Agent (API)",
-    "aiTabAgentShort": "Agent",
     "aiSchemaLink": "Import-Schema öffnen",
-    "aiApiSkillLink": "API-Doku (HTTP-Nutzung ohne MCP)",
-    "aiOpenCustomGpt": "Sessionplan zu ChatGPT hinzufügen",
     "aiPromptLabel": "Copy-Prompt",
     "aiCopyPrompt": "Prompt kopieren",
     "aiPromptCopied": "Prompt kopiert",
-    "aiCopyInstallSnippet": "Install-Befehle kopieren",
-    "aiCopyAgentBriefing": "Agent-Anweisung kopieren",
-    "aiAgentBriefingCopied": "Agent-Anweisung kopiert",
     "aiPrompt": "Erstelle eine Sessionplan-JSON für den beschriebenen Ablauf. Halte dich exakt an das Schema unter {{schemaUrl}}. Die Session lautet: [Hier deine Session beschreiben]. Gib nur ein vollständiges JSON-Objekt (als JSON-Datei) zurück.",
-    "aiManualIntro": "Erstelle den Plan selbst im KI-Tool deiner Wahl und importiere ihn hier im richtigen Format in Sessionplan.",
     "aiManualStep1": "Prompt kopieren und in deinen Chat (ChatGPT, Claude …) einfügen.",
     "aiManualStep2": "JSON-Antwort des Chats hier einfügen oder als Datei laden.",
     "aiManualStep3": "„Session importieren“ drücken.",
@@ -73,35 +59,10 @@
     "aiImportResponse": "Session importieren",
     "aiChooseFile": "JSON-Datei laden",
     "aiResponseError": "Die Antwort ist keine gültige Sessionplan-JSON. Prüfe das Schema und versuche es erneut.",
-    "aiConnectIntro": "Erstelle eine Session und erhalte den fertigen Link direkt in deinem KI-Tool.",
-    "aiConnectClaudeTitle": "Claude",
-    "aiConnectClaudeDescription": "Installiere das Sessionplan-Plugin mit einem Klick aus dem offiziellen Claude-Plugin-Verzeichnis – für claude.ai und die Claude-Desktop-App.",
-    "aiConnectClaudeStoreLink": "Sessionplan zu Claude hinzufügen",
-    "aiConnectClaudeCodeToggle": "Du nutzt Claude Code?",
-    "aiConnectClaudeCodeDescription": "Führe diese beiden Befehle in Claude Code aus:",
-    "aiConnectClaudeRepoLink": "Quellcode auf GitHub",
-    "aiConnectExample": "Frag danach ChatGPT oder Claude z. B.: „{{prompt}}“",
-    "aiConnectPromptExample": "Erstelle eine Sprint-Retro mit 30 Minuten Dauer und gib mir den Sessionplan-Link.",
-    "aiConnectChatgptTitle": "ChatGPT",
-    "aiConnectChatgptDescription": "Füge das Sessionplan-Plugin einmalig zu ChatGPT hinzu. Danach erzeugt ChatGPT deine Session und gibt dir den fertigen Link.",
-    "aiConnectMcpDocsLink": "Technische Details der MCP-Schnittstelle",
-    "aiAgentIntro": "Du nutzt einen Coding-Agenten (z. B. Codex, Claude Code oder einen Skill in deiner IDE)? Gib ihm diese Anweisung — er baut daraus direkt einen klickbaren Sessionplan-Link für dich.",
-    "aiAgentBriefingLabel": "Agent-Anweisung",
-    "aiAgentBriefing": "Lies {apiDocsUrl} und erstelle daraus einen Sessionplan-Snapshot-Link für die folgende Session: {description}. Gib mir nur den fertigen klickbaren Link zurück. Übernimm ihn unverändert aus der API-Antwort — baue ihn niemals selbst zusammen.",
-    "aiAgentBriefingDescriptionPlaceholder": "[Hier deine Session beschreiben]",
-    "aiAgentOpenApiLink": "Maschinenlesbare OpenAPI-Spec",
-    "clearAll": "Alles löschen",
-    "clearAllTitle": "Alle Daten löschen?",
-    "clearAllConfirm": "Wirklich alle Daten löschen? Dies entfernt den aktuellen Stand, den Session-Verlauf, alle gespeicherten Block-Vorlagen, Session-Vorlagen und deine UI-Einstellungen. Die Standard-Vorlagen werden wiederhergestellt.",
-    "clearAllCancel": "Abbrechen",
-    "clearAllSuccess": "Alle Daten und Einstellungen gelöscht und auf Standard zurückgesetzt",
     "loading": "Lädt...",
     "noTemplates": "Noch keine Vorlagen gespeichert",
     "collapse": "Sidebar einklappen",
     "expand": "Sidebar ausklappen",
-    "themeLight": "Helles Design",
-    "themeDark": "Dunkles Design",
-    "themeToggle": "Dark Mode umschalten",
     "csv": {
       "nr": "Nr.",
       "from": "Von",
@@ -200,7 +161,8 @@
     "deleteConfirmText": "Alle Blöcke dieses Tages werden entfernt. Du kannst das mit „Rückgängig“ wiederherstellen.",
     "deleteConfirmAction": "Löschen",
     "cancel": "Abbrechen",
-    "emptyDay": "Dieser Tag ist noch leer – füge einen Block hinzu oder ziehe einen aus der Seitenleiste hierher."
+    "emptyDay": "Dieser Tag ist noch leer – füge einen Block hinzu oder ziehe einen aus der Seitenleiste hierher.",
+    "emptyDayReadOnly": "Für diesen Tag ist noch nichts geplant."
   },
   "units": {
     "min": "Min.",
@@ -219,90 +181,67 @@
     "clearStartTime": "Startzeit entfernen",
     "targetDuration": "Zieldauer",
     "targetDurationHint": "Zieldauer, z. B. 1h30, 1:30 oder 90 (Minuten)",
-    "printCredit": "Erstellt mit sessionplan.de",
-    "share": "Aktuellen Stand teilen",
-    "shareOptions": "Weitergabe-Optionen",
-    "sharedAt": "Stand:",
-    "sharedAtTime": "{{time}} Uhr",
+    "printCredit": "Erstellt mit {{appName}}",
+    "share": "Teilen",
+    "shareShared": "Teilen (wird bereits geteilt)",
     "reset": "Session schließen",
     "undo": "Letzte Änderung rückgängig machen",
-    "copyLink": "Link kopieren",
-    "copyLinkCopied": "Link kopiert",
-    "copyEditorLink": "Bearbeiten Link kopieren",
-    "copyEditorLinkCopied": "Bearbeiten Link kopiert",
-    "copyReaderLink": "Dynamischer Link kopieren",
-    "copyReaderLinkCopied": "Dynamischer Link kopiert",
-    "allowEditing": "Bearbeiten erlauben",
-    "deleteDynamicLink": "Dynamischen Link löschen",
-    "copySnapshotLink": "Snapshot-Link kopieren",
-    "copySnapshotLinkCopied": "Snapshot-Link kopiert",
-    "urlLinkLabel": "Snapshot-Link",
-    "urlLinkDescription": "Zeigt daher immer den Stand beim Kopieren (Enthält alle Daten direkt in der URL).  ",
-    "serverLinkLabel": "Dynamischer Link",
-    "permanentLink": "Dynamischen Link aktivieren",
-    "serverLinkNotice": "Zeigt immer auf den aktuellsten Stand des Plans",
-    "editorLinkTrustWarning": "Jede Person mit diesem Link kann den Plan bearbeiten. Teile ihn nur mit Personen, denen du vertraust.",
-    "readOnlyLinkNotice": "Zeigt immer auf den aktuellsten Stand des Plans (kann aber von dir nicht bearbeitet werden).",
-    "readOnlyChangesBanner": "Deine Änderungen werden nicht zum Server synchronisiert.",
-    "readOnlyChangesRequest": "Bitte fordere bei der Person, die dir den Link geschickt hat, den Bearbeiten Link an oder erstelle eine eigene Kopie.",
-    "readOnlyChangesCopy": "Lokale Kopie erstellen",
-    "legacyLinkNotice": "Dieser ältere Dynamische Link erlaubt Lesen, Bearbeiten und Löschen. Er hat keinen getrennten Bearbeiten Link.",
-    "copyLinkError": "Der Link konnte nicht kopiert werden. Bitte versuche es erneut.",
     "readOnlyChip": "Nur Lesen",
-    "readOnlyChipDescription": "Änderungen werden nur lokal vorgenommen und nicht synchronisiert.",
-    "openMigratedConfirmTitle": "Geschützte Kopie öffnen?",
-    "openMigratedConfirmAction": "Kopie öffnen",
-    "openMigratedLink": "Kopie im neuen Format öffnen",
-    "recreateMigratedLink": "Neue Kopie erstellen (im neuen Format)",
-    "migratedLinkMissing": "Die bisherige geschützte Kopie wurde gelöscht. Du kannst eine neue erstellen.",
-    "migratedLinkOpenError": "Die geschützte Kopie konnte nicht geöffnet werden. Bitte versuche es erneut.",
-    "incomingUpdateLocalCopy": "Lokale Kopie speichern",
-    "migrateLegacyLink": "Link-Format aktualisieren",
-    "permanentLinkCreating": "Wird erstellt...",
-    "permanentLinkError": "Fehler beim Erstellen des dynamischen Links",
-    "permanentLinkDeleteError": "Der dynamische Link konnte nicht gelöscht werden. Deine lokale Session bleibt unverändert.",
-    "sessionNotFound": "Session nicht gefunden",
-    "sessionUnavailable": {
-      "offline": "Du bist offline – prüfe deine Verbindung und lade neu.",
-      "network": "Der geteilte Plan konnte gerade nicht geladen werden – versuche es später erneut.",
-      "server": "Der Server ist gerade nicht erreichbar – versuche es später erneut.",
-      "timeout": "Die Verbindung hat zu lange gedauert – versuche es erneut.",
-      "missingKey": "Ungültiger Link: Der Zugriffsschlüssel fehlt in der URL – bitte nutze den vollständigen Link inkl. Schlüsselteil.",
-      "invalidKey": "Ungültiger Link: Der Schlüssel im Link passt nicht zu dieser Session – bitte nutze den exakten Link inkl. Schlüsselteil."
-    },
-    "disableServerModeTitle": "Dynamischen Link deaktivieren?",
-    "disableServerModeText": "Der bestehende Link wird gelöscht und ist nicht mehr aufrufbar.",
-    "disableServerModeAction": "Deaktivieren",
-    "disableServerModeCancel": "Abbrechen",
+    "readOnlyChipDescription": "Du kannst diesen Plan ansehen, aber nicht bearbeiten.",
     "closeSessionConfirmTitle": "Session schließen?",
-    "closeSessionConfirmText": "Du hast Änderungen, die noch nicht mit dem dynamischen Link abgeglichen sind. Wenn du jetzt schließt, gehen sie verloren.",
+    "closeSessionConfirmText": "Einige Änderungen sind noch nicht gespeichert. Wenn du die Session jetzt schließt, können sie verloren gehen.",
     "closeSessionConfirmAction": "Trotzdem schließen",
     "closeSessionConfirmCancel": "Abbrechen",
-    "escapeCloseConfirmText": "Die Session bleibt gespeichert. Du kannst sie jederzeit auf der Startseite wieder öffnen.",
-    "escapeCloseConfirmAction": "Schließen",
     "incomingUpdateBanner": "Es gab gleichzeitige Änderungen.",
-    "incomingUpdateHint": "Deine Änderungen konnten nicht synchronisiert werden.",
-    "incomingUpdateAccept": "Letzte Version laden",
+    "incomingUpdateHint": "Jemand hat die Session inzwischen geändert. Deine letzten Änderungen sind noch nicht gespeichert.",
+    "incomingUpdateAccept": "Neueste Version laden",
     "sessionDeletedBanner": "Diese Session wurde gelöscht.",
-    "sessionDeletedHint": "Deine Änderungen können nicht mehr synchronisiert werden. Du kannst sie als lokale Kopie behalten.",
+    "sessionDeletedHint": "Du kannst den angezeigten Stand als neue Session speichern.",
     "syncRejectedBanner": "Der Server lehnt diesen Plan ab.",
     "syncRejectedHint": "Deine Änderungen wurden nicht gespeichert, zum Beispiel weil der Plan zu groß ist. Lade ihn herunter, um nichts zu verlieren.",
     "syncRejectedDownload": "Als JSON herunterladen",
     "unsyncedChangesBanner": "Ungespeicherte Änderungen",
-    "unsyncedChangesHintBefore": "Die Synchronisierung war eben nicht möglich und wird gleich erneut versucht. Falls du Probleme mit der Verbindung hast, kannst deinen Plan ",
+    "unsyncedChangesHintBefore": "Speichern war eben nicht möglich und wird gleich erneut versucht. Falls die Verbindung länger gestört ist, kannst du deinen Plan ",
     "unsyncedChangesLink": "als JSON herunterladen",
     "unsyncedChangesHintAfter": ", um keine Änderungen zu verlieren.",
-    "permanentLinkTip": "Ideal, um gemeinsam am Plan zu arbeiten.",
-    "permanentLinkSyncsNote": "Dein Plan wird automatisch auf dem Server gespeichert, der Link bleibt immer aktuell.",
     "exportSuccess": "Session exportiert",
     "importSuccess": "Session importiert",
     "importFailed": "Import fehlgeschlagen: Ungültige Datei",
     "dropJsonToImport": "JSON-Datei loslassen, um die Session zu importieren",
-    "savedToBrowser": "Alle Daten werden lokal in deinem Browser gespeichert",
     "startLiveMode": "Live-Modus starten",
     "stopLiveMode": "Live-Modus beenden",
     "lockDuration": "Sperren (Zieldauer festlegen)",
-    "unlockDuration": "Entsperren (Auto-Update aktivieren)"
+    "unlockDuration": "Entsperren (Auto-Update aktivieren)",
+    "incomingUpdateRestoredHint": "Seit deinem letzten Besuch hat jemand die Session geändert. Deine damals nicht gespeicherten Änderungen passen nicht mehr dazu.",
+    "saveMyVersionAsCopy": "Meine Version als Kopie speichern",
+    "writeAccessLostBanner": "Du kannst diese Session nicht mehr bearbeiten.",
+    "writeAccessLostHint": "Die Bearbeitungsrechte wurden dir entzogen. Du kannst die Session weiter ansehen oder eine eigene Kopie speichern.",
+    "writeAccessLostUnsavedHint": "Deine letzten Änderungen wurden nicht gespeichert. Speichere sie als eigene Kopie, um sie zu behalten.",
+    "saveAsCopy": "Als Kopie speichern",
+    "saveAsNewSession": "Als neue Session speichern",
+    "takeOverSnapshot": "In meine Sessions übernehmen",
+    "loginToCopy": "Anmelden, um eine Kopie zu speichern",
+    "loginToTakeOver": "Anmelden und übernehmen",
+    "copyTitle": "{{title}} (Kopie)",
+    "copySaved": "Kopie gespeichert",
+    "snapshotTakenOver": "In deine Sessions übernommen",
+    "restoredEdits": "Nicht gespeicherte Änderungen von deinem letzten Besuch wurden wiederhergestellt.",
+    "loadingSession": "Session wird geladen …",
+    "exportMenu": "Drucken und exportieren",
+    "exportJson": "Als JSON herunterladen",
+    "exportCsv": "Als CSV herunterladen",
+    "createSession": {
+      "failed": "Die neue Session konnte nicht angelegt werden. Bitte versuche es erneut.",
+      "tooLarge": "Dieser Plan ist zu groß für eine Session."
+    },
+    "readOnlyView": {
+      "sharedTitle": "Nur ansehen.",
+      "sharedHint": "{{owner}} hat diese Session mit dir zum Ansehen geteilt.",
+      "publicTitle": "Öffentliche Ansicht.",
+      "publicHint": "Du siehst immer den aktuellen Stand dieser Session. Bearbeiten ist hier nicht möglich.",
+      "snapshotTitle": "Snapshot.",
+      "snapshotHint": "Dieser Link enthält einen festen Stand des Plans. Spätere Änderungen sind darin nicht enthalten."
+    }
   },
   "block": {
     "newBlock": "Neuer Block",
@@ -378,13 +317,14 @@
     "saveAsTemplate": "Als Vorlage speichern",
     "templateName": "Vorlagenname",
     "templateNamePlaceholder": "z.B. Tagesworkshop Grundgerüst",
-    "loadTemplateConfirm": "Aktuelle Session ersetzen?",
-    "loadTemplateDescription": "Deine aktuelle Session wird automatisch gespeichert.",
+    "loadTemplateConfirm": "Neue Session aus dieser Vorlage erstellen?",
+    "loadTemplateDescription": "Die Vorlage wird als neue Session angelegt und geöffnet. Deine aktuelle Session bleibt unverändert.",
     "loadTemplate": "Vorlage laden",
-    "templateLoaded": "Vorlage geladen",
+    "templateLoaded": "Neue Session aus der Vorlage erstellt",
     "templateSaved": "Als Vorlage gespeichert",
     "savedToLibrary": "In Bibliothek gespeichert",
-    "addedFromLibrary": "Block aus Bibliothek hinzugefügt"
+    "addedFromLibrary": "Block aus Bibliothek hinzugefügt",
+    "librarySaveFailed": "Speichern in der Bibliothek ist fehlgeschlagen. Bitte versuche es erneut."
   },
   "playMode": {
     "sessionEnded": "Session abgeschlossen",
@@ -404,36 +344,14 @@
     "indicatorValue": "Sichtbarer Bereich: {{start}}–{{end}}"
   },
   "errors": {
-    "toHome": "Zur Startseite",
-    "createPlan": "Plan erstellen",
-    "myPlans": "Meine Pläne",
     "retry": "Erneut versuchen",
     "link": {
-      "openStored": "Gespeicherten Link öffnen",
-      "storedAvailable": "Gute Nachricht: Dieser Browser kennt den vollständigen Link aus „Meine Pläne“.",
-      "missingKey": {
-        "title": "Hier fehlt ein Stück vom Link",
-        "description": "Dein Plan ist verschlüsselt. Der Schlüssel dazu steht im Link hinter dem #-Zeichen – und genau dieser Teil fehlt. Ohne ihn kann niemand den Plan öffnen, auch wir nicht.",
-        "hints": [
-          "Messenger oder Mailprogramme schneiden den Teil hinter dem # manchmal ab.",
-          "Kopiere den Link noch einmal vollständig.",
-          "Hast du den Link bekommen? Bitte die Person, ihn dir erneut zu schicken."
-        ]
-      },
-      "invalidKey": {
-        "title": "Dieser Schlüssel passt nicht",
-        "description": "Den Plan gibt es, aber der Schlüssel im Link gehört nicht dazu. Wahrscheinlich wurde der Link beim Kopieren verändert.",
-        "hints": [
-          "Kopiere den Link noch einmal vollständig und ohne Änderungen.",
-          "Hast du den Link bekommen? Bitte die Person, ihn dir erneut zu schicken."
-        ]
-      },
       "notFound": {
-        "title": "Dieser Plan ist nicht mehr da",
-        "description": "Unter diesem Link liegt kein Plan. Er wurde gelöscht, oder der Link ist unvollständig.",
+        "title": "Diese Session gibt es nicht",
+        "description": "Unter diesem Link liegt keine Session, die du öffnen kannst. Sie wurde gelöscht, oder sie ist nicht mit dir geteilt.",
         "hints": [
-          "Wer einen dynamischen Link erstellt, kann ihn jederzeit löschen.",
-          "Prüfe, ob der Link vollständig kopiert wurde."
+          "Prüfe, ob der Link vollständig kopiert wurde.",
+          "Bitte die Person, der die Session gehört, sie mit dir zu teilen."
         ]
       },
       "unreadable": {
@@ -446,78 +364,40 @@
       },
       "offline": {
         "title": "Du bist gerade offline",
-        "description": "Um diesen geteilten Plan zu laden, braucht Sessionplan eine Verbindung. Sobald du wieder online bist, laden wir ihn automatisch.",
+        "description": "Um diesen Plan zu laden, braucht Sessionplan eine Verbindung. Sobald du wieder online bist, laden wir ihn automatisch.",
         "hints": []
       },
       "network": {
         "title": "Der Plan kommt gerade nicht durch",
-        "description": "Die Verbindung zum Server ist abgebrochen. Dein Link ist in Ordnung – versuche es gleich noch einmal.",
+        "description": "Die Verbindung zum Server ist abgebrochen. Versuche es gleich noch einmal.",
         "hints": []
       },
       "server": {
         "title": "Der Server macht kurz Pause",
-        "description": "Der Server ist gerade nicht erreichbar. Dein Link ist in Ordnung – versuche es in einem Moment noch einmal.",
+        "description": "Der Server ist gerade nicht erreichbar. Versuche es in einem Moment noch einmal.",
         "hints": []
       },
       "timeout": {
         "title": "Das dauert zu lange",
-        "description": "Der Plan hat zu lange zum Laden gebraucht. Dein Link ist in Ordnung – versuche es noch einmal.",
+        "description": "Der Plan hat zu lange zum Laden gebraucht. Versuche es noch einmal.",
+        "hints": []
+      },
+      "linkNotFound": {
+        "title": "Dieser Link gilt nicht mehr",
+        "description": "Der öffentliche Link ist ungültig. Er wurde deaktiviert oder durch einen neuen ersetzt.",
+        "hints": [
+          "Prüfe, ob der Link vollständig kopiert wurde.",
+          "Bitte die Person, die dir den Link geschickt hat, um den aktuellen Link."
+        ]
+      },
+      "unauthenticated": {
+        "title": "Bitte melde dich an",
+        "description": "Deine Anmeldung ist abgelaufen. Melde dich erneut an, um die Session zu öffnen.",
         "hints": []
       }
-    }
-  },
-  "sessionHistory": {
-    "title": "Deine Sessions",
-    "lastEdited": "Zuletzt bearbeitet",
-    "kind": {
-      "local": {
-        "label": "Lokale Session",
-        "description": "Nur in diesem Browser gespeichert. Andere sehen sie erst, wenn du sie teilst."
-      },
-      "dynamicEdit": {
-        "label": "Dynamic Link · Bearbeiten",
-        "description": "Du kannst den Plan ändern und löschen. Alle mit dem Link sehen deine Änderungen."
-      },
-      "dynamicView": {
-        "label": "Dynamic Link · Nur Lesen",
-        "description": "Du siehst immer den aktuellen Stand, kannst aber nichts ändern."
-      },
-      "legacy": {
-        "label": "Älterer Dynamic Link",
-        "description": "Alle mit diesem Link können den Plan lesen, bearbeiten und löschen."
-      },
-      "unavailable": {
-        "label": "Dynamic Link nicht verfügbar",
-        "description": "Dieser Plan wurde vom Server gelöscht. Du kannst den Eintrag ausblenden."
-      }
     },
-    "changedSinceLastOpen": "Seit deinem letzten Öffnen geändert",
-    "recentlyOpened": "Zuletzt bearbeitet",
-    "untitled": "Ohne Titel",
-    "hide": "Ausblenden",
-    "deleteServer": "Löschen",
-    "deleteConfirmTitle": "Dynamic Link löschen?",
-    "deleteConfirmText": "Diese Aktion löscht die Session vom Server. Alle Personen, die den Link kennen, können sie dann nicht mehr öffnen.",
-    "deleteConfirmAction": "Endgültig löschen",
-    "deleteConfirmCancel": "Abbrechen",
-    "hideConfirmTitle": "Session ausblenden?",
-    "hideConfirmText": "Die Session wird aus der Liste entfernt. Ohne die exakte URL ist sie anschließend nicht mehr erreichbar.",
-    "hideConfirmAction": "Ausblenden",
-    "hideAll": "Alle ausblenden",
-    "hideAllConfirmTitle": "Alle Sessions ausblenden?",
-    "hideAllConfirmText": "Alle Sessions werden aus der Liste entfernt. Ohne die exakte URL sind sie anschließend nicht mehr erreichbar.",
-    "hideAllConfirmAction": "Alle ausblenden",
-    "relative": {
-      "justNow": "Gerade eben",
-      "minutes": "vor {{count}} Min.",
-      "hours": "vor {{count}} Std.",
-      "yesterday": "Gestern",
-      "days": "vor {{count}} Tagen"
-    },
-    "itemsCount_one": "{{count}} Block",
-    "itemsCount_other": "{{count}} Blöcke",
-    "daysCount_one": "{{count}} Tag",
-    "daysCount_other": "{{count}} Tage"
+    "toOverview": "Zur Übersicht",
+    "login": "Anmelden"
   },
   "blockTypes": {
     "input": "🎤 Vortrag/Input",

@@ -23,6 +23,8 @@ export interface CreateSessionFromPlanOptions {
   successMessage?: string;
   /** Runs once the session exists, right before it opens. */
   onCreated?: (sessionId: string) => void;
+  /** Replace the current history entry instead of adding one (the page left has no way back). */
+  replace?: boolean;
 }
 
 export interface CreateSessionFromPlan {
@@ -39,7 +41,7 @@ export function useCreateSessionFromPlan(): CreateSessionFromPlan {
   const creatingRef = useRef(false);
 
   const createSessionFromPlan = useCallback(
-    async (data: WorkshopData, { title, successMessage, onCreated }: CreateSessionFromPlanOptions = {}) => {
+    async (data: WorkshopData, { title, successMessage, onCreated, replace = false }: CreateSessionFromPlanOptions = {}) => {
       if (creatingRef.current) return null;
       creatingRef.current = true;
       setIsCreating(true);
@@ -48,7 +50,7 @@ export function useCreateSessionFromPlan(): CreateSessionFromPlan {
         const session = await createSession({ data: plan, stats: planStats(plan) });
         onCreated?.(session.id);
         if (successMessage) toast.success(successMessage);
-        navigate(sessionPath(session.id));
+        navigate(sessionPath(session.id), { replace });
         return session.id;
       } catch (error) {
         const tooLarge = isApiError(error) && error.status === 413;

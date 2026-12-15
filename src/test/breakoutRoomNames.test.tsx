@@ -2,9 +2,8 @@
  * Breakout room names — renaming a room inline in its title.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { HelmetProvider } from 'react-helmet-async';
 import { DndContext } from '@dnd-kit/core';
 import { LocaleProvider } from '@/contexts/LocaleContext';
 import { LibraryProvider } from '@/contexts/LibraryContext';
@@ -27,39 +26,26 @@ const makeBreakout = (overrides: Partial<WorkshopItem> = {}): WorkshopItem => ({
   ...overrides,
 });
 
-const makeBlock = (id: string, laneIndex: number): WorkshopItem => ({
-  id,
-  type: 'block',
-  blockTypeId: null,
-  title: `Block ${id}`,
-  duration: 10,
-  notes: '',
-  material: '',
-  laneIndex,
-});
-
 function wrap(node: React.ReactNode) {
   return render(
-    <HelmetProvider>
-      <MemoryRouter>
-        <LocaleProvider>
-          <LibraryProvider>
-            <DndContext>
-              <DragDropProvider
-                value={{
-                  activeId: null,
-                  activeData: undefined,
-                  activeParentId: null,
-                  dropIndicator: null,
-                }}
-              >
-                {node}
-              </DragDropProvider>
-            </DndContext>
-          </LibraryProvider>
-        </LocaleProvider>
-      </MemoryRouter>
-    </HelmetProvider>,
+    <MemoryRouter>
+      <LocaleProvider>
+        <LibraryProvider>
+          <DndContext>
+            <DragDropProvider
+              value={{
+                activeId: null,
+                activeData: undefined,
+                activeParentId: null,
+                dropIndicator: null,
+              }}
+            >
+              {node}
+            </DragDropProvider>
+          </DndContext>
+        </LibraryProvider>
+      </LocaleProvider>
+    </MemoryRouter>,
   );
 }
 

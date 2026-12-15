@@ -13,11 +13,12 @@
  * - density: `data-density="compact"` on `<html>` (rules in `src/index.css`);
  * - corner radius: `--radius`; font: `--font-sans`.
  *
- * The result is cached in `localStorage['sp:design']`; the inline script in
- * `index.html` applies that cache before the first paint (keep both in sync).
+ * The result is cached in `localStorage['sp:design']`; the pre-paint script
+ * (`public/assets/pre-paint.js`) applies that cache before the first paint
+ * (keep both in sync).
  */
 import type { Branding, UserPrefs } from '@/lib/api/types';
-import { ACCENT_TOKEN_NAMES, deriveAccentTokens, normalizeHexColor, type ThemeMode } from './deriveAccent';
+import { ACCENT_TOKEN_NAMES, DEFAULT_ACCENT_TOKENS, deriveAccentTokens, normalizeHexColor, type ThemeMode } from './deriveAccent';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type FontScale = 'sm' | 'md' | 'lg' | 'xl';
@@ -134,12 +135,12 @@ export const accentVariables = (accentColor: string | null): Record<string, stri
 /**
  * The accent tokens of one mode as plain custom properties (`--primary`, …),
  * for previews that show a colour inside one element without changing the
- * page (set them as inline style on the preview container). Empty for null.
+ * page (set them as inline style on the preview container). Null (or an
+ * invalid colour) gives the built-in tokens.
  */
 export const scopedAccentVariables = (accentColor: string | null, mode: ThemeMode): Record<string, string> => {
-  const derived = accentColor ? deriveAccentTokens(accentColor) : null;
-  if (!derived) return {};
-  return Object.fromEntries(ACCENT_TOKEN_NAMES.map((name) => [`--${name}`, derived[mode][name]]));
+  const tokens = (accentColor ? deriveAccentTokens(accentColor)?.[mode] : null) ?? DEFAULT_ACCENT_TOKENS[mode];
+  return Object.fromEntries(ACCENT_TOKEN_NAMES.map((name) => [`--${name}`, tokens[name]]));
 };
 
 /** The document changes for a design (pure; see {@link applyDesignSnapshot}). */
@@ -169,7 +170,7 @@ export const applyDesignSnapshot = (snapshot: DesignSnapshot, root: HTMLElement 
   else delete root.dataset.density;
 };
 
-/** Caches the snapshot for the pre-paint script in `index.html`. */
+/** Caches the snapshot for the pre-paint script (`public/assets/pre-paint.js`). */
 export const writeDesignCache = (snapshot: DesignSnapshot): void => {
   try {
     const isDefault = Object.keys(snapshot.vars).length === 0 && !snapshot.fontSize && !snapshot.density;

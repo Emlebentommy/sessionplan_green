@@ -2,12 +2,11 @@
  * Duplicating a timeline item, driven through the real item menu, the real
  * Timeline and the real useWorkshop state.
  */
-import { useEffect, useRef } from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useEffect } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { HelmetProvider } from 'react-helmet-async';
 import { DndContext } from '@dnd-kit/core';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LibraryProvider } from '@/contexts/LibraryContext';
 import { LocaleProvider } from '@/contexts/LocaleContext';
 import { DragDropProvider } from '@/hooks/useDragDropContext';
@@ -16,25 +15,19 @@ import { calculateBlockTime } from '@/lib/workshopStorage';
 import { Timeline } from '@/modules/timeline/Timeline';
 import { WorkshopItem } from '@/types/workshop';
 import { clearAllStorage, makeBlock, makeBreakout, makeGroup, makeWorkshop } from './test-helpers';
+import { serveSession, stopServing } from './planner-session';
 
 const allIds = (items: WorkshopItem[]): string[] =>
   items.flatMap((item) => [item.id, ...allIds(item.children ?? [])]);
 
 const Planner = ({
-  items,
+  source,
   onItems,
 }: {
-  items: WorkshopItem[];
+  source: { kind: 'session'; id: string };
   onItems: (items: WorkshopItem[]) => void;
 }) => {
-  const workshop = useWorkshop();
-  const seeded = useRef(false);
-
-  useEffect(() => {
-    if (seeded.current) return;
-    seeded.current = true;
-    workshop.loadWorkshop(makeWorkshop({ items }));
-  }, [workshop, items]);
+  const workshop = useWorkshop(source);
 
   useEffect(() => {
     onItems(workshop.workshop.items);
@@ -59,26 +52,26 @@ const Planner = ({
   );
 };
 
-/** Renders a plan and returns its live items. */
-const renderPlan = (items: WorkshopItem[]) => {
+/** Renders a plan, served as an own session, and returns its live items once it has loaded. */
+const renderPlan = async (items: WorkshopItem[]) => {
+  const { source } = serveSession(makeWorkshop({ items }));
   const current: { items: WorkshopItem[] } = { items: [] };
   render(
-    <HelmetProvider>
-      <MemoryRouter>
-        <LocaleProvider>
-          <LibraryProvider>
-            <DndContext>
-              <DragDropProvider
-                value={{ activeId: null, activeData: undefined, activeParentId: null, dropIndicator: null }}
-              >
-                <Planner items={items} onItems={(next) => { current.items = next; }} />
-              </DragDropProvider>
-            </DndContext>
-          </LibraryProvider>
-        </LocaleProvider>
-      </MemoryRouter>
-    </HelmetProvider>,
+    <MemoryRouter>
+      <LocaleProvider>
+        <LibraryProvider>
+          <DndContext>
+            <DragDropProvider
+              value={{ activeId: null, activeData: undefined, activeParentId: null, dropIndicator: null }}
+            >
+              <Planner source={source} onItems={(next) => { current.items = next; }} />
+            </DragDropProvider>
+          </DndContext>
+        </LibraryProvider>
+      </LocaleProvider>
+    </MemoryRouter>,
   );
+  await waitFor(() => expect(current.items).toHaveLength(items.length));
   return current;
 };
 
@@ -116,10 +109,11 @@ describe('duplicating a timeline item', () => {
     clearAllStorage();
     window.history.replaceState(null, '', '/');
   });
+  afterEach(stopServing);
 
   describe('at the top level', () => {
-    it('keeps every setting of a block and inserts the copy right after it', () => {
-      const plan = renderPlan([
+    it('keeps every setting of a block and inserts the copy right after it', async () => {
+      const plan = await renderPlan([
         makeBlock({ id: 'source', title: 'Intro', ...everySetting }),
         makeBlock({ id: 'after' }),
       ]);
@@ -134,8 +128,8 @@ describe('duplicating a timeline item', () => {
       expect(copy.title).not.toBe('Intro');
     });
 
-    it('keeps the room settings and room people of a breakout', () => {
-      const plan = renderPlan([
+    it('keeps the room settings and room people of a breakout', async () => {
+      const plan = await renderPlan([
         makeBreakout([makeBlock({ id: 'lane-child', laneIndex: 1, duration: 40 })], {
           id: 'source',
           parallel: false,
@@ -163,8 +157,8 @@ describe('duplicating a timeline item', () => {
       expect(plan.items[1].children?.[0].laneIndex).toBe(1);
     });
 
-    it('gives a group every nested item its own ID', () => {
-      const plan = renderPlan([
+    it('gives a group every nested item its own ID', async () => {
+      const plan = await renderPlan([
         makeGroup(
           [
             makeBreakout([makeBlock({ id: 'deep', laneIndex: 1 })], { id: 'nested-breakout' }),
@@ -185,8 +179,8 @@ describe('duplicating a timeline item', () => {
   });
 
   describe('inside a group', () => {
-    it('inserts the copy after the child with every setting and updates the group duration', () => {
-      const plan = renderPlan([
+    it('inserts the copy after the child with every setting and updates the group duration', async () => {
+      const plan = await renderPlan([
         makeGroup(
           [
             makeBlock({ id: 'source', title: 'Child', ...everySetting }),
@@ -207,8 +201,8 @@ describe('duplicating a timeline item', () => {
       expect(new Set(allIds(plan.items)).size).toBe(5);
     });
 
-    it('gives a duplicated nested breakout new IDs and keeps its rooms', () => {
-      const plan = renderPlan([
+    it('gives a duplicated nested breakout new IDs and keeps its rooms', async () => {
+      const plan = await renderPlan([
         makeGroup(
           [makeBreakout([makeBlock({ id: 'deep', laneIndex: 1 })], { id: 'source', lanes: 3 })],
           { id: 'group' },
@@ -226,8 +220,8 @@ describe('duplicating a timeline item', () => {
   });
 
   describe('inside a breakout lane', () => {
-    it('stays in its room, directly after the original', () => {
-      const plan = renderPlan([
+    it('stays in its room, directly after the original', async () => {
+      const plan = await renderPlan([
         makeBreakout(
           [
             makeBlock({ id: 'room-1', laneIndex: 0 }),
@@ -247,8 +241,8 @@ describe('duplicating a timeline item', () => {
       expect(new Set(allIds(plan.items)).size).toBe(5);
     });
 
-    it('stays in its room when the breakout is itself inside a group', () => {
-      const plan = renderPlan([
+    it('stays in its room when the breakout is itself inside a group', async () => {
+      const plan = await renderPlan([
         makeGroup(
           [makeBreakout([makeBlock({ id: 'source', laneIndex: 1 })], { id: 'breakout', lanes: 2 })],
           { id: 'group' },
@@ -264,8 +258,8 @@ describe('duplicating a timeline item', () => {
   });
 
   describe('a fixed start time', () => {
-    it('stays with the original, so the copy follows it instead of overlapping it', () => {
-      const plan = renderPlan([
+    it('stays with the original, so the copy follows it instead of overlapping it', async () => {
+      const plan = await renderPlan([
         makeBlock({ id: 'source', duration: 30, fixedStartTime: '10:00' }),
         makeBlock({ id: 'after', duration: 10 }),
       ]);
@@ -281,8 +275,8 @@ describe('duplicating a timeline item', () => {
       ]);
     });
 
-    it('is dropped from nested items of the copy too', () => {
-      const plan = renderPlan([
+    it('is dropped from nested items of the copy too', async () => {
+      const plan = await renderPlan([
         makeGroup(
           [
             makeBlock({ id: 'child', duration: 10, fixedStartTime: '09:15' }),

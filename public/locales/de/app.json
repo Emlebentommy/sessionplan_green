@@ -27,9 +27,6 @@
     "unavailableDesc": "Gerade besteht keine Verbindung zum Server. Sobald du wieder online bist, versuchen wir es automatisch erneut.",
     "retry": "Erneut versuchen"
   },
-  "placeholder": {
-    "notYetAvailable": "Diese Ansicht ist noch nicht verfügbar."
-  },
   "prefs": {
     "saveFailed": "Deine Einstellungen konnten nicht gespeichert werden. Wir versuchen es weiter."
   }

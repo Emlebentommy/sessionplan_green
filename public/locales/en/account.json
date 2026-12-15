@@ -1,1 +1,348 @@
-{}
+{
+  "settings": {
+    "title": "Settings",
+    "navLabel": "Settings sections",
+    "groups": {
+      "personal": "Personal",
+      "admin": "Administration"
+    },
+    "tabs": {
+      "profile": "Profile",
+      "design": "Appearance",
+      "planner": "Planner",
+      "library": "Library",
+      "users": "Users",
+      "invites": "Invitations",
+      "registration": "Registration",
+      "branding": "Branding"
+    }
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Copying didn't work. Please select the link and copy it yourself.",
+    "loading": "Loading …",
+    "loadFailed": "The data could not be loaded.",
+    "retry": "Try again"
+  },
+  "roles": {
+    "admin": "Admin",
+    "user": "User"
+  },
+  "profile": {
+    "title": "Profile",
+    "description": "Your account, your password and the language of the interface.",
+    "saved": "Profile saved.",
+    "account": {
+      "title": "Account",
+      "name": "Name",
+      "email": "Email address",
+      "roleInfo": "Role: {{role}}",
+      "save": "Save profile"
+    },
+    "password": {
+      "title": "Change password",
+      "description": "After the change you are signed out on all other devices.",
+      "current": "Current password",
+      "new": "New password",
+      "repeat": "Repeat new password",
+      "hint": "At least {{min}} characters.",
+      "currentRequired": "Please enter your current password.",
+      "mismatch": "The two passwords don't match.",
+      "submit": "Change password",
+      "changed": "Password changed. Other devices have been signed out."
+    },
+    "language": {
+      "label": "Language",
+      "description": "Saved with your account and used on all devices."
+    }
+  },
+  "design": {
+    "title": "Appearance",
+    "description": "Colours, font and spacing for your account, on all devices.",
+    "savedAutomatically": "Changes apply immediately and are saved automatically.",
+    "reset": "Reset to defaults",
+    "resetDone": "Appearance reset.",
+    "theme": {
+      "label": "Colour scheme",
+      "light": "Light",
+      "dark": "Dark",
+      "system": "Like device",
+      "switchToLight": "Use light colour scheme",
+      "switchToDark": "Use dark colour scheme"
+    },
+    "accent": {
+      "label": "Accent colour",
+      "description": "Used for buttons, links and highlights.",
+      "organisation": "Organisation default",
+      "default": "Default colour",
+      "pick": "Pick a colour",
+      "hex": "Hex value",
+      "invalid": "Please enter a colour in the format #RRGGBB.",
+      "adjusted": "To keep text and controls readable, this colour is adjusted noticeably in the light or dark colour scheme.",
+      "colors": {
+        "blue": "Blue",
+        "indigo": "Indigo",
+        "violet": "Violet",
+        "fuchsia": "Fuchsia",
+        "pink": "Pink",
+        "red": "Red",
+        "orange": "Orange",
+        "gold": "Gold",
+        "green": "Green",
+        "teal": "Teal",
+        "cyan": "Cyan",
+        "slate": "Slate"
+      }
+    },
+    "fontScale": {
+      "label": "Font size",
+      "sm": "Small",
+      "md": "Normal",
+      "lg": "Large",
+      "xl": "Extra large"
+    },
+    "density": {
+      "label": "Density",
+      "description": "Compact shows more blocks at once.",
+      "comfortable": "Comfortable",
+      "compact": "Compact"
+    },
+    "radius": {
+      "label": "Corners",
+      "none": "Square",
+      "sm": "Slightly rounded",
+      "md": "Rounded",
+      "lg": "Very rounded"
+    },
+    "fontFamily": {
+      "label": "Font",
+      "archivo": "Archivo",
+      "system": "System font"
+    },
+    "preview": {
+      "title": "Preview",
+      "blockTitle": "Welcome and check-in",
+      "blockNotes": "Quick round: who is here, what do you bring?",
+      "blockDuration": "15 min",
+      "primary": "Save",
+      "secondary": "Cancel",
+      "focus": "Focus",
+      "textBefore": "Text with a",
+      "link": "link",
+      "switch": "Switch"
+    }
+  },
+  "planner": {
+    "title": "Planner",
+    "description": "How the planner looks and behaves. Saved with your account.",
+    "reset": "Reset planner settings",
+    "resetDone": "Planner settings reset.",
+    "timeStrip": {
+      "label": "Show time strip",
+      "description": "A slim bar at the edge that shows how the time is spread across the blocks."
+    },
+    "truncate": {
+      "label": "Shorten descriptions",
+      "description": "Shows only the beginning of longer notes in the overview."
+    },
+    "sounds": {
+      "label": "Audio notifications",
+      "description": "A short sound in live mode when a block ends."
+    },
+    "shortcuts": {
+      "label": "Single-key keyboard shortcuts",
+      "description": "Turn them off if you use voice input or assistive tools that send keystrokes."
+    },
+    "device": {
+      "title": "On this device",
+      "description": "Only applies to this browser.",
+      "sidebarCollapsed": "Start with the sidebar collapsed"
+    }
+  },
+  "library": {
+    "title": "Library",
+    "description": "Your block and session templates. You save new templates in the planner.",
+    "blocks": "Block templates",
+    "templates": "Session templates",
+    "empty": "No entries yet.",
+    "createdAt": "Created on {{date}}",
+    "rename": "Rename “{{name}}”",
+    "renameLabel": "New name for “{{name}}”",
+    "delete": "Delete “{{name}}”",
+    "deleted": "“{{name}}” deleted",
+    "undo": "Undo",
+    "export": "Export",
+    "import": "Import",
+    "importInvalid": "This file doesn't contain a library.",
+    "imported_one": "{{count}} template added.",
+    "imported_other": "{{count}} templates added.",
+    "reset": "Reset to defaults",
+    "resetTitle": "Reset library?",
+    "resetDescription": "All block and session templates are replaced by the default templates. Your own templates will be lost. Export them first if you want to keep them.",
+    "resetConfirm": "Reset",
+    "resetDone": "Library reset.",
+    "loadFailed": "Your library could not be loaded.",
+    "saveFailed": "The library could not be saved. The change has been undone.",
+    "full": "The library is full (1 MB at most). Delete templates you no longer need first.",
+    "legacy": {
+      "text": "This device still holds a library from an earlier version: {{blocks}} block templates and {{templates}} session templates that are missing from your account.",
+      "import": "Add to my account",
+      "dismiss": "Discard",
+      "imported_one": "{{count}} template added to your account.",
+      "imported_other": "{{count}} templates added to your account."
+    }
+  },
+  "users": {
+    "title": "Users",
+    "description": "Create accounts, assign roles, block access and create password reset links.",
+    "listLabel": "Accounts",
+    "you": "you",
+    "inactive": "Deactivated",
+    "sessionCount_one": "{{count}} session",
+    "sessionCount_other": "{{count}} sessions",
+    "lastLogin": "Last signed in on {{date}}",
+    "neverLoggedIn": "Never signed in",
+    "actions": "Actions for {{name}}",
+    "create": "Add person",
+    "createTitle": "Add person",
+    "createDescription": "The account is active right away. Pass the password on securely.",
+    "created": "{{name}} has been added.",
+    "edit": "Edit",
+    "editTitle": "Edit {{name}}",
+    "editDescription": "Name, email address and role of the account.",
+    "saved": "Changes to {{name}} saved.",
+    "name": "Name",
+    "email": "Email address",
+    "role": "Role",
+    "ownRoleHint": "You can't change your own role.",
+    "password": "Password",
+    "passwordHint": "At least {{min}} characters.",
+    "activate": "Activate",
+    "deactivate": "Deactivate",
+    "activated": "{{name}} is active again.",
+    "deactivated": "{{name}} is deactivated and has been signed out everywhere.",
+    "resetLink": "Password reset link",
+    "resetLinkTitle": "Password link for {{name}}",
+    "resetLinkDescription": "Pass this link on to the person. It works once; older links stop working.",
+    "resetLinkLabel": "Link",
+    "resetLinkExpires": "Valid until {{date}}.",
+    "delete": "Delete",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteDescription_zero": "The account will be deleted permanently. It owns no sessions.",
+    "deleteDescription_one": "The account will be deleted permanently. Its {{count}} session will be transferred to you.",
+    "deleteDescription_other": "The account will be deleted permanently. Its {{count}} sessions will be transferred to you.",
+    "deleted_zero": "{{name}} has been deleted.",
+    "deleted_one": "{{name}} has been deleted. {{count}} session now belongs to you.",
+    "deleted_other": "{{name}} has been deleted. {{count}} sessions now belong to you."
+  },
+  "invites": {
+    "title": "Invitations",
+    "description": "With an invitation link a person can register, even if registration is otherwise closed.",
+    "createTitle": "New invitation",
+    "createDescription": "The link is only shown right after it has been created.",
+    "email": "Email address (optional)",
+    "emailHint": "Leave empty so the link works for any email address.",
+    "expiry": "Valid for (days)",
+    "expiryHint": "1 to {{max}} days.",
+    "expiryInvalid": "Please enter a number from 1 to {{max}}.",
+    "role": "Role",
+    "create": "Create invitation",
+    "linkFor": "Invitation link for {{email}}",
+    "linkForAnyone": "Invitation link",
+    "linkHint": "Valid until {{date}}. Copy the link now, it won't be shown again.",
+    "listTitle": "All invitations",
+    "empty": "No invitations yet.",
+    "anyone": "Any email address",
+    "unknownPerson": "Unknown",
+    "status": {
+      "open": "Open",
+      "used": "Accepted",
+      "expired": "Expired"
+    },
+    "expiresAt": "Expires on {{date}}",
+    "expiredAt": "Expired on {{date}}",
+    "usedBy": "Accepted by {{name}} on {{date}}",
+    "createdBy": "Created by {{name}} on {{date}}",
+    "revoke": "Revoke",
+    "revokeFor": "Revoke invitation for {{who}}",
+    "revokeTitle": "Revoke invitation?",
+    "revokeDescription": "The link will stop working.",
+    "remove": "Remove",
+    "removeFor": "Remove invitation for {{who}} from the list",
+    "removeTitle": "Remove invitation from the list?",
+    "deleted": "Invitation removed."
+  },
+  "registration": {
+    "title": "Registration",
+    "description": "Who may create an account without an invitation.",
+    "saved": "Registration saved.",
+    "mode": {
+      "label": "New accounts",
+      "invite": "Invitation only",
+      "inviteDescription": "Registration only via an invitation link.",
+      "open": "Open",
+      "openDescription": "Anyone with a matching email address can register."
+    },
+    "domains": {
+      "title": "Allowed email domains",
+      "description": "With open registration, only allow addresses from these domains. Without entries every domain is allowed.",
+      "none": "No restriction: every domain is allowed.",
+      "listLabel": "Allowed domains",
+      "add": "Add domain",
+      "addButton": "Add",
+      "hint": "For example example.org. Subdomains must be added separately.",
+      "remove": "Remove {{domain}}",
+      "inviteModeNote": "The domains only apply once registration is open. Invitations are not affected."
+    },
+    "domainInvalid": "That is not a valid domain (e.g. example.org).",
+    "domainLimit": "At most {{max}} domains are possible."
+  },
+  "branding": {
+    "title": "Branding",
+    "description": "Name, logo and colour of this instance. Applies to everyone, including the sign-in page.",
+    "appName": "App name",
+    "appNamePlaceholder": "App name",
+    "appNameRequired": "Please enter a name.",
+    "logo": {
+      "label": "Logo",
+      "current": "Current logo",
+      "default": "Default logo",
+      "upload": "Upload logo",
+      "remove": "Remove logo",
+      "hint": "PNG, JPEG, WebP or SVG, {{max}} KB at most. Also used as favicon.",
+      "wrongType": "Please choose a PNG, JPEG, WebP or SVG file.",
+      "tooLarge": "The file is too large ({{max}} KB at most).",
+      "readFailed": "The file could not be read."
+    },
+    "accent": {
+      "label": "Default accent colour",
+      "description": "Used by everyone who hasn't chosen their own accent colour."
+    },
+    "loginMessage": {
+      "label": "Notice on the sign-in page",
+      "hint": "{{count}} of {{max}} characters. Line breaks are kept."
+    },
+    "discard": "Discard changes",
+    "saved": "Branding saved.",
+    "preview": {
+      "title": "Preview",
+      "hint": "How the header and the sign-in page look with these settings.",
+      "nav": "Sessions",
+      "login": "Sign in",
+      "submit": "Sign in",
+      "link": "Create account"
+    }
+  },
+  "sidebar": {
+    "allSettings": "All settings",
+    "importAsNewSession": "Import JSON as new session",
+    "close": "Close sidebar"
+  },
+  "aiImport": {
+    "description": "Let an AI chat write the agenda as JSON and import it as a new session."
+  }
+}

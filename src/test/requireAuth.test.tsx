@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
-import { RequireAdmin, RequireAuth } from '@/components/auth/RequireAuth';
+import { RequireAuth } from '@/components/auth/RequireAuth';
 import { listSessions } from '@/lib/api/sessions';
 import { setCsrfToken } from '@/lib/api/client';
 import { resetPrefs } from '@/lib/userPrefsStore';
@@ -38,7 +38,6 @@ const renderApp = (api: FakeApi, entry: string, { withInitialState = true } = {}
       children: [
         { path: '/s/:id', element: <ProtectedPage /> },
         { path: '/', element: <LocationProbe label="HOME" /> },
-        { path: '/admin', element: <RequireAdmin fallback={<p>NO ADMIN</p>}><p>ADMIN AREA</p></RequireAdmin> },
       ],
     },
   ], { initialEntries: [entry] });
@@ -125,16 +124,3 @@ describe('RequireAuth', () => {
   });
 });
 
-describe('RequireAdmin', () => {
-  it('shows admin content only to admins', async () => {
-    const api = setup({ users: [{ name: 'Admin', role: 'admin' }, { name: 'Bea' }] });
-    api.loginAs(2);
-    const { unmount } = renderApp(api, '/admin');
-    expect(await screen.findByText('NO ADMIN')).toBeInTheDocument();
-    unmount();
-
-    api.loginAs(1);
-    renderApp(api, '/admin');
-    expect(await screen.findByText('ADMIN AREA')).toBeInTheDocument();
-  });
-});

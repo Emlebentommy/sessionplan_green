@@ -27,9 +27,6 @@
     "unavailableDesc": "The server cannot be reached right now. As soon as you are back online, we will try again automatically.",
     "retry": "Try again"
   },
-  "placeholder": {
-    "notYetAvailable": "This view is not available yet."
-  },
   "prefs": {
     "saveFailed": "Your settings could not be saved. We will keep trying."
   }

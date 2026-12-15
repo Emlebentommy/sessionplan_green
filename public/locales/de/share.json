@@ -1,1 +1,174 @@
-{}
+{
+  "heading": "„{{title}}“ teilen",
+  "description": {
+    "owner": "Lege fest, wer diese Session sehen und bearbeiten kann.",
+    "shared": "Gib den aktuellen Stand weiter oder lade die Session herunter."
+  },
+  "retry": "Erneut versuchen",
+  "cancel": "Abbrechen",
+  "sessionLoading": "Session wird geladen …",
+  "sessionLoadFailed": "Die Session konnte nicht geladen werden.",
+  "sharesLoading": "Freigaben werden geladen …",
+  "sharesLoadFailed": "Die Freigaben konnten nicht geladen werden.",
+  "permission": {
+    "view": "Kann ansehen",
+    "edit": "Kann bearbeiten",
+    "owner": "Eigentümer*in",
+    "viewHint": "Sieht die Session, kann aber nichts ändern.",
+    "editHint": "Kann die Session ändern, aber nicht teilen oder löschen."
+  },
+  "people": {
+    "title": "Personen",
+    "add": "Person hinzufügen",
+    "newPermission": "Recht für neue Personen: {{permission}}",
+    "listLabel": "Personen mit Zugriff",
+    "you": "{{name}} (du)",
+    "hasAccess": "hat Zugriff",
+    "isOwner": "Eigentümer*in",
+    "saving": "Wird gespeichert …",
+    "access": "Zugriff von {{name}}: {{permission}}",
+    "remove": "Zugriff entfernen",
+    "empty": "Noch mit niemandem geteilt.",
+    "added": "{{name}} hat jetzt Zugriff.",
+    "addFailed": "{{name}} konnte nicht hinzugefügt werden.",
+    "changeFailed": "Das Recht von {{name}} konnte nicht geändert werden.",
+    "removed": "{{name}} hat keinen Zugriff mehr.",
+    "removedRejoinHint": "{{name}} hat keinen Zugriff mehr. Solange der Bearbeiten-Link aktiv ist, kann {{name}} über ihn wieder beitreten – erzeuge ihn neu oder deaktiviere ihn, um das zu verhindern.",
+    "removeFailed": "Der Zugriff von {{name}} konnte nicht entfernt werden."
+  },
+  "search": {
+    "placeholder": "Name oder E-Mail-Adresse",
+    "searching": "Suche läuft …",
+    "noResults": "Niemand gefunden.",
+    "failed": "Die Suche hat nicht geklappt. Bitte versuche es noch einmal.",
+    "resultCount_one": "{{count}} Person gefunden",
+    "resultCount_other": "{{count}} Personen gefunden"
+  },
+  "links": {
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "copyFailed": "Der Link konnte nicht kopiert werden. Bitte versuche es erneut.",
+    "creating": "Link wird erstellt …",
+    "regenerate": "Neu erzeugen",
+    "public": {
+      "title": "Öffentlicher Lese-Link",
+      "toggle": "Öffentlichen Lese-Link aktivieren",
+      "description": "Wer den Link hat, sieht immer den aktuellen Stand – ohne Anmeldung und ohne etwas ändern zu können.",
+      "label": "Öffentlicher Lese-Link",
+      "enableFailed": "Der öffentliche Link konnte nicht erstellt werden.",
+      "disableDone": "Der öffentliche Link ist deaktiviert.",
+      "disableFailed": "Der öffentliche Link konnte nicht deaktiviert werden.",
+      "regenerateDone": "Neuer öffentlicher Link erstellt. Der bisherige funktioniert nicht mehr.",
+      "regenerateFailed": "Es konnte kein neuer öffentlicher Link erstellt werden.",
+      "disableConfirm": {
+        "title": "Öffentlichen Link deaktivieren?",
+        "description": "Wer den Link hat, kann die Session danach nicht mehr ansehen. Aktivierst du ihn später wieder, entsteht ein neuer Link.",
+        "confirm": "Deaktivieren"
+      },
+      "regenerateConfirm": {
+        "title": "Neuen öffentlichen Link erzeugen?",
+        "description": "Der bisherige Link funktioniert danach nicht mehr. Gib den neuen Link an alle weiter, die die Session weiter ansehen sollen.",
+        "confirm": "Neu erzeugen"
+      }
+    },
+    "edit": {
+      "title": "Bearbeiten per Link",
+      "toggle": "Bearbeiten per Link aktivieren",
+      "description": "Wer angemeldet ist und den Link öffnet, kann die Session dauerhaft bearbeiten und erscheint unter „Personen“.",
+      "label": "Bearbeiten-Link",
+      "warning": "Gib diesen Link nur an Personen weiter, denen du vertraust: Jede Person mit Konto kann damit die Session bearbeiten.",
+      "keepsAccess": "Wer schon beigetreten ist, behält den Zugriff, auch wenn du den Link deaktivierst oder neu erzeugst. Entziehe ihn dafür unter „Personen“.",
+      "enableFailed": "Der Bearbeiten-Link konnte nicht erstellt werden.",
+      "disableDone": "Bearbeiten per Link ist deaktiviert.",
+      "disableFailed": "Bearbeiten per Link konnte nicht deaktiviert werden.",
+      "regenerateDone": "Neuer Bearbeiten-Link erstellt. Der bisherige funktioniert nicht mehr.",
+      "regenerateFailed": "Es konnte kein neuer Bearbeiten-Link erstellt werden.",
+      "disableConfirm": {
+        "title": "Bearbeiten per Link deaktivieren?",
+        "description": "Über den Link kann danach niemand mehr beitreten. Wer schon beigetreten ist, behält den Zugriff. Aktivierst du ihn später wieder, entsteht ein neuer Link.",
+        "confirm": "Deaktivieren"
+      },
+      "regenerateConfirm": {
+        "title": "Neuen Bearbeiten-Link erzeugen?",
+        "description": "Über den bisherigen Link kann danach niemand mehr beitreten. Wer schon beigetreten ist, behält den Zugriff.",
+        "confirm": "Neu erzeugen"
+      }
+    }
+  },
+  "snapshot": {
+    "title": "Snapshot-Link",
+    "description": "Enthält den aktuellen Stand direkt im Link. Wer ihn öffnet, braucht kein Konto; spätere Änderungen sind nicht enthalten.",
+    "copy": "Snapshot-Link kopieren",
+    "copied": "Snapshot-Link kopiert",
+    "stand": "Stand: {{date}}",
+    "standToday": "Stand: heute, {{time}} Uhr"
+  },
+  "export": {
+    "title": "Exportieren",
+    "print": "Drucken",
+    "json": "JSON herunterladen",
+    "csv": "CSV herunterladen"
+  },
+  "transfer": {
+    "title": "Eigentum übertragen",
+    "description": "Wer die Session übernimmt, verwaltet danach Freigaben und Links und kann sie löschen. Du behältst Bearbeitungsrechte.",
+    "start": "Person auswählen …",
+    "pick": "Wer soll die Session übernehmen?",
+    "otherPerson": "Andere Person wählen",
+    "submit": "An {{name}} übertragen",
+    "confirm": {
+      "title": "„{{session}}“ an {{name}} übertragen?",
+      "description": "Die Session gehört danach {{name}}. Du kannst sie weiter bearbeiten, aber keine Freigaben und Links mehr verwalten und sie nicht mehr löschen. Zurückübertragen kann nur {{name}}.",
+      "confirm": "Übertragen"
+    },
+    "done": "Die Session gehört jetzt {{name}}.",
+    "failed": "Die Session konnte nicht an {{name}} übertragen werden."
+  },
+  "shared": {
+    "title": "Dein Zugriff",
+    "ownedBy": "Diese Session gehört {{name}}.",
+    "sharedWithYou": "Diese Session wurde mit dir geteilt.",
+    "yourPermission": {
+      "view": "Du kannst sie ansehen.",
+      "edit": "Du kannst sie bearbeiten."
+    },
+    "ownerManages": "Nur {{name}} kann Personen hinzufügen und Links verwalten.",
+    "ownerManagesUnknown": "Nur die Person, der die Session gehört, kann Personen hinzufügen und Links verwalten.",
+    "leave": "Aus meiner Liste entfernen",
+    "leaveConfirm": {
+      "title": "„{{session}}“ aus deiner Liste entfernen?",
+      "description": "Du hast danach keinen Zugriff mehr, bis {{name}} die Session wieder mit dir teilt.",
+      "descriptionUnknown": "Du hast danach keinen Zugriff mehr, bis die Session wieder mit dir geteilt wird.",
+      "confirm": "Entfernen"
+    },
+    "left": "Die Session ist nicht mehr in deiner Liste.",
+    "leaveFailed": "Die Session konnte nicht aus deiner Liste entfernt werden."
+  },
+  "errors": {
+    "unknown": "Bitte versuche es noch einmal.",
+    "offline": "Du bist offline. Bitte prüfe deine Verbindung.",
+    "network": "Der Server ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.",
+    "notFound": "Die Session gibt es nicht mehr, oder du hast keinen Zugriff mehr.",
+    "forbidden": "Das darf nur die Person, der die Session gehört.",
+    "rateLimited": "Zu viele Anfragen. Bitte warte einen Moment.",
+    "server": "Auf dem Server ist ein Fehler aufgetreten. Bitte versuche es später noch einmal.",
+    "personUnavailable": "Diese Person gibt es nicht mehr, oder ihr Konto ist deaktiviert."
+  },
+  "join": {
+    "title": "Bearbeiten-Link",
+    "joining": "Link wird eingelöst …",
+    "toOverview": "Zur Übersicht",
+    "notFound": {
+      "title": "Dieser Link funktioniert nicht",
+      "description": "Der Bearbeiten-Link ist ungültig, wurde deaktiviert oder durch einen neuen ersetzt. Bitte die Person, die ihn dir geschickt hat, um einen aktuellen Link."
+    },
+    "offline": {
+      "title": "Keine Verbindung",
+      "description": "Du bist offline. Sobald du wieder online bist, versuchen wir es automatisch erneut."
+    },
+    "failed": {
+      "title": "Das hat nicht geklappt",
+      "description": "Der Link konnte gerade nicht eingelöst werden."
+    }
+  }
+}

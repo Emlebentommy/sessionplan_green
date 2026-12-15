@@ -11,6 +11,9 @@
  * the unchanged input when nothing changes. State, optimistic updates and
  * the write queue live in `src/contexts/LibraryContext.tsx`.
  */
+import i18next from 'i18next';
+import { toast } from 'sonner';
+import { ApiError } from '@/lib/api/client';
 import { getLibrary, putLibrary } from '@/lib/api/me';
 import type { Locale } from '@/lib/i18n';
 import type { WorkshopData, WorkshopItem } from '@/types/workshop';
@@ -189,6 +192,22 @@ export const loadDefaultLibrary = async (locale: Locale): Promise<LibraryDocumen
   const library = normalizeLibrary(await response.json());
   if (!library) throw new Error('Default library: invalid file');
   return { ...library, seededLocale: locale };
+};
+
+/**
+ * Message for a failed library change (a full library is named as such);
+ * null for 401, where the login page takes over.
+ */
+export const libraryErrorMessage = (error: unknown): string | null => {
+  if (error instanceof ApiError && error.status === 401) return null;
+  const full = error instanceof ApiError && error.status === 413;
+  return i18next.t(full ? 'account:library.full' : 'account:library.saveFailed');
+};
+
+/** Shows {@link libraryErrorMessage} as error toast (use as `.catch(reportLibraryError)`). */
+export const reportLibraryError = (error: unknown): void => {
+  const message = libraryErrorMessage(error);
+  if (message) toast.error(message);
 };
 
 // ── File export/import ───────────────────────────────────────────────────────

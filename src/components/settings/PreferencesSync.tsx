@@ -10,7 +10,7 @@
  *   are taken over into the account once (unless the account has its own)
  *
  * Nothing is applied while the auth state is loading or could not be
- * loaded, so the pre-paint state from `index.html` stays until real data is
+ * loaded, so the pre-paint state (`public/assets/pre-paint.js`) stays until real data is
  * known (no flash back to the defaults).
  */
 import { useEffect } from 'react';

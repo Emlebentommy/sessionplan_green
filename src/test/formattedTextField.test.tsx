@@ -19,7 +19,7 @@
  *  - `initialSelection` opens the field with the given range already
  *    selected (selection carried from a formatted preview click).
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, createEvent, act } from '@testing-library/react';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';

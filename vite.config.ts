@@ -43,7 +43,7 @@ function backendMirrorPlugin(): Plugin {
 }
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => ({
+export default defineConfig(() => ({
   define: {
     __APP_BUILD__: appBuild,
   },
@@ -69,9 +69,14 @@ export default defineConfig(({ mode }) => ({
     },
   },
   preview: {
-    // No proxy during preview/prerender — static JSON files are served directly
-    // from dist/ without needing the PHP backend.
-    proxy: {},
+    // `npm run preview` serves dist/ the same way; the API still comes from
+    // `npm run dev:api`.
+    proxy: {
+      '^/api/': {
+        target: 'http://127.0.0.1:8081',
+        changeOrigin: false,
+      },
+    },
   },
   plugins: [
     backendMirrorPlugin(),
@@ -79,7 +84,6 @@ export default defineConfig(({ mode }) => ({
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: null,
-      includeAssets: ["favicon.ico", "apple-touch-icon-180x180.png"],
       manifest: {
         name: "Sessionplan",
         short_name: "Sessionplan",
@@ -117,7 +121,7 @@ export default defineConfig(({ mode }) => ({
         ],
       },
     }),
-  ].filter(Boolean),
+  ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

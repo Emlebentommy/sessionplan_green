@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -48,7 +48,7 @@ export const DynamicLinkErrorPage = ({ kind, onRetry }: DynamicLinkErrorPageProp
   const retryable = isRetryableLoadError(kind);
   usePageTitle(t(`errors.link.${kind}.title`));
 
-  const retry = onRetry ?? (() => window.location.reload());
+  const retry = useCallback(() => (onRetry ? onRetry() : window.location.reload()), [onRetry]);
 
   // Coming back online is the fix for "offline": try again on its own.
   useEffect(() => {

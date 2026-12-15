@@ -2,27 +2,42 @@
  * ShareDialog — Sharing and exporting a session: a dialog on desktop, a
  * drawer on phones.
  *
- * This version offers the snapshot link (the current state inside the link,
- * no login needed) and the exports. Sharing with people and the public and
- * edit links build on this interface (see FRONTEND_PLAN, package C).
- * Used by: WorkshopPlanner (with the open plan), the dashboard (loads the plan).
+ * The owner manages the people the session is shared with (view or edit),
+ * the public read link, edit-by-link and can transfer the ownership. Everyone
+ * else sees who owns the session and their own permission, and can remove it
+ * from their list. Everybody gets the snapshot link (the current state inside
+ * the link, no login needed) and the exports.
+ *
+ * Without `plan` (session overview) the dialog loads the session itself for
+ * the snapshot link and the exports; printing is only offered with `plan`.
+ * Used by: WorkshopPlanner (with the open plan), the session overview.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Braces, FileSpreadsheet, Loader2, Printer, RotateCw } from 'lucide-react';
+import { Braces, FileSpreadsheet, Loader2, LogOut, Printer, RotateCw } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/primitives/dialog';
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/primitives/drawer';
+import { LinkSection } from '@/components/share/LinkSection';
+import { PeopleSection } from '@/components/share/PeopleSection';
+import { ShareSection } from '@/components/share/ShareParts';
+import { TransferSection } from '@/components/share/TransferSection';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { useLocale } from '@/contexts/LocaleContext';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useCopiedState } from '@/hooks/useCopiedState';
 import { usePlanExports } from '@/hooks/usePlanExports';
-import { useLocale } from '@/contexts/LocaleContext';
+import { describeShareError, useSessionSharing, type SharingSummary } from '@/hooks/useSessionSharing';
 import { getSession } from '@/lib/api/sessions';
+import type { SessionDetail, SessionPermission, UserRef, UserSearchResult } from '@/lib/api/types';
+import { ROUTES } from '@/lib/routes';
 import { getDayParamValue } from '@/lib/workshop-days';
 import { buildSnapshotUrl } from '@/lib/workshopUrl';
 import { withoutNegativeDurations } from '@/lib/workshopUtils';
-import type { SessionPermission } from '@/lib/api/types';
+import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
 import type { WorkshopData } from '@/types/workshop';
 import { CopyButton } from './CopyButton';
 
@@ -32,32 +47,41 @@ export interface ShareDialogProps {
   sessionId: string;
   title: string;
   permission: SessionPermission;
-  /** The plan as shown; absent (dashboard) → the dialog loads the session itself. */
+  /** The plan as shown; absent (overview) → the dialog loads the session itself. */
   plan?: WorkshopData;
   /** Day a snapshot link of a multi-day plan opens with. */
   activeDayId?: string;
-  /** Default: download `plan` as JSON. */
+  /** Default: download the plan as JSON. */
   onExportJson?(): void;
-  /** Default: download `plan` as CSV. */
+  /** Default: download the plan as CSV. */
   onExportCsv?(): void;
-  /** Reports changed sharing settings (people, public and edit link) to the caller. */
-  onSharingChanged?(state: { isPublic: boolean; hasEditLink: boolean; shareCount: number }): void;
+  /** Reports changed sharing settings (people, public and edit link), also after loading them. */
+  onSharingChanged?(state: SharingSummary): void;
+  /** Owner of a session shared with the caller; absent → loaded with the session. */
+  owner?: UserRef | null;
+  /** After the caller removed the session from their list (dialog already closed). Default: go to the overview. */
+  onLeft?(): void;
+  /** After the owner handed the session over; `session` is the caller's new view (`edit`). */
+  onTransferred?(session: SessionDetail): void;
 }
 
-type LoadState = { status: 'idle' | 'loading' | 'error' } | { status: 'ready'; plan: WorkshopData };
+/** Leaves the closing dialog's overlay out of the printout. */
+const PRINT_AFTER_CLOSE_MS = 300;
 
-/** Loads the plan when the caller has none at hand (dashboard). */
-const useDialogPlan = (open: boolean, sessionId: string, plan: WorkshopData | undefined) => {
-  const [state, setState] = useState<LoadState>({ status: 'idle' });
+type DetailState = { status: 'idle' | 'loading' | 'error' } | { status: 'ready'; session: SessionDetail };
+
+/** Loads the session when the caller lacks the plan or the owner. */
+const useSessionDetail = (enabled: boolean, sessionId: string) => {
+  const [state, setState] = useState<DetailState>({ status: 'idle' });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!open || plan) return;
+    if (!enabled) return;
     let cancelled = false;
     setState({ status: 'loading' });
     getSession(sessionId, { retries: 1 }).then(
       (session) => {
-        if (!cancelled) setState({ status: 'ready', plan: withoutNegativeDurations(session.data) });
+        if (!cancelled) setState({ status: 'ready', session: { ...session, data: withoutNegativeDurations(session.data) } });
       },
       () => {
         if (!cancelled) setState({ status: 'error' });
@@ -66,68 +90,70 @@ const useDialogPlan = (open: boolean, sessionId: string, plan: WorkshopData | un
     return () => {
       cancelled = true;
     };
-  }, [open, sessionId, plan, attempt]);
+  }, [enabled, sessionId, attempt]);
 
   return {
-    plan: plan ?? (state.status === 'ready' ? state.plan : undefined),
-    isLoading: !plan && (state.status === 'loading' || state.status === 'idle'),
-    hasError: !plan && state.status === 'error',
+    session: state.status === 'ready' && state.session.id === sessionId ? state.session : null,
+    hasError: state.status === 'error',
     retry: () => setAttempt((value) => value + 1),
   };
 };
 
-/** "Stand: 24.11.2026 14:32 Uhr" — the date is left out for today. */
-const formatStand = (lastModified: string, dateLocale: string, t: (key: string, options?: Record<string, string>) => string) => {
+/** "Stand: heute, 14:32 Uhr" or "Stand: 24.11.2026, 14:32". */
+const formatStand = (lastModified: string, dateLocale: string, t: TFunction<'share'>) => {
   const date = new Date(lastModified);
   if (Number.isNaN(date.getTime())) return null;
-  const isToday = date.toDateString() === new Date().toDateString();
-  const day = isToday ? '' : `${date.toLocaleDateString(dateLocale, { day: '2-digit', month: '2-digit', year: 'numeric' })} `;
-  const time = t('planner.sharedAtTime', { time: date.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }) });
-  return `${t('planner.sharedAt')} ${day}${time}`;
+  if (date.toDateString() === new Date().toDateString()) {
+    return t('snapshot.standToday', { time: date.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }) });
+  }
+  return t('snapshot.stand', { date: date.toLocaleString(dateLocale, { dateStyle: 'medium', timeStyle: 'short' }) });
 };
 
-const Section = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
-  <section className="space-y-2">
-    <h3 className="text-sm font-medium">
-      {title}
-      {aside && <span className="ml-2 text-xs font-normal text-muted-foreground">{aside}</span>}
-    </h3>
-    {children}
-  </section>
+const Loading = ({ label }: { label: string }) => (
+  <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+    {label}
+  </p>
 );
 
-interface ShareDialogBodyProps extends Pick<ShareDialogProps, 'activeDayId' | 'onExportJson' | 'onExportCsv'> {
-  plan: WorkshopData | undefined;
-  /** The plan is the one open in the planner: printing prints it. */
-  canPrint: boolean;
-  isLoading: boolean;
+const LoadFailed = ({ message, detail, onRetry }: { message: string; detail?: string | null; onRetry(): void }) => {
+  const { t } = useTranslation('share');
+  return (
+    <div role="alert" className="space-y-3 text-sm">
+      <p className="text-destructive-text">
+        {message}
+        {detail && <span className="block text-muted-foreground">{detail}</span>}
+      </p>
+      <Button type="button" variant="outline" size="sm" className="gap-2" onClick={onRetry}>
+        <RotateCw className="h-4 w-4" aria-hidden="true" />
+        {t('retry')}
+      </Button>
+    </div>
+  );
+};
+
+interface CopiesSectionsProps extends Pick<ShareDialogProps, 'activeDayId' | 'onExportJson' | 'onExportCsv'> {
+  plan: WorkshopData | null;
   hasError: boolean;
-  onRetry: () => void;
+  onRetry(): void;
+  /** The plan is the one open in the planner: printing prints it. */
+  onPrint?(): void;
 }
 
-const ShareDialogBody = ({ plan, activeDayId, onExportJson, onExportCsv, canPrint, isLoading, hasError, onRetry }: ShareDialogBodyProps) => {
-  const { t } = useTranslation('common');
+/** Snapshot link and exports: for everyone who can open the session. */
+const CopiesSections = ({ plan, hasError, onRetry, activeDayId, onExportJson, onExportCsv, onPrint }: CopiesSectionsProps) => {
+  const { t } = useTranslation('share');
   const { dateLocale } = useLocale();
   const { exportJson, exportCsv } = usePlanExports();
   const [copied, triggerCopied, resetCopied] = useCopiedState();
 
-  if (hasError) {
+  if (!plan) {
     return (
-      <div role="alert" className="space-y-3 text-sm">
-        <p className="text-destructive-text">{t('planner.shareDialog.loadFailed')}</p>
-        <Button variant="outline" size="sm" className="gap-2" onClick={onRetry}>
-          <RotateCw className="h-4 w-4" />
-          {t('errors.retry')}
-        </Button>
-      </div>
-    );
-  }
-  if (isLoading || !plan) {
-    return (
-      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-        {t('planner.shareDialog.loading')}
-      </p>
+      <ShareSection title={t('snapshot.title')}>
+        {hasError
+          ? <LoadFailed message={t('sessionLoadFailed')} onRetry={onRetry} />
+          : <Loading label={t('sessionLoading')} />}
+      </ShareSection>
     );
   }
 
@@ -140,40 +166,93 @@ const ShareDialogBody = ({ plan, activeDayId, onExportJson, onExportCsv, canPrin
       triggerCopied();
     } catch {
       resetCopied();
-      toast.error(t('planner.copyLinkError'));
+      toast.error(t('links.copyFailed'));
     }
   };
 
   return (
-    <div className="space-y-6">
-      <Section title={t('planner.urlLinkLabel')} aside={stand}>
-        <p className="text-xs text-muted-foreground">{t('planner.shareDialog.snapshotDescription')}</p>
-        <CopyButton
-          copied={copied}
-          label={t('planner.copySnapshotLink')}
-          copiedLabel={t('planner.copySnapshotLinkCopied')}
-          onClick={copySnapshotLink}
-        />
-      </Section>
-      <Section title={t('planner.shareDialog.exportTitle')}>
-        <div className="grid gap-2 sm:grid-cols-3">
-          {canPrint && (
-            <Button variant="outline" size="sm" className="gap-2" onClick={() => window.print()}>
-              <Printer className="h-4 w-4" />
-              {t('planner.shareDialog.print')}
+    <>
+      <ShareSection title={t('snapshot.title')} aside={stand && <span className="text-xs text-muted-foreground">{stand}</span>}>
+        <p className="text-sm text-muted-foreground">{t('snapshot.description')}</p>
+        <CopyButton copied={copied} label={t('snapshot.copy')} copiedLabel={t('snapshot.copied')} onClick={copySnapshotLink} />
+        <span className="sr-only" aria-live="polite">{copied ? t('snapshot.copied') : ''}</span>
+      </ShareSection>
+      <ShareSection title={t('export.title')}>
+        <div className="flex flex-wrap gap-2">
+          {onPrint && (
+            <Button type="button" variant="outline" size="sm" className="justify-start gap-2" onClick={onPrint}>
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              {t('export.print')}
             </Button>
           )}
-          <Button variant="outline" size="sm" className="gap-2" onClick={onExportJson ?? (() => exportJson(plan))}>
-            <Braces className="h-4 w-4" />
-            {t('planner.exportJson')}
+          <Button type="button" variant="outline" size="sm" className="justify-start gap-2" onClick={onExportJson ?? (() => exportJson(plan))}>
+            <Braces className="h-4 w-4" aria-hidden="true" />
+            {t('export.json')}
           </Button>
-          <Button variant="outline" size="sm" className="gap-2" onClick={onExportCsv ?? (() => exportCsv(plan))}>
-            <FileSpreadsheet className="h-4 w-4" />
-            {t('planner.exportCsv')}
+          <Button type="button" variant="outline" size="sm" className="justify-start gap-2" onClick={onExportCsv ?? (() => exportCsv(plan))}>
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            {t('export.csv')}
           </Button>
         </div>
-      </Section>
-    </div>
+      </ShareSection>
+    </>
+  );
+};
+
+interface SharedWithYouSectionProps {
+  title: string;
+  permission: Exclude<SessionPermission, 'owner'>;
+  owner: UserRef | null;
+  isLoadingOwner: boolean;
+  onLeave(): Promise<void>;
+}
+
+/** What a person the session is shared with sees instead of the owner's controls. */
+const SharedWithYouSection = ({ title, permission, owner, isLoadingOwner, onLeave }: SharedWithYouSectionProps) => {
+  const { t } = useTranslation('share');
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const leave = async () => {
+    setBusy(true);
+    try {
+      await onLeave();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ShareSection title={t('shared.title')}>
+      {isLoadingOwner ? (
+        <Loading label={t('sessionLoading')} />
+      ) : (
+        <div className="space-y-1 text-sm">
+          <p>
+            {owner ? t('shared.ownedBy', { name: owner.name }) : t('shared.sharedWithYou')}{' '}
+            {t(`shared.yourPermission.${permission}`)}
+          </p>
+          <p className="text-muted-foreground">
+            {owner ? t('shared.ownerManages', { name: owner.name }) : t('shared.ownerManagesUnknown')}
+          </p>
+        </div>
+      )}
+      <Button type="button" variant="outline" size="sm" className="gap-2" disabled={busy} aria-busy={busy} onClick={() => setConfirmOpen(true)}>
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <LogOut className="h-4 w-4" aria-hidden="true" />}
+        {t('shared.leave')}
+      </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={t('shared.leaveConfirm.title', { session: title })}
+        description={owner
+          ? t('shared.leaveConfirm.description', { name: owner.name })
+          : t('shared.leaveConfirm.descriptionUnknown')}
+        confirmLabel={t('shared.leaveConfirm.confirm')}
+        cancelLabel={t('cancel')}
+        onConfirm={() => void leave()}
+      />
+    </ShareSection>
   );
 };
 
@@ -182,35 +261,131 @@ export const ShareDialog = ({
   onOpenChange,
   sessionId,
   title,
+  permission: permissionProp,
   plan,
   activeDayId,
   onExportJson,
   onExportCsv,
+  onSharingChanged,
+  owner: ownerProp,
+  onLeft,
+  onTransferred,
 }: ShareDialogProps) => {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation('share');
   const isMobile = useIsMobile();
-  const loaded = useDialogPlan(open, sessionId, plan);
-  const heading = t('planner.shareDialog.title', { title });
+  const navigate = useNavigate();
+  const currentUser = useOptionalAuth()?.user ?? null;
+
+  // After a transfer the caller may still pass `owner` until it reloads.
+  const [transferred, setTransferred] = useState<SessionDetail | null>(null);
+  const handedOver = transferred?.id === sessionId ? transferred : null;
+  const permission = handedOver?.permission ?? permissionProp;
+  const isOwner = permission === 'owner';
+
+  const sharing = useSessionSharing(sessionId, { enabled: open && isOwner, onSharingChanged });
+  const needsDetail = !plan || (!isOwner && !handedOver && ownerProp === undefined);
+  const detail = useSessionDetail(open && needsDetail, sessionId);
+  const shownPlan = plan ?? detail.session?.data ?? null;
+  const owner = handedOver?.owner ?? (ownerProp === undefined ? detail.session?.owner ?? null : ownerProp);
+  const isLoadingOwner = !isOwner && !handedOver && ownerProp === undefined && !detail.session && !detail.hasError;
+
+  const handleTransfer = async (to: UserSearchResult) => {
+    const session = await sharing.transfer({ id: to.id, name: to.name });
+    if (!session) return;
+    setTransferred(session);
+    onTransferred?.(session);
+  };
+
+  const handleLeave = async () => {
+    if (!(await sharing.leave())) return;
+    onOpenChange(false);
+    if (onLeft) onLeft();
+    else navigate(ROUTES.dashboard);
+  };
+
+  const handlePrint = () => {
+    onOpenChange(false);
+    window.setTimeout(() => window.print(), PRINT_AFTER_CLOSE_MS);
+  };
+
+  let ownerControls: ReactNode = null;
+  if (isOwner) {
+    if (sharing.status === 'ready') {
+      ownerControls = (
+        <>
+          <PeopleSection sharing={sharing} owner={currentUser} />
+          <LinkSection kind="public" link={sharing.publicLink} onChange={(action) => void sharing.changeLink('public', action)} />
+          <LinkSection kind="edit" link={sharing.editLink} onChange={(action) => void sharing.changeLink('edit', action)} />
+        </>
+      );
+    } else {
+      ownerControls = (
+        <ShareSection title={t('people.title')}>
+          {sharing.status === 'error' ? (
+            <LoadFailed
+              message={t('sharesLoadFailed')}
+              detail={describeShareError(sharing.loadError, t)}
+              onRetry={sharing.reload}
+            />
+          ) : (
+            <Loading label={t('sharesLoading')} />
+          )}
+        </ShareSection>
+      );
+    }
+  }
+
+  const heading = t('heading', { title });
+  const description = isOwner ? t('description.owner') : t('description.shared');
   const body = (
-    <ShareDialogBody
-      plan={loaded.plan}
-      activeDayId={activeDayId}
-      onExportJson={onExportJson}
-      onExportCsv={onExportCsv}
-      canPrint={plan !== undefined}
-      isLoading={loaded.isLoading}
-      hasError={loaded.hasError}
-      onRetry={loaded.retry}
-    />
+    <div className="space-y-5">
+      {isOwner ? ownerControls : (
+        <SharedWithYouSection
+          title={title}
+          permission={permission as Exclude<SessionPermission, 'owner'>}
+          owner={owner}
+          isLoadingOwner={isLoadingOwner}
+          onLeave={handleLeave}
+        />
+      )}
+      <CopiesSections
+        plan={shownPlan}
+        hasError={detail.hasError}
+        onRetry={detail.retry}
+        activeDayId={activeDayId}
+        onExportJson={onExportJson}
+        onExportCsv={onExportCsv}
+        onPrint={plan ? handlePrint : undefined}
+      />
+      {isOwner && sharing.status === 'ready' && (
+        <TransferSection title={title} ownerId={currentUser?.id ?? null} onTransfer={handleTransfer} />
+      )}
+    </div>
   );
+
+  // Escape in an open people search closes the result list, not the dialog.
+  const keepOpenForCombobox = (event: KeyboardEvent) => {
+    const target = event.target;
+    if (target instanceof HTMLElement && target.getAttribute('role') === 'combobox' && target.getAttribute('aria-expanded') === 'true') {
+      event.preventDefault();
+    }
+  };
 
   if (isMobile) {
     return (
       <Drawer open={open} onOpenChange={onOpenChange}>
-        <DrawerContent className="max-h-[92dvh] print:hidden">
+        <DrawerContent
+          className="max-h-[92dvh] print:hidden"
+          onEscapeKeyDown={keepOpenForCombobox}
+          // No keyboard popping up on open: focus the drawer, not the search field.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement | null)?.focus();
+          }}
+        >
           <DrawerHeader className="text-left">
             <DrawerTitle className="truncate">{heading}</DrawerTitle>
-            <DrawerDescription>{t('planner.shareDialog.description')}</DrawerDescription>
+            <DrawerDescription>{description}</DrawerDescription>
           </DrawerHeader>
           <div className="overflow-y-auto px-4 pb-6">{body}</div>
         </DrawerContent>
@@ -220,10 +395,10 @@ export const ShareDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md print:hidden">
+      <DialogContent className="max-w-lg print:hidden" onEscapeKeyDown={keepOpenForCombobox}>
         <DialogHeader>
           <DialogTitle className="truncate pr-6">{heading}</DialogTitle>
-          <DialogDescription>{t('planner.shareDialog.description')}</DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {body}
       </DialogContent>

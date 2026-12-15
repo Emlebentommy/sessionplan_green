@@ -84,7 +84,7 @@ describe('NumberInput', () => {
   it('leaves the field on Enter', () => {
     render(<ControlledNumber initial={5} onValueChange={vi.fn()} />);
     const input = screen.getByLabelText<HTMLInputElement>('n');
-    input.focus();
+    act(() => input.focus());
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(document.activeElement).not.toBe(input);
   });
@@ -122,7 +122,7 @@ describe('DurationTextInput', () => {
 
   it('applies a typed duration on Enter and rewrites it as 1h 30', () => {
     const { onValueChange, input } = setup(45);
-    input.focus();
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: '90' } });
     expect(onValueChange).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -143,11 +143,11 @@ describe('DurationTextInput', () => {
 
   it('keeps the previous value on Escape or when left empty', () => {
     const { onValueChange, input } = setup(45);
-    input.focus();
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: '2h' } });
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(input.value).toBe('0h 45');
-    input.focus();
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.blur(input);
     expect(input.value).toBe('0h 45');

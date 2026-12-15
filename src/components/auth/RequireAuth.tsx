@@ -54,13 +54,3 @@ export function RequireAuth({ children }: { children?: ReactNode }) {
   }
   return <>{children ?? <Outlet />}</>;
 }
-
-/**
- * Renders `children` (or the `<Outlet/>`) only for admins; everyone else gets
- * `fallback` (default: redirect to the overview). Place it inside RequireAuth.
- */
-export function RequireAdmin({ children, fallback }: { children?: ReactNode; fallback?: ReactNode }) {
-  const { user } = useAuth();
-  if (user?.role !== 'admin') return <>{fallback ?? <Navigate to={ROUTES.dashboard} replace />}</>;
-  return <>{children ?? <Outlet />}</>;
-}

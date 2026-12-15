@@ -4,8 +4,9 @@
  * in `application-name` / `apple-mobile-web-app-title`. Page titles follow
  * the app name via `setAppName` (AuthProvider), not here.
  *
- * The logo is cached in `localStorage['sp:branding']` so the inline script in
- * `index.html` can show it before the first paint (keep both in sync).
+ * The logo is cached in `localStorage['sp:branding']` so the pre-paint script
+ * (`public/assets/pre-paint.js`) can show it before the first paint (keep both
+ * in sync).
  * Logos come from the server as validated `data:image/…;base64` URLs and are
  * only ever used as image sources.
  */

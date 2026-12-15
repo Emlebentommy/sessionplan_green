@@ -1,1 +1,174 @@
-{}
+{
+  "heading": "Share “{{title}}”",
+  "description": {
+    "owner": "Choose who can view and edit this session.",
+    "shared": "Pass on the current state or download the session."
+  },
+  "retry": "Try again",
+  "cancel": "Cancel",
+  "sessionLoading": "Loading session…",
+  "sessionLoadFailed": "The session could not be loaded.",
+  "sharesLoading": "Loading sharing settings…",
+  "sharesLoadFailed": "The sharing settings could not be loaded.",
+  "permission": {
+    "view": "Can view",
+    "edit": "Can edit",
+    "owner": "Owner",
+    "viewHint": "Sees the session but cannot change anything.",
+    "editHint": "Can change the session but not share or delete it."
+  },
+  "people": {
+    "title": "People",
+    "add": "Add a person",
+    "newPermission": "Permission for new people: {{permission}}",
+    "listLabel": "People with access",
+    "you": "{{name}} (you)",
+    "hasAccess": "has access",
+    "isOwner": "Owner",
+    "saving": "Saving…",
+    "access": "Access of {{name}}: {{permission}}",
+    "remove": "Remove access",
+    "empty": "Not shared with anyone yet.",
+    "added": "{{name}} now has access.",
+    "addFailed": "{{name}} could not be added.",
+    "changeFailed": "The permission of {{name}} could not be changed.",
+    "removed": "{{name}} no longer has access.",
+    "removedRejoinHint": "{{name}} no longer has access. While the edit link is active, {{name}} can rejoin through it – create a new link or turn it off to prevent that.",
+    "removeFailed": "The access of {{name}} could not be removed."
+  },
+  "search": {
+    "placeholder": "Name or email address",
+    "searching": "Searching…",
+    "noResults": "Nobody found.",
+    "failed": "The search did not work. Please try again.",
+    "resultCount_one": "{{count}} person found",
+    "resultCount_other": "{{count}} people found"
+  },
+  "links": {
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "The link could not be copied. Please try again.",
+    "creating": "Creating link…",
+    "regenerate": "New link",
+    "public": {
+      "title": "Public read link",
+      "toggle": "Turn on the public read link",
+      "description": "Anyone with the link always sees the current state – without logging in and without being able to change anything.",
+      "label": "Public read link",
+      "enableFailed": "The public link could not be created.",
+      "disableDone": "The public link is turned off.",
+      "disableFailed": "The public link could not be turned off.",
+      "regenerateDone": "New public link created. The previous one no longer works.",
+      "regenerateFailed": "No new public link could be created.",
+      "disableConfirm": {
+        "title": "Turn off the public link?",
+        "description": "People with the link can no longer view the session. If you turn it on again later, it will be a new link.",
+        "confirm": "Turn off"
+      },
+      "regenerateConfirm": {
+        "title": "Create a new public link?",
+        "description": "The previous link stops working. Pass the new link on to everyone who should still be able to view the session.",
+        "confirm": "Create new link"
+      }
+    },
+    "edit": {
+      "title": "Edit by link",
+      "toggle": "Turn on edit by link",
+      "description": "Anyone who is logged in and opens the link can edit the session from then on and is listed under “People”.",
+      "label": "Edit link",
+      "warning": "Only pass this link on to people you trust: anyone with an account can use it to edit the session.",
+      "keepsAccess": "People who already joined keep their access when you turn the link off or create a new one. Remove them under “People” for that.",
+      "enableFailed": "The edit link could not be created.",
+      "disableDone": "Edit by link is turned off.",
+      "disableFailed": "Edit by link could not be turned off.",
+      "regenerateDone": "New edit link created. The previous one no longer works.",
+      "regenerateFailed": "No new edit link could be created.",
+      "disableConfirm": {
+        "title": "Turn off edit by link?",
+        "description": "Nobody can join through the link any more. People who already joined keep their access. If you turn it on again later, it will be a new link.",
+        "confirm": "Turn off"
+      },
+      "regenerateConfirm": {
+        "title": "Create a new edit link?",
+        "description": "Nobody can join through the previous link any more. People who already joined keep their access.",
+        "confirm": "Create new link"
+      }
+    }
+  },
+  "snapshot": {
+    "title": "Snapshot link",
+    "description": "Contains the current state right in the link. Opening it needs no account; later changes are not included.",
+    "copy": "Copy snapshot link",
+    "copied": "Snapshot link copied",
+    "stand": "As of {{date}}",
+    "standToday": "As of today, {{time}}"
+  },
+  "export": {
+    "title": "Export",
+    "print": "Print",
+    "json": "Download JSON",
+    "csv": "Download CSV"
+  },
+  "transfer": {
+    "title": "Transfer ownership",
+    "description": "Whoever takes over the session manages its sharing and links from then on and can delete it. You keep edit access.",
+    "start": "Choose a person…",
+    "pick": "Who should take over the session?",
+    "otherPerson": "Choose someone else",
+    "submit": "Transfer to {{name}}",
+    "confirm": {
+      "title": "Transfer “{{session}}” to {{name}}?",
+      "description": "The session will belong to {{name}}. You can still edit it, but you can no longer manage sharing and links or delete it. Only {{name}} can transfer it back.",
+      "confirm": "Transfer"
+    },
+    "done": "The session now belongs to {{name}}.",
+    "failed": "The session could not be transferred to {{name}}."
+  },
+  "shared": {
+    "title": "Your access",
+    "ownedBy": "This session belongs to {{name}}.",
+    "sharedWithYou": "This session was shared with you.",
+    "yourPermission": {
+      "view": "You can view it.",
+      "edit": "You can edit it."
+    },
+    "ownerManages": "Only {{name}} can add people and manage links.",
+    "ownerManagesUnknown": "Only the person the session belongs to can add people and manage links.",
+    "leave": "Remove from my list",
+    "leaveConfirm": {
+      "title": "Remove “{{session}}” from your list?",
+      "description": "You will no longer have access until {{name}} shares the session with you again.",
+      "descriptionUnknown": "You will no longer have access until the session is shared with you again.",
+      "confirm": "Remove"
+    },
+    "left": "The session is no longer in your list.",
+    "leaveFailed": "The session could not be removed from your list."
+  },
+  "errors": {
+    "unknown": "Please try again.",
+    "offline": "You are offline. Please check your connection.",
+    "network": "The server cannot be reached right now. Please try again in a moment.",
+    "notFound": "The session no longer exists, or you no longer have access.",
+    "forbidden": "Only the person the session belongs to can do that.",
+    "rateLimited": "Too many requests. Please wait a moment.",
+    "server": "Something went wrong on the server. Please try again later.",
+    "personUnavailable": "This person no longer exists, or their account is deactivated."
+  },
+  "join": {
+    "title": "Edit link",
+    "joining": "Redeeming the link…",
+    "toOverview": "To the overview",
+    "notFound": {
+      "title": "This link does not work",
+      "description": "The edit link is invalid, was turned off or was replaced by a new one. Ask the person who sent it to you for a current link."
+    },
+    "offline": {
+      "title": "No connection",
+      "description": "You are offline. As soon as you are back online, we will try again automatically."
+    },
+    "failed": {
+      "title": "That did not work",
+      "description": "The link could not be redeemed just now."
+    }
+  }
+}

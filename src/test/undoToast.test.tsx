@@ -7,11 +7,12 @@ import { useEffect } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Toaster } from 'sonner';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useWorkshop } from '@/hooks/useWorkshop';
 import { useUndoToast } from '@/hooks/useUndoToast';
 import type { WorkshopData } from '@/types/workshop';
 import { clearAllStorage, makeBlock, makeBreakout, makeWorkshop } from './test-helpers';
+import { serveSession, stopServing } from './planner-session';
 
 type Workshop = ReturnType<typeof useWorkshop>;
 interface Probe {
@@ -19,15 +20,9 @@ interface Probe {
   showUndoToast: ReturnType<typeof useUndoToast>;
 }
 
-function Harness({ seed, onReady }: { seed: WorkshopData; onReady: (probe: Probe) => void }) {
-  const workshop = useWorkshop();
+function Harness({ source, onReady }: { source: { kind: 'session'; id: string }; onReady: (probe: Probe) => void }) {
+  const workshop = useWorkshop(source);
   const showUndoToast = useUndoToast(workshop.latestUndoKey, workshop.undoStep);
-
-  useEffect(() => {
-    workshop.loadWorkshop(seed);
-    // Seed once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     onReady({ workshop, showUndoToast });
@@ -36,14 +31,17 @@ function Harness({ seed, onReady }: { seed: WorkshopData; onReady: (probe: Probe
   return null;
 }
 
-const renderHarness = (seed: WorkshopData) => {
+/** Renders the plan, served as an own session, once it has loaded. */
+const renderHarness = async (seed: WorkshopData) => {
+  const { source } = serveSession(seed);
   const probe: { current: Probe } = { current: null as unknown as Probe };
   render(
     <MemoryRouter initialEntries={['/']}>
       <Toaster />
-      <Harness seed={seed} onReady={(next) => { probe.current = next; }} />
+      <Harness source={source} onReady={(next) => { probe.current = next; }} />
     </MemoryRouter>,
   );
+  await waitFor(() => expect(probe.current.workshop.canEdit).toBe(true));
   return probe;
 };
 
@@ -54,9 +52,10 @@ describe('undo of a single change', () => {
     clearAllStorage();
     window.history.replaceState(null, '', '/');
   });
+  afterEach(stopServing);
 
-  it('keeps quick deletions apart and undoes each only while it is the latest change', () => {
-    const probe = renderHarness(makeWorkshop({ items: [makeBlock({ title: 'A' }), makeBlock({ title: 'B' })] }));
+  it('keeps quick deletions apart and undoes each only while it is the latest change', async () => {
+    const probe = await renderHarness(makeWorkshop({ items: [makeBlock({ title: 'A' }), makeBlock({ title: 'B' })] }));
     const [a, b] = probe.current.workshop.workshop.items;
 
     let keyA = '';
@@ -75,12 +74,12 @@ describe('undo of a single change', () => {
     expect(titles(probe)).toEqual(['A', 'B']);
   });
 
-  it('removes a breakout room with its blocks as one step', () => {
+  it('removes a breakout room with its blocks as one step', async () => {
     const breakout = makeBreakout(
       [makeBlock({ title: 'Room 1', laneIndex: 0 }), makeBlock({ title: 'Room 2', laneIndex: 1 })],
       { lanes: 3, lanePersons: { 1: ['p'] } },
     );
-    const probe = renderHarness(makeWorkshop({ items: [breakout] }));
+    const probe = await renderHarness(makeWorkshop({ items: [breakout] }));
 
     let key: string | null = null;
     act(() => { key = probe.current.workshop.removeBreakoutRoom(breakout.id, 0); });
@@ -93,11 +92,11 @@ describe('undo of a single change', () => {
     expect(probe.current.workshop.workshop.items[0]).toEqual(breakout);
   });
 
-  it('deletes a category or a person as its own step, and Undo restores it with its assignments', () => {
+  it('deletes a category or a person as its own step, and Undo restores it with its assignments', async () => {
     const person = { id: 'p1', name: 'Ada', color: '#123456' };
     const blockType = { id: 't1', name: 'Input', color: '#654321' };
     const block = makeBlock({ title: 'A', blockTypeId: 't1', personIds: ['p1'] });
-    const probe = renderHarness(makeWorkshop({ items: [block], persons: [person], blockTypes: [blockType] }));
+    const probe = await renderHarness(makeWorkshop({ items: [block], persons: [person], blockTypes: [blockType] }));
 
     let typeKey = '';
     let personKey = '';
@@ -117,7 +116,7 @@ describe('undo of a single change', () => {
   });
 
   it('undoes from the toast, and drops the toast once another change follows', async () => {
-    const probe = renderHarness(makeWorkshop({ items: [makeBlock({ title: 'A' }), makeBlock({ title: 'B' })] }));
+    const probe = await renderHarness(makeWorkshop({ items: [makeBlock({ title: 'A' }), makeBlock({ title: 'B' })] }));
     const [a, b] = probe.current.workshop.workshop.items;
 
     act(() => {

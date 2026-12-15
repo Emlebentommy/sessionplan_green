@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BlockType, WorkshopItem, Person } from '@/types/workshop';
-import type { WorkshopTemplate } from '@/lib/libraryApi';
+import { reportLibraryError, type WorkshopTemplate } from '@/lib/libraryApi';
 import { showUndoToast } from '@/hooks/useUndoToast';
 import { useLibrary } from '@/contexts/LibraryContext';
 import { useSidebarSections } from '@/hooks/useSidebarSections';
@@ -19,9 +19,6 @@ import { createModuleLoader, useLoadedModule } from '@/lib/lazy-module';
 
 // The AI import help loads when first opened.
 const aiImportHelpDialogLoader = createModuleLoader(() => import('./AiImportHelpDialog'));
-
-/** Failed library requests are reported (and rolled back) by the LibraryProvider. */
-const ignoreFailure = () => undefined;
 
 interface SidebarProps {
   blockTypes: BlockType[];
@@ -185,10 +182,10 @@ export const Sidebar = ({
   // Library and templates live outside the plan's history: their Undo puts the entry back itself.
   const handleDeleteLibraryItem = useCallback(
     async (id: string) => {
-      const deleted = await deleteBlock(id).catch(ignoreFailure);
+      const deleted = await deleteBlock(id).catch(reportLibraryError);
       if (!deleted) return;
       showUndoToast(t('actions.deleted.libraryBlock'), t('actions.undo'), () => {
-        restoreBlock(deleted).catch(ignoreFailure);
+        restoreBlock(deleted).catch(reportLibraryError);
       });
     },
     [deleteBlock, restoreBlock, t],
@@ -196,10 +193,10 @@ export const Sidebar = ({
 
   const handleDeleteTemplate = useCallback(
     async (id: string) => {
-      const deleted = await deleteTemplate(id).catch(ignoreFailure);
+      const deleted = await deleteTemplate(id).catch(reportLibraryError);
       if (!deleted) return;
       showUndoToast(t('actions.deleted.template'), t('actions.undo'), () => {
-        restoreTemplate(deleted).catch(ignoreFailure);
+        restoreTemplate(deleted).catch(reportLibraryError);
       });
     },
     [deleteTemplate, restoreTemplate, t],

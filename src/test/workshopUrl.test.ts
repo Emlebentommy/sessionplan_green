@@ -3,13 +3,10 @@ import {
   encodeWorkshopToUrl,
   decodeWorkshopFromUrl,
   getWorkshopFromHash,
-  hasUnreadableWorkshopHash,
-  toReadOnlyShareUrl,
-  setWorkshopToHash,
-  copyShareLink,
+  buildSnapshotUrl,
 } from '@/lib/workshopUrl';
 import { hasAnyItems } from '@/lib/workshop-days';
-import { makeWorkshop, installClipboardMock, setHash } from './test-helpers';
+import { makeWorkshop } from './test-helpers';
 
 describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
   it('encodes and decodes a workshop losslessly', () => {
@@ -94,7 +91,7 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
   });
 });
 
-describe('getWorkshopFromHash / setWorkshopToHash', () => {
+describe('getWorkshopFromHash', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', window.location.pathname);
   });
@@ -108,45 +105,37 @@ describe('getWorkshopFromHash / setWorkshopToHash', () => {
     expect(getWorkshopFromHash()).toBeNull();
   });
 
-  it('decodes a #data=v2:... hash', () => {
+  it('decodes a #data=v2:... hash, from the address bar or as given', () => {
     const data = makeWorkshop();
     const encoded = encodeWorkshopToUrl(data);
     window.history.replaceState(null, '', `${window.location.pathname}#data=${encoded}`);
     expect(getWorkshopFromHash()).toEqual(data);
+    window.history.replaceState(null, '', window.location.pathname);
+    expect(getWorkshopFromHash(`#data=${encoded}`)).toEqual(data);
   });
 
-  it('flags a #data= hash whose plan cannot be read, but not an intact or missing one', () => {
-    expect(hasUnreadableWorkshopHash()).toBe(false);
+  it('returns null for a damaged plan', () => {
     const encoded = encodeWorkshopToUrl(makeWorkshop());
-    window.history.replaceState(null, '', `${window.location.pathname}#data=${encoded}`);
-    expect(hasUnreadableWorkshopHash()).toBe(false);
     const damaged = encoded.slice(0, 40) + 'X' + encoded.slice(41);
-    window.history.replaceState(null, '', `${window.location.pathname}#data=${damaged}`);
-    expect(hasUnreadableWorkshopHash()).toBe(true);
+    expect(getWorkshopFromHash(`#data=${damaged}`)).toBeNull();
+  });
+});
+
+describe('buildSnapshotUrl', () => {
+  it('points to /snapshot on this origin, carrying the plan in the hash', () => {
+    const data = makeWorkshop({ version: 'Ä $ + : test' });
+    const url = new URL(buildSnapshotUrl(data));
+    expect(url.origin).toBe(window.location.origin);
+    expect(url.pathname).toBe('/snapshot');
+    expect(url.search).toBe('');
+    expect(getWorkshopFromHash(url.hash)).toEqual(data);
   });
 
-  it('writes the hash when items are present', () => {
-    const data = makeWorkshop({
-      items: [
-        {
-          id: 'x',
-          type: 'block',
-          blockTypeId: null,
-          title: 'X',
-          duration: 5,
-          notes: '',
-          material: '',
-        },
-      ],
-    });
-    setWorkshopToHash(data);
-    expect(window.location.hash).toMatch(/^#data=v2:/);
-  });
-
-  it('clears the hash when the workshop has no items', () => {
-    window.history.replaceState(null, '', `${window.location.pathname}#data=v2:leftover`);
-    setWorkshopToHash(makeWorkshop());
-    expect(window.location.hash).toBe('');
+  it('opens a multi-day plan on the given day, keeping the hash byte for byte', () => {
+    const data = makeWorkshop();
+    const url = buildSnapshotUrl(data, '2');
+    expect(new URL(url).searchParams.get('day')).toBe('2');
+    expect(url.endsWith(`#data=${encodeWorkshopToUrl(data)}`)).toBe(true);
   });
 });
 
@@ -182,20 +171,6 @@ describe('hasAnyItems', () => {
   });
 });
 
-describe('toReadOnlyShareUrl', () => {
-  it('leaves a local v2 link untouched (no %3A for the colon)', () => {
-    const encoded = encodeWorkshopToUrl(makeWorkshop({ version: 'Ä $ + : test' }));
-    const url = `https://sessionplan.de/?day=2#data=${encoded}`;
-    expect(toReadOnlyShareUrl(url)).toBe(url);
-  });
-
-  it('removes only the write capability from a Dynamic Link', () => {
-    expect(toReadOnlyShareUrl('https://sessionplan.de/?id=abc#k=key-1&w=secret')).toBe(
-      'https://sessionplan.de/?id=abc#k=key-1',
-    );
-  });
-});
-
 describe('getWorkshopFromHash with a percent-encoded colon', () => {
   it('opens links copied with v2%3A', () => {
     const data = makeWorkshop({ version: 'Ä $ + : test' });
@@ -203,25 +178,5 @@ describe('getWorkshopFromHash with a percent-encoded colon', () => {
     window.history.replaceState(null, '', `${window.location.pathname}#data=${broken}`);
     expect(getWorkshopFromHash()).toEqual(data);
     window.history.replaceState(null, '', window.location.pathname);
-  });
-});
-
-describe('copyShareLink', () => {
-  it('writes the share URL to the clipboard and returns true', async () => {
-    const writeText = installClipboardMock();
-    const data = makeWorkshop();
-    const ok = await copyShareLink(data);
-    expect(ok).toBe(true);
-    expect(writeText).toHaveBeenCalledTimes(1);
-    const url = writeText.mock.calls[0][0] as string;
-    expect(url).toMatch(/#data=v2:/);
-  });
-
-  it('returns false when the clipboard write rejects', async () => {
-    installClipboardMock(async () => {
-      throw new Error('clipboard blocked');
-    });
-    const ok = await copyShareLink(makeWorkshop());
-    expect(ok).toBe(false);
   });
 });

@@ -86,6 +86,32 @@ export const SURFACES: Record<ThemeMode, ModeSurfaces> = {
   },
 };
 
+/** The built-in accent tokens of `public/assets/ui-theme.css` (keep in sync). */
+export const DEFAULT_ACCENT_TOKENS: Record<ThemeMode, AccentTokens> = {
+  light: {
+    primary: '221 83% 53%',
+    'primary-text': '221 83% 43%',
+    'primary-hover': '221 83% 47%',
+    'primary-active': '221 83% 41%',
+    'primary-foreground': '0 0% 100%',
+    ring: '221 83% 53%',
+    'sidebar-primary': '221 83% 53%',
+    'sidebar-primary-foreground': '0 0% 100%',
+    'sidebar-ring': '221 83% 53%',
+  },
+  dark: {
+    primary: '217 91% 60%',
+    'primary-text': '217 95% 78%',
+    'primary-hover': '217 91% 66%',
+    'primary-active': '217 91% 72%',
+    'primary-foreground': '220 20% 10%',
+    ring: '217 95% 78%',
+    'sidebar-primary': '217 91% 60%',
+    'sidebar-primary-foreground': '220 20% 10%',
+    'sidebar-ring': '217 95% 78%',
+  },
+};
+
 const HOVER_STEP = 6;
 const ACTIVE_STEP = 12;
 const L_STEP = 0.5;

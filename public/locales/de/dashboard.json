@@ -1,1 +1,174 @@
-{}
+{
+  "title": "Sessions",
+  "new": {
+    "button": "Neue Session",
+    "more": "Weitere Möglichkeiten, eine Session anzulegen",
+    "empty": "Leere Session",
+    "fromTemplate": "Aus Vorlage …",
+    "importFile": "JSON-Datei importieren …",
+    "aiImport": "Mit KI-Hilfe importieren …"
+  },
+  "toolbar": {
+    "search": "Sessions durchsuchen",
+    "searchPlaceholder": "Titel oder Person suchen …",
+    "clearSearch": "Suche leeren",
+    "filter": "Anzeigen",
+    "sort": "Sortieren nach",
+    "sortBy": "Sortieren nach: {{order}}"
+  },
+  "filter": {
+    "all": "Alle",
+    "mine": "Meine",
+    "shared": "Mit mir geteilt"
+  },
+  "sort": {
+    "updated": "Zuletzt geändert",
+    "title": "Titel",
+    "date": "Veranstaltungsdatum"
+  },
+  "list": {
+    "label": "Deine Sessions",
+    "loading": "Sessions werden geladen …",
+    "resultCount_one": "{{count}} Session gefunden",
+    "resultCount_other": "{{count}} Sessions gefunden"
+  },
+  "row": {
+    "actions": "Aktionen für „{{title}}“",
+    "eventDate": "Veranstaltungsdatum",
+    "days_one": "{{count}} Tag",
+    "days_other": "{{count}} Tage",
+    "items_one": "{{count}} Block",
+    "items_other": "{{count}} Blöcke",
+    "ownedBy": "Gehört {{name}}",
+    "changed": "Geändert {{when}}",
+    "changedBy": "Geändert {{when}} von {{name}}",
+    "changedByYou": "Geändert {{when}} von dir",
+    "duplicating": "Kopie wird angelegt …"
+  },
+  "when": {
+    "justNow": "gerade eben",
+    "onDate": "am {{date}}"
+  },
+  "permission": {
+    "edit": "Kann bearbeiten",
+    "view": "Nur lesen"
+  },
+  "sharing": {
+    "public": "Öffentlicher Link",
+    "editLink": "Bearbeiten per Link",
+    "people_one": "Mit {{count}} Person geteilt",
+    "people_other": "Mit {{count}} Personen geteilt"
+  },
+  "actions": {
+    "open": "Öffnen",
+    "rename": "Umbenennen …",
+    "duplicate": "Duplizieren",
+    "share": "Teilen …",
+    "delete": "Löschen …",
+    "leave": "Aus meiner Liste entfernen …",
+    "copyTitle": "{{title}} (Kopie)",
+    "duplicated": "„{{title}}“ angelegt",
+    "deleted": "„{{title}}“ gelöscht",
+    "left": "„{{title}}“ aus deiner Liste entfernt"
+  },
+  "rename": {
+    "title": "Session umbenennen",
+    "description": "Der neue Titel gilt für alle, die die Session sehen.",
+    "label": "Titel",
+    "required": "Bitte gib einen Titel ein.",
+    "tooLong": "Der Titel darf höchstens {{max}} Zeichen lang sein.",
+    "submit": "Umbenennen"
+  },
+  "delete": {
+    "title": "Session löschen?",
+    "text": "„{{title}}“ wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
+    "textShared": "„{{title}}“ wird endgültig gelöscht – auch für alle, mit denen du sie teilst, und ihre Links funktionieren nicht mehr. Das lässt sich nicht rückgängig machen.",
+    "confirm": "Löschen"
+  },
+  "leave": {
+    "title": "Aus deiner Liste entfernen?",
+    "text": "„{{title}}“ verschwindet aus deinen Sessions und du verlierst den Zugriff, bis {{owner}} sie wieder mit dir teilt. Die Session selbst bleibt bei {{owner}} erhalten.",
+    "confirm": "Entfernen"
+  },
+  "empty": {
+    "none": {
+      "title": "Noch keine Sessions",
+      "text": "Leg eine neue Session an, starte mit einer Vorlage aus deiner Bibliothek oder importiere eine JSON-Datei – du kannst sie auch einfach auf diese Seite ziehen."
+    },
+    "noMine": {
+      "title": "Noch keine eigenen Sessions",
+      "text": "Sessions, die du anlegst, importierst oder kopierst, gehören dir und erscheinen hier."
+    },
+    "noShared": {
+      "title": "Noch nichts mit dir geteilt",
+      "text": "Sessions, die andere mit dir teilen oder denen du über einen Bearbeiten-Link beitrittst, erscheinen hier."
+    },
+    "noMatches": {
+      "title": "Keine passenden Sessions",
+      "text": "Für „{{query}}“ wurde nichts gefunden.",
+      "reset": "Suche und Filter zurücksetzen"
+    }
+  },
+  "templates": {
+    "title": "Session aus Vorlage",
+    "description": "Die Vorlage wird als neue Session angelegt und geöffnet. Die Vorlage selbst bleibt unverändert.",
+    "listLabel": "Vorlagen",
+    "loading": "Vorlagen werden geladen …",
+    "loadFailed": "Deine Bibliothek konnte nicht geladen werden.",
+    "empty": "Deine Bibliothek enthält noch keine Vorlagen. Im Planer kannst du eine Session mit „Als Vorlage speichern“ in deiner Bibliothek ablegen.",
+    "manage": "Bibliothek verwalten"
+  },
+  "import": {
+    "imported": "Session importiert",
+    "invalidFile": "„{{name}}“ ist keine gültige Sessionplan-JSON-Datei.",
+    "dropHint": "JSON-Datei loslassen, um sie als neue Session zu importieren"
+  },
+  "legacy": {
+    "title": "Sessions aus der früheren Version",
+    "text_one": "In diesem Browser ist noch {{count}} Session gespeichert, die vor der Umstellung auf Konten angelegt wurde. Übernimm sie in deine Sessions, damit du sie auf allen Geräten hast.",
+    "text_other": "In diesem Browser sind noch {{count}} Sessions gespeichert, die vor der Umstellung auf Konten angelegt wurden. Übernimm sie in deine Sessions, damit du sie auf allen Geräten hast.",
+    "choose": "Auswählen und übernehmen",
+    "discard": "Verwerfen",
+    "dialogTitle": "Sessions übernehmen",
+    "dialogText": "Die ausgewählten Sessions werden als neue Sessions in deinem Konto angelegt und danach aus diesem Browser entfernt.",
+    "listLabel": "Sessions in diesem Browser",
+    "selectedCount": "{{count}} von {{total}} ausgewählt",
+    "selectAll": "Alle auswählen",
+    "selectNone": "Auswahl aufheben",
+    "untitled": "Ohne Titel",
+    "changedOn": "geändert am {{date}}",
+    "progress": "{{done}} von {{total}} übernommen …",
+    "import_one": "{{count}} Session übernehmen",
+    "import_other": "{{count}} Sessions übernehmen",
+    "imported_one": "{{count}} Session übernommen",
+    "imported_other": "{{count}} Sessions übernommen",
+    "failed_one": "{{count}} Session konnte nicht übernommen werden.",
+    "failed_other": "{{count}} Sessions konnten nicht übernommen werden.",
+    "discardTitle": "Sessions aus diesem Browser löschen?",
+    "discardText_one": "Die {{count}} Session der früheren Version wird aus diesem Browser gelöscht, ohne sie zu übernehmen. Das lässt sich nicht rückgängig machen.",
+    "discardText_other": "Die {{count}} Sessions der früheren Version werden aus diesem Browser gelöscht, ohne sie zu übernehmen. Das lässt sich nicht rückgängig machen.",
+    "discardConfirm": "Löschen",
+    "discarded": "Die Sessions der früheren Version wurden aus diesem Browser entfernt."
+  },
+  "common": {
+    "cancel": "Abbrechen"
+  },
+  "errors": {
+    "loadFailed": "Die Sessions konnten nicht geladen werden.",
+    "createFailed": "Die Session konnte nicht angelegt werden.",
+    "renameFailed": "Die Session konnte nicht umbenannt werden.",
+    "duplicateFailed": "Die Session konnte nicht dupliziert werden.",
+    "deleteFailed": "Die Session konnte nicht gelöscht werden.",
+    "leaveFailed": "Die Session konnte nicht aus deiner Liste entfernt werden.",
+    "retry": "Erneut versuchen",
+    "offline": "Du bist offline. Bitte prüfe deine Internetverbindung.",
+    "network": "Der Server ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.",
+    "unauthenticated": "Deine Anmeldung ist abgelaufen. Bitte melde dich erneut an.",
+    "forbidden": "Dafür fehlen dir die Rechte – vielleicht wurde die Freigabe geändert.",
+    "notFound": "Diese Session gibt es nicht mehr.",
+    "tooLarge": "Der Plan ist zu groß.",
+    "limitReached": "Du hast die Höchstzahl an Sessions erreicht. Lösche Sessions, die du nicht mehr brauchst.",
+    "rateLimited": "Zu viele Anfragen. Bitte warte einen Moment.",
+    "server": "Auf dem Server ist ein Fehler aufgetreten. Bitte versuche es später noch einmal."
+  }
+}

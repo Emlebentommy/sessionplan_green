@@ -131,7 +131,7 @@ function UserDialog({ user, isSelf, open, onOpenChange, onSaved }: UserDialogPro
             label={t('users.role')}
             description={isSelf ? t('users.ownRoleHint') : undefined}
             value={role}
-            onChange={setRole}
+            onChange={(next) => setRole(next)}
             options={ROLES.map((option) => ({ value: option, label: t(`roles.${option}`), disabled: isSelf }))}
           />
           {fieldErrors.role && <p className="text-sm text-destructive-text">{fieldErrors.role}</p>}
@@ -239,12 +239,12 @@ export function UsersSettings() {
             return (
               <li key={user.id} className="flex items-start gap-3 p-4">
                 <div className="min-w-0 flex-1 space-y-1">
-                  <p className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="truncate font-medium">{user.name}</span>
                     {isSelf && <span className="text-xs text-muted-foreground">({t('users.you')})</span>}
                     <Badge variant={user.role === 'admin' ? 'default' : 'secondary'}>{t(`roles.${user.role}`)}</Badge>
                     {!user.isActive && <Badge variant="outline">{t('users.inactive')}</Badge>}
-                  </p>
+                  </div>
                   <p className="truncate text-sm text-muted-foreground">{user.email}</p>
                   <p className="text-xs text-muted-foreground">
                     {t('users.sessionCount', { count: user.sessionCount })}

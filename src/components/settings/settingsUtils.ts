@@ -43,3 +43,11 @@ export const readFileAsDataUrl = (file: File): Promise<string> =>
 /** One sentence for a failed request (toasts): server field messages, rate limit, offline … */
 export const errorMessage = (error: unknown, tAuth: TFunction<'auth'>): string =>
   describeAuthError(error, tAuth).message ?? tAuth('errors.unknown');
+
+const DOMAIN_PATTERN = /^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+
+/** Normalises an e-mail domain like the server (trim, lower case, leading `@` removed); null if it is not one. */
+export const normalizeDomain = (raw: string): string | null => {
+  const domain = raw.trim().toLowerCase().replace(/^@+/, '');
+  return DOMAIN_PATTERN.test(domain) ? domain : null;
+};

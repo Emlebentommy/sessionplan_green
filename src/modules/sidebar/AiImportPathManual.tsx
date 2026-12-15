@@ -70,7 +70,6 @@ export const AiImportPathManual = ({
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">{t('settings.aiManualIntro')}</p>
       <ol className="space-y-1 text-sm text-muted-foreground list-decimal list-inside">
         <li>{t('settings.aiManualStep1')}</li>
         <li>{t('settings.aiManualStep2')}</li>

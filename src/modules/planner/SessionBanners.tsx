@@ -16,19 +16,19 @@ type BannerTone = 'info' | 'warning' | 'error';
 
 const toneClasses: Record<BannerTone, string> = {
   info: 'border border-primary/20 bg-primary/10',
-  warning: 'bg-amber-500/10',
+  warning: 'bg-warning/10',
   error: 'border border-destructive/20 bg-destructive/10',
 };
 
 const toneTitleClasses: Record<BannerTone, string> = {
   info: 'text-primary-text',
-  warning: 'text-amber-800 dark:text-amber-300',
+  warning: 'text-warning-text',
   error: 'text-destructive-text',
 };
 
 const toneIconClasses: Record<BannerTone, string> = {
   info: 'text-primary-text',
-  warning: 'text-amber-700 dark:text-amber-400',
+  warning: 'text-warning-text',
   error: 'text-destructive-text',
 };
 

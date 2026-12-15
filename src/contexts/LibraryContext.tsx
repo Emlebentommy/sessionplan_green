@@ -6,9 +6,9 @@
  *   built-in entries in the current language and stored.
  * - Changes are optimistic: the lists update at once, then each change runs
  *   as read-modify-write (GET, apply, PUT) in a queue, so changes from other
- *   tabs or devices are not overwritten. A failed change is rolled back, the
- *   provider shows one error toast (library full on 413) and the returned
- *   promise rejects — callers only skip their own success feedback.
+ *   tabs or devices are not overwritten. A failed change is rolled back and
+ *   the returned promise rejects with the error; callers tell the person
+ *   (`libraryErrorMessage` from `src/lib/libraryApi.ts` names a full library).
  * - `refresh*` re-read the server state (e.g. when a sidebar section opens).
  *
  * Mount the provider in the logged-in area (`src/App.tsx`). Without a
@@ -102,13 +102,6 @@ const currentLocale = () => (isLocale(i18next.language) ? i18next.language : DEF
 
 const isUnauthenticated = (error: unknown) => error instanceof ApiError && error.status === 401;
 
-const reportFailure = (error: unknown) => {
-  // 401: the AuthProvider sends the person to the login page.
-  if (isUnauthenticated(error)) return;
-  const full = error instanceof ApiError && error.status === 413;
-  toast.error(i18next.t(full ? 'account:library.full' : 'account:library.saveFailed'));
-};
-
 /** The library as stored now; seeded (not yet stored) when the person never saved one. */
 const readOrSeed = async (): Promise<{ library: LibraryDocument; seeded: boolean }> => {
   const { library } = await fetchLibrary();
@@ -153,9 +146,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           writeSeqRef.current += 1;
         }
         return { before, after };
-      } catch (error) {
-        if (generation === generationRef.current) reportFailure(error);
-        throw error;
       } finally {
         pendingRef.current = pendingRef.current.filter((entry) => entry !== change);
         if (generation === generationRef.current) recompute();
@@ -270,13 +260,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [mutate]);
 
   const resetToDefaults = useCallback(async () => {
-    let defaults: LibraryDocument;
-    try {
-      defaults = await loadDefaultLibrary(currentLocale());
-    } catch (error) {
-      reportFailure(error);
-      throw error;
-    }
+    const defaults = await loadDefaultLibrary(currentLocale());
     await mutate(() => defaults);
   }, [mutate]);
 

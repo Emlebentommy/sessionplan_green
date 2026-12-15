@@ -1,7 +1,7 @@
 /**
- * Router state that asks the planner on the start page to begin a new plan
- * right away, as if the user had pressed "Add block" in the empty state.
- * Used by error pages so "Create plan" lands in the planner, not on the hero.
+ * Router state that asks the planner to begin a new, empty session right away,
+ * as if the user had pressed "Add block": pass it when navigating to a freshly
+ * created session (`navigate(sessionPath(id), { state: START_PLAN_STATE })`).
  */
 export const START_PLAN_STATE = { startPlan: true } as const;
 

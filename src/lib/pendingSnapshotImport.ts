@@ -23,11 +23,10 @@ export const savePendingSnapshotImport = (pending: PendingSnapshotImport): void 
   }
 };
 
-/** Returns the waiting import (null if none) and forgets it. */
-export const takePendingSnapshotImport = (): PendingSnapshotImport | null => {
+/** The waiting import, or null. */
+export const readPendingSnapshotImport = (): PendingSnapshotImport | null => {
   try {
     const raw = sessionStorage.getItem(KEY);
-    sessionStorage.removeItem(KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
@@ -36,5 +35,13 @@ export const takePendingSnapshotImport = (): PendingSnapshotImport | null => {
     return { encoded, day: typeof day === 'string' ? day : null };
   } catch {
     return null;
+  }
+};
+
+export const clearPendingSnapshotImport = (): void => {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // Storage disabled: there is nothing waiting either.
   }
 };

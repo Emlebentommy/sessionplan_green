@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { NAMESPACES } from '@/lib/i18n';
 
 const MAX_DEPTH = 10;
 
@@ -61,6 +62,21 @@ describe.each(namespaceFiles)('locale JSON sanity (public/locales/*/%s)', (file)
     expect(leafKeys(en).sort()).toEqual(leafKeys(de).sort());
   });
 
+  it('German and English use the same placeholders', () => {
+    const placeholders = (doc: unknown) => {
+      const found = new Map<string, string>();
+      walk(doc, (path, value) => {
+        if (typeof value !== 'string') return;
+        const names = [...value.matchAll(/\{\{\s*([\w.]+)/g)].map((match) => match[1]);
+        found.set(path.join('.').replace(/_(one|other)$/, ''), [...new Set(names)].sort().join(','));
+      });
+      return found;
+    };
+    const german = placeholders(de);
+    const offenders = [...placeholders(en)].filter(([key, names]) => german.has(key) && german.get(key) !== names);
+    expect(offenders).toEqual([]);
+  });
+
   it('values are restricted to strings / objects / arrays (no functions, numbers, etc.)', () => {
     const offenders: string[] = [];
     for (const [locale, doc] of [
@@ -114,4 +130,8 @@ describe.each(namespaceFiles)('locale JSON sanity (public/locales/*/%s)', (file)
 it('every namespace exists in both languages', () => {
   const english = readdirSync(localeDir('en')).filter((file) => file.endsWith('.json')).sort();
   expect(english).toEqual(namespaceFiles);
+});
+
+it('i18next loads exactly the namespace files that exist', () => {
+  expect(NAMESPACES.map((namespace) => `${namespace}.json`).sort()).toEqual(namespaceFiles);
 });

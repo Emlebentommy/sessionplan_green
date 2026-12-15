@@ -44,27 +44,13 @@
     "exportData": "Export data",
     "exportPdf": "Export as PDF",
     "exportCsv": "Export as spreadsheet (CSV)",
-    "importData": "Import data",
     "aiHelp": "Create a session with AI",
     "aiTitle": "Create a session with AI",
-    "aiDescription": "Three ways to create your session with AI.",
-    "aiTabConnect": "Connect directly (MCP)",
-    "aiTabConnectShort": "Connect",
-    "aiTabManual": "Chat + paste",
-    "aiTabManualShort": "Paste",
-    "aiTabAgent": "Code agent (API)",
-    "aiTabAgentShort": "Agent",
     "aiSchemaLink": "Open import schema",
-    "aiApiSkillLink": "API docs (HTTP usage without MCP)",
-    "aiOpenCustomGpt": "Add Sessionplan to ChatGPT",
     "aiPromptLabel": "Copy prompt",
     "aiCopyPrompt": "Copy prompt",
     "aiPromptCopied": "Prompt copied",
-    "aiCopyInstallSnippet": "Copy install commands",
-    "aiCopyAgentBriefing": "Copy agent instruction",
-    "aiAgentBriefingCopied": "Agent instruction copied",
     "aiPrompt": "Create a Sessionplan JSON for the described agenda. Follow the schema exactly at {{schemaUrl}}. The session is: [Describe your session here]. Return only a complete JSON object (as JSON file).",
-    "aiManualIntro": "Create the plan in the AI tool of your choice and import it here into Sessionplan in the right format.",
     "aiManualStep1": "Copy the prompt and paste it into your chat (ChatGPT, Claude, ...).",
     "aiManualStep2": "Paste the chat's JSON reply here or load it as a file.",
     "aiManualStep3": "Click \"Import session\".",
@@ -73,35 +59,10 @@
     "aiImportResponse": "Import session",
     "aiChooseFile": "Upload JSON file",
     "aiResponseError": "The response is not valid Sessionplan JSON. Check the schema and try again.",
-    "aiConnectIntro": "Create a session and get the finished link directly in your AI tool.",
-    "aiConnectClaudeTitle": "Claude",
-    "aiConnectClaudeDescription": "Install the Sessionplan plugin in one click from the official Claude plugin directory – for claude.ai and the Claude desktop app.",
-    "aiConnectClaudeStoreLink": "Add Sessionplan to Claude",
-    "aiConnectClaudeCodeToggle": "Using Claude Code?",
-    "aiConnectClaudeCodeDescription": "Run these two commands in Claude Code:",
-    "aiConnectClaudeRepoLink": "Source code on GitHub",
-    "aiConnectExample": "Then ask ChatGPT or Claude something like: \"{{prompt}}\"",
-    "aiConnectPromptExample": "Build a 30-minute sprint retrospective and give me the Sessionplan link.",
-    "aiConnectChatgptTitle": "ChatGPT",
-    "aiConnectChatgptDescription": "Add the Sessionplan plugin to ChatGPT once. ChatGPT then builds your session and gives you the finished link.",
-    "aiConnectMcpDocsLink": "Technical details of the MCP interface",
-    "aiAgentIntro": "Use a coding agent (e.g. Codex, Claude Code, or an IDE skill)? Hand it this instruction and it will produce a clickable Sessionplan link for you.",
-    "aiAgentBriefingLabel": "Agent instruction",
-    "aiAgentBriefing": "Read {apiDocsUrl} and use it to create a Sessionplan snapshot link for the following session: {description}. Return only the finished clickable link. Copy it verbatim from the API response — never reconstruct it yourself.",
-    "aiAgentBriefingDescriptionPlaceholder": "[Describe your session here]",
-    "aiAgentOpenApiLink": "Machine-readable OpenAPI spec",
-    "clearAll": "Clear all",
-    "clearAllTitle": "Delete all data?",
-    "clearAllConfirm": "Really delete all data? This removes the current state, session history, all saved block templates, session templates, and your UI settings. The default templates will be restored.",
-    "clearAllCancel": "Cancel",
-    "clearAllSuccess": "All data and settings deleted and reset to defaults",
     "loading": "Loading...",
     "noTemplates": "No templates saved yet",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
-    "themeLight": "Light theme",
-    "themeDark": "Dark theme",
-    "themeToggle": "Toggle dark mode",
     "csv": {
       "nr": "No.",
       "from": "From",
@@ -200,7 +161,8 @@
     "deleteConfirmText": "All blocks of this day will be removed. You can restore them with “Undo”.",
     "deleteConfirmAction": "Delete",
     "cancel": "Cancel",
-    "emptyDay": "This day is still empty – add a block or drag one here from the sidebar."
+    "emptyDay": "This day is still empty – add a block or drag one here from the sidebar.",
+    "emptyDayReadOnly": "Nothing is planned for this day yet."
   },
   "units": {
     "min": "min",
@@ -219,90 +181,67 @@
     "clearStartTime": "Remove start time",
     "targetDuration": "Target duration",
     "targetDurationHint": "Target duration, e.g. 1h30, 1:30 or 90 (minutes)",
-    "printCredit": "Created with sessionplan.de",
-    "share": "Share current state",
-    "shareOptions": "Share options",
-    "sharedAt": "As of:",
-    "sharedAtTime": "{{time}}",
-    "reset": "Clear session",
+    "printCredit": "Created with {{appName}}",
+    "share": "Share",
+    "shareShared": "Share (already shared)",
+    "reset": "Close session",
     "undo": "Undo last change",
-    "copyLink": "Copy link",
-    "copyLinkCopied": "Link copied",
-    "copyEditorLink": "Copy editing link",
-    "copyEditorLinkCopied": "Editing link copied",
-    "copyReaderLink": "Copy dynamic link",
-    "copyReaderLinkCopied": "Dynamic link copied",
-    "allowEditing": "Allow editing",
-    "deleteDynamicLink": "Delete dynamic link",
-    "copySnapshotLink": "Copy snapshot link",
-    "copySnapshotLinkCopied": "Snapshot link copied",
-    "urlLinkLabel": "Snapshot link",
-    "urlLinkDescription": "Always shows the state at the time of copying (Contains all data directly in the URL).",
-    "serverLinkLabel": "Dynamic link",
-    "permanentLink": "Enable dynamic link",
-    "serverLinkNotice": "Always points to the latest version of the plan",
-    "editorLinkTrustWarning": "Anyone with this link can edit the plan. Only share it with people you trust.",
-    "readOnlyLinkNotice": "Always points to the latest version of the plan (you can't edit this session though).",
-    "readOnlyChangesBanner": "Your changes are not synced to the server.",
-    "readOnlyChangesRequest": "Ask the person who sent you the link for the editor link, or create your own copy.",
-    "readOnlyChangesCopy": "Create local copy",
-    "legacyLinkNotice": "This older dynamic link permits reading, editing, and deletion. It has no separate read-only link.",
-    "copyLinkError": "The link could not be copied. Please try again.",
     "readOnlyChip": "Read only",
-    "readOnlyChipDescription": "Changes are made locally and are not synced.",
-    "openMigratedConfirmTitle": "Open protected copy?",
-    "openMigratedConfirmAction": "Open copy",
-    "openMigratedLink": "Open copy in the new format",
-    "recreateMigratedLink": "Create new copy (in the new format)",
-    "migratedLinkMissing": "The previous protected copy was deleted. You can create a new one.",
-    "migratedLinkOpenError": "The protected copy could not be opened. Please try again.",
-    "incomingUpdateLocalCopy": "Save local copy",
-    "migrateLegacyLink": "Update link format",
-    "permanentLinkCreating": "Creating...",
-    "permanentLinkError": "Failed to create dynamic link",
-    "permanentLinkDeleteError": "The dynamic link could not be deleted. Your local session remains unchanged.",
-    "sessionNotFound": "Session not found",
-    "sessionUnavailable": {
-      "offline": "You are offline – check your connection and reload.",
-      "network": "The shared plan could not be loaded right now – try again later.",
-      "server": "The server is temporarily unreachable – please try again later.",
-      "timeout": "The connection took too long – please try again.",
-      "missingKey": "Invalid link: the access key is missing from the URL – please use the complete link including the key part.",
-      "invalidKey": "Invalid link: the key in the URL does not match this session – please use the exact link including the key part."
-    },
-    "disableServerModeTitle": "Disable dynamic link?",
-    "disableServerModeText": "The existing link will be deleted and can no longer be accessed.",
-    "disableServerModeAction": "Disable",
-    "disableServerModeCancel": "Cancel",
+    "readOnlyChipDescription": "You can view this plan but not edit it.",
     "closeSessionConfirmTitle": "Close session?",
-    "closeSessionConfirmText": "You have changes that haven't been synced with the dynamic link yet. If you close now, they'll be lost.",
+    "closeSessionConfirmText": "Some changes have not been saved yet. If you close the session now, they may be lost.",
     "closeSessionConfirmAction": "Close anyway",
     "closeSessionConfirmCancel": "Cancel",
-    "escapeCloseConfirmText": "The session stays saved. You can reopen it from the start page at any time.",
-    "escapeCloseConfirmAction": "Close",
     "incomingUpdateBanner": "Simultaneous changes detected.",
-    "incomingUpdateHint": "Your changes could not be synchronized.",
+    "incomingUpdateHint": "Someone changed the session in the meantime. Your latest changes have not been saved yet.",
     "incomingUpdateAccept": "Load latest version",
     "sessionDeletedBanner": "This session was deleted.",
-    "sessionDeletedHint": "Your changes can no longer be synced. You can keep them as a local copy.",
+    "sessionDeletedHint": "You can save what you see as a new session.",
     "syncRejectedBanner": "The server rejected this plan.",
     "syncRejectedHint": "Your changes were not saved, for example because the plan is too large. Download it so you don't lose anything.",
     "syncRejectedDownload": "Download as JSON",
     "unsyncedChangesBanner": "Unsaved changes",
-    "unsyncedChangesHintBefore": "Syncing was currently not available (it will be attempted again shortly). If you're experiencing connection issues, you can download your plan ",
+    "unsyncedChangesHintBefore": "Saving was not possible just now and will be retried shortly. If the connection stays down, you can download your plan ",
     "unsyncedChangesLink": "as a JSON file",
     "unsyncedChangesHintAfter": " so you don't lose any changes.",
-    "permanentLinkTip": "Ideal for working on the plan together.",
-    "permanentLinkSyncsNote": "Your plan is automatically saved to the server, the link always reflects the latest version.",
     "exportSuccess": "Session exported",
     "importSuccess": "Session imported",
     "importFailed": "Import failed: Invalid file",
     "dropJsonToImport": "Drop the JSON file to import the session",
-    "savedToBrowser": "All data is stored locally in your browser",
     "startLiveMode": "Start Live Mode",
     "stopLiveMode": "Stop Live Mode",
     "lockDuration": "Lock (set target duration)",
-    "unlockDuration": "Unlock (enable auto-update)"
+    "unlockDuration": "Unlock (enable auto-update)",
+    "incomingUpdateRestoredHint": "Someone changed the session since your last visit. The changes you could not save back then no longer fit.",
+    "saveMyVersionAsCopy": "Save my version as a copy",
+    "writeAccessLostBanner": "You can no longer edit this session.",
+    "writeAccessLostHint": "Your edit permission was removed. You can keep viewing the session or save a copy of your own.",
+    "writeAccessLostUnsavedHint": "Your latest changes were not saved. Save them as a copy of your own to keep them.",
+    "saveAsCopy": "Save as copy",
+    "saveAsNewSession": "Save as new session",
+    "takeOverSnapshot": "Add to my sessions",
+    "loginToCopy": "Log in to save a copy",
+    "loginToTakeOver": "Log in and add",
+    "copyTitle": "{{title}} (copy)",
+    "copySaved": "Copy saved",
+    "snapshotTakenOver": "Added to your sessions",
+    "restoredEdits": "Unsaved changes from your last visit have been restored.",
+    "loadingSession": "Loading session …",
+    "exportMenu": "Print and export",
+    "exportJson": "Download as JSON",
+    "exportCsv": "Download as CSV",
+    "createSession": {
+      "failed": "The new session could not be created. Please try again.",
+      "tooLarge": "This plan is too large for a session."
+    },
+    "readOnlyView": {
+      "sharedTitle": "View only.",
+      "sharedHint": "{{owner}} shared this session with you for viewing.",
+      "publicTitle": "Public view.",
+      "publicHint": "You always see the current state of this session. Editing is not possible here.",
+      "snapshotTitle": "Snapshot.",
+      "snapshotHint": "This link holds a fixed state of the plan. Later changes are not included."
+    }
   },
   "block": {
     "newBlock": "New Block",
@@ -378,13 +317,14 @@
     "saveAsTemplate": "Save as template",
     "templateName": "Template name",
     "templateNamePlaceholder": "e.g. Full-day workshop skeleton",
-    "loadTemplateConfirm": "Replace current session?",
-    "loadTemplateDescription": "Your current session will be saved automatically.",
+    "loadTemplateConfirm": "Create a new session from this template?",
+    "loadTemplateDescription": "The template becomes a new session and opens. Your current session stays as it is.",
     "loadTemplate": "Load template",
-    "templateLoaded": "Template loaded",
+    "templateLoaded": "New session created from the template",
     "templateSaved": "Saved as template",
     "savedToLibrary": "Saved to library",
-    "addedFromLibrary": "Block added from library"
+    "addedFromLibrary": "Block added from library",
+    "librarySaveFailed": "Saving to the library failed. Please try again."
   },
   "playMode": {
     "sessionEnded": "Session ended",
@@ -404,36 +344,14 @@
     "indicatorValue": "Visible range: {{start}}–{{end}}"
   },
   "errors": {
-    "toHome": "Go to home",
-    "createPlan": "Create plan",
-    "myPlans": "My plans",
     "retry": "Try again",
     "link": {
-      "openStored": "Open saved link",
-      "storedAvailable": "Good news: this browser knows the full link from “My plans”.",
-      "missingKey": {
-        "title": "Part of this link is missing",
-        "description": "Your plan is encrypted. The key is in the link after the # sign – and that part is missing. Without it, nobody can open the plan, not even us.",
-        "hints": [
-          "Messengers and email apps sometimes cut off the part after the #.",
-          "Copy the full link again.",
-          "Did someone send you the link? Ask them to send it again."
-        ]
-      },
-      "invalidKey": {
-        "title": "This key doesn't fit",
-        "description": "The plan exists, but the key in the link doesn't belong to it. The link was probably changed while copying.",
-        "hints": [
-          "Copy the full link again, without changes.",
-          "Did someone send you the link? Ask them to send it again."
-        ]
-      },
       "notFound": {
-        "title": "This plan is gone",
-        "description": "There is no plan at this link. It was deleted, or the link is incomplete.",
+        "title": "This session does not exist",
+        "description": "There is no session at this link that you can open. It was deleted, or it isn't shared with you.",
         "hints": [
-          "Whoever creates a dynamic link can delete it at any time.",
-          "Check that the full link was copied."
+          "Check that the full link was copied.",
+          "Ask the person who owns the session to share it with you."
         ]
       },
       "unreadable": {
@@ -446,78 +364,40 @@
       },
       "offline": {
         "title": "You're offline",
-        "description": "Sessionplan needs a connection to load this shared plan. As soon as you're back online, we'll load it automatically.",
+        "description": "Sessionplan needs a connection to load this plan. As soon as you're back online, we'll load it automatically.",
         "hints": []
       },
       "network": {
         "title": "The plan isn't getting through",
-        "description": "The connection to the server dropped. Your link is fine – try again in a moment.",
+        "description": "The connection to the server dropped. Try again in a moment.",
         "hints": []
       },
       "server": {
         "title": "The server is taking a break",
-        "description": "The server can't be reached right now. Your link is fine – try again in a moment.",
+        "description": "The server can't be reached right now. Try again in a moment.",
         "hints": []
       },
       "timeout": {
         "title": "This is taking too long",
-        "description": "The plan took too long to load. Your link is fine – try again.",
+        "description": "The plan took too long to load. Try again.",
+        "hints": []
+      },
+      "linkNotFound": {
+        "title": "This link is no longer valid",
+        "description": "The public link is invalid. It was turned off or replaced by a new one.",
+        "hints": [
+          "Check that the full link was copied.",
+          "Ask the person who sent you the link for the current one."
+        ]
+      },
+      "unauthenticated": {
+        "title": "Please log in",
+        "description": "Your login has expired. Log in again to open the session.",
         "hints": []
       }
-    }
-  },
-  "sessionHistory": {
-    "title": "Your sessions",
-    "lastEdited": "Last edited",
-    "kind": {
-      "local": {
-        "label": "Local session",
-        "description": "Saved only in this browser. Others can see it only after you share it."
-      },
-      "dynamicEdit": {
-        "label": "Dynamic link · Can edit",
-        "description": "You can change and delete this plan. Everyone with the link sees your changes."
-      },
-      "dynamicView": {
-        "label": "Dynamic link · View only",
-        "description": "You always see the latest version but can't change it."
-      },
-      "legacy": {
-        "label": "Older dynamic link",
-        "description": "Anyone with this link can view, edit and delete the plan."
-      },
-      "unavailable": {
-        "label": "Dynamic link unavailable",
-        "description": "This plan was deleted from the server. You can hide this entry."
-      }
     },
-    "changedSinceLastOpen": "Changed since you last opened it",
-    "recentlyOpened": "Last worked on",
-    "untitled": "Untitled",
-    "hide": "Hide",
-    "deleteServer": "Delete",
-    "deleteConfirmTitle": "Delete dynamic link?",
-    "deleteConfirmText": "This will permanently delete the session from the server. Anyone with the link will no longer be able to open it.",
-    "deleteConfirmAction": "Delete permanently",
-    "deleteConfirmCancel": "Cancel",
-    "hideConfirmTitle": "Hide session?",
-    "hideConfirmText": "The session will be removed from the list. Without the exact URL it will no longer be accessible.",
-    "hideConfirmAction": "Hide",
-    "hideAll": "Hide all",
-    "hideAllConfirmTitle": "Hide all sessions?",
-    "hideAllConfirmText": "All sessions will be removed from the list. Without the exact URL they will no longer be accessible.",
-    "hideAllConfirmAction": "Hide all",
-    "relative": {
-      "justNow": "Just now",
-      "minutes": "{{count}} min ago",
-      "hours": "{{count}} h ago",
-      "yesterday": "Yesterday",
-      "days": "{{count}} days ago"
-    },
-    "itemsCount_one": "{{count}} block",
-    "itemsCount_other": "{{count}} blocks",
-    "daysCount_one": "{{count}} day",
-    "daysCount_other": "{{count}} days"
+    "toOverview": "Go to overview",
+    "login": "Log in"
   },
   "blockTypes": {
     "input": "🎤 Lecture/Input",

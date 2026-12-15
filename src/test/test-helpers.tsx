@@ -1,13 +1,12 @@
 /**
- * Shared test helpers: storage reset, fetch stubbing, location hashing,
- * provider wrapper, and WorkshopData fixture builders. API fixtures and the
+ * Shared test helpers: storage reset, clipboard mock, provider wrapper, and
+ * WorkshopData fixture builders. API fixtures and the
  * in-memory API live in `./fake-api.ts`.
  */
 import { vi } from 'vitest';
 import { ReactNode } from 'react';
 import { render, RenderOptions } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { HelmetProvider } from 'react-helmet-async';
 import { LibraryProvider } from '@/contexts/LibraryContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 import type { AuthState } from '@/lib/api/types';
@@ -25,21 +24,6 @@ export const clearAllStorage = (): void => {
   if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
 };
 
-// ── History / location helpers ────────────────────────────────────────────────
-
-export const setHash = (hash: string): void => {
-  if (hash.startsWith('#')) {
-    window.history.replaceState(null, '', `${window.location.pathname}${hash}`);
-  } else {
-    window.history.replaceState(null, '', `${window.location.pathname}#${hash}`);
-  }
-};
-
-export const setSearch = (search: string): void => {
-  const q = search.startsWith('?') ? search : `?${search}`;
-  window.history.replaceState(null, '', `${window.location.pathname}${q}`);
-};
-
 // ── Clipboard mock ────────────────────────────────────────────────────────────
 
 export const installClipboardMock = (impl?: (text: string) => Promise<void>) => {
@@ -49,29 +33,6 @@ export const installClipboardMock = (impl?: (text: string) => Promise<void>) => 
     value: { writeText },
   });
   return writeText;
-};
-
-// ── Fetch mock ────────────────────────────────────────────────────────────────
-
-export interface FetchMockOptions {
-  body?: unknown;
-  status?: number;
-  contentType?: string;
-}
-
-export const mockFetchResponse = (opts: FetchMockOptions = {}): ReturnType<typeof vi.fn> => {
-  const status = opts.status ?? 200;
-  const contentType = opts.contentType ?? 'application/json';
-  const body = opts.body !== undefined ? JSON.stringify(opts.body) : '';
-  const fetchMock = vi.fn().mockResolvedValue({
-    ok: status >= 200 && status < 300,
-    status,
-    headers: { get: (k: string) => (k.toLowerCase() === 'content-type' ? contentType : null) },
-    text: async () => body,
-    json: async () => JSON.parse(body),
-  });
-  globalThis.fetch = fetchMock as unknown as typeof fetch;
-  return fetchMock;
 };
 
 // ── WorkshopData fixtures ─────────────────────────────────────────────────────
@@ -140,7 +101,7 @@ export interface WrapperOptions extends Omit<RenderOptions, 'wrapper'> {
   auth?: AuthState;
 }
 
-/** Renders `ui` inside a MemoryRouter plus Helmet, optional LibraryProvider and optional AuthProvider. */
+/** Renders `ui` inside a MemoryRouter, an optional LibraryProvider and an optional AuthProvider. */
 export const renderWithProviders = (
   ui: ReactNode,
   { initialEntries, path, withLibrary = true, auth, ...options }: WrapperOptions = {}
@@ -151,11 +112,7 @@ export const renderWithProviders = (
   const Wrapper = ({ children }: { children: ReactNode }) => {
     const routed = <MemoryRouter initialEntries={router}>{children}</MemoryRouter>;
     const withLib = withLibrary ? <LibraryProvider>{routed}</LibraryProvider> : routed;
-    return (
-      <HelmetProvider>
-        {auth ? <AuthProvider initialState={auth}>{withLib}</AuthProvider> : withLib}
-      </HelmetProvider>
-    );
+    return auth ? <AuthProvider initialState={auth}>{withLib}</AuthProvider> : <>{withLib}</>;
   };
 
   return render(ui, { wrapper: Wrapper, ...options });

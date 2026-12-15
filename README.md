@@ -1,131 +1,117 @@
 # Sessionplan
 
-**Sessionplan** is a free, browser-based Progressive Web App for visually planning workshops, trainings, meetings, and events using an interactive timeline.
+**Sessionplan** ist eine Web-App, mit der Teams Ablaufpläne für Workshops, Trainings,
+Sitzungen und Veranstaltungen auf einer interaktiven Zeitleiste planen. Sie wird selbst
+gehostet: Personen melden sich mit einem Konto an, Sessions liegen in der Datenbank des
+Servers und lassen sich mit anderen teilen.
 
-[→ Try it live at sessionplan.de](https://sessionplan.de)
+## Funktionen
 
-## Features
+- **Zeitleiste:** Blöcke, Gruppen und Breakouts per Drag & drop anordnen; Startzeiten und
+  Dauern rechnen sich automatisch.
+- **Mehrtägige Pläne:** bis zu 14 Tage mit eigenem Datum, eigener Startzeit und eigenem Ablauf.
+- **Live-Modus:** dem Plan während der Veranstaltung in Echtzeit folgen.
+- **Sessions-Übersicht:** eigene und geteilte Sessions suchen, filtern und sortieren;
+  anlegen (leer, aus Vorlage, aus JSON, mit KI-Hilfe), umbenennen, duplizieren, löschen.
+- **Teilen:**
+  - mit Nutzer\*innen der Instanz zum Ansehen oder Bearbeiten,
+  - öffentlicher Lese-Link ohne Anmeldung (immer der aktuelle Stand, widerrufbar),
+  - Bearbeiten per Link für angemeldete Personen,
+  - Snapshot-Link mit eingebettetem Stand sowie Export als JSON, CSV und PDF (Druck).
+  Ein Import legt immer eine neue eigene Session an.
+- **Gemeinsames Bearbeiten:** Änderungen werden automatisch gespeichert; Änderungen anderer
+  erscheinen ohne Neuladen, Konflikte werden erkannt.
+- **Bibliothek:** eigene Bausteine und Vorlagen, mit dem Konto gespeichert.
+- **Einstellungen pro Person:** Hell/Dunkel/System, Akzentfarbe, Schriftgröße, Dichte, Ecken,
+  Schrift, Sprache (Deutsch/Englisch), Planer-Optionen.
+- **Administration:** Nutzer\*innen verwalten, Einladungslinks, offene Registrierung (optional
+  auf E-Mail-Domains begrenzt), Branding (App-Name, Logo, Standard-Akzentfarbe, Login-Hinweis).
+- **Tastenkürzel** mit Hilfedialog und Einblendungen; Zeichentasten lassen sich abschalten.
 
-- **Visual timeline** — Drag & drop blocks to build your agenda
-- **Multi-day plans** — Up to 14 days in one plan, each with its own date, start time and agenda
-- **Automatic time calculation** — Start times and durations update instantly
-- **Live mode** — Follow your plan in real-time during sessions
-- **Block types & templates** — Custom categories, default library, reusable templates
-- **Grouping & breakouts** — Parallel sessions, configurable lanes, per-lane facilitators
-- **Share & export** — Snapshot links, end-to-end encrypted Dynamic Links, JSON export/import, CSV export, print-ready PDF
-- **Keyboard shortcuts** — Help dialog and on-screen hints; character keys can be switched off in the settings
-- **AI assistants** — Generate plans with a copyable prompt or connect ChatGPT and Claude
-- **Offline-first** — Works fully offline after first load (PWA)
-- **No registration** — All data stays in your browser by default
+## Technik
 
-## Tech Stack
+- **Frontend:** Vite · TypeScript · React 18 · Tailwind CSS · shadcn/ui (Radix) ·
+  react-router 7 · i18next · @dnd-kit · Vitest
+- **Backend:** PHP 8.3 ohne Abhängigkeiten (nur PDO), SQLite oder MySQL/MariaDB
+- **API-Vertrag:** [`docs/API.md`](./docs/API.md); Aufbau, Konfiguration und Betrieb der API:
+  [`api/README.md`](./api/README.md)
+- Architektur des Frontends: [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 
-- **Vite** · **TypeScript** · **React 18** · **Tailwind CSS** · **shadcn/ui**
-- **react-router-dom** · **react-i18next** · **@dnd-kit** · **Vitest**
+## Lokal entwickeln
 
-## Getting Started
+Voraussetzungen: Node.js 22, PHP 8.3 mit `pdo_sqlite`.
 
 ```bash
-git clone <repository-url>
-cd sessionplan
 npm install
-npm run dev
+npm run dev:full
 ```
 
-Open [http://localhost:8080](http://localhost:8080) in your browser.
+`dev:full` startet den Vite-Dev-Server auf <http://localhost:8080> und die API mit PHPs
+eingebautem Server auf Port 8081; Vite leitet `/api/` dorthin weiter. Die Daten (SQLite)
+liegen in `.dev-data/` (per `.gitignore` ausgeschlossen). Beim ersten Aufruf führt die App
+durch die Ersteinrichtung des Admin-Kontos.
 
-## Self-Hosting
+Einzeln: `npm run dev` (Frontend) und `npm run dev:api` (API). `npm run preview` liefert einen
+Build aus `dist/` aus und leitet `/api/` ebenfalls an `dev:api` weiter.
 
-Sessionplan is a static web app. Install dependencies, build it and serve the
-generated files from any static web server. Plans remain in the browser and can
-be shared as URL links or exported as JSON.
+## Tests und Prüfungen
 
-### Dynamic-Link sessions API (optional)
+| Befehl | Was |
+|---|---|
+| `npm test` | Vitest-Suite des Frontends (jsdom; die API wird durch `src/test/fake-api.ts` nachgebildet) |
+| `npm run lint` | ESLint |
+| `npx tsc -p tsconfig.app.json --noEmit` | Typprüfung |
+| `npm run test:api` | Integrationstests der PHP-API; jede Datei startet eigene `php -S`-Server mit frischen Datenverzeichnissen (MySQL: siehe `api/README.md`) |
+| `npm run e2e` | Baut die App und führt `scripts/e2e-smoke.cjs` aus: Chromium (Playwright) gegen `dist/` und die echte API |
 
-The public distribution ships a single PHP API at `data/sessions.php` plus the
-`_shared` modules it needs. The API is **strictly server-blind** — every
-Dynamic Link is encrypted in the browser before upload; the server stores only
-the encrypted envelope, the title, technical metadata and a hash of the write
-capability, never the encryption key. The key and the write capability stay in
-the URL fragment, which browsers do not send to the server. This build has no
-server-side analytics or event logging integration.
+Der End-to-End-Test braucht PHP 8.3 und Playwright mit Chromium. Playwright ist keine
+Abhängigkeit dieses Repositorys: entweder global installieren und per `NODE_PATH`
+bereitstellen oder lokal mit `npm i --no-save playwright && npx playwright install chromium`.
+Nach einem Build genügt `node scripts/e2e-smoke.cjs`. Er bedient `dist/` mit
+`php -S … -t dist tests/e2e/router.php` in einem temporären Datenverzeichnis und spielt durch:
+Ersteinrichtung, neue Session bearbeiten und speichern, Darstellung (Dunkel, Akzentfarbe),
+Einladung und Registrierung einer zweiten Person, Teilen zum Ansehen und Bearbeiten,
+Übernahme fremder Änderungen per Polling, öffentlichen Lese-Link und Abmelden. Er schlägt bei
+Seitenfehlern, Konsolenfehlern und 5xx-Antworten fehl. `E2E_HEADED=1` zeigt den Browser,
+`E2E_KEEP=1` behält Datenverzeichnis und Screenshots.
 
-Self-hosters who want persistent Dynamic Links need a PHP runtime that can
-serve the `data/` directory:
+## Deployment
 
-1. Deploy the `data/` directory so PHP can execute `data/sessions.php` (the
-   shared modules under `data/_shared/` are loaded by the endpoint).
-2. Set `SP_SESSIONS_DIR` on the PHP process to a path **outside the webroot**
-   (e.g. `/var/lib/sessionplan/sessions`). The directory must be writable by
-   the PHP process; the API persists one JSON file per session there.
-3. Optionally set `SP_ALLOWED_ORIGIN` to a single extra origin (exact match) if
-   the planner is served from a staging or alternative hostname.
-4. Block direct web access to `data/_shared/` (e.g. via your Apache/Nginx
-   config) — the shared modules are required by `data/sessions.php` but are
-   not meant to be served as standalone URLs.
+`npm run build` erzeugt in `dist/` die vollständige Webroot: die SPA und unter `dist/api/` eine
+Kopie der API (ohne Tests und Entwicklungs-Router). Apache-Regeln liegen in `dist/.htaccess`
+(SPA-Fallback, HTTPS) und `dist/api/.htaccess`.
 
-Additional optional environment variables (both default to safe values and
-can be left unset for direct-internet deployments):
+- **Shared Hosting** (z. B. Hostinger): Inhalt von `dist/` hochladen, Datenbank und `.env`
+  über dem Webroot anlegen – Schritt für Schritt in
+  [`api/README.md` → Deployment auf Shared Hosting](./api/README.md#deployment-auf-shared-hosting-z-b-hostinger).
+- **Docker:** `Dockerfile` und `docker-compose.yml` bauen die SPA und liefern sie mit
+  `php:8.3-apache` aus – siehe
+  [`api/README.md` → Deployment mit Docker](./api/README.md#deployment-mit-docker).
 
-- `SP_PUBLIC_BASE_URL` — overrides the canonical base URL the API uses for
-  Dynamic Links. Defaults to `https://sessionplan.de`.
-- `SP_TRUSTED_CLIENT_IP_HEADER` — when set to a safe header name
-  (e.g. `CF-Connecting-IP`, `X-Real-IP`), the rate-limit + per-IP capacity
-  counters use that header's value instead of `REMOTE_ADDR`. Only enable
-  this when a trusted front-end proxy sits in front of the API.
+Konfiguration (Datenbank, Datenverzeichnis, Setup-Token, Proxy, Cookies) und Backups:
+[`api/README.md`](./api/README.md#konfiguration).
 
-Server variables can also come from a `.env` file. The API reads the first file
-it finds: one directory above the deployed root, then `data/_shared/.env`. Real
-environment variables always win.
+## Erstes Admin-Konto
 
-A reference Apache configuration is provided in `public/.htaccess`. Without
-the PHP runtime, the planner continues to work locally and shares plans via
-URL fragments or JSON export.
+Solange es kein Konto gibt, leitet die App auf `/setup`: Dort wird das erste Konto angelegt, es
+erhält Admin-Rechte. Auf öffentlich erreichbaren Servern **immer `SP_SETUP_TOKEN` setzen**,
+sonst kann die erste Person, die die Seite öffnet, Admin werden; die Seite fragt das Token dann
+ab. Alternativ per Kommandozeile:
 
-### Local development with the API (`npm run dev:full`)
+```bash
+php api/cli.php create-admin --email=du@example.org --name="Dein Name"
+```
 
-To work on the planner together with the sessions API locally:
+Danach lädt die Administration (Einstellungen → Einladungen) weitere Personen per Link ein oder
+öffnet die Registrierung (Einstellungen → Registrierung).
 
-1. Run `npm run dev:full` — starts the Vite dev server (port 8080) and the
-   PHP built-in server for the API (port 8081) side by side.
-2. Point the frontend at the API with `VITE_SESSIONS_API=http://localhost:8081/data/sessions.php`
-   (see `.env.example`; the planner falls back to the same-origin `data/sessions.php`
-   path in a same-origin deployment, which the Vite dev server cannot serve).
-3. CORS: `dev:api` sets `SP_ENV=development`, which additionally allows
-   `localhost`/`127.0.0.1` origins (any port). For a non-localhost staging
-   check, set `SP_ALLOWED_ORIGIN` instead.
-4. Storage: sessions default to `sessions_data/` next to the checkout, in its
-   parent directory. Point `SP_SESSIONS_DIR` at a directory outside any served
-   document root for anything beyond local experiments.
+## Lizenz
 
-Run the two servers separately with `npm run dev` and `npm run dev:api` if
-you prefer individual terminals (PHP ≥ 8.3 required).
+Sessionplan steht unter der **GNU Affero General Public License v3.0 (AGPL-3.0)**: Wer eine
+veränderte Fassung als Netzwerkdienst anbietet, muss deren Quelltext ebenfalls offenlegen.
+Volltext: [LICENSE](./LICENSE).
 
-## License
+## Mitarbeit und Sicherheit
 
-Sessionplan is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**.
-
-The AGPL ensures that modifications distributed as a network service must also be open-sourced, protecting the project from commercial forks while allowing free self-hosting.
-
-See [LICENSE](./LICENSE) for the full text.
-
-## Contributing
-
-Bug reports and pull requests are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
-
-## Security
-
-See [SECURITY.md](./SECURITY.md) for reporting vulnerabilities.
-
-## Public distribution
-
-This repository contains the frontend application, the optional Dynamic-Link
-sessions API and neutral sample content. It has no analytics integration, legal
-pages or operator-specific configuration. Static sample content in `public/data/`
-is independent of production content.
-
-`.public-export.json` lists the files generated in this export and carries a
-content-derived `publicRevision` marker plus a `generated` date. It identifies
-the distribution without exposing private commit references or per-file hashes.
-A `working-tree-preview` source is for review only; published exports should
-come from a committed release revision.
+Fehlerberichte und Pull Requests sind willkommen, siehe [CONTRIBUTING.md](./CONTRIBUTING.md).
+Sicherheitslücken bitte vertraulich melden, siehe [SECURITY.md](./SECURITY.md).

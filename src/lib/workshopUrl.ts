@@ -74,8 +74,8 @@ const safeDecode = (value: string): string => {
   }
 };
 
-export const getWorkshopFromHash = (): WorkshopData | null => {
-  const hash = window.location.hash;
+/** The plan of a snapshot link's hash (`#data=…`); null without one or when it cannot be read. */
+export const getWorkshopFromHash = (hash: string = window.location.hash): WorkshopData | null => {
   if (hash.startsWith('#data=')) {
     const encoded = hash.substring(6);
     // Some older links carry `v2%3A…` (and `%24` for `$`). The LZ alphabet

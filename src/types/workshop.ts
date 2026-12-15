@@ -67,20 +67,6 @@ export interface WorkshopData {
   days?: WorkshopDay[];
 }
 
-export interface WorkshopPrefillData {
-  workshopTitle?: string;
-  workshopDescription?: string;
-  date?: string | null;
-  startTime?: string | null;
-  targetDuration?: number;
-  durationLocked?: boolean;
-  blockTypes?: BlockType[];
-  persons?: Person[];
-  items?: WorkshopItem[];
-  /** Same layout as `WorkshopData.days`: the fields above are the first day. */
-  days?: WorkshopDay[];
-}
-
 export const DEFAULT_WORKSHOP_TITLE = 'Neuer Workshop';
 
 export const MAX_DAYS = 14;
