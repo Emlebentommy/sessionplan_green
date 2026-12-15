@@ -25,7 +25,7 @@ export const DEFAULT_LOCALE: Locale = 'de';
 /** Device-local cache of the last UI language. */
 export const LOCALE_STORAGE_KEY = 'sp:lang';
 
-export const NAMESPACES = ['common', 'app', 'auth', 'dashboard', 'share', 'account'] as const;
+export const NAMESPACES = ['common', 'app', 'auth', 'dashboard', 'share', 'account', 'fields', 'live'] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 
 export const isLocale = (value: unknown): value is Locale => value === 'de' || value === 'en';
