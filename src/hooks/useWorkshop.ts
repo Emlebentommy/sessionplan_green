@@ -19,6 +19,7 @@ import {
   Person,
   Team,
   PlanField,
+  type BlockTypeUpdates,
   type ItemUpdate,
   createEmptyWorkshop,
   generateId,
@@ -47,15 +48,21 @@ import {
   findItemAndParent,
   moveItemInTree,
   removeBreakoutLane,
+  isValidDefaultDuration,
 } from '@/lib/workshopUtils';
-import { getTeams } from '@/lib/people';
+import { findPersonByUserId, getTeams, isAccountId } from '@/lib/people';
 import {
   addField as addFieldToPlan,
   canAddField,
   createPlanField,
   moveField as moveFieldInPlan,
   removeField as removeFieldFromPlan,
+  setBuiltinFieldSettings,
   updateField as updateFieldInPlan,
+  type BuiltinFieldKey,
+  type BuiltinFieldUpdates,
+  type FieldWidthChoice,
+  type PlanFieldUpdates,
 } from '@/lib/plan-fields';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -359,9 +366,11 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified, nextUndoStepKey],
   );
 
+  /** Adds a category; a `defaultDuration` is kept only when valid (1–1440 whole minutes). */
   const addBlockType = useCallback(
     (blockType: Omit<BlockType, 'id'>) => {
-      const newType: BlockType = { ...blockType, id: generateId() };
+      const { defaultDuration, ...rest } = blockType;
+      const newType: BlockType = { ...rest, ...(isValidDefaultDuration(defaultDuration) && { defaultDuration }), id: generateId() };
       mutate((prev) =>
         withLastModified({
           ...prev,
@@ -373,12 +382,25 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified],
   );
 
+  /**
+   * Merges `updates` into a category. `defaultDuration: null` (or undefined,
+   * or an invalid value) removes the default; existing blocks keep their durations.
+   */
   const updateBlockType = useCallback(
-    (id: string, updates: Partial<BlockType>) => {
+    (id: string, updates: BlockTypeUpdates) => {
       mutate((prev) =>
         withLastModified({
           ...prev,
-          blockTypes: prev.blockTypes.map((bt) => (bt.id === id ? { ...bt, ...updates } : bt)),
+          blockTypes: prev.blockTypes.map((bt) => {
+            if (bt.id !== id) return bt;
+            const { defaultDuration, ...rest } = updates;
+            const next: BlockType = { ...bt, ...rest };
+            if ('defaultDuration' in updates) {
+              if (isValidDefaultDuration(defaultDuration)) next.defaultDuration = defaultDuration;
+              else delete next.defaultDuration;
+            }
+            return next;
+          }),
         }),
       );
     },
@@ -400,17 +422,32 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified, nextUndoStepKey],
   );
 
-  /** Adds a person (in the team `teamId`, if given); returns its ID. */
+  /**
+   * Adds a person (in the team `teamId`, if given); returns its ID. A person
+   * for an account (`userId`) is added only once: when a person already stands
+   * for that account, nothing is added and that person's ID is returned (a
+   * double tap in the picker). An invalid `userId` is dropped.
+   */
   const addPerson = useCallback(
     (person: Omit<Person, 'id'>) => {
-      const { teamId, ...rest } = person;
-      const newPerson: Person = { ...rest, ...(teamId && { teamId }), id: generateId() };
-      mutate((prev) =>
-        withLastModified({
+      const { teamId, userId, ...rest } = person;
+      const accountId = isAccountId(userId) ? userId : null;
+      if (accountId !== null) {
+        const existing = findPersonByUserId(workshopRef.current.persons || [], accountId);
+        if (existing) return existing.id;
+      }
+      const newPerson: Person = { ...rest, ...(teamId && { teamId }), ...(accountId !== null && { userId: accountId }), id: generateId() };
+      mutate((prev) => {
+        const persons = prev.persons || [];
+        // Linked meanwhile (a change from elsewhere): keep the person, but one link per account.
+        const added = accountId !== null && findPersonByUserId(persons, accountId)
+          ? (({ userId: _userId, ...unlinked }) => unlinked)(newPerson)
+          : newPerson;
+        return withLastModified({
           ...prev,
-          persons: [...(prev.persons || []), newPerson],
-        }),
-      );
+          persons: [...persons, added],
+        });
+      });
       return newPerson.id;
     },
     [mutate, withLastModified],
@@ -427,6 +464,8 @@ export const useWorkshop = (source: WorkshopSource) => {
             const next: Person = { ...p, ...updates };
             // No `teamId: undefined/null/""` in stored plans.
             if (!next.teamId) delete next.teamId;
+            // `userId: undefined/null` unlinks the account; invalid IDs are never stored.
+            if ('userId' in next && !isAccountId(next.userId)) delete next.userId;
             return next;
           }),
         }),
@@ -499,9 +538,9 @@ export const useWorkshop = (source: WorkshopSource) => {
 
   /** Adds an own field for all items of all days; returns its ID, or null (read-only, at the limit, no name). */
   const addField = useCallback(
-    (field: Omit<PlanField, 'id'>): string | null => {
+    (field: Omit<PlanField, 'id' | 'width'> & { width?: FieldWidthChoice }): string | null => {
       if (!canEditRef.current || !canAddField(workshopRef.current)) return null;
-      const newField = createPlanField(field.name, field.type);
+      const newField = createPlanField(field.name, field.type, { width: field.width });
       if (!newField.name) return null;
       mutate((prev) => withLastModified(addFieldToPlan(prev, newField)));
       return newField.id;
@@ -509,12 +548,28 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified],
   );
 
-  /** Renames a field or switches it between text and longtext; values stay. */
+  /** Renames a field, switches it between text and longtext or changes its width; values stay. */
   const updateField = useCallback(
-    (id: string, updates: Partial<Pick<PlanField, 'name' | 'type'>>) => {
+    (id: string, updates: PlanFieldUpdates) => {
       mutate((prev) => withLastModified(updateFieldInPlan(prev, id, updates), `field:${id}`));
     },
     [mutate, withLastModified],
+  );
+
+  /**
+   * Switches material on or off or sets the width of notes or material
+   * (plan-wide; values stay). Returns the history key of the change.
+   */
+  const updateBuiltinField = useCallback(
+    (key: BuiltinFieldKey, updates: BuiltinFieldUpdates): string => {
+      const stepKey = nextUndoStepKey(`builtin:${key}`);
+      mutate((prev) => {
+        const next = setBuiltinFieldSettings(prev, key, updates);
+        return next === prev ? prev : withLastModified(next, stepKey);
+      });
+      return stepKey;
+    },
+    [mutate, withLastModified, nextUndoStepKey],
   );
 
   const moveField = useCallback(
@@ -649,12 +704,15 @@ export const useWorkshop = (source: WorkshopSource) => {
     deleteTeam,
     addField,
     updateField,
+    updateBuiltinField,
     moveField,
     deleteField,
     undo,
     undoStep,
     redo,
     canUndo: sync.canEdit && undoStackRef.current.length > 0,
+    /** Something undone can be redone (a new change clears that). */
+    canRedo: sync.canEdit && redoStackRef.current.length > 0,
     /** History key of the latest change that can be undone. */
     latestUndoKey: undoStackRef.current.at(-1)?.key ?? null,
     /** Mutations take effect and get saved; false for read-only sources and views. */

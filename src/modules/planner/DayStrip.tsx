@@ -1,11 +1,13 @@
 /**
  * DayStrip — Day selection of a multi-day plan on mobile: a tab strip inside the
  * header card, with the menu on the active day. Only shown once a plan has at
- * least two days. A read-only plan only switches days.
+ * least two days. A read-only plan only switches days. At the day limit the
+ * "+" stays tappable and says why in a toast (touch has no tooltips).
  * Used by: WorkshopPlanner
  */
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/primitives/button';
 import { useDayTabs } from '@/hooks/useDayTabs';
 import { formatShortDate } from '@/lib/workshop-days';
@@ -99,9 +101,9 @@ export const DayStrip = (props: DayTabsProps) => {
         <Button
           variant="ghost"
           size="icon"
-          disabled={!canAdd}
-          onClick={() => onAdd()}
-          className="mb-0 h-7 w-7 shrink-0 text-muted-foreground"
+          aria-disabled={canAdd ? undefined : true}
+          onClick={() => (canAdd ? onAdd() : toast.error(t('days.maxReached', { count: MAX_DAYS })))}
+          className="mb-0 h-7 w-7 shrink-0 text-muted-foreground aria-disabled:opacity-50"
           title={canAdd ? withHint(t('days.add'), 'addDay') : t('days.maxReached', { count: MAX_DAYS })}
           aria-label={t('days.add')}
           {...hintAttrs('addDay')}

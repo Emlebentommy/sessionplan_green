@@ -10,7 +10,7 @@
  * the device, so it can be taken over once.
  */
 import { MAX_DAYS, MAX_FIELDS, WorkshopData, WorkshopDay, WorkshopItem } from '@/types/workshop';
-import { withoutNegativeDurations } from '@/lib/workshopUtils';
+import { isValidDefaultDuration, withoutNegativeDurations } from '@/lib/workshopUtils';
 import { isFieldType, sanitizePlanFields } from '@/lib/plan-fields';
 
 // ── Storage keys ──────────────────────────────────────────────────────────────
@@ -261,18 +261,29 @@ export const normalizeImportedWorkshop = (value: unknown): unknown => {
     ...(teams !== null && teams !== undefined && { teams }),
     ...(fields !== null && fields !== undefined && { fields }),
     workshop,
+    blockTypes: Array.isArray(value.blockTypes) ? value.blockTypes.map(normalizeImportedBlockType) : value.blockTypes,
     persons: Array.isArray(value.persons) ? value.persons.map(normalizeImportedPerson) : value.persons,
     items: Array.isArray(value.items) ? value.items.map(normalizeImportedItem) : value.items,
     ...(Array.isArray(value.days) ? { days: value.days.map(normalizeImportedDay) } : {}),
   };
 };
 
-/** Keeps `teamId` only as a non-empty string (an unknown ID is fine: it counts as "no team"). */
+/** Keeps a category's `defaultDuration` only when valid (whole minutes 1–1440). */
+const normalizeImportedBlockType = (value: unknown): unknown => {
+  if (!isRecord(value) || value.defaultDuration === undefined || isValidDefaultDuration(value.defaultDuration)) return value;
+  const { defaultDuration: _defaultDuration, ...blockType } = value;
+  return blockType;
+};
+
+/**
+ * Keeps `teamId` only as a non-empty string (an unknown ID is fine: it counts
+ * as "no team"). Always drops `userId`: an imported file may come from another
+ * instance, where the account ID means somebody else (re-linking is one click).
+ */
 const normalizeImportedPerson = (value: unknown): unknown => {
-  if (!isRecord(value) || value.teamId === undefined) return value;
-  if (typeof value.teamId === 'string' && value.teamId !== '') return value;
-  const { teamId: _teamId, ...person } = value;
-  return person;
+  if (!isRecord(value)) return value;
+  const { teamId, userId: _userId, ...person } = value;
+  return typeof teamId === 'string' && teamId !== '' ? { ...person, teamId } : person;
 };
 
 const normalizeImportedDay = (value: unknown): unknown => {

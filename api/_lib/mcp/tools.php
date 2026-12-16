@@ -96,13 +96,15 @@ function mcp_tool_definitions(): array
             'name' => 'list_sessions',
             'title' => 'Sessions auflisten',
             'description' => 'Lists the sessions (agendas) the user owns or that are shared with them, newest first. '
-                . 'Optional query filters by title. Returns id, title, date, permission (owner/edit/view), version and link.',
+                . 'Optional query filters by title. Sessions the user archived in the overview are left out unless includeArchived is true. '
+                . 'Returns id, title, date, permission (owner/edit/view), favorite, archived, version and link.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
                     'query' => ['type' => 'string', 'maxLength' => 100, 'description' => 'Case-insensitive part of the title.'],
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => MCP_LIST_MAX, 'description' => 'Page size (default ' . MCP_LIST_DEFAULT . ').'],
                     'cursor' => ['type' => 'string', 'description' => 'nextCursor of the previous page.'],
+                    'includeArchived' => ['type' => 'boolean', 'description' => 'Also list sessions the user archived in the overview (default false).'],
                 ],
                 'additionalProperties' => false,
             ],
@@ -329,9 +331,14 @@ function mcp_tool_get_session_format(stdClass $args): array
             'Breakout children use laneIndex 0 … lanes-1 (lanes 1–10, default 2). With sameInAllBreakouts, children use laneIndex 0.',
             'Item ids must be unique across the whole session (all days, all levels). Missing ids, notes, material and blockTypeId are filled in.',
             'blockTypeId must be an id from blockTypes or null; personIds and lanePersons must use ids from persons; teamId must use an id from teams.',
+            'blockTypes[].defaultDuration (optional, whole minutes 1–1440) is the duration the planner gives NEW blocks of that category (15 when omitted). When you add a block of such a category and the user gave no duration, use it. Changing it does not change existing blocks.',
+            'persons[].userId links a person to a Sessionplan account (someone the session is shared with, or its owner). Keep it unchanged, exactly as returned by get_session; never invent, change or copy it to another person (at most one person per account).',
             'Durations are minutes (numbers >= 0). Groups normally use the sum of their children, breakouts the longest room.',
             'Times are HH:MM (24 h), dates YYYY-MM-DD. color (groups and breakouts only) is #rrggbb.',
             'fieldValues keys must be ids from fields: text/longtext → string, link → [{url, label?}], file → existing file references only.',
+            'fields[].width (full, half or third) only changes how wide a field is on the cards (half and third stand side by side on wide cards); omit it for automatic.',
+            'fields[].visibleTo ({ personIds?, teamIds? }) restricts a field: only the session owner and the accounts linked to the listed persons (persons[].userId) or to persons of the listed teams see the field and its values; everyone else, the public link and the agenda link never get it. get_session only returns the fields the user may see (hiddenFieldCount says how many are hidden; they count towards the limit of 20 fields and are kept on update_session). Only the owner may add, change or remove visibleTo, or change persons/teams so that more accounts can read a restricted field; update_session keeps the stored visibleTo when you omit it, null removes the restriction. Never change it unless the owner asks.',
+            'Material is optional and off by default: it is shown only with builtinFields.material.enabled = true. Keep notes and material on every item anyway ("" when unused); material entered while it is off stays stored but is not shown. builtinFields.notes.width and builtinFields.material.width set their widths. update_session keeps the stored builtinFields when you omit the key; send null to reset them.',
             'Multi-day plans: days[0] has only id and title; the first day\'s items stay in items, every further day carries its own items.',
             'update_session replaces the whole session: send everything, based on get_session, with its version as baseVersion.',
             'Write titles and notes in the user\'s language.',
@@ -353,7 +360,11 @@ function mcp_tool_get_session_format(stdClass $args): array
  */
 function mcp_tool_list_sessions(array $auth, stdClass $args): array
 {
-    mcp_args_only($args, ['query', 'limit', 'cursor']);
+    mcp_args_only($args, ['query', 'limit', 'cursor', 'includeArchived']);
+    $includeArchived = $args->includeArchived ?? false;
+    if (!is_bool($includeArchived)) {
+        mcp_tool_fail('includeArchived must be true or false.');
+    }
     $query = $args->query ?? '';
     if (!is_string($query) || mb_strlen($query) > 100) {
         mcp_tool_fail('query must be a string of at most 100 characters.');
@@ -370,15 +381,22 @@ function mcp_tool_list_sessions(array $auth, stdClass $args): array
         $offset = (int) $m[1];
     }
     $userId = (int) $auth['user']['id'];
-    $params = [$userId, $userId, $userId];
+    // Reihenfolge: my_permission, my_favorite_at, my_archived_at (SELECT), dann WHERE.
+    $params = [$userId, $userId, $userId, $userId, $userId];
     $where = '(s.owner_id = ? OR EXISTS (SELECT 1 FROM session_shares x WHERE x.session_id = s.id AND x.user_id = ?))';
     $query = mb_strtolower(trim($query));
     if ($query !== '') {
         $where .= ' AND ' . sql_lower('s.title') . " LIKE ? ESCAPE '!'";
         $params[] = '%' . like_escape($query) . '%';
     }
+    if (!$includeArchived) {
+        // Teil der Bedingung, damit Seiten (Cursor = Offset) stabil bleiben.
+        $where .= ' AND NOT EXISTS (SELECT 1 FROM session_user_prefs a WHERE a.session_id = s.id AND a.user_id = ? AND a.archived_at IS NOT NULL)';
+        $params[] = $userId;
+    }
     // Ganzzahlen direkt im SQL (geprüft): MySQL-Prepares binden Parameter als Text.
-    $rows = q_all(session_select_sql(false, '(SELECT my.permission FROM session_shares my WHERE my.session_id = s.id AND my.user_id = ?) AS my_permission')
+    $rows = q_all(session_select_sql(false, '(SELECT my.permission FROM session_shares my WHERE my.session_id = s.id AND my.user_id = ?) AS my_permission, '
+        . session_user_columns_sql())
         . ' WHERE ' . $where . ' ORDER BY s.updated_at DESC, s.id LIMIT ' . ($limit + 1) . ' OFFSET ' . $offset, $params);
     $more = count($rows) > $limit;
     $sessions = [];
@@ -389,6 +407,8 @@ function mcp_tool_list_sessions(array $auth, stdClass $args): array
             'title' => (string) $row['title'],
             'date' => $row['plan_date'] !== null ? (string) $row['plan_date'] : null,
             'permission' => $permission,
+            'favorite' => $row['my_favorite_at'] !== null,
+            'archived' => $row['my_archived_at'] !== null,
             'owner' => (string) $row['owner_name'],
             'updatedAt' => (string) $row['updated_at'],
             'version' => (int) $row['version'],
@@ -412,7 +432,12 @@ function mcp_tool_get_session(array $auth, stdClass $args, ?string &$sessionId):
 {
     mcp_args_only($args, ['session']);
     [$session, $permission] = mcp_session_for($auth, $args->session ?? null, 'view', true, $sessionId);
-    return [
+    // Nur die Felder, die diese Person sehen darf (field_visibility.php).
+    $hiddenFieldCount = 0;
+    $data = session_data_for_reader((string) $session['data_json'], $permission, (int) $auth['user']['id'],
+        (int) $session['owner_id'], $hiddenFieldCount);
+    unset($session['data_json']);
+    $out = [
         'id' => (string) $session['id'],
         'title' => (string) $session['title'],
         'version' => (int) $session['version'],
@@ -421,8 +446,12 @@ function mcp_tool_get_session(array $auth, stdClass $args, ?string &$sessionId):
         'updatedAt' => (string) $session['updated_at'],
         'updatedBy' => $session['updated_by_name'] !== null ? (string) $session['updated_by_name'] : null,
         'url' => mcp_session_url((string) $session['id']),
-        'data' => json_decode_stored((string) $session['data_json']),
+        'data' => $data,
     ];
+    if ($hiddenFieldCount > 0) {
+        $out['hiddenFieldCount'] = $hiddenFieldCount;
+    }
+    return $out;
 }
 
 /**
@@ -528,7 +557,19 @@ function mcp_tool_update_session(array $auth, stdClass $args, ?string &$sessionI
     $json = $prepared['json'];
     unset($prepared['json'], $prepared['data']);
     $now = now_iso();
-    if (!session_store_versioned($id, (int) $auth['user']['id'], $json, $prepared['meta'], $prepared['stats'], $baseVersion, null, $now)) {
+    try {
+        $saved = session_store_versioned($id, (int) $auth['user']['id'], $json, $prepared['meta'], $prepared['stats'], $baseVersion, null, $now);
+    } catch (ApiError $e) {
+        // Feldsichtbarkeit (field_visibility.php): verständlich für das Modell.
+        if ($e->errorCode === 'visibility_owner_only') {
+            mcp_tool_fail('Only the owner of this session may change who can see restricted fields: fields[].visibleTo must stay exactly as returned by get_session, no new field may be restricted, and persons/teams/userId changes must not let more accounts read a restricted field. Nothing was saved.', 'denied', $id);
+        }
+        if ($e->errorCode === 'validation' && ($e->extra['reason'] ?? null) === 'field_limit') {
+            mcp_tool_fail('Too many fields: a session may have at most ' . SP_MAX_PLAN_FIELDS . ' fields, including the ones hidden from this user (hiddenFieldCount in get_session). Nothing was saved.', 'tool_error', $id);
+        }
+        throw $e;
+    }
+    if (!$saved) {
         mcp_tool_fail(mcp_conflict_message($id), 'conflict', $id);
     }
     attachments_gc_opportunistic();

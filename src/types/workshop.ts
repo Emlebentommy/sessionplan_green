@@ -2,7 +2,16 @@ export interface BlockType {
   id: string;
   name: string;
   color: string;
+  /**
+   * Minutes a NEW block of this category starts with (whole number 1–1440).
+   * Absent = DEFAULT_BLOCK_DURATION (15). Existing blocks are never changed by it.
+   * Read it with `getDefaultDuration()` (src/lib/workshopUtils.ts), which ignores invalid values.
+   */
+  defaultDuration?: number;
 }
+
+/** Changes to a category; `defaultDuration: null` removes its default duration. */
+export type BlockTypeUpdates = Partial<Omit<BlockType, 'id' | 'defaultDuration'>> & { defaultDuration?: number | null };
 
 export interface Person {
   id: string;
@@ -10,6 +19,14 @@ export interface Person {
   color: string;
   /** Team the person belongs to (at most one); absent = no team. An unknown ID counts as "no team". */
   teamId?: string;
+  /**
+   * The account this person stands for (the session's owner or someone it is
+   * shared with), set by the person picker; at most one person per account.
+   * Name and colour stay the plan's own. Never in public or snapshot links
+   * and dropped on JSON import. Accounts without access (any more) show as a
+   * plain person. Read it with the helpers in `src/lib/people.ts`.
+   */
+  userId?: number;
 }
 
 /** A team of persons ("Mitwirkende"); persons point to it with `teamId`. */
@@ -65,11 +82,36 @@ export type ItemUpdate = Partial<WorkshopItem> | ((item: WorkshopItem) => Partia
  */
 export type FieldType = 'text' | 'longtext' | 'link' | 'file';
 
+/**
+ * Width of a field on the cards: the whole card, half or a third of it. Half
+ * and third fields stand side by side on wide cards and below each other on
+ * narrow ones (phones, rooms). Absent = automatic: one-line text, links and
+ * files as wide as their content, long text the whole width.
+ */
+export type FieldWidth = 'full' | 'half' | 'third';
+
 /** An own field ("Spalte") of a plan: every item of every day can have a value. */
 export interface PlanField {
   id: string;
   name: string;
   type: FieldType;
+  /** Width on the cards; absent = automatic (never stored as "auto"). */
+  width?: FieldWidth;
+}
+
+/**
+ * Settings of the built-in fields notes and material (`WorkshopData.builtinFields`).
+ * Only non-defaults are stored; an empty object is left out.
+ */
+export interface BuiltinFieldsSettings {
+  /** Notes are always shown; only their width can be chosen. */
+  notes?: { width?: FieldWidth };
+  /**
+   * Material is shown only with `enabled: true` (off by default, also in
+   * sessions from before the setting). Values stay in `item.material`
+   * either way and come back when it is switched on again.
+   */
+  material?: { enabled?: boolean; width?: FieldWidth };
 }
 
 /** A link value; only http(s) URLs. Shown as `label`, else the host name. */
@@ -139,6 +181,12 @@ export interface WorkshopData {
    * with `getPlanFields()` from `src/lib/plan-fields.ts`.
    */
   fields?: PlanField[];
+  /**
+   * Optional settings of notes and material (width; material on/off). Absent
+   * = notes automatic width, material off. Read it with the helpers in
+   * `src/lib/plan-fields.ts` (`isMaterialEnabled`, `getBuiltinFieldWidth`).
+   */
+  builtinFields?: BuiltinFieldsSettings;
   items: WorkshopItem[];
   /** Optional; absent or a single entry means a regular single-day plan. */
   days?: WorkshopDay[];

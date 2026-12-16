@@ -72,11 +72,16 @@ import { conversionLabelKey } from '@/modules/timeline/conversionDisplay';
 import { HeaderActionButtons } from '@/modules/planner/HeaderActionButtons';
 import { PlannerLoadingScreen } from '@/modules/planner/PlannerLoadingScreen';
 import { SyncStatusBanners } from '@/modules/planner/SyncStatusBanners';
-import { ReadOnlyViewBanner } from '@/modules/planner/SessionBanners';
+import { ReadOnlyNotice } from '@/modules/planner/ReadOnlyNotice';
+import type { ReadOnlyNoticeContent } from '@/modules/planner/readOnlyNotice';
+import { useReadOnlyNotice } from '@/hooks/useReadOnlyNotice';
+import { noticeKeyOf } from '@/lib/readOnlyNoticeStore';
 import { PlannerReadOnlyContext } from '@/modules/planner/plannerReadOnly';
 import { PlanTeamsContext } from '@/modules/planner/planTeams';
+import { NO_MEMBERS, PlanMembersContext, planMembersOf } from '@/modules/planner/planMembers';
+import { useSessionMembers } from '@/hooks/useSessionMembers';
 import { PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
-import { collectAttachmentIds, getPlanFields } from '@/lib/plan-fields';
+import { collectAttachmentIds, countItemsWithMaterial, getBuiltinFieldWidth, getPlanFields, isMaterialEnabled, itemHasMaterial } from '@/lib/plan-fields';
 import { publicAttachmentUrl, sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
 import { getTeams } from '@/lib/people';
 import type { WorkshopSource } from '@/lib/workshopServer';
@@ -120,6 +125,7 @@ const TOUCH_DRAG_ACTIVATION_TOLERANCE_PX = 5;
 
 interface SharingState {
   isPublic: boolean;
+  hasAgendaLink?: boolean;
   hasEditLink: boolean;
   shareCount: number;
 }
@@ -171,6 +177,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     deleteTeam,
     addField,
     updateField,
+    updateBuiltinField,
     moveField,
     deleteField,
     canEdit,
@@ -192,6 +199,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     undoStep,
     redo,
     canUndo,
+    canRedo,
     latestUndoKey,
   } = useWorkshop(source);
   const showUndoToast = useUndoToast(latestUndoKey, undoStep);
@@ -204,6 +212,8 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   const [shareOpen, setShareOpen] = useState(false);
   // Sharing changed in the share dialog since the session was loaded.
   const [sharing, setSharing] = useState<SharingState | null>(null);
+  // Bumped when the share dialog closes: a changed permission does not change `sharing`.
+  const [shareDialogCloses, setShareDialogCloses] = useState(0);
 
   const preferences = usePlannerPreferences();
   const {
@@ -242,6 +252,26 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   // On mobile the day tabs sit at the top, a day switch starts reading there too.
   const mobileHeaderHidden = useMobileHeaderHidden(plannerControlsRef, actionBarHeight, activeDayId);
 
+  // The note of a read-only view: below the sticky chrome, collapses after a while or on the
+  // first interaction, remembered per link. An alert banner (sync problem) replaces it.
+  // Called before the early returns below (rules of hooks).
+  const hasSyncBanner = !!incomingUpdate || (syncFailureReason !== null && syncFailureReason !== 'unauthenticated');
+  // Once per mount (the planner is keyed per source): a snapshot's key hashes the whole plan.
+  const [noticeKey] = useState(() => noticeKeyOf(source));
+  const readOnlyNoticeState = useReadOnlyNotice({
+    storageKey: !isLoading && !loadError && readOnly && !hasSyncBanner ? noticeKey : null,
+    chromeRef: plannerHeaderRef,
+  });
+
+  // Adding the first further day replaces the pressed button by the day tabs: the focus goes to the new day.
+  const [focusNewDay, setFocusNewDay] = useState(false);
+  const addFirstExtraDay = useCallback(() => {
+    if (addDay()) setFocusNewDay(true);
+  }, [addDay]);
+  useEffect(() => {
+    if (focusNewDay && multiDay) setFocusNewDay(false);
+  }, [focusNewDay, multiDay]);
+
   // Ref to the timeline content root (the wrapper around <Timeline />). The
   // TimeVisualizationStrip reads block card positions inside this container
   // to compute the viewport indicator.
@@ -267,6 +297,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     onRemove: removeDay,
     onMove: moveDay,
     onUpdate: updateDay,
+    focusActiveOnMount: focusNewDay,
   };
 
   // Live Mode's current minute, fed into the strip's "now" marker. null when
@@ -356,6 +387,20 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     }),
   );
 
+  // Material is off unless switched on: a library entry with material keeps it, hidden;
+  // the toast says so and switches it on in one click. False when there is nothing to say.
+  const materialEnabled = isMaterialEnabled(activeDay);
+  const handleLibraryItemAdded = useCallback((item: Omit<WorkshopItem, 'id'>): boolean => {
+    if (materialEnabled || !itemHasMaterial(item)) return false;
+    toast.info(tFields('material.libraryHidden'), {
+      duration: 8000,
+      // An open details dialog disables pointer events on the page; the action must stay clickable.
+      style: { pointerEvents: 'auto' },
+      action: { label: tFields('material.show'), onClick: () => updateBuiltinField('material', { enabled: true }) },
+    });
+    return true;
+  }, [materialEnabled, tFields, updateBuiltinField]);
+
   const {
     activeId,
     activeData,
@@ -375,6 +420,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     reorderItems,
     t,
     planFields: activeDay.fields,
+    onLibraryItemAdded: handleLibraryItemAdded,
   });
 
   const dataActions = usePlannerDataActions({ plan });
@@ -436,9 +482,10 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   };
 
   const handleAddFromLibrary = (item: WorkshopItem) => {
-    addItem(createItemFromLibrary(item, planFields));
+    const added = createItemFromLibrary(item, planFields);
+    addItem(added);
     setSidebarOpen(false);
-    toast.success(t('dialog.addedFromLibrary'));
+    if (!handleLibraryItemAdded(added)) toast.success(t('dialog.addedFromLibrary'));
   };
 
   const handleMenuClick = () => {
@@ -491,6 +538,18 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   const planTeams = activeDay.teams;
   const teams = useMemo(() => getTeams({ teams: planTeams }), [planTeams]);
 
+  // Accounts with access (pictures of linked persons, the dialog's person picker). Stored
+  // sessions only: public and snapshot links never request or show account data.
+  const sessionMembers = useSessionMembers(sessionId, {
+    enabled: !isLoading && !loadError,
+    refreshKey: `${sharing ? `${sharing.isPublic}|${sharing.hasEditLink}|${sharing.shareCount}` : ''}|${shareDialogCloses}`,
+  });
+  const currentUserId = auth?.user?.id ?? null;
+  const planMembers = useMemo(
+    () => (sessionId ? planMembersOf(sessionMembers, currentUserId) : NO_MEMBERS),
+    [sessionId, sessionMembers, currentUserId],
+  );
+
   // A field goes with its values on every day; Undo brings both back.
   const handleDeleteField = (id: string) => {
     showUndoToast(tFields('deleted'), deleteField(id));
@@ -499,8 +558,20 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   // Own fields, plan-wide as well; cards and the details dialog read them (and file access) from the context.
   const planFieldList = activeDay.fields;
   const planFields = useMemo(() => getPlanFields({ fields: planFieldList }), [planFieldList]);
+  // Notes and material (plan-wide): widths, and whether material is shown at all.
+  const planBuiltinFields = activeDay.builtinFields;
+  const builtins = useMemo<PlanFieldsContextValue['builtins']>(() => ({
+    notes: { width: getBuiltinFieldWidth({ builtinFields: planBuiltinFields }, 'notes') },
+    material: {
+      enabled: isMaterialEnabled({ builtinFields: planBuiltinFields }),
+      width: getBuiltinFieldWidth({ builtinFields: planBuiltinFields }, 'material'),
+    },
+  }), [planBuiltinFields]);
+  // Material entered while it is off (all days): the Fields panel says how much is hidden.
+  const hiddenMaterialCount = useMemo(() => (builtins.material.enabled ? 0 : countItemsWithMaterial(plan)), [builtins.material.enabled, plan]);
   const planFieldsValue = useMemo<PlanFieldsContextValue>(() => ({
     fields: planFields,
+    builtins,
     // Snapshot links carry no files: their chips show the names only.
     attachmentHref: source.kind === 'session'
       ? (ref) => sessionAttachmentUrl(source.id, ref.attachmentId)
@@ -512,7 +583,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       : undefined,
     maxUploadBytes: attachmentMaxBytes,
     addField: canEdit ? addField : undefined,
-  }), [planFields, source, canEdit, attachmentMaxBytes, addField]);
+  }), [planFields, builtins, source, canEdit, attachmentMaxBytes, addField]);
 
   const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
   const dayIds = useMemo(() => days.map((day) => day.id), [days]);
@@ -562,7 +633,8 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   if (loadError) return <DynamicLinkErrorPage kind={loadError} onRetry={retryLoad} />;
 
   const currentSharing = sharing ?? sessionInfo;
-  const isShared = !!currentSharing && (currentSharing.isPublic || currentSharing.hasEditLink || currentSharing.shareCount > 0);
+  const isShared = !!currentSharing
+    && (currentSharing.isPublic || !!currentSharing.hasAgendaLink || currentSharing.hasEditLink || currentSharing.shareCount > 0);
 
   const syncBanner = sessionId ? (
     <SyncStatusBanners
@@ -576,7 +648,6 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       onDownload={dataActions.handleExport}
     />
   ) : null;
-  const hasSyncBanner = !!incomingUpdate || (syncFailureReason !== null && syncFailureReason !== 'unauthenticated');
 
   const copyAction = isLoggedIn ? (
     <Button type="button" variant="outline" size="sm" className="gap-2" onClick={handleSaveCopy} disabled={isSavingCopy}>
@@ -589,23 +660,23 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       {t(source.kind === 'snapshot' ? 'planner.loginToTakeOver' : 'planner.loginToCopy')}
     </Button>
   );
-  const readOnlyBanner = readOnly && !hasSyncBanner ? (
-    source.kind === 'snapshot' ? (
-      <ReadOnlyViewBanner title={t('planner.readOnlyView.snapshotTitle')} hint={t('planner.readOnlyView.snapshotHint')} action={copyAction} />
-    ) : source.kind === 'public' ? (
-      <ReadOnlyViewBanner title={t('planner.readOnlyView.publicTitle')} hint={t('planner.readOnlyView.publicHint')} action={copyAction} />
-    ) : (
-      <ReadOnlyViewBanner
-        title={t('planner.readOnlyView.sharedTitle')}
-        hint={t('planner.readOnlyView.sharedHint', { owner: sessionInfo?.owner?.name ?? '' })}
-        action={copyAction}
-      />
-    )
+  // One descriptor for the note and the badge's (i), so its text and action outlast the note.
+  const readOnlyNotice: ReadOnlyNoticeContent | null = readOnly && !hasSyncBanner ? (
+    source.kind === 'snapshot'
+      ? { title: t('planner.readOnlyView.snapshotTitle'), hint: t('planner.readOnlyView.snapshotHint'), action: copyAction }
+      : source.kind === 'public'
+        ? { title: t('planner.readOnlyView.publicTitle'), hint: t('planner.readOnlyView.publicHint'), action: copyAction }
+        : {
+          title: t('planner.readOnlyView.sharedTitle'),
+          hint: t('planner.readOnlyView.sharedHint', { owner: sessionInfo?.owner?.name ?? '' }),
+          action: copyAction,
+        }
   ) : null;
 
   return (
     <PlannerReadOnlyContext.Provider value={readOnly}>
     <PlanTeamsContext.Provider value={teams}>
+    <PlanMembersContext.Provider value={planMembers}>
     <PlanFieldsContext.Provider value={planFieldsValue}>
     <DndContext
       sensors={sensors}
@@ -619,6 +690,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
         {/* Planner chrome stays at the top. */}
         <div
           ref={plannerHeaderRef}
+          data-planner-chrome=""
           style={{ '--planner-header-top': mobileHeaderHidden ? `-${actionBarHeight}px` : '0px' } as CSSProperties}
           className={`sticky top-[var(--planner-header-top)] md:top-0 z-30 print:static print:px-0 print:pt-0 transition-[top,padding-left] duration-200 ease-out motion-reduce:transition-none ${sidebarCollapsed ? '' : 'lg:pl-72'}`}
         >
@@ -633,7 +705,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
               asHeading
               titleOnly={multiDay && !isMobile}
               dayTabs={multiDay && isMobile ? <DayStrip {...dayTabsProps} /> : null}
-              onAddDay={canEdit && planHasItems && !multiDay ? addDay : undefined}
+              onAddDay={canEdit && planHasItems && !multiDay ? addFirstExtraDay : undefined}
               printDayLabel={multiDay ? getDayLabel(days, activeDayId, t) : undefined}
               onMenuClick={readOnly ? undefined : handleMenuClick}
             />
@@ -655,9 +727,14 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
             <HeaderActionButtons
               actionBarRef={actionBarRef}
               isReadOnly={readOnly}
+              readOnlyNotice={readOnlyNotice}
+              readOnlyPulse={readOnlyNoticeState.justCollapsed}
               playMode={playMode}
               canUndo={canUndo}
               onUndo={undo}
+              canRedo={canRedo}
+              onRedo={redo}
+              onAddDay={canEdit && planHasItems && !multiDay ? addFirstExtraDay : undefined}
               onMenuClick={readOnly ? undefined : handleMenuClick}
               isSidebarCollapsed={sidebarCollapsed}
               onOpenShare={sessionId ? () => setShareOpen(true) : undefined}
@@ -683,8 +760,9 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
           )}
           {playMode.isActive && <LiveTabTitle playMode={playMode} title={displayTitle || t('planner.titlePlaceholder')} />}
           {syncBanner}
-          {readOnlyBanner}
         </div>
+        {/* Not in the sticky chrome: the note scrolls away with the page and never covers the plan. */}
+        {readOnlyNotice && <ReadOnlyNotice notice={readOnlyNoticeState} content={readOnlyNotice} />}
         <div className="flex w-full bg-background min-h-screen">
           {!readOnly && (
             <>
@@ -709,6 +787,9 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
                 onUpdateTeam={updateTeam}
                 onDeleteTeam={handleDeleteTeam}
                 fields={planFields}
+                builtinFields={builtins}
+                hiddenMaterialCount={hiddenMaterialCount}
+                onUpdateBuiltinField={updateBuiltinField}
                 onAddField={addField}
                 onUpdateField={updateField}
                 onMoveField={moveField}
@@ -821,7 +902,10 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       {sessionId && sessionInfo && ShareDialog && (
         <ShareDialog
           open={shareOpen}
-          onOpenChange={setShareOpen}
+          onOpenChange={(open) => {
+            setShareOpen(open);
+            if (!open) setShareDialogCloses((count) => count + 1);
+          }}
           sessionId={sessionId}
           title={displayTitle}
           permission={sessionInfo.permission}
@@ -855,6 +939,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     </DndContext>
     {isDraggingJson && <FileDropOverlay label={t('planner.dropJsonToImport')} />}
     </PlanFieldsContext.Provider>
+    </PlanMembersContext.Provider>
     </PlanTeamsContext.Provider>
     </PlannerReadOnlyContext.Provider>
   );

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { WorkshopItem, BlockType } from '@/types/workshop';
-import { findItemById, getBlockTypeName } from '@/lib/workshopUtils';
+import { findItemById, getBlockTypeName, getDefaultDuration } from '@/lib/workshopUtils';
 import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, GROUP_OVERLAY_COLOR, BREAKOUT_OVERLAY_COLOR } from '@/lib/workshopDefaults';
 import type { ActiveData } from '@/types/dnd';
 import { containerColorOf } from '@/lib/theme/containerColor';
@@ -66,7 +66,7 @@ export const DragOverlayContent = ({
         <OverlayCard color={blockType.color} width="w-full min-w-[200px] max-w-3xl">
           <div className="font-medium">{getBlockTypeName(blockType, t)}</div>
           <div className="text-sm text-muted-foreground mt-1">
-            {t('units.minutes', { count: DEFAULT_BLOCK_DURATION })}
+            {t('units.minutes', { count: getDefaultDuration(blockType) })}
           </div>
         </OverlayCard>
       );

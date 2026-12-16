@@ -41,7 +41,9 @@ describe('header actions', () => {
     const bar = document.querySelector('[data-shortcut-bar]')!;
     const controls = within(bar as HTMLElement).getAllByRole('button');
     expect(screen.getByText('planner.readOnlyChip')).toBeInTheDocument();
-    expect(controls[0]).toHaveAttribute('aria-label', 'planner.startLiveMode');
+    // The badge is a button: its (i) opens the view's notice.
+    expect(controls[0]).toHaveAttribute('aria-label', 'planner.readOnlyView.infoTrigger');
+    expect(controls[1]).toHaveAttribute('aria-label', 'planner.startLiveMode');
     expect(screen.queryByRole('button', { name: 'planner.undo' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'planner.menu' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'planner.reset' })).toBeNull();

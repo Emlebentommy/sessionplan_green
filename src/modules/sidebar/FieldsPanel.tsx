@@ -1,35 +1,59 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, Columns3, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
-import { canChangeFieldType, FIELD_TYPES } from '@/lib/plan-fields';
+import { Switch } from '@/components/primitives/switch';
+import {
+  canChangeFieldType,
+  FIELD_TYPES,
+  isFieldWidth,
+  type BuiltinFieldKey,
+  type BuiltinFieldUpdates,
+  type PlanFieldUpdates,
+} from '@/lib/plan-fields';
 import { MAX_FIELDS, type FieldType, type PlanField } from '@/types/workshop';
+import { DEFAULT_PLAN_BUILTINS, type PlanBuiltinFields } from '@/modules/planner/planFields';
 import { BUILTIN_FIELD_ICONS, FIELD_TYPE_ICONS } from '@/modules/timeline/fields/fieldIcons';
 import { FieldForm } from '@/modules/timeline/fields/FieldForm';
 import { SidebarSectionHeader } from './SidebarSectionHeader';
 import { SidebarRowActions } from './SidebarRowActions';
+import { BuiltinFieldWidthForm } from './BuiltinFieldWidthForm';
 
 interface FieldsPanelProps {
   fields: PlanField[];
+  /** Notes and material: material on/off, widths. */
+  builtinFields?: PlanBuiltinFields;
+  /** Items with material while it is off: the panel says it is hidden. */
+  hiddenMaterialCount?: number;
+  /** Switches material or sets a width; without it the built-in rows have no controls. */
+  onUpdateBuiltinField?: (key: BuiltinFieldKey, updates: BuiltinFieldUpdates) => void;
   isOpen: boolean;
   onToggle: () => void;
   onAddField: (field: Omit<PlanField, 'id'>) => void;
-  onUpdateField: (id: string, updates: Partial<Pick<PlanField, 'name' | 'type'>>) => void;
+  onUpdateField: (id: string, updates: PlanFieldUpdates) => void;
   onMoveField: (id: string, toIndex: number) => void;
   onDeleteField: (id: string) => void;
   /** Uploads are on: file fields can be created. */
   canUploadFiles: boolean;
 }
 
+/** Editing key of a built-in row (own fields use their ID). */
+const builtinEditKey = (key: BuiltinFieldKey) => `builtin:${key}`;
+
 /**
  * Sidebar section "Felder": the columns every block, group and breakout of
- * the session has. Notes and material are built in; own fields (text, longer
- * text, links, files) are added, renamed, reordered and deleted here.
- * Deleting removes the values on all days without asking; the planner offers
- * Undo. The type of a field stays, except text ↔ longer text.
+ * the session has. Notes are built in and always shown; material is built in
+ * and switched on or off here (off by default; its values stay stored). Own
+ * fields (text, longer text, links, files) are added, renamed, reordered and
+ * deleted here. Every field has a width on the cards. Deleting removes the
+ * values on all days without asking; the planner offers Undo. The type of a
+ * field stays, except text ↔ longer text.
  */
 export const FieldsPanel = ({
   fields,
+  builtinFields = DEFAULT_PLAN_BUILTINS,
+  hiddenMaterialCount = 0,
+  onUpdateBuiltinField,
   isOpen,
   onToggle,
   onAddField,
@@ -41,18 +65,86 @@ export const FieldsPanel = ({
   const { t } = useTranslation(['fields', 'common']);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const hiddenHintId = useId();
   const atLimit = fields.length >= MAX_FIELDS;
+  const materialEnabled = builtinFields.material.enabled;
 
-  const builtinRow = (key: 'notes' | 'material', name: string) => {
-    const Icon = BUILTIN_FIELD_ICONS[key];
-    return (
-      <li key={key} className="sidebar-item sidebar-item-static text-muted-foreground">
-        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">{name}</span>
-        <span className="text-xs">{t('panel.builtin')}</span>
-      </li>
-    );
+  const startEditing = (id: string) => {
+    setShowAddForm(false);
+    setEditingId(id);
   };
+
+  /** The pencil of a built-in row: its width (shown on hover like other row actions; always on touch). */
+  const widthAction = (key: BuiltinFieldKey, name: string) =>
+    onUpdateBuiltinField && (
+      <Button
+        variant="plain"
+        size="none"
+        onClick={() => startEditing(builtinEditKey(key))}
+        className="sidebar-action shrink-0 rounded p-1 hover:bg-muted-foreground/10 [@media(pointer:coarse)]:p-2.5"
+        title={t('panel.editWidth', { name })}
+        aria-label={t('panel.editWidth', { name })}
+      >
+        <Pencil className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+      </Button>
+    );
+
+  /** The width form in place of a built-in row while it is edited. */
+  const widthForm = (key: BuiltinFieldKey, name: string) =>
+    onUpdateBuiltinField && editingId === builtinEditKey(key) ? (
+      <li key={key}>
+        <BuiltinFieldWidthForm
+          className="mx-1 my-0.5"
+          label={t('panel.editWidth', { name })}
+          name={name}
+          initialWidth={builtinFields[key].width}
+          onSubmit={(width) => {
+            onUpdateBuiltinField(key, { width });
+            setEditingId(null);
+          }}
+          onCancel={() => setEditingId(null)}
+        />
+      </li>
+    ) : null;
+
+  const notesName = t('common:dialog.notes');
+  const notesRow = widthForm('notes', notesName) ?? (
+    <li key="notes" className="sidebar-item sidebar-item-static text-muted-foreground" data-builtin-row="notes">
+      <BUILTIN_FIELD_ICONS.notes className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate">{notesName}</span>
+      <span className="text-xs">{t('panel.builtin')}</span>
+      {widthAction('notes', notesName)}
+    </li>
+  );
+
+  // Material: a switch (off by default). While it is off, values stay stored and the hint counts them.
+  const materialName = t('common:dialog.material');
+  const showHiddenHint = !materialEnabled && hiddenMaterialCount > 0;
+  const materialRows = widthForm('material', materialName) ?? [
+    <li key="material" className="sidebar-item sidebar-item-static text-muted-foreground" data-builtin-row="material">
+      <BUILTIN_FIELD_ICONS.material className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate">{materialName}</span>
+      {onUpdateBuiltinField ? (
+        <>
+          {materialEnabled && widthAction('material', materialName)}
+          <Switch
+            checked={materialEnabled}
+            onCheckedChange={(enabled) => onUpdateBuiltinField('material', { enabled })}
+            aria-label={t('panel.showMaterial')}
+            title={t('panel.showMaterial')}
+            aria-describedby={showHiddenHint ? hiddenHintId : undefined}
+          />
+        </>
+      ) : (
+        <span className="text-xs">{t('panel.builtin')}</span>
+      )}
+    </li>,
+    showHiddenHint && (
+      <li key="material-hint" id={hiddenHintId} className="px-3 pb-1 text-xs text-muted-foreground" data-material-hidden-hint="">
+        {t('panel.materialHidden', { count: hiddenMaterialCount })}
+      </li>
+    ),
+  ];
 
   return (
     <div className="sidebar-panel">
@@ -74,8 +166,8 @@ export const FieldsPanel = ({
         <div className="sidebar-section">
           <p className="px-3 pb-1 text-xs text-muted-foreground">{t('panel.hint')}</p>
           <ul aria-label={t('panel.title')}>
-            {builtinRow('notes', t('common:dialog.notes'))}
-            {builtinRow('material', t('common:dialog.material'))}
+            {notesRow}
+            {materialRows}
             {fields.map((field, index) => {
               const Icon = FIELD_TYPE_ICONS[field.type];
               if (editingId === field.id) {
@@ -86,11 +178,13 @@ export const FieldsPanel = ({
                       label={t('panel.edit', { name: field.name })}
                       initialName={field.name}
                       initialType={field.type}
+                      initialWidth={field.width}
                       types={FIELD_TYPES.filter((type: FieldType) => canChangeFieldType(field.type, type))}
                       canUploadFiles={canUploadFiles}
                       submitLabel={t('common:dialog.save')}
-                      onSubmit={(name, type) => {
-                        onUpdateField(field.id, { name, type });
+                      onSubmit={({ width, ...values }) => {
+                        // No width = automatic: an earlier width goes.
+                        onUpdateField(field.id, { ...values, width: width ?? 'auto' });
                         setEditingId(null);
                       }}
                       onCancel={() => setEditingId(null)}
@@ -103,7 +197,9 @@ export const FieldsPanel = ({
                   <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate" title={field.name}>
                     {field.name}
-                    <span className="sr-only"> ({t(`types.${field.type}`)})</span>
+                    <span className="sr-only">
+                      {' '}({t(`types.${field.type}`)}{isFieldWidth(field.width) ? `, ${t(`widths.${field.width}`)}` : ''})
+                    </span>
                   </span>
                   <SidebarRowActions
                     menuLabel={t('common:sidebar.rowActions', { name: field.name })}
@@ -126,10 +222,7 @@ export const FieldsPanel = ({
                         key: 'edit',
                         label: t('panel.edit', { name: field.name }),
                         icon: <Pencil className="h-3 w-3 text-muted-foreground" />,
-                        onSelect: () => {
-                          setShowAddForm(false);
-                          setEditingId(field.id);
-                        },
+                        onSelect: () => startEditing(field.id),
                       },
                       // No confirmation: Undo brings the field back with its values.
                       {
@@ -152,8 +245,8 @@ export const FieldsPanel = ({
               label={t('panel.add')}
               canUploadFiles={canUploadFiles}
               submitLabel={t('form.add')}
-              onSubmit={(name, type) => {
-                onAddField({ name, type });
+              onSubmit={(values) => {
+                onAddField(values);
                 setShowAddForm(false);
               }}
               onCancel={() => setShowAddForm(false)}

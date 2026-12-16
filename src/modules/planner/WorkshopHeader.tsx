@@ -27,7 +27,7 @@ interface WorkshopHeaderProps {
   titleOnly?: boolean;
   /** Day tab strip of a multi-day plan on mobile, part of the header card. */
   dayTabs?: ReactNode;
-  /** Turns a single-day plan into a multi-day plan. */
+  /** Turns a single-day plan into a multi-day plan (from md up; phones use the action bar's button). */
   onAddDay?: () => void;
   /** Name of the active day of a multi-day plan; the day tabs are not printed. */
   printDayLabel?: string;

@@ -1,15 +1,17 @@
 /**
  * SessionBanners — status banners of the planner: sync problems of a stored
- * session and the note of a read-only view.
+ * session and the note of a read-only view (also used by the Ablauf view,
+ * with its own banner for a link that was turned off while open).
  *
  * All banners share the same chrome (position, padding, print
- * behaviour) and are rendered in the same slot above the planner grid by
- * WorkshopPlanner. Only the tone (info/warning/error) and the layout of
- * message and actions differ.
+ * behaviour). WorkshopPlanner renders the sync banners in the sticky planner
+ * chrome; the read-only note sits below it, scrolls away with the page and can
+ * be dismissed (see ReadOnlyNotice). Only the tone (info/warning/error) and the
+ * layout of message and actions differ.
  */
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Info, Loader2 } from 'lucide-react';
+import { AlertTriangle, Info, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 
 type BannerTone = 'info' | 'warning' | 'error';
@@ -200,18 +202,59 @@ export const SyncRejectedBanner = ({ onDownload }: SyncRejectedBannerProps) => {
 
 /**
  * ReadOnlyViewBanner — explains a read-only view (a `view` share, the public
- * link, a snapshot) and offers its way to an own, editable copy.
+ * link, a snapshot, the Ablauf-Link) and offers its way to an own, editable
+ * copy. With `onDismiss` it has an X in the top right corner.
  */
 interface ReadOnlyViewBannerProps {
   title: string;
   hint: string;
   /** E.g. "Als Kopie speichern" or a link to the login page. */
   action?: ReactNode;
+  /** Hides the note (the X). */
+  onDismiss?: () => void;
+  /** Accessible name of the X; default „Hinweis ausblenden“. */
+  dismissLabel?: string;
 }
 
-export const ReadOnlyViewBanner = ({ title, hint, action }: ReadOnlyViewBannerProps) => (
-  <BannerShell tone="info" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-    <BannerMessage tone="info" title={title} hint={hint} />
-    {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
-  </BannerShell>
-);
+export const ReadOnlyViewBanner = ({ title, hint, action, onDismiss, dismissLabel }: ReadOnlyViewBannerProps) => {
+  const { t } = useTranslation('common');
+  const closeLabel = dismissLabel ?? t('planner.readOnlyView.dismiss');
+
+  return (
+    <BannerShell tone="info" className="flex items-start gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <BannerMessage tone="info" title={title} hint={hint} />
+        {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
+      </div>
+      {onDismiss && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={onDismiss}
+          aria-label={closeLabel}
+          title={closeLabel}
+          data-readonly-dismiss=""
+          className="-my-1.5 -mr-2 shrink-0 text-primary-text hover:bg-primary/10 hover:text-primary-text active:bg-primary/15"
+        >
+          <X className="h-4 w-4" aria-hidden />
+        </Button>
+      )}
+    </BannerShell>
+  );
+};
+
+/**
+ * LinkRevokedBanner — the link this view was opened with (Ablauf-Link) was
+ * turned off or replaced while it was open: what is shown is the last loaded
+ * state and no longer updates.
+ */
+export const LinkRevokedBanner = () => {
+  const { t } = useTranslation('common');
+
+  return (
+    <BannerShell tone="warning" alert>
+      <BannerMessage tone="warning" title={t('agenda.linkRevokedTitle')} hint={t('agenda.linkRevokedHint')} />
+    </BannerShell>
+  );
+};

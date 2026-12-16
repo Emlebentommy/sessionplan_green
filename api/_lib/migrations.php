@@ -584,7 +584,105 @@ function sp_migrations(): array
                     ADD KEY idx_users_avatar (avatar_sha256)",
             ],
         ],
+        // 9: Ablauf-Link. sessions.agenda_token ist ein eigener Lese-Link, der
+        //    nur den Ablauf zeigt (agenda.php: Blöcke, Uhrzeiten, Dauer,
+        //    Kategorie). Wie public_token im Klartext, damit die Owner-Person
+        //    ihn erneut abrufen kann. SQLite kann per ADD COLUMN keine
+        //    UNIQUE-Bedingung anlegen, daher ein eigener Index. MySQL: Spalte
+        //    und Unique-Key in einem ALTER, damit ein erneuter Lauf mit 1060
+        //    endet (wird toleriert). Mehrere NULL sind in beiden erlaubt.
+        9 => [
+            'sqlite' => [
+                'ALTER TABLE sessions ADD COLUMN agenda_token VARCHAR(64) NULL',
+                'CREATE UNIQUE INDEX IF NOT EXISTS uq_sessions_agenda_token ON sessions (agenda_token)',
+            ],
+            'mysql' => [
+                "ALTER TABLE sessions ADD COLUMN agenda_token VARCHAR(64) $ascii NULL,
+                    ADD UNIQUE KEY uq_sessions_agenda_token (agenda_token)",
+            ],
+        ],
+        // 10: Favoriten und Archiv der Übersicht, pro Person und Session.
+        //     Eine Zeile gibt es nur, solange mindestens eine Markierung
+        //     gesetzt ist (sonst wird sie gelöscht). Ändert nichts an der
+        //     Session selbst (keine neue Version). Verschwindet mit der
+        //     Session, der Person oder beim Verlust des Zugriffs (shares.php).
+        10 => [
+            'sqlite' => [
+                "CREATE TABLE IF NOT EXISTS session_user_prefs (
+                    session_id VARCHAR(12) NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    favorite_at VARCHAR(20) NULL,
+                    archived_at VARCHAR(20) NULL,
+                    updated_at VARCHAR(20) NOT NULL,
+                    PRIMARY KEY (session_id, user_id)
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_session_user_prefs_user ON session_user_prefs (user_id)',
+            ],
+            'mysql' => [
+                "CREATE TABLE IF NOT EXISTS session_user_prefs (
+                    session_id VARCHAR(12) $ascii NOT NULL,
+                    user_id INT UNSIGNED NOT NULL,
+                    favorite_at VARCHAR(20) $ascii NULL,
+                    archived_at VARCHAR(20) $ascii NULL,
+                    updated_at VARCHAR(20) $ascii NOT NULL,
+                    PRIMARY KEY (session_id, user_id),
+                    KEY idx_session_user_prefs_user (user_id),
+                    CONSTRAINT fk_sup_session FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_sup_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+                )$mysqlTable",
+            ],
+        ],
         // WAVE4:SES
+        // 11: Protokoll des E-Mail-Versands (Einladungen, Passwort-Links,
+        //     Testmails), 90 Tage aufbewahrt (mail.php). Enthält Empfänger,
+        //     Ergebnis und Fehler, nie Zugangsdaten. Die SMTP-Einstellungen
+        //     liegen in app_settings (Schlüssel "smtp", Passwort verschlüsselt).
+        11 => [
+            'sqlite' => [
+                "CREATE TABLE IF NOT EXISTS mail_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind VARCHAR(10) NOT NULL CHECK (kind IN ('invite', 'reset', 'test')),
+                    recipient VARCHAR(254) NOT NULL,
+                    invite_id INTEGER NULL REFERENCES invites(id) ON DELETE SET NULL,
+                    user_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+                    created_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+                    status VARCHAR(10) NOT NULL CHECK (status IN ('sent', 'failed')),
+                    error_code VARCHAR(40) NULL,
+                    error_stage VARCHAR(20) NULL,
+                    error_message VARCHAR(500) NULL,
+                    smtp_reply VARCHAR(300) NULL,
+                    message_id VARCHAR(200) NULL,
+                    created_at VARCHAR(20) NOT NULL
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_mail_log_created ON mail_log (created_at)',
+                'CREATE INDEX IF NOT EXISTS idx_mail_log_invite ON mail_log (invite_id, id)',
+            ],
+            'mysql' => [
+                "CREATE TABLE IF NOT EXISTS mail_log (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    kind VARCHAR(10) $ascii NOT NULL,
+                    recipient VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+                    invite_id INT UNSIGNED NULL,
+                    user_id INT UNSIGNED NULL,
+                    created_by INT UNSIGNED NULL,
+                    status VARCHAR(10) $ascii NOT NULL,
+                    error_code VARCHAR(40) $ascii NULL,
+                    error_stage VARCHAR(20) $ascii NULL,
+                    error_message VARCHAR(500) NULL,
+                    smtp_reply VARCHAR(300) NULL,
+                    message_id VARCHAR(200) $ascii NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    PRIMARY KEY (id),
+                    KEY idx_mail_log_created (created_at),
+                    KEY idx_mail_log_invite (invite_id, id),
+                    CONSTRAINT chk_mail_log_kind CHECK (kind IN ('invite', 'reset', 'test')),
+                    CONSTRAINT chk_mail_log_status CHECK (status IN ('sent', 'failed')),
+                    CONSTRAINT fk_mail_log_invite FOREIGN KEY (invite_id) REFERENCES invites (id) ON DELETE SET NULL,
+                    CONSTRAINT fk_mail_log_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL,
+                    CONSTRAINT fk_mail_log_created_by FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+                )$mysqlTable",
+            ],
+        ],
         // WAVE4:MAIL
     ];
 }

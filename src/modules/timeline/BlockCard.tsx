@@ -103,7 +103,7 @@ export const BlockCard = ({
     onChange: (time: string) => onUpdate({ fixedStartTime: time }),
   };
   const blockTypeSelector = (
-    <BlockTypeSelector blockTypes={blockTypes} selectedId={item.blockTypeId} onUpdate={onUpdate} />
+    <BlockTypeSelector blockTypes={blockTypes} selectedId={item.blockTypeId} duration={item.duration} onUpdate={onUpdate} />
   );
   const actionsMenu = (
     <ItemActionsMenu

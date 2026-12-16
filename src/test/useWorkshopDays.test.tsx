@@ -162,3 +162,30 @@ describe('useWorkshop with multiple days', () => {
     expect(hook().workshop.items.map((i) => i.title)).toEqual(['First']);
   });
 });
+
+describe('useWorkshop redo state', () => {
+  beforeEach(() => {
+    clearAllStorage();
+    window.history.replaceState(null, '', '/');
+  });
+  afterEach(stopServing);
+
+  it('can redo after an undo, until a new change', async () => {
+    const hook = await renderSession();
+    expect(hook().canRedo).toBe(false);
+
+    act(() => { hook().addItem(newBlock('One')); });
+    expect(hook().canRedo).toBe(false);
+    act(() => { hook().undo(); });
+    expect(hook().canRedo).toBe(true);
+
+    act(() => { hook().redo(); });
+    expect(hook().canRedo).toBe(false);
+    expect(hook().workshop.items.map((item) => item.title)).toEqual(['One']);
+
+    act(() => { hook().undo(); });
+    expect(hook().canRedo).toBe(true);
+    act(() => { hook().addItem(newBlock('Two')); });
+    expect(hook().canRedo).toBe(false);
+  });
+});

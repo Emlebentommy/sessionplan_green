@@ -46,6 +46,9 @@ Alle Pfade liegen unter `/api/`. Front-Controller: `api/index.php`.
 | 409  | `conflict`           | Versionskonflikt beim Speichern einer Session oder des Live-Zustands |
 | 409  | `in_use`             | Anhang wird im Plan verwendet und kann nicht gelöscht werden |
 | 409  | `setup_done`         | Ersteinrichtung bereits erfolgt |
+| 409  | `mail_unavailable`   | E-Mail-Versand nicht bereit (Feld `problem` nennt den Grund), siehe „E-Mail-Versand (SMTP)“ |
+| 409  | `mail_locked`        | SMTP-Einstellungen kommen aus der Server-Konfiguration (`SP_SMTP_*`) oder `SP_MAIL_ENABLED=0` |
+| 409  | `mail_secret_unavailable` | Das SMTP-Passwort kann nicht verschlüsselt gespeichert werden (kein Schlüssel) |
 | 413  | `payload_too_large`  | Body bzw. Datei größer als erlaubt oder zu viele Objekte/Arrays |
 | 422  | `validation`         | Eingaben ungültig, Details in `fields` |
 | 429  | `rate_limited`       | Zu viele Versuche, `Retry-After` in Sekunden |
@@ -161,6 +164,9 @@ oauth_codes    code_hash (PK, sha256), client_ref, user_id, redirect_uri, scope,
                code_challenge, created_at, expires_at, used_at (null), grant_id (null)
 mcp_audit      id, user_id, grant_id (null), client_name, tool, session_id (null), outcome,
                created_at
+mail_log       id, kind ('invite'|'reset'|'test'), recipient, invite_id (null), user_id (null),
+               created_by (null), status ('sent'|'failed'), error_code (null), error_stage (null),
+               error_message (null), smtp_reply (null), message_id (null), created_at
 schema_migrations version (PK), applied_at
 ```
 
@@ -177,6 +183,9 @@ Tokens am Grant, Grants und Codes am Client; `oauth_codes.grant_id` und `mcp_aud
 werden beim Löschen des Grants `NULL`. Tokens und Codes liegen nur als SHA-256-Hash vor.
 Version 8 ergänzt `users.avatar_sha256` (Verweis auf die Datei des Profilbilds, siehe unten) und
 `users.avatar_mime` (vom Server erkannter Typ `image/png|jpeg|webp`), beide `NULL` ohne Bild.
+Version 11 legt `mail_log` an (Protokoll des E-Mail-Versands, 90 Tage aufbewahrt, siehe
+„E-Mail-Versand (SMTP)“); `invite_id`, `user_id` und `created_by` werden beim Löschen der
+Einladung bzw. Person `NULL`. Bestehende Tabellen ändert sie nicht.
 
 Dateien von Anhängen liegen nicht in der Datenbank, sondern inhaltsadressiert unter
 `SP_DATA_DIR/blobs/<erste 2 Hex-Zeichen>/<sha256>` (Verzeichnisse `0700`, Dateien `0600`,
@@ -194,7 +203,8 @@ vorher übertragen); `updated_by`, `invites.created_by/used_by`, `password_reset
 `session_shares.created_by` werden beim Löschen der Person `NULL`. `public_token` und `edit_token`
 liegen im Klartext (der Owner muss sie wieder abrufen können); Login-, Einladungs- und
 Reset-Tokens nur als SHA-256. `rate_limits.bucket` enthält nur Hashes von IP/E-Mail.
-`app_settings` nutzt die Schlüssel `registration` und `branding`. In MySQL/MariaDB sind IDs und
+`app_settings` nutzt die Schlüssel `registration`, `branding` und `smtp` (SMTP-Einstellungen; nie
+öffentlich, das Passwort nur verschlüsselt, siehe „E-Mail-Versand (SMTP)“). In MySQL/MariaDB sind IDs und
 Tokens `ascii_bin` (Groß-/Kleinschreibung zählt), E-Mails `utf8mb4_bin`, `data_json`
 `MEDIUMTEXT`. Voraussetzung: SQLite ≥ 3.24, MySQL ≥ 8.0.16 oder MariaDB ≥ 10.2.
 
@@ -214,13 +224,16 @@ Tokens `ascii_bin` (Groß-/Kleinschreibung zählt), E-Mails `utf8mb4_bin`, `data
 Steht in `owner`/`updatedBy` von Sessions (auch in `/version` und im 409-Body), in
 `LiveEnvelope.updatedBy`, `AttachmentInfo.createdBy` und `Invite.createdBy/usedBy`. Die
 Personensuche (`/api/users`) und Freigaben (`shares[].user`) liefern `{ id, name, email,
-avatarUrl }`.
+avatarUrl }`. Die Mitglieder einer Session (`GET /api/sessions/{id}/members`) sind UserRefs, für
+Aufrufende mit `edit`/`owner` plus `permission` – nie mit E-Mail.
 
 `avatarUrl` ist der Pfad des Profilbilds (`GET /api/users/{id}/avatar`, siehe „Profilbilder“)
 mit der Version als `?v=` (die ersten 16 Hex-Zeichen des SHA-256 der Datei; ändert sich mit dem
 Bild, daher lange cachebar), oder `null`. Clients verwenden ihn unverändert als `<img src>`
 (gleiche Origin, das Login-Cookie authentifiziert) und zeigen sonst Initialen. Öffentliche
-Endpunkte (`/api/public/*`) und Snapshot-Links enthalten nie Personen und damit nie Profilbilder.
+Endpunkte (`/api/public/*`) und Snapshot-Links enthalten nie Personen und damit nie Profilbilder;
+`GET /api/public/{token}` entfernt außerdem `persons[].userId` (die Verknüpfung von Mitwirkenden
+mit Konten, siehe „Mitglieder einer Session“), Snapshot-Links baut das Frontend ohne sie.
 
 ### SessionSummary (Listeneintrag)
 ```json
@@ -398,7 +411,9 @@ prüft jede Datei selbst; es wird nichts dekodiert (keine Dekompressionsbomben, 
 Datenschutz: Profilbilder sind freiwillig und jederzeit löschbar. Sichtbar sind sie nur für
 angemeldete Personen derselben Instanz (dieselbe Reichweite wie die Personensuche, d. h. jede
 angemeldete Person kann sie abrufen), nie über öffentliche Links, Snapshot-Links oder die
-KI-Verbindung (MCP).
+KI-Verbindung (MCP). Im Planer zeigen Mitwirkende, die mit einem Konto verknüpft sind
+(`persons[].userId`), dessen Bild nur, solange das Konto Zugriff auf die Session hat (Liste aus
+`GET /api/sessions/{id}/members`); sonst Initialen.
 
 ### Passkeys
 
@@ -889,8 +904,12 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
    `workshop.description` (`""`), `workshop.date`/`startTime` (`null`), `blockTypes`
    (Standardkategorien, mit Hinweis in `warnings`), `persons` (`[]`), je Eintrag `id`
    (`mcp-<8 base62>`, Hinweis in `warnings`), `blockTypeId` (`null`), `notes`, `material` (`""`);
-   `workshop.lastModified` = jetzt; `teams`/`fields`/`days: null` entfallen; `color` an Blöcken
-   entfällt; leere Feldwerte (`""`, `[]`) entfallen.
+   `workshop.lastModified` = jetzt; `teams`/`fields`/`builtinFields`/`days: null` entfallen;
+   Breiten `"auto"`/`null` (`fields[].width`, `builtinFields.notes|material.width`) und leere
+   Einstellungen von `notes`/`material` entfallen; `color` an Blöcken entfällt; leere Feldwerte
+   (`""`, `[]`) entfallen. Fehlt bei `update_session` der Schlüssel `builtinFields`, bleiben die
+   gespeicherten Einstellungen erhalten (Hinweis in `warnings`); `builtinFields: null` setzt sie
+   zurück.
 2. JSON Schema 2020-12 gegen `public/data/sessionplan.schema.json` (gelesen zur Laufzeit:
    deployt `<Webroot>/data/…`, im Repository `public/data/…`). Unterstützt: `$ref` (lokal),
    `type`, `enum`, `const`, `minLength`, `maxLength`, `pattern`, `format` (`date`,
@@ -900,7 +919,8 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
    Schreibwerkzeuge melden dann „schema problem“) – eine Schema-Änderung kann die Prüfung so
    nicht still abschwächen.
 3. Semantik: eindeutige IDs (Einträge über alle Tage und Ebenen, Tage, Kategorien, Personen,
-   Teams, Felder); `blockTypeId`, `personIds`, `lanePersons`, `teamId` verweisen auf Deklariertes;
+   Teams, Felder); höchstens eine Person je Konto (`persons[].userId`, ohne Prüfung, ob das Konto
+   Zugriff hat); `blockTypeId`, `personIds`, `lanePersons`, `teamId` verweisen auf Deklariertes;
    `laneIndex < lanes` (Standard 2) in Breakouts, bei `sameInAllBreakouts` nur 0; höchstens 500
    Einträge insgesamt; `days[0]` ohne `items`; `fieldValues`-Schlüssel nur für deklarierte Felder,
    Wert passend zum Feldtyp (`text`/`longtext` String, `link` Liste von `{ url, label? }`, `file`
@@ -911,6 +931,9 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
 4. Fehler kommen gesammelt (höchstens 25) mit Pfad zurück, z. B.
    `data.items[2].children[0].laneIndex: must be less than lanes (2) of breakout "br"`. Nichts
    wird gespeichert. Größe ≤ 2 MB wie bei REST.
+5. Hinweis (kein Fehler) in `warnings`, wenn Einträge Material enthalten, Material aber
+   ausgeschaltet ist (`builtinFields.material.enabled` nicht `true`): Es bleibt gespeichert,
+   wird aber nicht angezeigt.
 
 Für das Modell erzeugt `tools/list` das `inputSchema` von `create_session`/`update_session` aus
 demselben Schema (`$defs` an der Wurzel, ohne `allOf`/`if`/`then`/`not`/`propertyNames`/
@@ -939,6 +962,7 @@ Modell darauf hin).
 | DELETE | `/api/sessions/{id}` | owner | Löscht die Session endgültig |
 | POST   | `/api/sessions/{id}/duplicate` | view | `{ title? }` → 201 `{ session }` (Kopie gehört der aufrufenden Person) |
 | POST   | `/api/sessions/{id}/transfer` | owner | `{ userId }` – neue Person wird Owner, bisheriger Owner erhält `edit` |
+| GET    | `/api/sessions/{id}/members` | view | `{ members: SessionMember[] }` – Personen mit Zugriff (siehe „Mitglieder einer Session“) |
 
 Speichern (`PUT`): `baseVersion` ist die Version, auf der die Änderung beruht. Stimmt sie nicht
 mit der gespeicherten Version überein, antwortet der Server mit
@@ -989,6 +1013,41 @@ sein, maximal 2 MB.
   ihre Anhang-Kontingente sprengen würden (siehe „Anhänge“, Kontingente). Eine bestehende
   Freigabe der neuen Owner-Person wird entfernt; Links bleiben gültig.
 - Die Liste sortiert nach `updatedAt` absteigend (sekundengenau, bei Gleichstand nach `id`).
+
+**Plandaten, die der Server kennt.** `data` ist für REST undurchsichtiges JSON (Form siehe
+`src/types/workshop.ts` und `public/data/sessionplan.schema.json`); zwei Schlüssel haben
+Bedeutung außerhalb des Frontends:
+
+- `blockTypes[].defaultDuration` (optional, ganze Minuten 1–1440): Dauer, mit der der Planer
+  neue Blöcke dieser Kategorie anlegt (ohne Angabe 15). Bestehende Blöcke ändert sie nie.
+- `persons[].userId` (optional, Konto-ID ≥ 1): Diese Mitwirkende Person steht für ein Konto mit
+  Zugriff (Owner oder Freigabe). Der Plan speichert nur die ID; Name, Bild und Zugriff kommen zur
+  Laufzeit aus `GET /api/sessions/{id}/members`. Höchstens eine Person je Konto (MCP prüft das,
+  REST nicht; Leser nehmen den ersten Treffer). Angemeldete Lesende (`view` und mehr) erhalten
+  den Schlüssel, `GET /api/public/{token}` entfernt ihn; der JSON-Import und Snapshot-Links des
+  Frontends lassen ihn weg. Die Feld-Sichtbarkeit leitet daraus ab, welche Konten ein
+  eingeschränktes Feld sehen.
+
+#### Mitglieder einer Session
+
+`GET /api/sessions/{id}/members` (Login, mindestens `view`) → 200
+```json
+{ "members": [
+  { "id": 1, "name": "Tom", "avatarUrl": "/api/users/1/avatar?v=3f9a0c1b2d4e5f60", "permission": "owner" },
+  { "id": 4, "name": "Alex", "avatarUrl": null, "permission": "edit" },
+  { "id": 7, "name": "Bea",  "avatarUrl": null, "permission": "view" }
+] }
+```
+- Reihenfolge: zuerst die Owner-Person, dann die Freigaben nach Name (ohne Groß-/Kleinschreibung),
+  dann ID. Edit-Link-Beitritte sind Freigaben (`edit`) und erscheinen ebenso.
+- Nur aktive Konten (`is_active = 1`), auch beim Owner; deaktivierte Konten fehlen, bis sie
+  wieder aktiv sind. Entzogene Freigaben und gelöschte Konten fehlen sofort.
+- Nie `email`. `permission` (`"owner" | "edit" | "view"`) nur, wenn die aufrufende Person `edit`
+  oder `owner` hat; Personen mit `view` erhalten `{ id, name, avatarUrl }`.
+- Fehler wie bei `GET /api/sessions/{id}`: 401 ohne Login, 400 bei ungültiger ID, 404 ohne
+  Zugriff.
+- Nicht Teil des Session-Details: `get_session` (MCP), die 409-Antwort und `/version` bleiben
+  unverändert, Profilbilder erreichen MCP nie.
 
 ### Anhänge
 
@@ -1139,7 +1198,7 @@ Freigaben an sich selbst oder an den Owner → 422. Inaktive Personen → 422.
 | POST | `/api/join/{token}` | Login | Bearbeiten-per-Link einlösen: legt `edit`-Freigabe an (Owner: nichts), → `{ sessionId }` |
 
 Ungültige, deaktivierte oder ersetzte Tokens → 404. Öffentliches `live` enthält kein
-`updatedBy`. Über den Lese-Link sind auch alle Anhänge abrufbar, die `data` gerade verwendet. Eine bestehende `view`-Freigabe wird beim
+`updatedBy`. Öffentliches `data` enthält kein `persons[].userId` (sonst unverändert). Über den Lese-Link sind auch alle Anhänge abrufbar, die `data` gerade verwendet. Eine bestehende `view`-Freigabe wird beim
 Beitritt zu `edit`. Bereits eingelöste Freigaben bleiben bestehen, wenn der Link später
 deaktiviert oder neu erzeugt wird. Umgekehrt kann eine Person, deren Freigabe entzogen wurde,
 über einen noch aktiven Bearbeiten-Link sofort wieder beitreten – zum dauerhaften Ausschluss den
@@ -1153,14 +1212,18 @@ Link zusätzlich neu erzeugen oder deaktivieren (das Frontend sollte darauf hinw
 | POST   | `/api/admin/users` | `{ name, email, role, password }` → 201 `{ user }` |
 | PATCH  | `/api/admin/users/{id}` | `{ name?, email?, role?, isActive? }` → `{ user }` |
 | DELETE | `/api/admin/users/{id}` | Sessions der Person gehen an die ausführende Admin-Person über |
-| POST   | `/api/admin/users/{id}/reset-link` | → `{ token, expiresAt }` (gültig 7 Tage, ersetzt ältere) |
+| POST   | `/api/admin/users/{id}/reset-link` | optional `{ sendEmail?: boolean }` → `{ token, expiresAt, mail?: MailResult }` (gültig 7 Tage, ersetzt ältere; `mail` nur mit `sendEmail`) |
 | DELETE | `/api/admin/users/{id}/passkeys` | Alle Passkeys der Person entfernen → `{ ok: true, deleted: <Anzahl> }` |
 | DELETE | `/api/admin/users/{id}/avatar` | Profilbild der Person entfernen → `{ user }` (siehe „Profilbilder“) |
-| GET    | `/api/admin/invites` | `{ invites: [{ id, email, role, createdAt, expiresAt, usedAt, createdBy: UserRef, usedBy: UserRef }] }` |
-| POST   | `/api/admin/invites` | `{ email?, role, expiresInDays? (1–90, Std. 14) }` → 201 `{ invite, token }` |
+| GET    | `/api/admin/invites` | `{ invites: [{ id, email, role, createdAt, expiresAt, usedAt, createdBy: UserRef, usedBy: UserRef, mail: InviteMailInfo \| null }] }` |
+| POST   | `/api/admin/invites` | `{ email?, role, expiresInDays? (1–90, Std. 14), sendEmail?: boolean }` → 201 `{ invite, token, mail?: MailResult }` |
+| POST   | `/api/admin/invites/{id}/send` | Einladung erneut per E-Mail senden (neuer Token) → `{ invite, token: string \| null, mail: MailResult }` |
 | DELETE | `/api/admin/invites/{id}` | Einladung widerrufen |
 | GET    | `/api/admin/settings` | `{ registration, branding }` |
 | PUT    | `/api/admin/settings` | `{ registration?, branding? }` → `{ registration, branding }` |
+| GET    | `/api/admin/mail` | SMTP-Einstellungen (ohne Passwort), Status, letzte Testmail, letzte E-Mails → `MailSettingsResponse` |
+| PUT    | `/api/admin/mail` | `{ smtp: { …geänderte Felder, password? } }` → `MailSettingsResponse` |
+| POST   | `/api/admin/mail/test` | `{ to? }` (Standard: eigene E-Mail) → `{ result: MailResult, transcript: string[] }` |
 
 Schutzregeln: Die eigene Person kann sich nicht löschen, deaktivieren oder die Admin-Rolle
 entziehen. Es muss immer mindestens eine aktive Admin-Person geben.
@@ -1212,6 +1275,122 @@ zusammengefasst; jede Domain braucht mindestens einen Punkt.
 
 Das Frontend baut Links selbst aus `window.location.origin`:
 `/register?invite=<token>`, `/reset/<token>`, `/p/<publicToken>`, `/join/<editToken>`.
+Für E-Mails baut der Server die Links mit denselben Pfaden aus `SP_PUBLIC_URL` (nie aus dem
+`Host`-Header in Produktion); ohne `SP_PUBLIC_URL` lassen sich Einladungen und Passwort-Links
+nicht per E-Mail senden (Testmails schon).
+
+### E-Mail-Versand (SMTP)
+
+Admins können Einladungen und Links zum Zurücksetzen des Passworts direkt per E-Mail senden,
+sobald ein Mailserver eingerichtet ist (Einstellungen → „E-Mail-Versand“, `/settings/mail`).
+Die Einladung bzw. der Link entsteht immer – scheitert der Versand, bleibt er kopierbar.
+Server-Code: `api/_lib/smtp.php` (Client), `mail.php` (Einstellungen, Status, MIME, Versand,
+Protokoll), `mail_templates.php` (deutsche Texte), `secrets.php` (Verschlüsselung).
+
+**Einstellungen** (`app_settings` Schlüssel `smtp`, nie in `GET /api/auth/state`):
+
+```ts
+type SmtpEncryption = 'starttls' | 'tls' | 'none';
+interface SmtpSettings {          // Antwortform – nie mit Passwort
+  enabled: boolean; host: string; port: number; encryption: SmtpEncryption;
+  username: string; passwordSet: boolean;
+  fromAddress: string; fromName: string; replyTo: string | null;
+}
+type MailProblemCode = 'disabled_by_server' | 'not_configured' | 'not_enabled' | 'incomplete'
+  | 'password_missing' | 'password_unreadable' | 'secret_unavailable' | 'openssl_missing'
+  | 'env_invalid' | 'public_url_missing';
+interface MailStatus { ready: boolean; linksAvailable: boolean; problems: { code: MailProblemCode; message: string }[] }
+type MailErrorCode = 'config' | 'invalid_recipient' | 'dns' | 'refused' | 'timeout' | 'unreachable'
+  | 'tls_certificate' | 'tls_mismatch' | 'starttls_unsupported' | 'auth_failed' | 'auth_unsupported'
+  | 'auth_plaintext' | 'sender_rejected' | 'recipient_rejected' | 'message_rejected' | 'temporary'
+  | 'not_smtp' | 'protocol' | 'connection_lost';
+type MailResult =
+  | { status: 'sent'; to: string; at: string; messageId: string; reply: string }
+  | { status: 'failed'; to: string; at: string;
+      error: { code: MailErrorCode; stage: string; message: string; smtpCode: number | null } };
+interface MailLogEntry { id: number; kind: 'invite' | 'reset' | 'test'; recipient: string;
+  status: 'sent' | 'failed'; error: string | null; createdAt: string; createdBy: UserRef | null }
+interface MailSettingsResponse {
+  smtp: SmtpSettings; source: 'settings' | 'environment';
+  updatedAt: string | null; updatedBy: UserRef | null; status: MailStatus;
+  lastTest: { at: string; ok: boolean; message: string } | null;   // neueste Testmail
+  recent: MailLogEntry[];                                           // neueste 20
+}
+interface InviteMailInfo { sentAt: string | null; sentCount: number; lastStatus: 'sent' | 'failed';
+  lastAttemptAt: string; lastError: string | null }
+```
+
+`PUT /api/admin/mail` ändert nur die übergebenen Felder von `smtp`; Feldfehler → 422 mit
+`fields["smtp.<feld>"]`:
+- `host`: Servername (DNS-Name), IPv4 oder IPv6 ohne Klammern; kein Schema, Port oder Pfad;
+  link-lokale Adressen sind gesperrt; wird kleingeschrieben. `port`: Zahl 1–65535 (kein String).
+  `encryption`: `starttls` (Port 587, nie Rückfall auf Klartext), `tls` (implizit, Port 465)
+  oder `none`. `username` ≤ 254 Zeichen, leer = keine Anmeldung. `fromAddress`/`replyTo`:
+  gültige Adresse aus druckbarem ASCII (keine Umlaute), `replyTo` `null`/leer = keine.
+  `fromName` ≤ 100 Zeichen, leer = `branding.appName`. `enabled: true` braucht `host` und
+  `fromAddress` (sonst `smtp.enabled`). `encryption: none` mit Benutzername nur für
+  `localhost`, `127.0.0.1`, `::1` (sonst `smtp.encryption`).
+- **Passwort, nur schreibbar:** fehlt `password`, bleibt das gespeicherte; `null` oder `""`
+  löscht es; ein String (≤ 512 Zeichen, ohne NUL) wird mit AES-256-GCM verschlüsselt gespeichert
+  (`passwordEnc` = `v1.<kid>.<base64url(nonce‖tag‖ciphertext)>`, AAD
+  `sessionplan:smtp.password`). Antworten enthalten nur `passwordSet`. Ohne Schlüssel → 409
+  `mail_secret_unavailable`; Klartext wird nie gespeichert.
+- **Bindung:** Ändert der Request `host`, `port`, `encryption` oder `username` ohne `password`,
+  löscht der Server das gespeicherte Passwort (Problem `password_missing`). So kann eine
+  gestohlene Admin-Sitzung das Passwort nicht an einen fremden Server schicken lassen.
+- **Schlüssel:** `SP_SECRET_KEY` (≥ 32 Zeichen, per HKDF abgeleitet) oder sonst die beim ersten
+  Speichern angelegte Datei `SP_DATA_DIR/secret.key` (`0600`). Entschlüsselt wird per `kid` mit
+  jedem verfügbaren Schlüssel. Fehlt der Schlüssel (z. B. Backup ohne `secret.key`), meldet der
+  Status `password_unreadable` – dann das Passwort neu eingeben. Schützt gegen Datenbank-Backups
+  ohne Schlüssel, nicht gegen eine vollständige Übernahme des Servers.
+- **Umgebung:** Ist `SP_SMTP_HOST` gesetzt, kommt die ganze Konfiguration aus `SP_SMTP_*`
+  (`source: "environment"`, PUT → 409 `mail_locked`, ungültige Werte → Problem `env_invalid`).
+  `SP_MAIL_ENABLED=0` schaltet den Versand hart ab (Problem `disabled_by_server`, PUT 409
+  `mail_locked`, Senden 409 `mail_unavailable`).
+
+**Status:** `ready` = kein blockierendes Problem (Testmails möglich). `public_url_missing` (keine
+`SP_PUBLIC_URL`) macht nur `linksAvailable` falsch; Einladungen und Passwort-Links brauchen
+`ready && linksAvailable`. Sonst → 409 `mail_unavailable` mit `problem` (Code) und der Meldung
+des ersten Problems.
+
+**Testmail** `POST /api/admin/mail/test` `{ to? }` (Standard: eigene Adresse): nutzt die
+gespeicherten Einstellungen und antwortet auch bei einem Fehlschlag mit **200**
+`{ result, transcript }`; `transcript` ist das bereinigte SMTP-Gespräch (Anmeldedaten als `***`,
+Antworten, die kein SMTP sind, werden nie wiedergegeben). Ungültige oder nicht-ASCII-Adresse →
+422 `fields.to`; nicht bereit → 409 `mail_unavailable`.
+
+**Einladungen:** `POST /api/admin/invites` mit `sendEmail: true` braucht `email` (sonst 422
+`fields.email`; Adressen mit Umlauten ebenso) und einen bereiten Versand mit Links (409
+`mail_unavailable`); bei 422/409/429 wird **nichts** angelegt. Die Einladung entsteht vor dem
+Versand; `mail` enthält das Ergebnis, `invite.mail` den Versandstatus aus `mail_log`.
+`POST /api/admin/invites/{id}/send` sendet erneut und **erzeugt dabei einen neuen Token** (nur der
+Hash ist gespeichert): Erfolg → `token` ist der neue, der alte Link gilt nicht mehr; Fehlschlag →
+`token: null`, der bisherige Link bleibt gültig (der Tausch wird zurückgenommen). 404 unbekannt;
+409 `conflict` „Die Einladung ist nicht mehr offen.“ (angenommen oder abgelaufen), „Für diese
+E-Mail-Adresse gibt es inzwischen ein Konto.“ oder bei gleichzeitigem Senden; 422 ohne
+E-Mail-Adresse; 409 `mail_unavailable`; 429. Während des Versands (≤ `SP_SMTP_TIMEOUT`)
+funktioniert der alte Link schon nicht mehr.
+
+**Passwort-Link:** `POST /api/admin/users/{id}/reset-link` mit `{ sendEmail: true }` sendet den
+neuen Link an die Person (deaktiviert → 409 `conflict` „Das Konto ist deaktiviert.“, Umlaute in
+der Adresse → 422, nicht bereit → 409 `mail_unavailable`). Der Link entsteht auch, wenn der
+Versand scheitert. Ein leerer Body bleibt gültig (nur Link, wie bisher).
+
+**Limits** (429 `rate_limited` mit `Retry-After`, vor dem Anlegen/Rotieren und vor dem
+Verbinden gezählt): 30 E-Mails je Admin und 5 je Empfänger*in in 15 Minuten, Testmails 10 je
+Admin in 15 Minuten, dazu `SP_MAIL_DAILY_LIMIT` (Standard 200) je 24 Stunden für die Instanz.
+
+**Versand:** synchron im Request, nie in einer DB-Transaktion, Gesamtfrist `SP_SMTP_TIMEOUT`
+(Standard 30 s; das Frontend wartet 45 s). Zertifikate werden immer geprüft (eigene CA über
+`SP_SMTP_CA_FILE`), Anmeldung nur über TLS (außer localhost), AUTH PLAIN oder LOGIN. Nachrichten:
+`multipart/alternative` (Text + HTML, UTF-8, quoted-printable), Betreff und Namen nach RFC 2047,
+`Message-ID` mit dem Host von `SP_PUBLIC_URL`, `Auto-Submitted: auto-generated`; Kopfzeilenwerte
+werden auf Steuerzeichen geprüft. Texte deutsch, mit App-Name und Akzentfarbe aus dem Branding,
+Datumsangaben in `SP_TIMEZONE`.
+
+**Protokoll** `mail_log`: Art, Empfänger*in, Ergebnis, Fehlercode/-stufe/-meldung, Server-Antwort,
+Message-ID, auslösende Person – nie Zugangsdaten. Einträge älter als 90 Tage werden bei jedem
+Versand gelöscht. Fehler landen zusätzlich (ohne Zugangsdaten) im PHP-Fehlerprotokoll.
 
 ## Konfiguration (Umgebung oder `.env`)
 
@@ -1239,6 +1418,13 @@ Das Frontend baut Links selbst aus `window.location.origin`:
 | `SP_ATTACHMENT_MAX_BYTES` | `10M` | Höchstgröße je Anhang in Byte (Suffixe `K`/`M`/`G` erlaubt), `0` = Uploads aus. Wirksam ist das Minimum aus diesem Wert, PHPs `upload_max_filesize` und `post_max_size` − 64 KB (`limits.attachmentMaxBytes`); ohne PHP-Erweiterung `fileinfo` oder mit `file_uploads = Off` sind Uploads aus |
 | `SP_ATTACHMENT_SESSION_QUOTA` | `100M` | Summe aller Anhänge einer Session, `0` = unbegrenzt |
 | `SP_ATTACHMENT_USER_QUOTA` | `500M` | Speicher für Anhänge je Owner-Person (gleiche Dateien einmal gezählt), `0` = unbegrenzt |
+| `SP_MAIL_ENABLED` | `1` | `0` schaltet den E-Mail-Versand hart ab (siehe „E-Mail-Versand (SMTP)“) |
+| `SP_SMTP_HOST` | leer | Gesetzt = SMTP-Konfiguration komplett aus der Umgebung (in der Oberfläche nur lesbar); dazu `SP_SMTP_PORT` (Standard nach Verschlüsselung 587/465/25), `SP_SMTP_ENCRYPTION` (`starttls`\|`tls`\|`none`, Standard `tls` bei Port 465, sonst `starttls`), `SP_SMTP_USERNAME`, `SP_SMTP_PASSWORD` oder `SP_SMTP_PASSWORD_FILE` (Docker-Secret), `SP_SMTP_FROM` (Pflicht), `SP_SMTP_FROM_NAME`, `SP_SMTP_REPLY_TO` |
+| `SP_SMTP_CA_FILE` | leer | PEM-Datei mit vertrauenswürdigen Zertifikaten statt der System-CAs (eigene CA oder selbst signiertes Server-Zertifikat); die Prüfung lässt sich nicht abschalten |
+| `SP_SMTP_TIMEOUT` | `30` | Gesamtfrist je E-Mail in Sekunden (2–120); Verbindungsaufbau höchstens 10 s, jede Antwort höchstens 20 s |
+| `SP_MAIL_DAILY_LIMIT` | `200` | Höchstzahl E-Mails je 24 Stunden für die ganze Instanz, `0` = unbegrenzt |
+| `SP_SECRET_KEY` | leer | Schlüssel (≥ 32 Zeichen, z. B. `openssl rand -base64 48`) für gespeicherte Geheimnisse (SMTP-Passwort). Leer = Datei `SP_DATA_DIR/secret.key`, die beim ersten Speichern angelegt wird. Empfohlen in Docker/Dokploy, damit ein Volume- oder Datenbank-Backup das Passwort nicht preisgibt |
+| `SP_TIMEZONE` | `Europe/Berlin` | Zeitzone für Datumsangaben in E-Mails |
 | `SP_ATTACHMENT_GRACE_HOURS` | `168` | Stunden (auch mit Nachkommastellen), die ein nicht mehr verwendeter Anhang erhalten bleibt (Rückgängig, Konfliktkopien), bevor das Aufräumen ihn löscht. Nie verwendete Uploads: derselbe Wert, aber mindestens 1 und höchstens 24 Stunden |
 
 **Produktion.** Mindestens `SP_SETUP_TOKEN` und `SP_PUBLIC_URL` (genau die Adresse, unter der die
@@ -1268,7 +1454,9 @@ Reset-Links, KI-Verbindungen und Zugriffstoken der Person), `php api/cli.php mig
 `php api/cli.php gc-attachments [--full]` (abgelaufene Anhänge löschen; `--full` gleicht
 zusätzlich `blobs/` mit der Datenbank ab), `php api/cli.php mcp-revoke --email=…` (alle
 KI-Verbindungen und Zugriffstoken einer Person widerrufen), `php api/cli.php mcp-cleanup`
-(abgelaufene Codes und Tokens, ungenutzte Verbindungen und Clients, alte Audit-Einträge löschen).
+(abgelaufene Codes und Tokens, ungenutzte Verbindungen und Clients, alte Audit-Einträge löschen),
+`php api/cli.php mail-test --to=…` (Testmail mit der wirksamen SMTP-Konfiguration samt Protokoll;
+Exit-Code 1 bei Fehlschlag – prüft z. B. aus dem Container, ob ein Mail-Port gesperrt ist).
 
 PHP-Einstellungen für Uploads (Dockerfile, `api/.user.ini` für PHP-FPM/Shared Hosting,
 `npm run dev:api`): `upload_max_filesize = 12M`, `post_max_size = 16M`, `max_file_uploads = 5`,

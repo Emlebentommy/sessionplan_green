@@ -59,9 +59,16 @@ require_once __DIR__ . '/handlers/mcp.php';
 require_once __DIR__ . '/handlers/me_mcp.php';
 require_once __DIR__ . '/avatars.php';
 require_once __DIR__ . '/handlers/avatars.php';
+require_once __DIR__ . '/agenda.php';
 // WAVE4:SES
+require_once __DIR__ . '/secrets.php';
+require_once __DIR__ . '/smtp.php';
+require_once __DIR__ . '/mail.php';
+require_once __DIR__ . '/mail_templates.php';
+require_once __DIR__ . '/handlers/mail.php';
 // WAVE4:MAIL
 // WAVE4:PPL
+require_once __DIR__ . '/field_visibility.php';
 // WAVE4:FLD
 require_once __DIR__ . '/router.php';
 

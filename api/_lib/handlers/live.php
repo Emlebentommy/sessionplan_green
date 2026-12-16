@@ -1,7 +1,8 @@
 <?php
 /**
  * /api/sessions/{id}/live (lesen: view, schreiben: edit) und
- * /api/public/{token}/live (öffentlicher Lese-Link). Siehe live.php.
+ * /api/public/{token}/live (öffentlicher Lese-Link) und /api/agenda/{token}/live
+ * (Ablauf-Link). Siehe live.php.
  */
 
 declare(strict_types=1);
@@ -60,5 +61,11 @@ function h_public_live(Request $request): ApiResponse
     if ($row === null) {
         fail_not_found('Dieser Link ist ungültig oder wurde deaktiviert.');
     }
+    return ok(['live' => live_envelope((string) $row['id'], false), 'serverTime' => now_iso_ms()]);
+}
+
+function h_agenda_live(Request $request): ApiResponse
+{
+    $row = agenda_session_row($request, 'id');
     return ok(['live' => live_envelope((string) $row['id'], false), 'serverTime' => now_iso_ms()]);
 }

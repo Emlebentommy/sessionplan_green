@@ -61,6 +61,8 @@ interface UseDragHandlersArgs {
   t: TFunction;
   /** The plan's own fields: a library entry keeps only the values that fit them. */
   planFields?: PlanField[];
+  /** A library entry was dropped into the plan (as the item it became). */
+  onLibraryItemAdded?: (item: Omit<WorkshopItem, 'id'>) => void;
 }
 
 export interface DragHandlers {
@@ -293,6 +295,7 @@ export const useDragHandlers = ({
   reorderItems,
   t,
   planFields = NO_FIELDS,
+  onLibraryItemAdded,
 }: UseDragHandlersArgs): DragHandlers => {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeData, setActiveData] = useState<ActiveData | undefined>(undefined);
@@ -361,21 +364,17 @@ export const useDragHandlers = ({
     [activeId, activeData, activeParentId, workshopItems],
   );
 
-  const handleSidebarDrag = useCallback(
-    (event: DragEndEvent, activeDataCurrent: SidebarDragData) => {
-      const { over } = event;
-      if (!over) return;
-
-      const newBlock = buildNewItem(activeDataCurrent, t, planFields);
-
+  /** Puts an item from the sidebar where it was dropped; false when it cannot go there. */
+  const insertSidebarItem = useCallback(
+    (newBlock: Omit<WorkshopItem, 'id'>, over: NonNullable<DragEndEvent['over']>): boolean => {
       const overData = over.data?.current as ActiveData | undefined;
       if (overData?.type === 'breakout-lane') {
-        if (newBlock.type !== 'block') return;
+        if (newBlock.type !== 'block') return false;
         addItem(
           { ...newBlock, laneIndex: overData.laneIndex },
           overData.parentId,
         );
-        return;
+        return true;
       }
 
       if (over.id === DROP_ZONE_TOP) {
@@ -383,21 +382,21 @@ export const useDragHandlers = ({
         const newItemWithId = { ...newBlock, id: generateId() };
         newItems.splice(0, 0, newItemWithId);
         reorderItems(newItems);
-        return;
+        return true;
       }
 
       if (over.id === DROP_ZONE_BOTTOM) {
         addItem(newBlock);
-        return;
+        return true;
       }
 
       if (isContainerId(over.id)) {
         const containerId = getContainedItemId(over.id as string);
         const targetContainer = findItemById(workshopItems, containerId);
-        if (newBlock.type === 'group') return;
-        if (newBlock.type === 'breakout' && targetContainer?.type === 'breakout') return;
+        if (newBlock.type === 'group') return false;
+        if (newBlock.type === 'breakout' && targetContainer?.type === 'breakout') return false;
         addItem(newBlock, containerId);
-        return;
+        return true;
       }
 
       const targetIndex = getItemIndex(workshopItems, over.id as string);
@@ -409,8 +408,21 @@ export const useDragHandlers = ({
       } else {
         addItem(newBlock);
       }
+      return true;
     },
-    [addItem, reorderItems, workshopItems, t, planFields],
+    [addItem, reorderItems, workshopItems],
+  );
+
+  const handleSidebarDrag = useCallback(
+    (event: DragEndEvent, activeDataCurrent: SidebarDragData) => {
+      const { over } = event;
+      if (!over) return;
+
+      const newBlock = buildNewItem(activeDataCurrent, t, planFields);
+      if (!insertSidebarItem(newBlock, over)) return;
+      if (activeDataCurrent.type === 'library') onLibraryItemAdded?.(newBlock);
+    },
+    [insertSidebarItem, t, planFields, onLibraryItemAdded],
   );
 
   const resetDrag = useCallback(() => {

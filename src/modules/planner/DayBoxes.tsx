@@ -3,12 +3,15 @@
  * to the header, the active one also holds the date, start time and duration
  * controls. When the boxes do not all fit, only the active one stays and lists
  * all days in a menu. Only shown once a plan has at least two days. A
- * read-only plan only switches days: no renaming, menu or adding.
+ * read-only plan only switches days: no renaming, menu or adding. At the day
+ * limit the add button stays pressable and says why in a toast (touch screens
+ * have no tooltips).
  * Used by: WorkshopPlanner
  */
 import { ReactNode, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CalendarPlus } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/primitives/button';
 import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { useDayBoxesFit } from '@/hooks/useDayBoxesFit';
@@ -48,7 +51,7 @@ export const DayBoxes = ({ activeControls, ...props }: DayBoxesProps) => {
     <div
       ref={containerRef}
       className={cn(
-        'hidden min-w-0 peer-hover:[&_[data-day-add]:enabled]:opacity-100 md:flex',
+        'hidden min-w-0 peer-hover:[&_[data-day-add]:not([aria-disabled])]:opacity-100 md:flex',
         collapsed ? 'flex-[1_1_auto]' : 'flex-[1_1_0%]',
       )}
     >
@@ -152,10 +155,10 @@ export const DayBoxes = ({ activeControls, ...props }: DayBoxesProps) => {
           <Button
             variant="ghost"
             size="icon"
-            disabled={!canAdd}
-            onClick={() => onAdd()}
+            aria-disabled={canAdd ? undefined : true}
+            onClick={() => (canAdd ? onAdd() : toast.error(t('days.maxReached', { count: MAX_DAYS })))}
             data-day-add=""
-            className="mt-[7px] h-8 w-8 shrink-0 rounded-xl border bg-card/60 text-muted-foreground opacity-0 shadow-sm backdrop-blur transition-opacity focus-visible:opacity-100 disabled:opacity-0 group-hover/days:opacity-100 group-hover/days:disabled:opacity-50 [@media(hover:none)]:opacity-100"
+            className="mt-[7px] h-8 w-8 shrink-0 rounded-xl border bg-card/60 text-muted-foreground opacity-0 shadow-sm backdrop-blur transition-opacity focus-visible:opacity-100 aria-disabled:opacity-0 group-hover/days:opacity-100 group-hover/days:aria-disabled:opacity-50 focus-visible:aria-disabled:opacity-50 [@media(hover:none)]:opacity-100 [@media(hover:none)]:aria-disabled:opacity-50"
             title={canAdd ? withHint(t('days.add'), 'addDay') : t('days.maxReached', { count: MAX_DAYS })}
             aria-label={t('days.add')}
             {...hintAttrs('addDay')}

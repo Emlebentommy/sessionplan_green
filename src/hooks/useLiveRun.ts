@@ -7,8 +7,8 @@
  *         (optimistically) and are written with the version they are based
  *         on. A 409 re-applies the not yet confirmed actions to the newer state
  *         (at their original time; their op ids prevent double counting).
- *       - View shares and the public link follow a shared run; without one
- *         they may run Live Mode on their own device. A shared run that
+ *       - View shares, the public link and the Ablauf-Link follow a shared
+ *         run; without one they may run Live Mode on their own device. A shared run that
  *         appears replaces such a local run.
  *       - Snapshots (and servers without live support) only run locally.
  *       - Without any run, a day runs by itself in its scheduled window (the
@@ -23,8 +23,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { WorkshopData } from '@/types/workshop';
 import type { UserRef } from '@/lib/api/types';
 import type { LiveChannel, LiveSnapshot } from '@/lib/liveSync';
-import { saveLive, type WorkshopSource } from '@/lib/workshopServer';
+import { saveLive, type AgendaSource, type WorkshopSource } from '@/lib/workshopServer';
 import { computeLiveSchedule } from '@/lib/liveSchedule';
+import { hashString } from '@/lib/hash';
 import {
   applyLiveAction,
   createLiveId,
@@ -48,11 +49,14 @@ type LiveRunMode = 'shared' | 'local';
 /** State of writing the shared run: `failed` while an action could not be saved yet. */
 export type LiveSyncState = 'synced' | 'pending' | 'failed';
 
+/** Where the run's plan comes from: a planner source or the Ablauf-Link (AgendaView). */
+export type LiveRunSource = WorkshopSource | AgendaSource;
+
 export interface UseLiveRunArgs {
   plan: WorkshopData;
   /** The day shown: a manual start runs it. */
   activeDayId: string;
-  source: WorkshopSource;
+  source: LiveRunSource;
   /** May change the shared run (owner or edit permission of a session). */
   canEdit: boolean;
   liveChannel: LiveChannel | null;
@@ -107,16 +111,11 @@ interface PendingAction {
 
 const STORAGE_PREFIX = 'sp:live:';
 
-/** Short, stable fingerprint of a snapshot plan (the link carries no id). */
-const hashString = (value: string): string => {
-  let hash = 5381;
-  for (let index = 0; index < value.length; index += 1) hash = ((hash << 5) + hash + value.charCodeAt(index)) | 0;
-  return (hash >>> 0).toString(36);
-};
-
-const storageKeyOf = (source: WorkshopSource): string => {
+const storageKeyOf = (source: LiveRunSource): string => {
   if (source.kind === 'session') return `${STORAGE_PREFIX}s:${source.id}`;
   if (source.kind === 'public') return `${STORAGE_PREFIX}p:${source.token}`;
+  // The Ablauf-Link's token is never stored as is.
+  if (source.kind === 'agenda') return `${STORAGE_PREFIX}a:${hashString(source.token)}`;
   return `${STORAGE_PREFIX}snap:${hashString(JSON.stringify(source.data))}`;
 };
 

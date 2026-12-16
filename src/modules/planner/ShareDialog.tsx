@@ -3,7 +3,8 @@
  * drawer on phones.
  *
  * The owner manages the people the session is shared with (view or edit),
- * the public read link, edit-by-link and can transfer the ownership. Everyone
+ * the public read link, the Ablauf-Link (agenda only), edit-by-link and can
+ * transfer the ownership. Everyone
  * else sees who owns the session and their own permission, and can remove it
  * from their list. Everybody gets the snapshot link (the current state inside
  * the link, no login needed) and the exports.
@@ -35,7 +36,7 @@ import { describeShareError, useSessionSharing, type SharingSummary } from '@/ho
 import { getSession } from '@/lib/api/sessions';
 import type { SessionDetail, SessionPermission, UserRef, UserSearchResult } from '@/lib/api/types';
 import { ROUTES } from '@/lib/routes';
-import { getDayParamValue } from '@/lib/workshop-days';
+import { getDayParamValue, getDays } from '@/lib/workshop-days';
 import { buildSnapshotUrl } from '@/lib/workshopUrl';
 import { hasAttachmentValues } from '@/lib/plan-fields';
 import { withoutNegativeDurations } from '@/lib/workshopUtils';
@@ -328,6 +329,16 @@ export const ShareDialog = ({
             onChange={(action) => void sharing.changeLink('public', action)}
             // Files of the plan can be downloaded through the link as well.
             note={shownPlan && hasAttachmentValues(shownPlan) ? tFields('share.publicLinkAttachments') : undefined}
+          />
+          <LinkSection
+            kind="agenda"
+            link={sharing.agendaLink}
+            onChange={(action) => void sharing.changeLink('agenda', action)}
+            notes={[
+              t('links.agenda.audience'),
+              shownPlan && !getDays(shownPlan).some((day) => day.startTime) ? t('links.agenda.noStartTime') : null,
+            ]}
+            preview
           />
           <LinkSection kind="edit" link={sharing.editLink} onChange={(action) => void sharing.changeLink('edit', action)} />
         </>

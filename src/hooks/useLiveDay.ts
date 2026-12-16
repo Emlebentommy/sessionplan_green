@@ -15,12 +15,11 @@ import { toast } from 'sonner';
 import type { WorkshopData } from '@/types/workshop';
 import type { UserRef } from '@/lib/api/types';
 import type { LiveChannel } from '@/lib/liveSync';
-import type { WorkshopSource } from '@/lib/workshopServer';
 import { describeStep, resolveJumpTarget, type LiveSchedule, type PlayState, type ScheduledStep } from '@/lib/liveSchedule';
 import { scheduledStartOf, type LiveAction, type LiveDayPlan, type LiveRunState } from '@/lib/liveRun';
 import { findDayIdOfItem } from '@/lib/workshop-days';
 import { PLAY_MODE_TICK_MS } from '@/lib/timing';
-import { useLiveRun, type LiveSyncState } from '@/hooks/useLiveRun';
+import { useLiveRun, type LiveRunSource, type LiveSyncState } from '@/hooks/useLiveRun';
 import { usePlayMode, type LiveItemInfo } from '@/hooks/usePlayMode';
 
 export type { LiveItemInfo } from '@/hooks/usePlayMode';
@@ -81,7 +80,7 @@ export interface PlayModeState {
 export interface UseLiveDayOptions {
   soundsEnabled: boolean;
   /** Where the plan comes from (storage key, sharing). Default: a plan of its own (local only). */
-  source?: WorkshopSource;
+  source?: LiveRunSource;
   /** May change the shared run. */
   canEdit?: boolean;
   liveChannel?: LiveChannel | null;
@@ -93,7 +92,7 @@ export function useLiveDay(
   { soundsEnabled, source, canEdit = false, liveChannel = null }: UseLiveDayOptions,
 ): { playMode: PlayModeState; liveDayId: string } {
   const { t } = useTranslation('live');
-  const [initialSource] = useState<WorkshopSource>(() => source ?? { kind: 'snapshot', data: plan });
+  const [initialSource] = useState<LiveRunSource>(() => source ?? { kind: 'snapshot', data: plan });
   const [autoAdvanceDefault, setAutoAdvanceDefault] = useState(readAutoAdvance);
   const [localNow, setLocalNow] = useState(() => Date.now());
   const lastOwnActionAt = useRef(-Infinity);

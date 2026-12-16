@@ -49,8 +49,8 @@
     RewriteRule . /index.html [L]
 </IfModule>
 
-# Never serve environment files, databases or logs, wherever they end up.
-<FilesMatch "^(\.env.*|.*\.(sqlite|sqlite-wal|sqlite-shm|log))$">
+# Never serve environment files, databases, logs or key files (secret.key), wherever they end up.
+<FilesMatch "^(\.env.*|.*\.(sqlite|sqlite-wal|sqlite-shm|log|key))$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

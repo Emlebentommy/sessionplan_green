@@ -57,6 +57,27 @@ services:
       SP_ATTACHMENT_SESSION_QUOTA: "${SP_ATTACHMENT_SESSION_QUOTA:-}"
       SP_ATTACHMENT_USER_QUOTA: "${SP_ATTACHMENT_USER_QUOTA:-}"
       SP_ATTACHMENT_GRACE_HOURS: "${SP_ATTACHMENT_GRACE_HOURS:-}"
+      # E-mail sending (invitations, password links). Usually set up in the admin
+      # settings ("E-Mail-Versand"); setting SP_SMTP_HOST instead takes the whole
+      # SMTP configuration from here (read-only in the UI). SP_MAIL_ENABLED=0
+      # switches sending off. Recommended: SP_SECRET_KEY (>= 32 characters, e.g.
+      # `openssl rand -base64 48`) encrypts the stored SMTP password; without it
+      # the key is created as secret.key in the data volume, next to the database.
+      SP_MAIL_ENABLED: "${SP_MAIL_ENABLED:-}"
+      SP_SECRET_KEY: "${SP_SECRET_KEY:-}"
+      SP_SMTP_HOST: "${SP_SMTP_HOST:-}"
+      SP_SMTP_PORT: "${SP_SMTP_PORT:-}"
+      SP_SMTP_ENCRYPTION: "${SP_SMTP_ENCRYPTION:-}"
+      SP_SMTP_USERNAME: "${SP_SMTP_USERNAME:-}"
+      SP_SMTP_PASSWORD: "${SP_SMTP_PASSWORD:-}"
+      SP_SMTP_PASSWORD_FILE: "${SP_SMTP_PASSWORD_FILE:-}"
+      SP_SMTP_FROM: "${SP_SMTP_FROM:-}"
+      SP_SMTP_FROM_NAME: "${SP_SMTP_FROM_NAME:-}"
+      SP_SMTP_REPLY_TO: "${SP_SMTP_REPLY_TO:-}"
+      SP_SMTP_CA_FILE: "${SP_SMTP_CA_FILE:-}"
+      SP_SMTP_TIMEOUT: "${SP_SMTP_TIMEOUT:-}"
+      SP_MAIL_DAILY_LIMIT: "${SP_MAIL_DAILY_LIMIT:-}"
+      SP_TIMEZONE: "${SP_TIMEZONE:-}"
       # Optional MySQL/MariaDB instead of SQLite:
       SP_DB_DSN: "${SP_DB_DSN:-}"
       SP_DB_USER: "${SP_DB_USER:-}"

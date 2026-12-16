@@ -92,4 +92,16 @@ describe("deployment defaults", () => {
     const deny = active(read("api/.htaccess")).find((l) => l.startsWith("<FilesMatch"));
     expect(deny).toContain("\\.user\\.ini");
   });
+
+  it("never serves key files (SP_DATA_DIR/secret.key), databases or .env files from either .htaccess", () => {
+    for (const file of ["public/.htaccess", "api/.htaccess"]) {
+      const line = active(read(file)).find((l) => l.startsWith("<FilesMatch")) ?? "";
+      const pattern = new RegExp(/^<FilesMatch "(.*)">$/.exec(line)?.[1] ?? "^$");
+      for (const name of ["secret.key", "sessionplan.sqlite", "sessionplan.sqlite-wal", ".env", "php-error.log"]) {
+        expect(pattern.test(name), `${file}: ${name}`).toBe(true);
+      }
+      expect(pattern.test("index.html"), file).toBe(false);
+      expect(pattern.test("keyboard.js"), file).toBe(false);
+    }
+  });
 });

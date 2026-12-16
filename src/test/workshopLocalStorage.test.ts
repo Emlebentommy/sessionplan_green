@@ -386,6 +386,41 @@ describe('teams and container colours in imported plans', () => {
   });
 });
 
+describe('account links and default durations in imported plans', () => {
+  const plan = (overrides: Record<string, unknown> = {}) => JSON.stringify({ ...makeWorkshop(), ...overrides });
+
+  it('drops persons[].userId: an imported file may come from another instance', () => {
+    const parsed = parseWorkshopJson(plan({
+      teams: [{ id: 'tech', name: 'Technik', color: '#0891B2' }],
+      persons: [
+        { id: 'p1', name: 'Ada', color: '#123456', teamId: 'tech', userId: 4 },
+        { id: 'p2', name: 'Bo', color: '#654321', userId: 'x' },
+        { id: 'p3', name: 'Cy', color: '#654321' },
+      ],
+    }));
+    expect(parsed.persons).toEqual([
+      { id: 'p1', name: 'Ada', color: '#123456', teamId: 'tech' },
+      { id: 'p2', name: 'Bo', color: '#654321' },
+      { id: 'p3', name: 'Cy', color: '#654321' },
+    ]);
+  });
+
+  it('keeps a valid default duration of a category and drops invalid ones; the plan still loads', () => {
+    const parsed = parseWorkshopJson(plan({
+      blockTypes: [
+        { id: 'a', name: 'A', color: '#111111', defaultDuration: 25 },
+        { id: 'b', name: 'B', color: '#222222', defaultDuration: 0 },
+        { id: 'c', name: 'C', color: '#333333', defaultDuration: 1441 },
+        { id: 'd', name: 'D', color: '#444444', defaultDuration: 2.5 },
+        { id: 'e', name: 'E', color: '#555555', defaultDuration: '10' },
+        { id: 'f', name: 'F', color: '#666666' },
+      ],
+    }));
+    expect(parsed.blockTypes.map((type) => type.defaultDuration)).toEqual([25, undefined, undefined, undefined, undefined, undefined]);
+    expect(parsed.blockTypes.filter((type) => 'defaultDuration' in type).map((type) => type.id)).toEqual(['a']);
+  });
+});
+
 describe('own fields in imported plans', () => {
   const fields = [
     { id: 'f-text', name: 'Ansprechperson', type: 'text' },
@@ -434,5 +469,35 @@ describe('own fields in imported plans', () => {
     const many = Array.from({ length: MAX_FIELDS + 1 }, (_, i) => ({ id: `f${i}`, name: `F${i}`, type: 'text' }));
     expect(() => parseWorkshopJson(plan({ fields: many }))).toThrow();
     expect(() => parseWorkshopJson(plan({ fields, items: [item(['a'])] }))).toThrow();
+  });
+});
+
+describe('widths and built-in fields in imported plans', () => {
+  const plan = (overrides: Record<string, unknown> = {}) => JSON.stringify({ ...makeWorkshop(), ...overrides });
+  const item = (extra: Record<string, unknown> = {}) => ({ id: 'b', type: 'block', title: 'B', duration: 5, ...extra });
+
+  it('keeps valid widths and settings of notes and material, and the material values', () => {
+    const parsed = parseWorkshopJson(plan({
+      fields: [{ id: 'f-text', name: 'Redner*in', type: 'text', width: 'half' }],
+      builtinFields: { notes: { width: 'third' }, material: { enabled: true, width: 'full' } },
+      items: [item({ material: 'Stimmkarten' })],
+    }));
+    expect(parsed.fields).toEqual([{ id: 'f-text', name: 'Redner*in', type: 'text', width: 'half' }]);
+    expect(parsed.builtinFields).toEqual({ notes: { width: 'third' }, material: { enabled: true, width: 'full' } });
+    expect(parsed.items[0].material).toBe('Stimmkarten');
+  });
+
+  it('drops unknown widths and settings instead of rejecting the plan', () => {
+    const parsed = parseWorkshopJson(plan({
+      fields: [{ id: 'f-text', name: 'Redner*in', type: 'text', width: 'quarter' }],
+      builtinFields: { notes: { width: 'auto' }, material: { enabled: 'ja' }, extra: true },
+      items: [item({ material: 'Stimmkarten' })],
+    }));
+    expect(parsed.fields).toEqual([{ id: 'f-text', name: 'Redner*in', type: 'text' }]);
+    expect(parsed).not.toHaveProperty('builtinFields');
+    // Material stays stored (shown once it is switched on).
+    expect(parsed.items[0].material).toBe('Stimmkarten');
+    expect(parseWorkshopJson(plan({ builtinFields: null }))).not.toHaveProperty('builtinFields');
+    expect(parseWorkshopJson(plan({ builtinFields: 'an' }))).not.toHaveProperty('builtinFields');
   });
 });

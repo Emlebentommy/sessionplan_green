@@ -8,7 +8,7 @@
  */
 import { WorkshopData, WorkshopItem, BlockType, DEFAULT_WORKSHOP_TITLE, generateId, type ItemUpdate, type PlanField } from '@/types/workshop';
 import { filterFieldValuesForPlan, hasAnyFieldValue } from '@/lib/plan-fields';
-import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, DEFAULT_LANES } from '@/lib/workshopDefaults';
+import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, DEFAULT_LANES, MAX_DEFAULT_DURATION, MIN_DEFAULT_DURATION } from '@/lib/workshopDefaults';
 import { minutesToTime, timeToMinutes } from '@/lib/clock-time';
 import type { TFunction } from 'i18next';
 
@@ -340,12 +340,42 @@ export const updateGroupDurations = (items: WorkshopItem[]): WorkshopItem[] => {
   });
 };
 
-/** The block a sidebar block type creates, whether it is clicked, dragged or added by shortcut. */
+/** A valid default duration of a category: a whole number of minutes from 1 to 1440. */
+export const isValidDefaultDuration = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= MIN_DEFAULT_DURATION && value <= MAX_DEFAULT_DURATION;
+
+/** Minutes a new block of this category (or an untyped block) starts with; invalid values count as none. */
+export const getDefaultDuration = (type: BlockType | null | undefined): number =>
+  type && isValidDefaultDuration(type.defaultDuration) ? type.defaultDuration : DEFAULT_BLOCK_DURATION;
+
+/**
+ * The update that gives a block another category (`null` = none). While the
+ * block still has the default duration of its current category (nobody
+ * changed it), the duration follows to the new category's default; a
+ * duration set by hand stays. One update, so one undo step restores both.
+ */
+export const changeBlockTypeUpdate = (
+  item: Pick<WorkshopItem, 'blockTypeId' | 'duration'>,
+  nextTypeId: string | null,
+  blockTypes: readonly BlockType[],
+): Pick<WorkshopItem, 'blockTypeId'> & Partial<Pick<WorkshopItem, 'duration'>> => {
+  const find = (id: string | null) => (id ? blockTypes.find((type) => type.id === id) ?? null : null);
+  const before = getDefaultDuration(find(item.blockTypeId));
+  const after = getDefaultDuration(find(nextTypeId));
+  return item.duration === before && after !== before
+    ? { blockTypeId: nextTypeId, duration: after }
+    : { blockTypeId: nextTypeId };
+};
+
+/**
+ * The block a sidebar block type creates, whether it is clicked, dragged or
+ * added by shortcut: titled after the category, with its default duration.
+ */
 export const createBlockOfType = (blockType: BlockType, t: TFunction): Omit<WorkshopItem, 'id'> => ({
   type: 'block',
   blockTypeId: blockType.id,
   title: getBlockTypeName(blockType, t),
-  duration: DEFAULT_BLOCK_DURATION,
+  duration: getDefaultDuration(blockType),
   notes: '',
   material: '',
 });

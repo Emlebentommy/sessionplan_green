@@ -7,17 +7,19 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/primitives/dropdown-menu';
-import { getBlockTypeName } from '@/lib/workshopUtils';
+import { changeBlockTypeUpdate, getBlockTypeName } from '@/lib/workshopUtils';
 import type { BlockType, WorkshopItem } from '@/types/workshop';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface BlockTypeSelectorProps {
   blockTypes: BlockType[];
   selectedId: string | null;
+  /** The block's duration: it follows the new category's default while it is still the old one's. */
+  duration: number;
   onUpdate: (updates: Partial<WorkshopItem>) => void;
 }
 
-export const BlockTypeSelector = ({ blockTypes, selectedId, onUpdate }: BlockTypeSelectorProps) => {
+export const BlockTypeSelector = ({ blockTypes, selectedId, duration, onUpdate }: BlockTypeSelectorProps) => {
   const { t } = useTranslation('common');
   const selected = blockTypes.find((type) => type.id === selectedId);
   const readOnly = usePlannerReadOnly();
@@ -46,7 +48,8 @@ export const BlockTypeSelector = ({ blockTypes, selectedId, onUpdate }: BlockTyp
             key={type.id}
             checked={selectedId === type.id}
             indicatorPosition="right"
-            onCheckedChange={(checked) => onUpdate({ blockTypeId: checked ? type.id : null })}
+            onCheckedChange={(checked) =>
+              onUpdate(changeBlockTypeUpdate({ blockTypeId: selectedId, duration }, checked ? type.id : null, blockTypes))}
           >
             {getBlockTypeName(type, t)}
           </DropdownMenuCheckboxItem>

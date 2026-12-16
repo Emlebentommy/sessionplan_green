@@ -4,34 +4,50 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Input } from '@/components/primitives/input';
 import { cn } from '@/lib/utils';
-import { FIELD_TYPES, MAX_FIELD_NAME_LENGTH } from '@/lib/plan-fields';
-import type { FieldType } from '@/types/workshop';
+import { FIELD_TYPES, MAX_FIELD_NAME_LENGTH, fieldWidthChoice, type FieldWidthChoice } from '@/lib/plan-fields';
+import type { FieldType, FieldWidth } from '@/types/workshop';
 import { FIELD_TYPE_ICONS } from './fieldIcons';
+import { FieldChoiceOption } from './FieldChoiceOption';
+import { FieldWidthPicker } from './FieldWidthPicker';
+
+/**
+ * What the form submits. `width` is absent for "Automatisch". New settings of
+ * a field (e.g. who may see it) go here too, each with its own fieldset.
+ */
+export interface FieldFormValues {
+  name: string;
+  type: FieldType;
+  width?: FieldWidth;
+}
 
 interface FieldFormProps {
   /** Accessible name of the form, e.g. "Feld hinzufügen". */
   label: string;
   initialName?: string;
   initialType?: FieldType;
+  /** Width so far; absent = automatic. */
+  initialWidth?: FieldWidth;
   /** Types that may be chosen (renaming offers only compatible ones). */
   types?: readonly FieldType[];
   /** Without uploads on the server a file field could hold nothing: offered but disabled. */
   canUploadFiles: boolean;
   submitLabel: string;
-  onSubmit: (name: string, type: FieldType) => void;
+  onSubmit: (values: FieldFormValues) => void;
   onCancel: () => void;
   className?: string;
 }
 
 /**
- * Name and type of a field (new or renamed). Enter saves, Escape cancels; key
- * presses stay in the form, so Enter never saves a dialog around it.
+ * Name, type and width of a field (new or changed). Enter saves, Escape
+ * cancels; key presses stay in the form, so Enter never saves a dialog
+ * around it.
  * Used by: FieldsPanel (sidebar) and the details dialog ("+ Feld für alle Blöcke").
  */
 export const FieldForm = ({
   label,
   initialName = '',
   initialType = 'text',
+  initialWidth,
   types = FIELD_TYPES,
   canUploadFiles,
   submitLabel,
@@ -43,6 +59,8 @@ export const FieldForm = ({
   const id = useId();
   const [name, setName] = useState(initialName);
   const [type, setType] = useState<FieldType>(initialType);
+  const initialWidthChoice = fieldWidthChoice(initialWidth);
+  const [width, setWidth] = useState<FieldWidthChoice>(initialWidthChoice);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -51,11 +69,11 @@ export const FieldForm = ({
   }, []);
 
   const trimmed = name.trim();
-  const unchanged = trimmed === initialName.trim() && type === initialType;
+  const unchanged = trimmed === initialName.trim() && type === initialType && width === initialWidthChoice;
   const canSubmit = trimmed.length > 0 && !(initialName && unchanged) && (type !== 'file' || canUploadFiles);
 
   const submit = () => {
-    if (canSubmit) onSubmit(trimmed, type);
+    if (canSubmit) onSubmit({ name: trimmed, type, ...(width !== 'auto' && { width }) });
     else if (initialName && unchanged) onCancel();
   };
 
@@ -105,31 +123,19 @@ export const FieldForm = ({
           <legend className="text-xs text-muted-foreground">{t('form.type')}</legend>
           <div className="grid grid-cols-2 gap-1">
             {types.map((option) => {
-              const Icon = FIELD_TYPE_ICONS[option];
               const disabled = option === 'file' && !canUploadFiles;
               return (
-                <label
+                <FieldChoiceOption
                   key={option}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors',
-                    'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
-                    type === option ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground',
-                    disabled && 'cursor-not-allowed opacity-50 hover:text-muted-foreground',
-                  )}
+                  name={`${id}-type`}
+                  value={option}
+                  label={t(`types.${option}`)}
+                  icon={FIELD_TYPE_ICONS[option]}
+                  checked={type === option}
+                  disabled={disabled}
                   title={disabled ? t('form.uploadsOff') : undefined}
-                >
-                  <input
-                    type="radio"
-                    name={`${id}-type`}
-                    value={option}
-                    checked={type === option}
-                    disabled={disabled}
-                    onChange={() => setType(option)}
-                    className="sr-only"
-                  />
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{t(`types.${option}`)}</span>
-                </label>
+                  onSelect={() => setType(option)}
+                />
               );
             })}
           </div>
@@ -138,6 +144,7 @@ export const FieldForm = ({
           )}
         </fieldset>
       )}
+      <FieldWidthPicker value={width} onChange={setWidth} />
       <div className="flex justify-end">
         <Button type="button" size="sm" onClick={submit} disabled={!canSubmit} className="h-7 px-2">
           {submitLabel}

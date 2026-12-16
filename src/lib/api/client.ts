@@ -33,6 +33,12 @@ export type ApiErrorCode =
   | 'validation'
   | 'rate_limited'
   | 'server_error'
+  /** 409: e-mail sending is not ready (`problem` in the body names the cause). */
+  | 'mail_unavailable'
+  /** 409: SMTP settings come from the server environment or mail is switched off. */
+  | 'mail_locked'
+  /** 409: the SMTP password cannot be stored encrypted (no key available). */
+  | 'mail_secret_unavailable'
   | 'network'
   | 'timeout'
   | 'offline'
@@ -155,6 +161,7 @@ const STATUS_CODES: Record<number, ApiErrorCode> = {
 const KNOWN_CODES = new Set<string>([
   'bad_request', 'unauthenticated', 'forbidden', 'csrf', 'not_found', 'method_not_allowed', 'conflict',
   'setup_done', 'payload_too_large', 'validation', 'rate_limited', 'server_error',
+  'mail_unavailable', 'mail_locked', 'mail_secret_unavailable',
 ]);
 
 const codeFor = (status: number, body: ErrorBody | null): ApiErrorCode => {

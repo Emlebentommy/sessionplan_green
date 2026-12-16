@@ -15,7 +15,8 @@
       "users": "Users",
       "invites": "Invitations",
       "registration": "Registration",
-      "branding": "Branding"
+      "branding": "Branding",
+      "mail": "Email sending"
     }
   },
   "common": {
@@ -242,7 +243,14 @@
     "deleteDescription_other": "The account will be deleted permanently. Its {{count}} sessions will be transferred to you.",
     "deleted_zero": "{{name}} has been deleted.",
     "deleted_one": "{{name}} has been deleted. {{count}} session now belongs to you.",
-    "deleted_other": "{{name}} has been deleted. {{count}} sessions now belong to you."
+    "deleted_other": "{{name}} has been deleted. {{count}} sessions now belong to you.",
+    "resetMail": "Send password link by email",
+    "resetMailTitle": "Send password link to {{name}}?",
+    "resetMailDescription": "{{email}} receives a link to set a new password. Older links stop working.",
+    "resetMailConfirm": "Send",
+    "resetMailSending": "Sending password link …",
+    "resetMailSent": "Password link sent to {{email}}.",
+    "resetMailFailed": "The email could not be sent: {{message}} Pass the link on yourself."
   },
   "invites": {
     "title": "Invitations",
@@ -259,6 +267,7 @@
     "linkFor": "Invitation link for {{email}}",
     "linkForAnyone": "Invitation link",
     "linkHint": "Valid until {{date}}. Copy the link now, it won't be shown again.",
+    "linkValidUntil": "Valid until {{date}}.",
     "listTitle": "All invitations",
     "empty": "No invitations yet.",
     "anyone": "Any email address",
@@ -279,7 +288,29 @@
     "remove": "Remove",
     "removeFor": "Remove invitation for {{who}} from the list",
     "removeTitle": "Remove invitation from the list?",
-    "deleted": "Invitation removed."
+    "deleted": "Invitation removed.",
+    "sendEmail": "Send invitation by email",
+    "sendEmailDescription": "The person receives the link directly by email.",
+    "sendEmailNeedsAddress": "Only possible with an email address.",
+    "sendEmailNoUmlauts": "Cannot send to addresses with special characters.",
+    "createAndSend": "Create and send invitation",
+    "mailSetupHint": "Send invitations by email:",
+    "mailSetupLink": "Set up email sending",
+    "mailSent": "Invitation sent to {{email}}.",
+    "mailSentCopyHint": "You can also copy the link.",
+    "mailFailed": "The invitation was created, but the email could not be sent: {{message}} Copy the link and pass it on yourself.",
+    "resend": "Send again",
+    "resendFor": "Send invitation to {{email}} again",
+    "resendTitle": "Send invitation again?",
+    "resendDescription": "{{email}} receives an email with a new link. The previous link stops working.",
+    "resendConfirm": "Send",
+    "resending": "Sending invitation …",
+    "resent": "Invitation sent to {{email}} again.",
+    "resendFailed": "The email could not be sent: {{message}} The previous link stays valid.",
+    "newLinkFor": "New invitation link for {{email}}",
+    "mailInfoSent_one": "Sent by email on {{date}}",
+    "mailInfoSent_other": "Sent by email on {{date}} ({{count}}×)",
+    "mailInfoFailed": "Email failed on {{date}}: {{error}}"
   },
   "registration": {
     "title": "Registration",
@@ -453,6 +484,124 @@
       "removeTitle": "Remove {{name}}'s profile picture?",
       "removeDescription": "The picture is deleted and replaced by the initials everywhere. {{name}} can upload a new one afterwards.",
       "removed": "Removed {{name}}'s profile picture."
+    }
+  },
+  "mail": {
+    "title": "Email sending",
+    "description": "Connect a mail server (SMTP) to send invitations and password links directly by email.",
+    "status": {
+      "title": "Status",
+      "ready": "Ready",
+      "notReady": "Not ready",
+      "off": "Off",
+      "readyText": "Emails can be sent.",
+      "lastTestOk": "Last test email on {{date}}: successful.",
+      "lastTestFailed": "Last test email on {{date}}: failed.",
+      "updated": "Last changed by {{name}} on {{date}}.",
+      "updatedUnknown": "Last changed on {{date}}.",
+      "environment": "These settings come from the server configuration (SP_SMTP_…) and cannot be changed here."
+    },
+    "problems": {
+      "disabled_by_server": "Email sending is switched off on this server (SP_MAIL_ENABLED=0).",
+      "not_configured": "No mail server has been set up yet.",
+      "not_enabled": "Email sending is switched off.",
+      "incomplete": "The server or the sender address is missing.",
+      "password_missing": "No password is stored for the username. Please enter the password.",
+      "password_unreadable": "The stored SMTP password can no longer be decrypted (key changed or secret.key missing). Please enter it again.",
+      "secret_unavailable": "The password cannot be stored encrypted. Set SP_SECRET_KEY or make SP_DATA_DIR writable.",
+      "openssl_missing": "The PHP extension openssl is missing for encrypted connections.",
+      "env_invalid": "The server configuration for email sending is invalid.",
+      "public_url_missing": "Links in emails need SP_PUBLIC_URL. Test emails still work."
+    },
+    "server": {
+      "title": "Mail server (SMTP)",
+      "enabled": "Enable email sending",
+      "enabledDescription": "When off, invitations and password links can only be copied.",
+      "host": "Server",
+      "encryption": "Encryption",
+      "starttls": "STARTTLS",
+      "starttlsDescription": "Recommended, usually port 587",
+      "tls": "SSL/TLS",
+      "tlsDescription": "Usually port 465",
+      "none": "None",
+      "noneDescription": "Only for servers in your own network; logging in is not possible then.",
+      "port": "Port",
+      "portInvalid": "Please enter a number from 1 to 65535.",
+      "username": "Username",
+      "usernameHint": "Leave empty if the server does not require a login.",
+      "password": "Password",
+      "passwordHint": "Stored encrypted and never shown again.",
+      "passwordSaved": "Saved – leave empty to keep it",
+      "passwordRemove": "Remove stored password",
+      "passwordWillBeRemoved": "The stored password will be removed when you save.",
+      "passwordKeep": "Keep it",
+      "passwordReenter": "You changed the server, port, encryption or username. Please enter the password again.",
+      "passwordRequired": "Please enter the password again.",
+      "passwordFromEnvSet": "Set in the server configuration",
+      "passwordFromEnvMissing": "Not set"
+    },
+    "sender": {
+      "title": "Sender",
+      "fromAddress": "Sender address",
+      "fromAddressHint": "Must match the mail account or its domain, otherwise emails are rejected or end up in spam.",
+      "fromAddressInvalid": "Please enter a valid address without special characters.",
+      "fromName": "Sender name (optional)",
+      "fromNameHint": "Empty = {{appName}}",
+      "replyTo": "Reply-to address (optional)",
+      "replyToHint": "Replies to emails go to this address."
+    },
+    "saved": "Email settings saved.",
+    "test": {
+      "title": "Send a test email",
+      "description": "Checks the saved settings with a short email.",
+      "to": "Recipient",
+      "send": "Send test email",
+      "sending": "Sending …",
+      "saveFirst": "Please save your changes first.",
+      "notReady": "Once email sending is ready, you can send a test email.",
+      "sent": "Test email sent to {{to}}. Server reply: {{reply}}",
+      "spamHint": "If it does not arrive, also check the spam folder.",
+      "failed": "The test email could not be sent.",
+      "details": "Message: {{message}}",
+      "transcript": "Show log",
+      "timeout": "The server did not answer in time. The email may have been sent anyway – see “Recently sent”."
+    },
+    "errors": {
+      "config": "Email sending is not fully set up.",
+      "invalid_recipient": "Cannot send to this address (special characters are not supported).",
+      "dns": "The mail server was not found (DNS). Is the server name correct?",
+      "refused": "The mail server refused the connection. Are server and port correct?",
+      "timeout": "No connection to the mail server (timeout). Common cause: the hosting provider blocks outgoing mail ports.",
+      "unreachable": "The mail server cannot be reached (network unreachable).",
+      "tls_certificate": "The TLS certificate of the mail server is invalid or does not match the server name.",
+      "tls_mismatch": "The port does not speak direct SSL/TLS. Choose “STARTTLS” for port 587 and “SSL/TLS” for 465.",
+      "starttls_unsupported": "The mail server does not offer STARTTLS.",
+      "auth_failed": "Logging in to the mail server failed: wrong username or password.",
+      "auth_unsupported": "The mail server offers no supported login method (PLAIN or LOGIN).",
+      "auth_plaintext": "Logging in is not possible without encryption – please choose STARTTLS or SSL/TLS.",
+      "sender_rejected": "The mail server rejects the sender address. May this account send with this address?",
+      "recipient_rejected": "The mail server rejects the recipient address.",
+      "message_rejected": "The mail server did not accept the message.",
+      "temporary": "The mail server reports a temporary error. Please try again later.",
+      "not_smtp": "No SMTP server answers at this address. Are server and port correct?",
+      "protocol": "The mail server answered unexpectedly.",
+      "connection_lost": "The connection to the mail server was interrupted."
+    },
+    "recent": {
+      "title": "Recently sent",
+      "empty": "No emails sent yet.",
+      "kind": {
+        "invite": "Invitation",
+        "reset": "Password link",
+        "test": "Test email"
+      },
+      "sent": "Sent",
+      "failed": "Failed",
+      "by": "by {{name}}"
+    },
+    "help": {
+      "title": "If no connection can be made",
+      "text": "Some hosting providers block outgoing mail ports (25, 465, 587). Ask your provider or use port 2525, which many mail services offer as well. Gmail needs an app password."
     }
   }
 }

@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { cn } from '@/lib/utils';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
 import { Label } from '@/components/primitives/label';
 import { autoLinkUrls } from '@/lib/textFormatting';
@@ -18,6 +19,8 @@ interface FieldEditorProps {
   /** A finished change: the form, and in the drawer straight into the plan. */
   onCommit: (fieldId: string, value: FieldValue | undefined) => void;
   uploads: FieldUploads;
+  /** Classes of the editor's root, e.g. its column span in the details grid. */
+  className?: string;
 }
 
 /**
@@ -27,7 +30,7 @@ interface FieldEditorProps {
  * removed or a dialog cancelled leaves the stored file to the server's
  * clean-up.
  */
-export const FieldEditor = ({ field, values, onDraft, onCommit, uploads }: FieldEditorProps) => {
+export const FieldEditor = ({ field, values, onDraft, onCommit, uploads, className }: FieldEditorProps) => {
   const id = useId();
   const source = { fieldValues: values };
   const Icon = FIELD_TYPE_ICONS[field.type];
@@ -41,7 +44,7 @@ export const FieldEditor = ({ field, values, onDraft, onCommit, uploads }: Field
   if (field.type === 'text' || field.type === 'longtext') {
     const max = field.type === 'text' ? MAX_TEXT_LENGTH : MAX_LONGTEXT_LENGTH;
     return (
-      <div className="space-y-2" data-field-id={field.id}>
+      <div className={cn('space-y-2', className)} data-field-id={field.id}>
         <Label htmlFor={id}>{heading}</Label>
         <FormattedTextField
           id={id}
@@ -58,7 +61,7 @@ export const FieldEditor = ({ field, values, onDraft, onCommit, uploads }: Field
 
   if (field.type === 'link') {
     return (
-      <div className="space-y-2" data-field-id={field.id}>
+      <div className={cn('space-y-2', className)} data-field-id={field.id}>
         <p className="text-sm font-medium leading-none">{heading}</p>
         <LinkFieldValue
           fieldName={field.name}
@@ -70,7 +73,7 @@ export const FieldEditor = ({ field, values, onDraft, onCommit, uploads }: Field
   }
 
   return (
-    <div className="space-y-2" data-field-id={field.id}>
+    <div className={cn('space-y-2', className)} data-field-id={field.id}>
       <p className="text-sm font-medium leading-none">{heading}</p>
       <FileFieldValue
         fieldName={field.name}

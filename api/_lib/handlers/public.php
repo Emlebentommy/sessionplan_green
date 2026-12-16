@@ -1,6 +1,7 @@
 <?php
 /**
- * /api/public/{token}* – öffentlicher Lese-Link (ohne Login) und
+ * /api/public/{token}* – öffentlicher Lese-Link (ohne Login),
+ * /api/agenda/{token}* – Ablauf-Link (ohne Login, nur der Ablauf) und
  * /api/join/{token} – Bearbeiten-per-Link einlösen (mit Login).
  */
 
@@ -31,7 +32,8 @@ function h_public_get(Request $request): ApiResponse
     }
     return ok(['session' => [
         'title' => (string) $row['title'],
-        'data' => json_decode_stored((string) $row['data_json']),
+        // Ohne eingeschränkte Felder und ohne Kontoverknüpfungen (field_visibility.php).
+        'data' => session_public_data((string) $row['data_json']),
         'version' => (int) $row['version'],
         'updatedAt' => (string) $row['updated_at'],
         'live' => live_envelope((string) $row['id'], false),
@@ -71,4 +73,45 @@ function h_join(Request $request): ApiResponse
         ], ['permission']);
     }
     return ok(['sessionId' => $sessionId]);
+}
+
+// ── Ablauf-Link (/api/agenda/{token}*) ──────────────────────────────────────
+// Ein eigenes Token (sessions.agenda_token): Es öffnet nur diese Routen, nie
+// /api/public/*, die Anhänge, attachmentsFrom oder /api/join. Die Daten gehen
+// durch die Allowlist session_agenda_data() (agenda.php).
+
+/** @return array<string,mixed> */
+function agenda_session_row(Request $request, string $columns): array
+{
+    $row = session_by_link_token('agenda_token', $request->params['token'] ?? '', $columns);
+    if ($row === null) {
+        fail_not_found('Dieser Link ist ungültig oder wurde deaktiviert.');
+    }
+    return $row;
+}
+
+function h_agenda_get(Request $request): ApiResponse
+{
+    $row = agenda_session_row($request, 'id, title, data_json, version, updated_at');
+    $data = session_agenda_data(json_decode_stored((string) $row['data_json']));
+    unset($row['data_json']);
+    return ok(['session' => [
+        'title' => (string) $row['title'],
+        'data' => $data,
+        'version' => (int) $row['version'],
+        'updatedAt' => (string) $row['updated_at'],
+        'live' => live_envelope((string) $row['id'], false),
+        'serverTime' => now_iso_ms(),
+    ]]);
+}
+
+function h_agenda_version(Request $request): ApiResponse
+{
+    $row = agenda_session_row($request, 'id, version, updated_at');
+    return ok([
+        'version' => (int) $row['version'],
+        'updatedAt' => (string) $row['updated_at'],
+        'live' => live_envelope((string) $row['id'], false),
+        'serverTime' => now_iso_ms(),
+    ]);
 }

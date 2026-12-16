@@ -2,7 +2,7 @@ import { Button } from '@/components/primitives/button';
 import { Palette, Plus, FolderPlus, SquareSplitHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BlockType } from '@/types/workshop';
-import { getBlockTypeName } from '@/lib/workshopUtils';
+import { getBlockTypeName, isValidDefaultDuration } from '@/lib/workshopUtils';
 import { SidebarSectionHeader } from './SidebarSectionHeader';
 import { DraggableBlockType } from './DraggableBlockType';
 import { DraggableSpecialType } from './DraggableSpecialType';
@@ -15,10 +15,11 @@ interface BlockTypesPanelProps {
   onAddBlock: (blockTypeId: string) => void;
   onAddGroup: () => void;
   onAddBreakout: () => void;
-  onAddBlockType: (name: string, color: string) => void;
+  /** `defaultDuration`: minutes new blocks of the category start with, or null for none (15). */
+  onAddBlockType: (name: string, color: string, defaultDuration: number | null) => void;
   editingBlockTypeId: string | null;
   onStartEditBlockType: (id: string) => void;
-  onUpdateBlockType: (id: string, name: string, color: string) => void;
+  onUpdateBlockType: (id: string, name: string, color: string, defaultDuration: number | null) => void;
   onDeleteBlockType: (id: string) => void;
   showNewTypeForm: boolean;
   newTypeColor: string;
@@ -65,11 +66,12 @@ export const BlockTypesPanel = ({
                 namePlaceholder={t('sidebar.addType')}
                 label={t('sidebar.editType')}
                 // An unchanged name keeps the stored one, so translations never get persisted.
-                onSave={(name, color) =>
-                  onUpdateBlockType(type.id, name === getBlockTypeName(type, t) ? type.name : name, color)
+                onSave={(name, color, _teamId, defaultDuration) =>
+                  onUpdateBlockType(type.id, name === getBlockTypeName(type, t) ? type.name : name, color, defaultDuration ?? null)
                 }
                 onCancel={() => onStartEditBlockType(type.id)}
                 onDelete={() => onDeleteBlockType(type.id)}
+                durationInput={{ initial: isValidDefaultDuration(type.defaultDuration) ? type.defaultDuration : null }}
               />
             ) : (
               <DraggableBlockType
@@ -88,8 +90,9 @@ export const BlockTypesPanel = ({
               initialColor={newTypeColor}
               namePlaceholder={t('sidebar.addType')}
               label={t('sidebar.addType')}
-              onSave={(name, color) => onAddBlockType(name, color)}
+              onSave={(name, color, _teamId, defaultDuration) => onAddBlockType(name, color, defaultDuration ?? null)}
               onCancel={onHideNewTypeForm}
+              durationInput={{ initial: null }}
             />
           ) : (
             <Button variant="plain" size="none"

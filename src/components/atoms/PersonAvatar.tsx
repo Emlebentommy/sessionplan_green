@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { Button } from '@/components/primitives/button';
 import { getInitials } from '@/lib/people';
 import { cn } from '@/lib/utils';
 import { getContrastingTextColor } from '@/lib/color-contrast';
+import { safeAvatarUrl } from '@/lib/userAvatar';
 
 interface PersonAvatarProps {
   name: string;
@@ -11,6 +13,12 @@ interface PersonAvatarProps {
   dimmed?: boolean;
   onClick?: (e: React.MouseEvent) => void;
   title?: string;
+  /**
+   * Picture of the account the person stands for (only while it has access
+   * to the session, see `personDisplay` in src/lib/people.ts). Only the own
+   * API's avatar URLs are used; anything else shows the initials.
+   */
+  imageUrl?: string | null;
   className?: string;
 }
 
@@ -21,6 +29,11 @@ const SIZE_CLASSES: Record<NonNullable<PersonAvatarProps['size']>, string> = {
   lg: 'w-10 h-10 text-base',
 };
 
+/**
+ * Round avatar of a plan person ("Mitwirkende"): the initials on the
+ * person's colour, or the linked account's picture over them (no layout
+ * shift; back to the initials when the picture cannot be loaded).
+ */
 export const PersonAvatar = ({
   name,
   color,
@@ -29,14 +42,37 @@ export const PersonAvatar = ({
   dimmed = false,
   onClick,
   title,
+  imageUrl,
   className,
 }: PersonAvatarProps) => {
+  const src = safeAvatarUrl(imageUrl);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showImage = src !== null && failedSrc !== src;
+
   const baseClasses = cn(
-    'rounded-full flex items-center justify-center font-medium shrink-0',
+    'relative overflow-hidden rounded-full flex items-center justify-center font-medium shrink-0',
     SIZE_CLASSES[size],
   );
 
   const styleProps = { backgroundColor: color, color: getContrastingTextColor(color) };
+
+  const content = (
+    <>
+      {getInitials(name)}
+      {showImage && (
+        <img
+          key={src}
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setFailedSrc(src)}
+          className="absolute inset-0 h-full w-full rounded-full object-cover"
+        />
+      )}
+    </>
+  );
 
   if (onClick) {
     return (
@@ -44,6 +80,7 @@ export const PersonAvatar = ({
         onClick={onClick}
         title={title ?? name}
         aria-pressed={selected}
+        data-avatar={showImage ? 'image' : 'initials'}
         className={cn(
           baseClasses,
           'transition-all',
@@ -56,7 +93,7 @@ export const PersonAvatar = ({
         )}
         style={styleProps}
       >
-        {getInitials(name)}
+        {content}
       </Button>
     );
   }
@@ -64,10 +101,11 @@ export const PersonAvatar = ({
   return (
     <div
       title={title ?? name}
+      data-avatar={showImage ? 'image' : 'initials'}
       className={cn(baseClasses, className)}
       style={styleProps}
     >
-      {getInitials(name)}
+      {content}
     </div>
   );
 };

@@ -3,7 +3,7 @@ import { useDraggable } from '@dnd-kit/core';
 import { useTranslation } from 'react-i18next';
 import { Pencil } from 'lucide-react';
 import { BlockType } from '@/types/workshop';
-import { getBlockTypeName } from '@/lib/workshopUtils';
+import { getBlockTypeName, isValidDefaultDuration } from '@/lib/workshopUtils';
 import { cn } from '@/lib/utils';
 import { useShortcutLabels } from '@/hooks/useShortcutLabels';
 
@@ -22,6 +22,10 @@ export const DraggableBlockType = ({
 }: DraggableBlockTypeProps) => {
   const { t } = useTranslation('common');
   const { withHint, hintAttrs } = useShortcutLabels();
+  const name = getBlockTypeName(type, t);
+  // Shown only when the category has its own default; without one new blocks get 15 minutes, as always.
+  const defaultDuration = isValidDefaultDuration(type.defaultDuration) ? type.defaultDuration : null;
+  const label = defaultDuration !== null ? `${name} · ${t('sidebar.defaultDurationTitle', { count: defaultDuration })}` : name;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `blocktype-${type.id}`,
     data: { type: 'blocktype', blockType: type },
@@ -36,7 +40,7 @@ export const DraggableBlockType = ({
         e.stopPropagation();
         onAdd();
       }}
-      title={shortcutDigit ? withHint(getBlockTypeName(type, t), 'addBlockOfType', shortcutDigit) : undefined}
+      title={shortcutDigit ? withHint(label, 'addBlockOfType', shortcutDigit) : defaultDuration !== null ? label : undefined}
       {...(shortcutDigit ? hintAttrs('addBlockOfType', shortcutDigit) : {})}
       className={cn(
         'sidebar-item group cursor-grab active:cursor-grabbing lg:cursor-grab cursor-pointer',
@@ -47,7 +51,12 @@ export const DraggableBlockType = ({
         className="w-3 h-3 rounded-full shrink-0"
         style={{ backgroundColor: type.color }}
       />
-      <span className="flex-1 truncate">{getBlockTypeName(type, t)}</span>
+      <span className="flex-1 truncate">{name}</span>
+      {defaultDuration !== null && (
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-default-duration={defaultDuration}>
+          {t('units.minutes', { count: defaultDuration })}
+        </span>
+      )}
       <Button variant="plain" size="none"
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {

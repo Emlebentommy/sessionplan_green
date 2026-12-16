@@ -1,21 +1,24 @@
 /**
  * HeaderActionButtons — Action button bar rendered beside the WorkshopHeader.
  *
- * Holds undo, the Live Mode toggle, sharing (the share dialog of a stored
- * session, or an export menu where there is none) and the close button. A
- * read-only plan shows a badge instead of undo; the sidebar menu button only
- * appears where there is a sidebar. Someone who follows a shared Live Mode
- * run cannot stop it: for them the toggle shows or hides it on this device.
+ * Holds undo and redo, the Live Mode toggle, sharing (the share dialog of a
+ * stored session, or an export menu where there is none) and the close button.
+ * A read-only plan shows the "Nur lesen" badge instead of undo; its (i) opens
+ * the view's notice with its action (ReadOnlyBadge). The sidebar menu button
+ * only appears where there is a sidebar; next to it, phones get "Tag
+ * hinzufügen" for a single-day plan (larger screens have it beside the header).
+ * Someone who follows a shared Live Mode run cannot stop it: for them the
+ * toggle shows or hides it on this device.
  */
 import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Braces, Download, Eye, EyeOff, FileSpreadsheet, Menu, Play, Printer, Share2, Square, Undo2, Users, X } from 'lucide-react';
+import { Braces, CalendarPlus, Download, Eye, EyeOff, FileSpreadsheet, Menu, Play, Printer, Redo2, Share2, Square, Undo2, Users, X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
-import { Badge } from '@/components/primitives/badge';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/primitives/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/primitives/popover';
 import { useShortcutLabels } from '@/hooks/useShortcutLabels';
 import { cn } from '@/lib/utils';
+import { ReadOnlyBadge } from '@/modules/planner/ReadOnlyBadge';
+import type { ReadOnlyNoticeContent } from '@/modules/planner/readOnlyNotice';
 
 interface PlayModeControls {
   isActive: boolean;
@@ -30,11 +33,20 @@ interface HeaderActionButtonsProps {
   playMode: PlayModeControls;
   canUndo: boolean;
   onUndo: () => void;
+  /** Something undone can be redone: shows "Wiederholen" next to undo (touch has no shortcut). */
+  canRedo?: boolean;
+  onRedo?: () => void;
   /** Opens the sidebar on small screens; absent where there is no sidebar (read-only plan). */
   onMenuClick?: () => void;
   isSidebarCollapsed?: boolean;
-  /** Shows the "read only" badge. */
+  /** Shows the "Nur lesen" badge. */
   isReadOnly?: boolean;
+  /** What the badge's (i) explains: the view's notice and its action; null for the general text. */
+  readOnlyNotice?: ReadOnlyNoticeContent | null;
+  /** The badge's (i) draws attention for a moment (the notice just collapsed by itself). */
+  readOnlyPulse?: boolean;
+  /** Phones only (below md): adds a further day to a single-day plan. */
+  onAddDay?: () => void;
   /** Opens the share dialog of a stored session. Without it, an export menu takes its place. */
   onOpenShare?: () => void;
   /** Shared with people or by link: the share button shows people instead of the share icon. */
@@ -95,9 +107,14 @@ export const HeaderActionButtons = ({
   playMode,
   canUndo,
   onUndo,
+  canRedo = false,
+  onRedo,
   onMenuClick,
   isSidebarCollapsed = false,
   isReadOnly = false,
+  readOnlyNotice = null,
+  readOnlyPulse = false,
+  onAddDay,
   onOpenShare,
   isShared = false,
   onExportJson,
@@ -132,21 +149,23 @@ export const HeaderActionButtons = ({
       ) : (
         <span className="md:hidden" />
       )}
+      {/* Phones: the header-side "Tag hinzufügen" is hidden below md, and the date picker is native there. */}
+      {onAddDay && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onAddDay}
+          className="mr-auto md:hidden"
+          title={withHint(t('days.add'), 'addDay')}
+          aria-label={t('days.add')}
+          data-add-day=""
+          {...hintAttrs('addDay')}
+        >
+          <CalendarPlus className="h-4 w-4" />
+        </Button>
+      )}
       <div className="flex items-start gap-1 md:gap-0">
-        {isReadOnly && (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span tabIndex={0} aria-label={t('planner.readOnlyChipDescription')} className="self-center shrink-0 px-1 print:hidden">
-                  <Badge variant="secondary" className="whitespace-nowrap font-normal text-muted-foreground print:hidden md:-translate-y-0.5">
-                    {t('planner.readOnlyChip')}
-                  </Badge>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-64">{t('planner.readOnlyChipDescription')}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
+        {isReadOnly && <ReadOnlyBadge notice={readOnlyNotice} pulse={readOnlyPulse} />}
         {canUndo && !isReadOnly && (
           <Button
             variant="ghost"
@@ -157,6 +176,18 @@ export const HeaderActionButtons = ({
             {...hintAttrs('undo')}
           >
             <Undo2 className="h-4 w-4" />
+          </Button>
+        )}
+        {canRedo && onRedo && !isReadOnly && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onRedo}
+            title={withHint(t('planner.redo'), 'redo')}
+            aria-label={t('planner.redo')}
+            {...hintAttrs('redo')}
+          >
+            <Redo2 className="h-4 w-4" />
           </Button>
         )}
         <Button

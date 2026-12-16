@@ -9,7 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { BlockPreview } from '@/modules/timeline/BlockPreview';
 import { LinkFieldValue } from '@/modules/timeline/fields/LinkFieldValue';
-import { DEFAULT_PLAN_FIELDS, PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
+import {
+  DEFAULT_PLAN_BUILTINS,
+  DEFAULT_PLAN_FIELDS,
+  PlanFieldsContext,
+  type PlanBuiltinFields,
+  type PlanFieldsContextValue,
+} from '@/modules/planner/planFields';
 import { PlannerReadOnlyContext } from '@/modules/planner/plannerReadOnly';
 import { setCsrfToken } from '@/lib/api/client';
 import { sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
@@ -23,6 +29,8 @@ const TEXT: PlanField = { id: 'f-text', name: 'Ansprechperson', type: 'text' };
 const LINK: PlanField = { id: 'f-link', name: 'Unterlagen', type: 'link' };
 const FILE: PlanField = { id: 'f-file', name: 'Anhänge', type: 'file' };
 const PDF: AttachmentRef = { attachmentId: 'a1B2c3D4e5F6g7H8', name: 'Antrag.pdf', size: 48213, mime: 'application/pdf' };
+/** Material switched on: most tests below are about every built-in field. */
+const MATERIAL_ON: PlanBuiltinFields = { notes: {}, material: { enabled: true } };
 
 const fakeUpload = vi.fn(async (file: File): Promise<AttachmentRef> => ({
   attachmentId: 'z9Y8x7W6v5U4t3S2',
@@ -50,6 +58,7 @@ const Harness = ({ item: initial = makeBlock({ id: 'b1' }), fields = [TEXT, LINK
         value={{
           ...DEFAULT_PLAN_FIELDS,
           fields,
+          builtins: MATERIAL_ON,
           attachmentHref: (ref) => `/api/sessions/s1/attachments/${ref.attachmentId}`,
           upload: fakeUpload,
           maxUploadBytes: 10 * 1024 * 1024,
@@ -163,6 +172,106 @@ describe('BlockPreview — empty-field slots', () => {
   it('renders nothing read-only without values', () => {
     render(<Harness readOnly />);
     expect(screen.getByTestId('card')).toBeEmptyDOMElement();
+  });
+});
+
+const cell = (selector: string) => document.querySelector<HTMLElement>(selector);
+
+describe('BlockPreview — material switched off (the default)', () => {
+  it('neither shows stored material nor offers its slot; the value stays in the item', () => {
+    const onUpdate = vi.fn();
+    render(
+      <Harness
+        context={{ builtins: DEFAULT_PLAN_BUILTINS }}
+        item={makeBlock({ notes: 'Begrüßung', material: 'Stimmkarten' })}
+        onUpdate={onUpdate}
+      />,
+    );
+    expect(screen.queryByText('Stimmkarten')).toBeNull();
+    expect(slot('material')).toBeNull();
+    expect(slotKeys()).toEqual([TEXT.id, LINK.id, FILE.id]);
+    // Notes alone take the whole width (automatic).
+    expect(cell('[data-builtin-field="notes"]')).toHaveAttribute('data-width', 'full');
+    expect(cell('[data-builtin-field="material"]')).toBeNull();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('shows the stored material again once it is switched on', () => {
+    const item = makeBlock({ notes: 'Begrüßung', material: 'Stimmkarten' });
+    const { unmount } = render(<Harness context={{ builtins: DEFAULT_PLAN_BUILTINS }} item={item} readOnly />);
+    expect(screen.queryByText('Stimmkarten')).toBeNull();
+    unmount();
+    render(<Harness context={{ builtins: MATERIAL_ON }} item={item} readOnly />);
+    expect(screen.getByText('Stimmkarten')).toBeInTheDocument();
+  });
+
+  it('renders nothing for an item with only hidden material when read-only', () => {
+    render(<Harness context={{ builtins: DEFAULT_PLAN_BUILTINS }} readOnly item={makeBlock({ material: 'Stimmkarten' })} />);
+    expect(screen.getByTestId('card')).toBeEmptyDOMElement();
+  });
+});
+
+describe('BlockPreview — widths', () => {
+  it('keeps today\'s look without widths: one wrapping row, notes | material as halves, text as wide as its content, long text across', () => {
+    const LONG: PlanField = { id: 'f-long', name: 'Antragstext', type: 'longtext' };
+    render(
+      <Harness
+        readOnly
+        fields={[TEXT, LONG, LINK]}
+        item={makeBlock({
+          notes: 'Begrüßung',
+          material: 'Stimmkarten',
+          fieldValues: { [TEXT.id]: 'Alex', [LONG.id]: 'Der Vorstand möge beschließen …', [LINK.id]: [{ url: 'https://example.org' }] },
+        })}
+      />,
+    );
+    const root = screen.getByTestId('card').firstElementChild!;
+    expect(root).toHaveClass('field-cells');
+    const row = root.querySelector('.field-cells-row')!;
+    expect(row).toHaveClass('flex', 'flex-wrap');
+    expect([...row.children].map((el) => [el.getAttribute('data-builtin-field') ?? el.getAttribute('data-field-id'), el.getAttribute('data-width')])).toEqual([
+      ['notes', 'half'],
+      ['material', 'half'],
+      [TEXT.id, 'content'],
+      [LONG.id, 'full'],
+      [LINK.id, 'content'],
+    ]);
+    // Material at the end of its half (CSS moves it back to the start on narrow cards).
+    expect(cell('[data-builtin-field="material"]')).toHaveAttribute('data-align', 'end');
+  });
+
+  it('uses the chosen widths of own fields, notes and material', () => {
+    render(
+      <Harness
+        readOnly
+        fields={[{ ...TEXT, width: 'third' }, { ...LINK, width: 'full' }]}
+        context={{ builtins: { notes: { width: 'half' }, material: { enabled: true, width: 'third' } } }}
+        item={makeBlock({
+          notes: 'Begrüßung',
+          material: 'Stimmkarten',
+          fieldValues: { [TEXT.id]: 'Alex', [LINK.id]: [{ url: 'https://example.org' }] },
+        })}
+      />,
+    );
+    expect(cell('[data-builtin-field="notes"]')).toHaveAttribute('data-width', 'half');
+    expect(cell('[data-builtin-field="material"]')).toHaveAttribute('data-width', 'third');
+    // A chosen width: material starts at the left like every other field.
+    expect(cell('[data-builtin-field="material"]')).not.toHaveAttribute('data-align');
+    expect(cell(`[data-field-id="${TEXT.id}"]`)).toHaveAttribute('data-width', 'third');
+    expect(cell(`[data-field-id="${LINK.id}"]`)).toHaveAttribute('data-width', 'full');
+  });
+
+  it('stacks everything in narrow rooms', () => {
+    render(
+      <PlanFieldsContext.Provider value={{ ...DEFAULT_PLAN_FIELDS, fields: [{ ...TEXT, width: 'half' }], builtins: MATERIAL_ON }}>
+        <PlannerReadOnlyContext.Provider value>
+          <BlockPreview stackFields item={makeBlock({ notes: 'Begrüßung', material: 'Stimmkarten', fieldValues: { [TEXT.id]: 'Alex' } })} />
+        </PlannerReadOnlyContext.Provider>
+      </PlanFieldsContext.Provider>,
+    );
+    expect(document.querySelector('.field-cells-row')).toHaveClass('flex-col');
+    expect(document.querySelector('.field-cells-row')).not.toHaveClass('flex-wrap');
+    expect(cell('[data-builtin-field="material"]')).not.toHaveAttribute('data-align');
   });
 });
 

@@ -18,14 +18,20 @@
     "moveUp": "Move “{{name}}” up",
     "moveDown": "Move “{{name}}” down",
     "delete": "Delete field “{{name}}”",
-    "limit": "At most {{count}} fields per session."
+    "limit": "At most {{count}} fields per session.",
+    "editWidth": "Change the width of “{{name}}”",
+    "showMaterial": "Show material",
+    "materialHidden_one": "One block has material (hidden).",
+    "materialHidden_other": "{{count}} blocks have material (hidden)."
   },
   "form": {
     "name": "Field name",
     "namePlaceholder": "e.g. Contact person",
     "type": "Type",
     "add": "Add",
-    "uploadsOff": "Files: uploads are turned off on this server."
+    "uploadsOff": "Files: uploads are turned off on this server.",
+    "width": "Width on the card",
+    "widthHint": "Fields with half or a third of the width stand side by side, below each other on narrow cards and screens."
   },
   "dialog": {
     "addForAll": "Add a field for all blocks",
@@ -74,5 +80,15 @@
   "share": {
     "publicLinkAttachments": "The link also lets people download the files of this session.",
     "snapshotWithoutFiles": "The snapshot contains only the names of the files, not the files themselves."
+  },
+  "widths": {
+    "auto": "Automatic",
+    "full": "Full width",
+    "half": "Half width",
+    "third": "Third"
+  },
+  "material": {
+    "libraryHidden": "This building block contains material. Material is hidden in this session.",
+    "show": "Show"
   }
 }

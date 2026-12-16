@@ -169,8 +169,24 @@ function h_admin_users_delete(Request $request): ApiResponse
 function h_admin_users_reset_link(Request $request): ApiResponse
 {
     $targetId = admin_target_id($request);
-    if (find_user($targetId) === null) {
+    $target = find_user($targetId);
+    if ($target === null) {
         fail_not_found('Person nicht gefunden.');
+    }
+    // Optional { sendEmail: true }: den Link zusätzlich per E-Mail senden
+    // (docs/API.md „E-Mail-Versand (SMTP)“). Ein leerer Body bleibt gültig.
+    $sendEmail = body_send_email($request->json());
+    $email = (string) $target['email'];
+    if ($sendEmail) {
+        if (!(int) $target['is_active']) {
+            fail(409, 'conflict', 'Das Konto ist deaktiviert.');
+        }
+        if (!mail_address_ok($email)) {
+            $message = 'An diese Adresse kann nicht gesendet werden (Sonderzeichen werden nicht unterstützt).';
+            fail_validation(['email' => $message], $message);
+        }
+        mail_require_ready(true);
+        mail_rate_guard('reset', $email, $request->userId());
     }
     $token = random_token();
     $now = time();
@@ -180,7 +196,21 @@ function h_admin_users_reset_link(Request $request): ApiResponse
         q('INSERT INTO password_resets (token_hash, user_id, created_by, created_at, expires_at, used_at)
            VALUES (?, ?, ?, ?, ?, NULL)', [token_hash($token), $targetId, $request->userId(), now_iso($now), $expiresAt]);
     });
-    return ok(['token' => $token, 'expiresAt' => $expiresAt]);
+    $out = ['token' => $token, 'expiresAt' => $expiresAt];
+    if ($sendEmail) {
+        $url = sp_app_url('/reset/' . rawurlencode($token));
+        $branding = settings_get()['branding'];
+        // Außerhalb der Transaktion: Der Link existiert auch, wenn der Versand scheitert.
+        $out['mail'] = mail_send('reset', $email, mail_template_reset([
+            'appName' => $branding['appName'],
+            'accent' => $branding['accentColor'],
+            'name' => (string) $target['name'],
+            'adminName' => (string) $request->user['name'],
+            'url' => (string) $url,
+            'expiresAt' => $expiresAt,
+        ]), $request->userId(), ['user_id' => $targetId]);
+    }
+    return ok($out);
 }
 
 // ── Einladungen ──────────────────────────────────────────────────────────────
@@ -196,9 +226,10 @@ function invites_revoke_created_by(int $userId): void
 
 /**
  * @param array<string,mixed> $row
+ * @param array<string,mixed>|null $mail Versandstatus aus mail_invite_info() (null = nie per E-Mail gesendet)
  * @return array<string,mixed>
  */
-function invite_out(array $row): array
+function invite_out(array $row, ?array $mail = null): array
 {
     return [
         'id' => (int) $row['id'],
@@ -211,12 +242,14 @@ function invite_out(array $row): array
             ? user_ref_out((int) $row['created_by'], (string) $row['created_by_name'], $row['created_by_avatar']) : null,
         'usedBy' => $row['used_by'] !== null && $row['used_by_name'] !== null
             ? user_ref_out((int) $row['used_by'], (string) $row['used_by_name'], $row['used_by_avatar']) : null,
+        'mail' => $mail,
     ];
 }
 
+/** Abfrage für Einladungen (token_hash nur für den Tausch beim erneuten Senden, nie ausgeben). */
 function invite_select_sql(): string
 {
-    return 'SELECT i.id, i.email, i.role, i.created_at, i.expires_at, i.used_at, i.created_by, i.used_by,
+    return 'SELECT i.id, i.email, i.role, i.created_at, i.expires_at, i.used_at, i.created_by, i.used_by, i.token_hash,
                    cb.name AS created_by_name, ub.name AS used_by_name,
                    cb.avatar_sha256 AS created_by_avatar, ub.avatar_sha256 AS used_by_avatar
             FROM invites i
@@ -227,7 +260,8 @@ function invite_select_sql(): string
 function h_admin_invites_list(Request $request): ApiResponse
 {
     $rows = q_all(invite_select_sql() . ' ORDER BY i.created_at DESC, i.id DESC');
-    return ok(['invites' => array_map('invite_out', $rows)]);
+    $mail = mail_invite_info(array_map(static fn (array $row): int => (int) $row['id'], $rows));
+    return ok(['invites' => array_map(static fn (array $row): array => invite_out($row, $mail[(int) $row['id']] ?? null), $rows)]);
 }
 
 function h_admin_invites_create(Request $request): ApiResponse
@@ -250,7 +284,22 @@ function h_admin_invites_create(Request $request): ApiResponse
             $errors['expiresInDays'] = 'expiresInDays muss eine ganze Zahl von 1 bis 90 sein.';
         }
     }
+    // Optional { sendEmail: true }: die Einladung per E-Mail senden (nur mit
+    // E-Mail-Adresse, docs/API.md „E-Mail-Versand (SMTP)“).
+    $sendEmail = body_send_email($body);
+    if ($sendEmail && !isset($errors['email'])) {
+        if ($email === null) {
+            $errors['email'] = 'Zum Senden per E-Mail brauchst du eine E-Mail-Adresse.';
+        } elseif (!mail_address_ok($email)) {
+            $errors['email'] = 'An diese Adresse kann nicht gesendet werden (Sonderzeichen werden nicht unterstützt).';
+        }
+    }
     throw_if_errors($errors);
+    if ($sendEmail) {
+        // Vor dem Anlegen: Ist der Versand nicht möglich, entsteht keine Einladung.
+        mail_require_ready(true);
+        mail_rate_guard('invite', (string) $email, $request->userId());
+    }
 
     $token = random_token();
     $now = time();
@@ -260,7 +309,13 @@ function h_admin_invites_create(Request $request): ApiResponse
     ]);
     $id = (int) db()->lastInsertId();
     $row = q_one(invite_select_sql() . ' WHERE i.id = ?', [$id]);
-    return ok(['invite' => invite_out($row), 'token' => $token], 201);
+    if (!$sendEmail) {
+        return ok(['invite' => invite_out($row), 'token' => $token], 201);
+    }
+    // Außerhalb jeder Transaktion; scheitert der Versand, bleibt die Einladung bestehen.
+    $result = mail_send('invite', (string) $email, mail_invite_template($row, $token, (string) $request->user['name']),
+        $request->userId(), ['invite_id' => $id]);
+    return ok(['invite' => invite_out_with_mail($row), 'token' => $token, 'mail' => $result], 201);
 }
 
 function h_admin_invites_delete(Request $request): ApiResponse

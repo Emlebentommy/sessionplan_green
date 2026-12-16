@@ -113,7 +113,17 @@
     "deleteTeamNamed": "Delete team “{{name}}”",
     "personNameLabel": "Name",
     "teamNameLabel": "Team name",
-    "addSubmit": "Add"
+    "addSubmit": "Add",
+    "defaultDuration": "Default duration",
+    "defaultDurationHint": "New blocks of this category start with this duration.",
+    "defaultDurationTitle": "Default duration {{count}} min",
+    "linkedAccount": "Linked to the account “{{name}}”",
+    "linkedNoAccess": "No longer has access to this session",
+    "accountLabel": "Account: {{name}}",
+    "useAccountName": "Use account name",
+    "useAccountNameOf": "Use the account name “{{account}}” for “{{name}}”",
+    "unlinkAccount": "Unlink account",
+    "unlinkAccountOf": "Unlink “{{name}}” from the account"
   },
   "actions": {
     "undo": "Undo",
@@ -204,6 +214,7 @@
     "shareShared": "Share (already shared)",
     "reset": "Close session",
     "undo": "Undo last change",
+    "redo": "Redo",
     "readOnlyChip": "Read only",
     "readOnlyChipDescription": "You can view this plan but not edit it.",
     "closeSessionConfirmTitle": "Close session?",
@@ -258,7 +269,9 @@
       "publicTitle": "Public view.",
       "publicHint": "You always see the current state of this session. Editing is not possible here.",
       "snapshotTitle": "Snapshot.",
-      "snapshotHint": "This link holds a fixed state of the plan. Later changes are not included."
+      "snapshotHint": "This link holds a fixed state of the plan. Later changes are not included.",
+      "dismiss": "Hide notice",
+      "infoTrigger": "{{label}} – show notice"
     }
   },
   "block": {
@@ -348,7 +361,19 @@
     "savedToLibrary": "Saved to library",
     "addedFromLibrary": "Block added from library",
     "librarySaveFailed": "Saving to the library failed. Please try again.",
-    "close": "Close"
+    "close": "Close",
+    "members": "With access to this session",
+    "membersHint": "Choosing someone adds them to the cast.",
+    "memberYou": "{{name}} (you)",
+    "memberViewOnly": "view only",
+    "membersShowAll": "Show all ({{count}})"
+  },
+  "people": {
+    "accountSuffix": "{{name}} (account: {{account}})",
+    "teamPill": "Team {{team}}: {{names}}",
+    "showTeamMembers": "Show members of {{team}}",
+    "teamMembersTitle": "Team {{team}}",
+    "teamWithMembers": "{{team}} ({{names}})"
   },
   "timeStrip": {
     "ariaLabel": "Time overview of the session",
@@ -443,5 +468,25 @@
     "violet": "Violet",
     "magenta": "Magenta",
     "gray": "Gray"
+  },
+  "agenda": {
+    "badge": "Agenda",
+    "noticeTitle": "Agenda view.",
+    "noticeHint": "You always see the current state of this session – only blocks and times.",
+    "print": "Print",
+    "listLabel": "Agenda",
+    "dayCount_one": "{{count}} day",
+    "dayCount_other": "{{count}} days",
+    "now": "Now",
+    "upNext": "Up next",
+    "next": "Then: {{title}} · {{time}}",
+    "expected": "approx. {{time}}",
+    "parallel_one": "In parallel",
+    "parallel_other": "In parallel in {{count}} rooms",
+    "untitled": "Untitled",
+    "empty": "The agenda has no blocks yet.",
+    "emptyDay": "This day has no blocks yet.",
+    "linkRevokedTitle": "Link turned off.",
+    "linkRevokedHint": "This link was turned off or replaced. You are seeing the last loaded state."
   }
 }

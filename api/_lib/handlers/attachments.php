@@ -3,7 +3,8 @@
  * /api/sessions/{id}/attachments* – Anhänge hochladen und unbenutzte löschen
  * (edit), auflisten und herunterladen (view) – sowie
  * /api/public/{token}/attachments/{attachmentId} für den öffentlichen
- * Lese-Link. Logik: attachments.php, Ablage: blobs.php.
+ * Lese-Link. Logik: attachments.php, Ablage: blobs.php. Dateien
+ * eingeschränkter Felder filtert attachment_access_filter() (field_visibility.php).
  */
 
 declare(strict_types=1);
@@ -21,6 +22,11 @@ function h_attachments_list(Request $request): ApiResponse
                    FROM attachments a LEFT JOIN users u ON u.id = a.created_by
                    WHERE a.session_id = ?' . ($viewOnly ? ' AND a.unreferenced_since IS NULL' : '') . '
                    ORDER BY a.created_at, a.id', [$id]);
+    // Eingeschränkte Felder: keine Dateien, die die Person nicht sehen darf.
+    $filter = attachment_access_filter($id, $request->userId(), (int) $session['owner_id']);
+    if ($filter !== null) {
+        $rows = array_values(array_filter($rows, $filter));
+    }
     return ok([
         'attachments' => array_map('attachment_info_out', $rows),
         'usage' => [
@@ -127,7 +133,8 @@ function h_attachment_get(Request $request): FileResponse
     [$session, $permission] = session_require($request, 'view');
     // Bearbeitende brauchen auch frisch hochgeladene, noch nicht gespeicherte Anhänge.
     $row = attachment_find((string) $session['id'], $request->params['attachmentId'] ?? '', $permission === 'view');
-    if ($row === null) {
+    $filter = $row !== null ? attachment_access_filter((string) $session['id'], $request->userId(), (int) $session['owner_id']) : null;
+    if ($row === null || ($filter !== null && !$filter($row))) {
         fail_not_found('Anhang nicht gefunden.');
     }
     return attachment_file_response($row);
@@ -135,9 +142,11 @@ function h_attachment_get(Request $request): FileResponse
 
 function h_public_attachment_get(Request $request): FileResponse
 {
-    $session = session_by_link_token('public_token', $request->params['token'] ?? '', 'id');
+    $session = session_by_link_token('public_token', $request->params['token'] ?? '', 'id, owner_id');
     $row = $session !== null ? attachment_find((string) $session['id'], $request->params['attachmentId'] ?? '', true) : null;
-    if ($row === null) {
+    // Dateien eingeschränkter Felder nie über den öffentlichen Link.
+    $filter = $row !== null ? attachment_access_filter((string) $session['id'], null, (int) $session['owner_id']) : null;
+    if ($row === null || ($filter !== null && !$filter($row))) {
         fail_not_found('Anhang nicht gefunden oder der Link ist ungültig.');
     }
     return attachment_file_response($row);

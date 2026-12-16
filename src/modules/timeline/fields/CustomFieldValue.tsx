@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { cn } from '@/lib/utils';
-import { getFileValues, getLinkValues, getTextValue } from '@/lib/plan-fields';
+import { getFileValues, getLinkValues, getTextValue, ownCellWidth, type CellWidth } from '@/lib/plan-fields';
 import type { AttachmentRef, LinkValue, PlanField } from '@/types/workshop';
 import { FieldText, InlineEditableField } from './InlineEditableField';
 import { LinkFieldValue } from './LinkFieldValue';
@@ -10,6 +9,8 @@ import type { FieldUploads } from './useFieldUploads';
 interface CustomFieldValueProps {
   field: PlanField;
   item: Parameters<typeof getTextValue>[0];
+  /** Width of the cell on the card (default: the field's own, see `ownCellWidth`). */
+  width?: CellWidth;
   showFullText: boolean;
   /** Without it the value is only shown. */
   onChange?: (value: string | LinkValue[] | AttachmentRef[]) => void;
@@ -25,11 +26,13 @@ interface CustomFieldValueProps {
 
 /**
  * One filled own field on a card: its name as a small label above the value.
- * Text is edited in place like the notes; links and files as chips.
+ * Text is edited in place like the notes; links and files as chips. A cell of
+ * BlockPreview's field row (`field-cell`, sized by `data-width`).
  */
 export const CustomFieldValue = ({
   field,
   item,
+  width = ownCellWidth(field),
   showFullText,
   onChange,
   startFocused = false,
@@ -70,10 +73,7 @@ export const CustomFieldValue = ({
   }
 
   return (
-    <div
-      data-field-id={field.id}
-      className={cn('min-w-0 max-w-full text-sm text-muted-foreground', field.type === 'longtext' && 'basis-full')}
-    >
+    <div data-field-id={field.id} data-width={width} className="field-cell text-sm text-muted-foreground">
       <span className="block truncate text-xs font-medium text-muted-foreground/90" aria-hidden="true">
         {field.name}
       </span>

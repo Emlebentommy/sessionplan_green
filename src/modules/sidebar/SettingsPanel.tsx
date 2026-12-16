@@ -49,8 +49,9 @@ export const SettingsPanel = ({
   return (
     <div className="absolute bottom-full left-0 right-0 max-h-[70dvh] bg-popover border-y shadow-lg overflow-y-auto z-20">
       <div className="py-2 space-y-1">
+        {/* The strip only shows on large screens (≥ lg): below that the switch would do nothing. */}
         {onSetTimeVisualizationStrip && (
-          <div className="px-3 py-2 flex items-center justify-between gap-3">
+          <div className="px-3 py-2 hidden lg:flex items-center justify-between gap-3">
             <label htmlFor="time-visualization-strip-toggle" className="text-sm cursor-pointer">
               {t('settings.timeVisualizationStrip')}
             </label>

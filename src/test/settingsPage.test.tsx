@@ -84,7 +84,7 @@ describe('SettingsPage navigation', () => {
     const api = setup([{ name: 'Ada', role: 'admin' }]);
     renderSettings(api, '/settings/planner');
     const nav = within(screen.getByRole('navigation', { name: 'settings.navLabel' }));
-    for (const tab of ['users', 'invites', 'registration', 'branding']) {
+    for (const tab of ['users', 'invites', 'registration', 'branding', 'mail']) {
       expect(nav.getByRole('link', { name: `settings.tabs.${tab}` })).toBeInTheDocument();
     }
     expect(nav.getByRole('link', { name: 'settings.tabs.planner' })).toHaveAttribute('aria-current', 'page');

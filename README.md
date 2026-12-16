@@ -13,10 +13,13 @@ Servers und lassen sich mit anderen teilen.
   Aktionsmenü, per Tastatur und auf Touch-Geräten).
 - **Kategorien:** neue Sessions starten mit Antrag, Wahl, Abstimmung, Einbringung, Gegenrede,
   Pause, Inszenierung und Anweisung; die Standard-Bibliothek enthält Bausteine und Vorlagen für
-  Versammlungen und Parteitage.
+  Versammlungen und Parteitage. Jede Kategorie kann eine Standarddauer haben, mit der neue
+  Blöcke starten.
 - **Mitwirkende und Teams:** Personen lassen sich Teams zuordnen; Teams erscheinen gruppiert in
   der Seitenleiste, im Block-Dialog („Ganzes Team“), bei der Personenauswahl für Räume und
-  im CSV-Export.
+  im CSV-Export. Ist ein ganzes Team zugeordnet, zeigt die Karte eine Team-Blase mit Namen und
+  Bildern. Personen mit Zugriff auf die Session (auch „nur lesen“) lassen sich im Block-Dialog
+  direkt als Mitwirkende auswählen und zeigen dann ihr Profilbild.
 - **Eigene Felder:** neben Notizen und Material bis zu 20 weitere Spalten für alle Einträge einer
   Session – Text, langer Text, Links oder Dateien (Anhänge, z. B. PDF oder Office-Dokumente, auf
   dem Server gespeichert). Beim Überfahren einer Karte erscheinen leere Felder als Platzhalter,
@@ -55,7 +58,8 @@ Servers und lassen sich mit anderen teilen.
   über öffentliche Links; sonst erscheinen Initialen. Admins können Bilder entfernen.
 - **Administration:** Nutzer\*innen verwalten (inkl. Passkeys und Profilbild entfernen),
   Einladungslinks, offene Registrierung (optional auf E-Mail-Domains begrenzt), Branding
-  (App-Name, Logo, Standard-Akzentfarbe, Standardschrift, Login-Hinweis).
+  (App-Name, Logo, Standard-Akzentfarbe, Standardschrift, Login-Hinweis), E-Mail-Versand über
+  einen eigenen Mailserver (SMTP): Einladungen und Passwort-Links direkt per E-Mail senden.
 - **Tastenkürzel** mit Hilfedialog und Einblendungen; Zeichentasten lassen sich abschalten.
 
 ## Technik
@@ -162,7 +166,8 @@ ab. Alternativ per Kommandozeile:
 php api/cli.php create-admin --email=du@example.org --name="Dein Name"
 ```
 
-Danach lädt die Administration (Einstellungen → Einladungen) weitere Personen per Link ein oder
+Danach lädt die Administration (Einstellungen → Einladungen) weitere Personen per Link ein –
+mit eingerichtetem Mailserver (Einstellungen → E-Mail-Versand) auch direkt per E-Mail – oder
 öffnet die Registrierung (Einstellungen → Registrierung).
 
 ## Lizenz

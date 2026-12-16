@@ -156,6 +156,21 @@ describe('buildSnapshotUrl', () => {
     expect(getWorkshopFromHash(url.hash)).toEqual(data);
   });
 
+  it('leaves out the links of persons to accounts (snapshots are anonymous)', () => {
+    const data = makeWorkshop({
+      persons: [
+        { id: 'p1', name: 'Ada', color: '#123456', userId: 4, teamId: 't' },
+        { id: 'p2', name: 'Bo', color: '#654321' },
+      ],
+    });
+    const decoded = getWorkshopFromHash(new URL(buildSnapshotUrl(data)).hash);
+    expect(decoded?.persons).toEqual([
+      { id: 'p1', name: 'Ada', color: '#123456', teamId: 't' },
+      { id: 'p2', name: 'Bo', color: '#654321' },
+    ]);
+    expect(data.persons[0].userId).toBe(4);
+  });
+
   it('opens a multi-day plan on the given day, keeping the hash byte for byte', () => {
     const data = makeWorkshop();
     const url = buildSnapshotUrl(data, '2');

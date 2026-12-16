@@ -71,7 +71,7 @@ sessionplan/
 | `/snapshot#data=…` | öffentlich | Snapshot mit eingebettetem Plan, nur lesend, „In meine Sessions übernehmen“ |
 | `/` | angemeldet | Sessions-Übersicht |
 | `/s/:sessionId` | angemeldet | Planer (Vollbild mit Seitenleiste) |
-| `/settings/:tab?` | angemeldet | Einstellungen: `profile` (inkl. Profilbild und Passkeys), `design`, `planner`, `library`, `ai` (nur wenn MCP an ist); für Admins `users`, `invites`, `registration`, `branding` |
+| `/settings/:tab?` | angemeldet | Einstellungen: `profile` (inkl. Profilbild und Passkeys), `design`, `planner`, `library`, `ai` (nur wenn MCP an ist); für Admins `users`, `invites`, `registration`, `branding`, `mail` (E-Mail-Versand) |
 | `/join/:token` | angemeldet | Bearbeiten-per-Link einlösen, weiter zu `/s/:id` |
 | `/oauth/authorize?…` | angemeldet | Freigabeseite der KI-Verbindung (OAuth-`authorization_endpoint`), ohne AppShell |
 
@@ -149,9 +149,11 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   vom Plan – Live-Aktionen ändern weder `data` noch dessen `version`. Der Server behandelt den
   Zustand als undurchsichtiges JSON (höchstens 8 KB).
 - **Administration**: Einladungen, Reset-Links, `app_settings` mit `registration` und `branding`
-  (inkl. Standardschrift `fontFamily`).
+  (inkl. Standardschrift `fontFamily`) sowie `smtp` (E-Mail-Versand; Passwort nur verschlüsselt
+  über `api/_lib/secrets.php`, nie öffentlich). Einladungen und Reset-Links lassen sich per
+  E-Mail senden (`api/_lib/smtp.php`, `mail.php`, Protokoll in `mail_log`, Migration 11).
 - **Migrationen** (`api/_lib/migrations.php`): 1–5 Grundschema bis Live-Zustand, 6 Passkeys,
-  7 MCP/OAuth, 8 Profilbilder; sie laufen beim ersten Request nach einem Update von selbst
+  7 MCP/OAuth, 8 Profilbilder, 11 E-Mail-Protokoll (`mail_log`); sie laufen beim ersten Request nach einem Update von selbst
   (`tests/api/migrations.test.ts` prüft das Upgrade einer Datenbank auf Stand 5).
 
 ### Der Plan (`WorkshopData`)
@@ -165,6 +167,32 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   Abstimmung, Einbringung, Gegenrede, Pause, Inszenierung, Anweisung – der Server legt Sessions
   ohne `data` mit denselben Kategorien an, `SP_DEFAULT_BLOCK_TYPES`), **Personen** (Initialen,
   Farbe, optional ein Team über `teamId`) und optional **Teams** (`teams`: Name, Farbe)
+- **Standarddauer einer Kategorie** (`blockTypes[].defaultDuration`, ganze Minuten 1–1440,
+  ohne = 15): neue Blöcke dieser Kategorie (Klick, Ziffern-Kürzel, Ziehen aus der
+  Seitenleiste – alle über `createBlockOfType`) starten damit; Bibliotheksbausteine und
+  Vorlagen behalten ihre Dauern. Wechselt ein Block die Kategorie und hat noch die Standarddauer
+  der alten, folgt die Dauer der neuen (`changeBlockTypeUpdate`, ein Undo-Schritt). Bestehende
+  Blöcke ändert eine neue Standarddauer nie. Gelesen wird nur über `getDefaultDuration`
+  (`src/lib/workshopUtils.ts`), die ungültige Werte ignoriert.
+- **Mitwirkende mit Konto** (`persons[].userId`): Eine Person kann für ein Konto mit Zugriff
+  auf die Session stehen (Owner oder Freigabe). Der Plan speichert nur die ID; Name, Bild und
+  Zugriff kommen zur Laufzeit aus `GET /api/sessions/{id}/members` (`useSessionMembers`,
+  `PlanMembersContext` in `src/modules/planner/planMembers.ts`, nur für gespeicherte Sessions).
+  Der Block-Dialog bietet die noch nicht verknüpften Konten an („Mit Zugriff auf diese
+  Session“, auch „nur lesen“) und legt beim Auswählen eine verknüpfte Person an (Name des
+  Kontos, Farbe `avatarColor(id)`); höchstens eine Person je Konto (`addPerson` gibt sonst die
+  vorhandene zurück). Das Bild erscheint nur, solange das Konto Mitglied ist
+  (`personDisplay` in `src/lib/people.ts`, Tooltip „Name (Konto: …)“), sonst Initialen. Der
+  öffentliche Link (Server), Snapshot-Links (`withoutAccountLinks` in `buildSnapshotUrl`) und
+  der JSON-Import enthalten `userId` nie. Die Feld-Sichtbarkeit baut auf dieser Verknüpfung auf.
+- **Ganzes Team als Team-Pill**: Sind alle Mitglieder eines Teams mit mindestens zwei
+  Mitgliedern zugeordnet, zeigen Karten eine Blase in der Teamfarbe mit Namen und Bildern
+  (`segmentAssignedPersons`, `TeamPill`); abgeleitet, nicht gespeichert. Wie viele Bilder zu
+  sehen sind, entscheiden CSS-Container-Queries auf `.item-header` (Name allein unter 20rem,
+  zwei Bilder unter 32rem, sonst vier; „+n“ für mehr). Im Nur-Lesen-Modus ist die Pill ein
+  Button mit Mitgliederliste (Popover); Dialog (umrandete Teamzeile) und Präsentation
+  („Technik (Anna, Ben)“) zeigen dasselbe. Jeder `ItemHeader` muss seine Breite von außen
+  bekommen (`flex-1 min-w-0`), sonst bricht `container-type: inline-size` das Layout.
 - **Eigene Felder** (`fields`, höchstens 20, planweit): zusätzliche Spalten neben Notizen und
   Material für alle Einträge aller Tage – Text, langer Text, Links oder Dateien; Werte stehen in
   `item.fieldValues[<feldId>]`. Dateien liegen als Anhänge an der Session auf dem Server
@@ -174,9 +202,23 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   `PlanFieldsContext`. Auf Karten zeigt eine Feldzeile beim Überfahren oder Fokus die leeren
   Felder als Platzhalter (`[data-field-slots]`, nicht im Nur-Lesen-Modus, beim Ziehen und im
   Druck verborgen).
+- **Breite und eingebaute Felder**: Jedes eigene Feld hat optional `width` (`full`/`half`/
+  `third`, ohne = automatisch); Notizen und Material über `builtinFields.notes|material.width`.
+  Auf der Karte stehen alle gefüllten Felder in einer umbrechenden Zeile (`.field-cell` mit
+  `data-width`); der Feldbereich ist ein CSS-Container (`src/index.css`): Hälften ab 22rem
+  Kartenbreite nebeneinander, Drittel ab 32rem, darunter eine Spalte (Telefone, schmale
+  Karten, Räume, Druck folgen derselben Regel). Im Detaildialog stehen halbe und Drittel-Felder
+  ab `sm` zu zweit nebeneinander. **Material ist optional und standardmäßig aus** – auch in
+  älteren Sessions: Angezeigt (Karten, Platzhalter, Dialog, Live/Präsentation, Druck, CSV) wird
+  es nur mit `builtinFields.material.enabled === true` (`isMaterialEnabled`). Die Werte bleiben
+  in `item.material` und erscheinen beim Einschalten wieder; Import, Vorlagen und Bibliothek
+  behalten sie. Notizen sind immer da. Umschalten und Breiten im Seitenbereich „Felder“.
 - **Mehrere Tage**: bis zu 14. Der erste Tag nutzt weiter `workshop` und `items`; das optionale
   Array `days` gibt es erst ab zwei Tagen. Nur `src/lib/workshop-days.ts` kennt diese Form,
   alles andere liest Tage über `getDays()` und `projectDay()`. Der aktive Tag steht in `?day=<n>`.
+  Einen zweiten Tag legt man ab `md` neben der Kopfzeile an, auf Telefonen über „Tag
+  hinzufügen“ in der Aktionsleiste (das Datum öffnet dort den nativen Picker, kein Popover);
+  danach liegt der Fokus auf dem neuen Tag. Am Limit sagt „+“ per Toast, warum nichts passiert.
 
 ## Planer und Synchronisation
 
@@ -202,7 +244,11 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 - **Nur lesend** (Freigabe `view`, `/p/`, `/snapshot`, nach 403): `PlannerReadOnlyContext`
   schaltet Bearbeitung, Drag & drop, Mutations-Tastenkürzel, Datei-Drop, leere Feld-Platzhalter
   und „+ Block“ ab; Live-Modus (folgen oder auf dem eigenen Gerät), Tageswechsel, Druck und
-  Export bleiben.
+  Export bleiben. Der Hinweis („Öffentliche Ansicht.“, „Nur ansehen.“, „Snapshot.“) steht nicht
+  in der festen Kopfzeile, lässt sich ausblenden und klappt nach 8 s sichtbarer Zeit oder bei der
+  ersten Interaktion ein (`useReadOnlyNotice`); das bleibt je Link gespeichert
+  (`localStorage['sp:readonly-notice']`, Tokens nur als Hash). Text und „Als Kopie speichern“
+  bleiben über das (i) am Badge „Nur lesen“ erreichbar (`ReadOnlyBadge`, Popover).
 - Import (Datei, Drop), Vorlage und „Als Kopie speichern“ legen immer eine neue Session
   an (`useCreateSessionFromPlan`) und öffnen sie. Änderungen einer KI über MCP kommen wie die
   anderer Personen per Versions-Polling an.
@@ -260,7 +306,7 @@ Der Live-Modus legt einen **Live-Lauf** über den Plan, statt ihn zu ändern:
   den Live-Modus, beendet aber keinen geteilten Lauf.
 - `useLiveDay` / `usePlayMode` liefern `PlayModeState` für die Oberfläche: `PlayModeBar`
   (Restzeit, Weiter/Zurück, +1/+5/−1, Pause, Springen, Folgen), `LivePresenterView`
-  (Vollbild, Wake Lock, Publikum/Moderation mit Notizen, Material, eigenen Feldern und Personen;
+  (Vollbild, Wake Lock, Publikum/Moderation mit Notizen, Material (wenn eingeschaltet), eigenen Feldern und Personen;
   `?present=1` öffnet sie), `LiveTabTitle` (Countdown im Tab) und auf den Karten über
   `PlannerLiveContext` „Jetzt“, voraussichtliche Zeiten und „Jetzt hier weitermachen“.
 - Tastenkürzel der Gruppe `live` (→/Bild ab, ←/Bild auf, +, −, E, P, J, F) gelten nur im
@@ -305,7 +351,8 @@ je eigenem Feld, sofern vorhanden) und PDF über die Druckansicht.
   Farbe je Person (`src/lib/userAvatar.ts`); lädt das Bild nicht, bleiben die Initialen.
   `AvatarSettings` und `AvatarCropDialog` (Profil) schneiden zu, `src/lib/imageResize.ts`
   verkleinert auf 256 px und kodiert als WebP bzw. PNG neu (keine Metadaten). Personen eines
-  Plans (Mitwirkende/Teams) nutzen weiter `PersonAvatar`.
+  Plans (Mitwirkende/Teams) nutzen `PersonAvatar`; mit einem Konto verknüpfte zeigen dessen
+  Bild (gleiche URL-Prüfung), solange das Konto Zugriff auf die Session hat.
 - i18next mit den Namespaces `common` (Planer), `app` (Rahmen, Fehlerseiten), `auth`,
   `dashboard`, `share`, `account` (Einstellungen, Administration, Profilbild, Passkeys),
   `fields` (eigene Felder, Anhänge), `live` (Live-Modus) und `ai` (KI-Verbindung, Freigabeseite);

@@ -18,14 +18,20 @@
     "moveUp": "„{{name}}“ nach oben",
     "moveDown": "„{{name}}“ nach unten",
     "delete": "Feld „{{name}}“ löschen",
-    "limit": "Höchstens {{count}} Felder je Session."
+    "limit": "Höchstens {{count}} Felder je Session.",
+    "editWidth": "Breite von „{{name}}“ ändern",
+    "showMaterial": "Material anzeigen",
+    "materialHidden_one": "In einem Block ist Material eingetragen (ausgeblendet).",
+    "materialHidden_other": "In {{count}} Blöcken ist Material eingetragen (ausgeblendet)."
   },
   "form": {
     "name": "Name des Feldes",
     "namePlaceholder": "z. B. Ansprechperson",
     "type": "Typ",
     "add": "Hinzufügen",
-    "uploadsOff": "Dateien: Uploads sind auf diesem Server ausgeschaltet."
+    "uploadsOff": "Dateien: Uploads sind auf diesem Server ausgeschaltet.",
+    "width": "Breite auf der Karte",
+    "widthHint": "Felder mit halber Breite oder einem Drittel stehen nebeneinander, auf schmalen Karten und Bildschirmen untereinander."
   },
   "dialog": {
     "addForAll": "Feld für alle Blöcke hinzufügen",
@@ -74,5 +80,15 @@
   "share": {
     "publicLinkAttachments": "Über den Link lassen sich auch die Dateien dieser Session herunterladen.",
     "snapshotWithoutFiles": "Der Snapshot enthält nur die Namen der Dateien, nicht die Dateien selbst."
+  },
+  "widths": {
+    "auto": "Automatisch",
+    "full": "Ganze Breite",
+    "half": "Halbe Breite",
+    "third": "Drittel"
+  },
+  "material": {
+    "libraryHidden": "Dieser Baustein enthält Material. Material ist in dieser Session ausgeblendet.",
+    "show": "Einblenden"
   }
 }

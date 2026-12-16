@@ -501,9 +501,12 @@ function mcp_format_valid(string $format, string $value): bool
  * Füllt, was der Server sicher ergänzen kann (wie der Frontend-Import):
  * version, workshop.description/date/startTime, blockTypes (Standard),
  * persons, je Eintrag id, blockTypeId, notes, material. Setzt
- * workshop.lastModified. Entfernt teams/fields = null, Farben an Blöcken und
- * leere Feldwerte; schreibt das Schema von Link-URLs klein. Falsche Typen
- * bleiben stehen (meldet die Schema-Prüfung).
+ * workshop.lastModified. Entfernt teams/fields/builtinFields = null, Breiten
+ * „auto“/null (fields[].width, builtinFields.*.width), fields[].visibleTo =
+ * null (mit Warnung: Einschränkung aufgehoben), leere Einstellungen von
+ * notes/material, Farben an Blöcken und leere Feldwerte; schreibt das Schema
+ * von Link-URLs klein. Falsche Typen bleiben stehen (meldet die
+ * Schema-Prüfung).
  *
  * @param list<string> $warnings
  */
@@ -532,9 +535,43 @@ function mcp_session_normalize(stdClass $data, array &$warnings): stdClass
     if (!property_exists($data, 'persons')) {
         $data->persons = [];
     }
-    foreach (['teams', 'fields', 'days'] as $optional) {
+    foreach (['teams', 'fields', 'builtinFields', 'days'] as $optional) {
         if (property_exists($data, $optional) && $data->{$optional} === null) {
             unset($data->{$optional});
+        }
+    }
+    // Breiten: „auto“ oder null heißen automatisch, das wird nicht gespeichert.
+    $dropAutoWidth = static function (mixed $entry): void {
+        if ($entry instanceof stdClass && property_exists($entry, 'width') && ($entry->width === null || $entry->width === 'auto')) {
+            unset($entry->width);
+        }
+    };
+    foreach (is_array($data->fields ?? null) ? $data->fields : [] as $i => $field) {
+        $dropAutoWidth($field);
+        // visibleTo: null hebt die Einschränkung ausdrücklich auf (für alle sichtbar).
+        if ($field instanceof stdClass && property_exists($field, 'visibleTo') && $field->visibleTo === null) {
+            unset($field->visibleTo);
+            $warnings[] = 'fields[' . $i . '].visibleTo was null: the restriction was removed, everyone with access to the session now sees this field.';
+        }
+    }
+    if (($data->builtinFields ?? null) instanceof stdClass) {
+        foreach (['notes', 'material'] as $key) {
+            if (!property_exists($data->builtinFields, $key)) {
+                continue;
+            }
+            $entry = $data->builtinFields->{$key};
+            if ($entry instanceof stdClass) {
+                $dropAutoWidth($entry);
+                if (property_exists($entry, 'enabled') && $entry->enabled === null) {
+                    unset($entry->enabled);
+                }
+            }
+            if ($entry === null || ($entry instanceof stdClass && get_object_vars($entry) === [])) {
+                unset($data->builtinFields->{$key});
+            }
+        }
+        if (get_object_vars($data->builtinFields) === []) {
+            unset($data->builtinFields);
         }
     }
     $ids = [];
@@ -662,6 +699,38 @@ function mcp_session_semantics(stdClass $data, ?array $attachments): array
         if (is_string($teamId) && !isset($declared['teams'][$teamId])) {
             $add('ref-team:' . $teamId, 'data.persons[' . $i . '].teamId: unknown team "' . $teamId . '" (declare it in data.teams)');
         }
+    }
+    // Sichtbarkeit eigener Felder: nur deklarierte Personen und Teams.
+    foreach (is_array($data->fields ?? null) ? $data->fields : [] as $i => $field) {
+        $visibleTo = $field instanceof stdClass ? ($field->visibleTo ?? null) : null;
+        if (!$visibleTo instanceof stdClass) {
+            continue;
+        }
+        $fieldId = is_string($field->id ?? null) ? $field->id : '#' . $i;
+        foreach (['personIds' => ['persons', 'person', 'ref-visible-person'], 'teamIds' => ['teams', 'team', 'ref-visible-team']] as $key => [$list, $label, $code]) {
+            foreach (is_array($visibleTo->{$key} ?? null) ? $visibleTo->{$key} : [] as $j => $ref) {
+                if (is_string($ref) && !isset($declared[$list][$ref])) {
+                    $add($code . ':' . $fieldId . ':' . $ref, 'data.fields[' . $i . '].visibleTo.' . $key . '[' . $j . ']: unknown ' . $label
+                        . ' "' . $ref . '" (declare it in data.' . $list . ')');
+                }
+            }
+        }
+    }
+    // Ein Konto steht für höchstens eine Person (persons[].userId).
+    $linkedAccounts = [];
+    foreach (is_array($data->persons ?? null) ? $data->persons : [] as $i => $person) {
+        $userId = $person instanceof stdClass ? ($person->userId ?? null) : null;
+        if (!is_int($userId) && !(is_float($userId) && is_finite($userId) && floor($userId) === $userId)) {
+            continue;
+        }
+        $key = (string) (int) $userId;
+        if (isset($linkedAccounts[$key])) {
+            $add('dup-userId:' . $key, 'data.persons[' . $i . '].userId: account ' . $key . ' is already linked to person "'
+                . $linkedAccounts[$key] . '" (one person per account)');
+            continue;
+        }
+        $personId = $person->id ?? null;
+        $linkedAccounts[$key] = is_string($personId) ? $personId : '#' . $i;
     }
 
     $itemIds = [];
@@ -883,6 +952,29 @@ function mcp_session_apply_attachment_meta(stdClass $data, array $attachments): 
 function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $stored): array
 {
     $warnings = [];
+    // Einstellungen von Notizen/Material (z. B. „Material an“) gehen nicht
+    // verloren, wenn ein Modell den Plan neu aufbaut und den Schlüssel
+    // weglässt; null setzt sie ausdrücklich zurück.
+    if ($stored !== null && !property_exists($data, 'builtinFields') && ($stored->builtinFields ?? null) instanceof stdClass) {
+        $data->builtinFields = json_decode(json_encode($stored->builtinFields, JSON_THROW_ON_ERROR), false, 512, JSON_THROW_ON_ERROR);
+        $warnings[] = 'builtinFields was missing: the stored settings of notes and material were kept (send builtinFields: null to reset them).';
+    }
+    // Eingeschränkte Felder (fields[].visibleTo) bleiben eingeschränkt, wenn
+    // ein Modell den Plan neu aufbaut und den Schlüssel weglässt; null hebt
+    // die Einschränkung ausdrücklich auf (mcp_session_normalize).
+    if ($stored !== null && is_array($data->fields ?? null)) {
+        $storedFields = field_definitions_by_id($stored->fields ?? null);
+        foreach ($data->fields as $i => $field) {
+            if (!$field instanceof stdClass || !is_string($field->id ?? null) || property_exists($field, 'visibleTo')) {
+                continue;
+            }
+            $old = $storedFields[$field->id][0] ?? null;
+            if ($old !== null && property_exists($old, 'visibleTo')) {
+                $field->visibleTo = json_decode(json_encode($old->visibleTo, JSON_THROW_ON_ERROR), false, 512, JSON_THROW_ON_ERROR);
+                $warnings[] = 'fields[' . $i . '].visibleTo was missing: the stored restriction was kept (send visibleTo: null to make the field visible to everyone; only the owner may).';
+            }
+        }
+    }
     // Speicherschutz: Weit mehr Einträge als erlaubt gar nicht erst
     // normalisieren und prüfen (sonst kosten z. B. 100 000 leere Einträge
     // mehr als 128 MB). Knapp darüber prüft die Semantik weiter, damit das
@@ -917,7 +1009,44 @@ function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $sto
     if ($errors === []) {
         mcp_session_apply_attachment_meta($data, $attachments);
     }
+    $hiddenMaterial = mcp_session_material_count($data);
+    if ($hiddenMaterial > 0 && !mcp_session_material_enabled($data)) {
+        $warnings[] = $hiddenMaterial . ' item(s) carry material, but material is switched off in this session'
+            . ' (builtinFields.material.enabled is not true): it is stored but not shown.'
+            . ' Set builtinFields.material.enabled to true if the user wants to see it.';
+    }
     return ['data' => $data, 'errors' => $errors, 'warnings' => $warnings];
+}
+
+/** Ob Material angezeigt wird: nur mit builtinFields.material.enabled = true (sonst aus). */
+function mcp_session_material_enabled(stdClass $data): bool
+{
+    $builtin = $data->builtinFields ?? null;
+    $material = $builtin instanceof stdClass ? ($builtin->material ?? null) : null;
+    return $material instanceof stdClass && ($material->enabled ?? null) === true;
+}
+
+/** Einträge (alle Tage, alle Ebenen) mit Material, das nicht nur aus Leerraum besteht. */
+function mcp_session_material_count(stdClass $data): int
+{
+    $count = 0;
+    $walk = static function (mixed $items) use (&$walk, &$count): void {
+        foreach (is_array($items) ? $items : [] as $item) {
+            if ($item instanceof stdClass) {
+                if (is_string($item->material ?? null) && trim($item->material) !== '') {
+                    $count++;
+                }
+                $walk($item->children ?? null);
+            }
+        }
+    };
+    $walk($data->items ?? null);
+    foreach (is_array($data->days ?? null) ? $data->days : [] as $day) {
+        if ($day instanceof stdClass) {
+            $walk($day->items ?? null);
+        }
+    }
+    return $count;
 }
 
 // ── Werkzeug-Schema ──────────────────────────────────────────────────────────

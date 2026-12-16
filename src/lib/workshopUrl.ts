@@ -1,6 +1,7 @@
 /** @file workshopUrl — URL encoding/decoding for workshop data (LZ-string compressed hash). */
 import { WorkshopData } from '@/types/workshop';
 import { withoutNegativeDurations } from '@/lib/workshopUtils';
+import { withoutAccountLinks } from '@/lib/people';
 import LZString from 'lz-string';
 
 /** LZ-string compression for URL encoding (v2 format). */
@@ -115,10 +116,11 @@ export const withDayParam = (href: string, value: string | null): string => {
 /**
  * Snapshot link of a plan: `/snapshot#data=…`, carrying the whole plan in the
  * hash (which never reaches a server). `day` (`?day=`) opens a multi-day plan
- * on that day. Empty when the plan cannot be encoded.
+ * on that day. Empty when the plan cannot be encoded. Snapshots are anonymous:
+ * links of persons to accounts (`persons[].userId`) are left out.
  */
 export const buildSnapshotUrl = (data: WorkshopData, day: string | null = null): string => {
-  const encoded = encodeWorkshopToUrl(data);
+  const encoded = encodeWorkshopToUrl(withoutAccountLinks(data));
   if (!encoded) return '';
   return withDayParam(`${window.location.origin}/snapshot#data=${encoded}`, day);
 };

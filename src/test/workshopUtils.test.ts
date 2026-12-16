@@ -16,6 +16,11 @@ import {
   removeBreakoutLane,
   renameBreakoutLane,
   getRoomName,
+  changeBlockTypeUpdate,
+  createBlockOfType,
+  createNewBlock,
+  getDefaultDuration,
+  isValidDefaultDuration,
 } from '@/lib/workshopUtils';
 import { WorkshopItem, BlockType, DEFAULT_BLOCK_TYPES, createEmptyWorkshop } from '@/types/workshop';
 import { makeBlock, makeGroup, makeBreakout } from './test-helpers';
@@ -396,5 +401,59 @@ describe('renameBreakoutLane', () => {
 
   it('has no name for rooms of plans without names', () => {
     expect(getRoomName(makeBreakout([]), 0)).toBeUndefined();
+  });
+});
+
+describe('default duration of categories', () => {
+  const talk: BlockType = { id: 'talk', name: 'Vortrag', color: '#123456', defaultDuration: 30 };
+  const pause: BlockType = { id: 'pause', name: 'Pause', color: '#654321', defaultDuration: 10 };
+  const plain: BlockType = { id: 'plain', name: 'Frei', color: '#111111' };
+  const types = [talk, pause, plain];
+
+  it('accepts whole minutes from 1 to 1440 only', () => {
+    expect(isValidDefaultDuration(1)).toBe(true);
+    expect(isValidDefaultDuration(1440)).toBe(true);
+    for (const bad of [0, 1441, 2.5, '10', null, undefined, Number.NaN, -5]) expect(isValidDefaultDuration(bad), String(bad)).toBe(false);
+  });
+
+  it('reads the default of a category; absent or invalid values mean 15', () => {
+    expect(getDefaultDuration(talk)).toBe(30);
+    expect(getDefaultDuration(plain)).toBe(15);
+    expect(getDefaultDuration(null)).toBe(15);
+    expect(getDefaultDuration(undefined)).toBe(15);
+    for (const bad of [0, 1441, 2.5, '10'] as unknown as number[]) {
+      expect(getDefaultDuration({ ...plain, defaultDuration: bad }), String(bad)).toBe(15);
+    }
+  });
+
+  it('creates a block of a category with its default; untyped blocks stay at 15', () => {
+    expect(createBlockOfType(talk, fakeT).duration).toBe(30);
+    expect(createBlockOfType(plain, fakeT).duration).toBe(15);
+    expect(createNewBlock(fakeT).duration).toBe(15);
+  });
+
+  describe('changeBlockTypeUpdate (rule A-2)', () => {
+    it('moves an untouched duration to the new default', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'talk', duration: 30 }, 'pause', types)).toEqual({ blockTypeId: 'pause', duration: 10 });
+      expect(changeBlockTypeUpdate({ blockTypeId: null, duration: 15 }, 'talk', types)).toEqual({ blockTypeId: 'talk', duration: 30 });
+    });
+
+    it('keeps a duration set by hand', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'talk', duration: 45 }, 'pause', types)).toEqual({ blockTypeId: 'pause' });
+    });
+
+    it('goes back to 15 when the category is removed', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'talk', duration: 30 }, null, types)).toEqual({ blockTypeId: null, duration: 15 });
+    });
+
+    it('compares with 15 when the old category no longer exists', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'deleted', duration: 15 }, 'pause', types)).toEqual({ blockTypeId: 'pause', duration: 10 });
+      expect(changeBlockTypeUpdate({ blockTypeId: 'deleted', duration: 30 }, 'pause', types)).toEqual({ blockTypeId: 'pause' });
+    });
+
+    it('leaves out the duration when both defaults are the same (plans without defaults behave as before)', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'plain', duration: 15 }, null, types)).toEqual({ blockTypeId: null });
+      expect(changeBlockTypeUpdate({ blockTypeId: 'motion', duration: 15 }, 'vote', DEFAULT_BLOCK_TYPES)).toEqual({ blockTypeId: 'vote' });
+    });
   });
 });

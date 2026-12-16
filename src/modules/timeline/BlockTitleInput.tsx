@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { WorkshopItem } from '@/types/workshop';
 import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { cn } from '@/lib/utils';
+import { isBlankItem } from '@/lib/workshopUtils';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface BlockTitleInputProps {
@@ -37,11 +38,9 @@ export const BlockTitleInput = ({
     );
   }
 
-  const canDeleteOnBackspace =
-    item.title === '' &&
-    !item.notes &&
-    !item.material &&
-    (item.type === 'block' || !item.children || item.children.length === 0);
+  // Backspace in an empty title removes the item only when nothing would be lost: no notes,
+  // material (also while it is switched off), own field values, people or content.
+  const canDeleteOnBackspace = item.title === '' && isBlankItem(item);
 
   return (
     <div className="relative w-full">

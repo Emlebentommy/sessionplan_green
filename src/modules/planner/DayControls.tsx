@@ -31,7 +31,11 @@ interface DayControlsProps {
   onUpdate: (updates: Partial<WorkshopMetadata>) => void;
   startTimePopoverOpen?: boolean;
   onStartTimePopoverOpenChange?: (open: boolean) => void;
-  /** Adds a second day; offered next to the open date popover. */
+  /**
+   * Adds a second day; offered next to the open date popover. For mouse and
+   * trackpad only: on touch screens the native date picker replaces the
+   * popover, so phones use the action bar's button (HeaderActionButtons).
+   */
   onAddDay?: () => void;
   /** Foreground instead of muted icons, for the day box's grey background. */
   strongIcons?: boolean;

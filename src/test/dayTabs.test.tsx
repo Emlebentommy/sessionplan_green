@@ -5,6 +5,8 @@ import { DayBoxes } from '@/modules/planner/DayBoxes';
 import { DayStrip } from '@/modules/planner/DayStrip';
 import { WorkshopHeader } from '@/modules/planner/WorkshopHeader';
 import type { ResolvedDay } from '@/lib/workshop-days';
+import { MAX_DAYS } from '@/types/workshop';
+import { toast } from 'sonner';
 
 const day = (id: string, title: string): ResolvedDay => ({
   id,
@@ -352,5 +354,50 @@ describe('WorkshopHeader', () => {
     expect(button.getAttribute('aria-label')).toBeTruthy();
     fireEvent.click(button);
     expect(onAddDay).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DayTabs focus and the day limit', () => {
+  const manyDays = Array.from({ length: MAX_DAYS }, (_, index) => day(`d${index}`, `Tag ${index + 1}`));
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['strip', DayStrip],
+    ['boxes', DayBoxes],
+  ] as const)('the %s focus the active day on mount when asked (after adding the first further day)', (_name, Layout) => {
+    const { unmount } = render(<Layout {...baseProps()} focusActiveOnMount />);
+    expect(document.activeElement).toBe(dayButton('Deep Dive'));
+    unmount();
+
+    render(<Layout {...baseProps()} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each([
+    ['strip', DayStrip],
+    ['boxes', DayBoxes],
+  ] as const)('the %s keep "+" tappable at the limit and say why in a toast', (_name, Layout) => {
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => 'id');
+    const onAdd = vi.fn(() => null);
+    render(<Layout {...baseProps()} days={manyDays} activeDayId="d0" onAdd={onAdd} />);
+    const add = screen.getByRole('button', { name: 'days.add' });
+
+    expect(add).not.toBeDisabled();
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(add);
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith('days.maxReached');
+  });
+
+  it('adds below the limit without a toast', () => {
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => 'id');
+    const onAdd = vi.fn(() => null);
+    render(<DayStrip {...baseProps()} onAdd={onAdd} />);
+    const add = screen.getByRole('button', { name: 'days.add' });
+    expect(add).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(add);
+    expect(onAdd).toHaveBeenCalledOnce();
+    expect(error).not.toHaveBeenCalled();
   });
 });

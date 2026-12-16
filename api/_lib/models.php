@@ -104,7 +104,7 @@ function active_admin_count(): int
 function session_select_sql(bool $withData, string $extraColumns = ''): string
 {
     return 'SELECT s.id, s.owner_id, s.title, s.version, s.item_count, s.total_duration, s.day_count,
-                   s.plan_date, s.created_at, s.updated_at, s.updated_by, s.public_token, s.edit_token, s.commit_id,'
+                   s.plan_date, s.created_at, s.updated_at, s.updated_by, s.public_token, s.agenda_token, s.edit_token, s.commit_id,'
         . ($withData ? ' s.data_json,' : '') . ($extraColumns !== '' ? ' ' . $extraColumns . ',' : '') . '
                    o.name AS owner_name, ub.name AS updated_by_name,
                    o.avatar_sha256 AS owner_avatar, ub.avatar_sha256 AS updated_by_avatar,
@@ -114,10 +114,28 @@ function session_select_sql(bool $withData, string $extraColumns = ''): string
             LEFT JOIN users ub ON ub.id = s.updated_by';
 }
 
-/** @return array<string,mixed>|null */
-function session_find(string $id, bool $withData = false): ?array
+/**
+ * Spalten my_favorite_at und my_archived_at (Favorit und Archiv der
+ * aufrufenden Person, session_user_prefs) für session_select_sql(). Braucht
+ * zwei Parameter: zweimal die ID der Person.
+ */
+function session_user_columns_sql(): string
 {
-    return q_one(session_select_sql($withData) . ' WHERE s.id = ?', [$id]);
+    return '(SELECT up.favorite_at FROM session_user_prefs up WHERE up.session_id = s.id AND up.user_id = ?) AS my_favorite_at,
+            (SELECT ua.archived_at FROM session_user_prefs ua WHERE ua.session_id = s.id AND ua.user_id = ?) AS my_archived_at';
+}
+
+/**
+ * Mit $userId auch Favorit und Archiv dieser Person (für die Darstellung).
+ *
+ * @return array<string,mixed>|null
+ */
+function session_find(string $id, bool $withData = false, ?int $userId = null): ?array
+{
+    if ($userId === null) {
+        return q_one(session_select_sql($withData) . ' WHERE s.id = ?', [$id]);
+    }
+    return q_one(session_select_sql($withData, session_user_columns_sql()) . ' WHERE s.id = ?', [$userId, $userId, $id]);
 }
 
 /**
@@ -150,7 +168,7 @@ function session_require(Request $request, string $minimum, bool $withData = fal
     if (!is_session_id($id)) {
         fail(400, 'bad_request', 'Ungültige Session-ID.');
     }
-    $session = session_find($id, $withData);
+    $session = session_find($id, $withData, $request->userId());
     $permission = $session === null ? 'none' : session_permission($session, $request->userId());
     if ($session === null || $permission === 'none') {
         fail_not_found('Session nicht gefunden.');
@@ -185,21 +203,32 @@ function session_summary_out(array $s, string $permission): array
         'totalDuration' => (int) $s['total_duration'],
         'dayCount' => $s['day_count'] !== null ? (int) $s['day_count'] : null,
         'isPublic' => $s['public_token'] !== null,
+        'hasAgendaLink' => ($s['agenda_token'] ?? null) !== null,
         'hasEditLink' => $s['edit_token'] !== null,
         'shareCount' => (int) $s['share_count'],
+        // Pro Person (session_user_prefs); ohne die Spalten: nicht markiert.
+        'favorite' => ($s['my_favorite_at'] ?? null) !== null,
+        'archivedAt' => isset($s['my_archived_at']) ? (string) $s['my_archived_at'] : null,
     ];
 }
 
 /**
+ * Daten so, wie $userId sie lesen darf; hiddenFieldCount = Zahl der Felder,
+ * die die Person nicht sieht (Eigentümer*in: 0).
+ *
  * @param array<string,mixed> $s Zeile inkl. data_json
  * @return array<string,mixed>
  */
-function session_detail_out(array $s, string $permission): array
+function session_detail_out(array $s, string $permission, int $userId): array
 {
     $out = session_summary_out($s, $permission);
-    $out['data'] = json_decode_stored((string) $s['data_json']);
+    // Eingeschränkte Felder nur für die Eigentümer*in und ihr Publikum (field_visibility.php).
+    $hiddenFieldCount = 0;
+    $out['data'] = session_data_for_reader((string) $s['data_json'], $permission, $userId, (int) $s['owner_id'], $hiddenFieldCount);
+    $out['hiddenFieldCount'] = $hiddenFieldCount;
     $out['commitId'] = $s['commit_id'] !== null ? (string) $s['commit_id'] : null;
     $out['publicToken'] = $permission === 'owner' ? $s['public_token'] : null;
+    $out['agendaToken'] = $permission === 'owner' ? ($s['agenda_token'] ?? null) : null;
     $out['editToken'] = $permission === 'owner' ? $s['edit_token'] : null;
     $out['live'] = live_envelope((string) $s['id']);
     $out['serverTime'] = now_iso_ms();
@@ -209,12 +238,56 @@ function session_detail_out(array $s, string $permission): array
 /** Lädt die Session neu und liefert die Detail-Darstellung für $userId. */
 function session_detail_for(string $id, int $userId): ?array
 {
-    $session = session_find($id, true);
+    $session = session_find($id, true, $userId);
     if ($session === null) {
         return null;
     }
     $permission = session_permission($session, $userId);
-    return $permission === 'none' ? null : session_detail_out($session, $permission);
+    return $permission === 'none' ? null : session_detail_out($session, $permission, $userId);
+}
+
+// ── Favoriten und Archiv (pro Person) ────────────────────────────────────────
+
+/**
+ * Setzt Favorit und/oder Archiv einer Person für eine Session (null = nicht
+ * ändern). Eine schon gesetzte Markierung behält ihren Zeitpunkt; sind
+ * beide aus, verschwindet die Zeile. Ändert nie die Session selbst
+ * (Version, updated_at, Live-Zustand). Zugriff prüft der Aufrufer.
+ *
+ * @return array{favorite: bool, archivedAt: ?string}
+ */
+function session_user_prefs_set(string $sessionId, int $userId, ?bool $favorite, ?bool $archived, string $now): array
+{
+    return db_retry_on_deadlock(static fn (): array => db_tx(static function () use ($sessionId, $userId, $favorite, $archived, $now): array {
+        $row = q_one('SELECT favorite_at, archived_at FROM session_user_prefs WHERE session_id = ? AND user_id = ?'
+            . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$sessionId, $userId]);
+        $favoriteAt = $row['favorite_at'] ?? null;
+        $archivedAt = $row['archived_at'] ?? null;
+        if ($favorite !== null) {
+            $favoriteAt = $favorite ? ($favoriteAt ?? $now) : null;
+        }
+        if ($archived !== null) {
+            $archivedAt = $archived ? ($archivedAt ?? $now) : null;
+        }
+        if ($favoriteAt === null && $archivedAt === null) {
+            q('DELETE FROM session_user_prefs WHERE session_id = ? AND user_id = ?', [$sessionId, $userId]);
+        } else {
+            db_upsert('session_user_prefs', ['session_id', 'user_id'], [
+                'session_id' => $sessionId,
+                'user_id' => $userId,
+                'favorite_at' => $favoriteAt,
+                'archived_at' => $archivedAt,
+                'updated_at' => $now,
+            ], ['favorite_at', 'archived_at', 'updated_at']);
+        }
+        return ['favorite' => $favoriteAt !== null, 'archivedAt' => $archivedAt !== null ? (string) $archivedAt : null];
+    }));
+}
+
+/** Wer den Zugriff verliert (Freigabe entfernt, selbst verlassen), verliert auch die Markierungen. */
+function session_user_prefs_forget(string $sessionId, int $userId): void
+{
+    q('DELETE FROM session_user_prefs WHERE session_id = ? AND user_id = ?', [$sessionId, $userId]);
 }
 
 function new_session_id(): string

@@ -16,7 +16,7 @@ export const ROUTES = {
   oauthAuthorize: '/oauth/authorize',
 } as const;
 
-/** Tabs of `/settings/:tab?`; the last four are admin-only. `ai` only exists while MCP is on (`auth/state.mcp`). */
+/** Tabs of `/settings/:tab?`; the last five are admin-only. `ai` only exists while MCP is on (`auth/state.mcp`). */
 export type SettingsTab =
   | 'profile'
   | 'design'
@@ -26,9 +26,10 @@ export type SettingsTab =
   | 'users'
   | 'invites'
   | 'registration'
-  | 'branding';
+  | 'branding'
+  | 'mail';
 
-export const ADMIN_SETTINGS_TABS: readonly SettingsTab[] = ['users', 'invites', 'registration', 'branding'];
+export const ADMIN_SETTINGS_TABS: readonly SettingsTab[] = ['users', 'invites', 'registration', 'branding', 'mail'];
 
 /** `/s/:sessionId` – the planner. */
 export const sessionPath = (sessionId: string): string => `/s/${encodeURIComponent(sessionId)}`;
@@ -38,6 +39,9 @@ export const settingsPath = (tab?: SettingsTab): string => (tab ? `${ROUTES.sett
 
 /** `/p/:token` – public read link (no login). */
 export const publicSessionPath = (token: string): string => `/p/${encodeURIComponent(token)}`;
+
+/** `/a/:token` – Ablauf-Link: only blocks, times, duration and category (no login). */
+export const agendaSessionPath = (token: string): string => `/a/${encodeURIComponent(token)}`;
 
 /** `/join/:token` – edit-by-link for logged-in people. */
 export const joinPath = (token: string): string => `/join/${encodeURIComponent(token)}`;

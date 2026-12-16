@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BlockType, WorkshopItem, Person, Team, PlanField } from '@/types/workshop';
+import { BlockType, WorkshopItem, Person, Team, PlanField, type BlockTypeUpdates } from '@/types/workshop';
 import { reportLibraryError, type WorkshopTemplate } from '@/lib/libraryApi';
 import { showUndoToast } from '@/hooks/useUndoToast';
 import { useLibrary } from '@/contexts/LibraryContext';
@@ -11,6 +11,8 @@ import { DEFAULT_TYPE_COLOR, DEFAULT_PERSON_COLOR } from '@/lib/workshopDefaults
 import { BlockTypesPanel } from './BlockTypesPanel';
 import { PersonsPanel } from './PersonsPanel';
 import { FieldsPanel } from './FieldsPanel';
+import { DEFAULT_PLAN_BUILTINS, type PlanBuiltinFields } from '@/modules/planner/planFields';
+import type { BuiltinFieldKey, BuiltinFieldUpdates, PlanFieldUpdates } from '@/lib/plan-fields';
 import { LibraryPanel, TemplatesPanel } from './LibraryAndTemplatesPanel';
 import { CollapsedView } from './CollapsedView';
 import { SettingsPanel } from './SettingsPanel';
@@ -32,7 +34,7 @@ interface SidebarProps {
   onAddFromLibrary: (item: WorkshopItem) => void;
   onLoadTemplate: (template: WorkshopTemplate) => void;
   onAddBlockType: (blockType: Omit<BlockType, 'id'>) => void;
-  onUpdateBlockType: (id: string, updates: Partial<Omit<BlockType, 'id'>>) => void;
+  onUpdateBlockType: (id: string, updates: BlockTypeUpdates) => void;
   onDeleteBlockType: (id: string) => void;
   onAddPerson: (person: Omit<Person, 'id'>) => void;
   onUpdatePerson: (id: string, updates: Partial<Omit<Person, 'id'>>) => void;
@@ -44,8 +46,13 @@ interface SidebarProps {
   onDeleteTeam?: (id: string) => void;
   /** The plan's own fields and their actions ("Felder"); without `onAddField` the section is not shown. */
   fields?: PlanField[];
+  /** Notes and material (width, material on/off) and their change; without the change their rows have no actions. */
+  builtinFields?: PlanBuiltinFields;
+  /** Items with material while it is off (the panel says they are hidden). */
+  hiddenMaterialCount?: number;
+  onUpdateBuiltinField?: (key: BuiltinFieldKey, updates: BuiltinFieldUpdates) => void;
   onAddField?: (field: Omit<PlanField, 'id'>) => void;
-  onUpdateField?: (id: string, updates: Partial<Pick<PlanField, 'name' | 'type'>>) => void;
+  onUpdateField?: (id: string, updates: PlanFieldUpdates) => void;
   onMoveField?: (id: string, toIndex: number) => void;
   onDeleteField?: (id: string) => void;
   /** Uploads are on: file fields can be created. */
@@ -88,6 +95,9 @@ export const Sidebar = ({
   onUpdateTeam,
   onDeleteTeam,
   fields = [],
+  builtinFields = DEFAULT_PLAN_BUILTINS,
+  hiddenMaterialCount = 0,
+  onUpdateBuiltinField,
   onAddField,
   onUpdateField,
   onMoveField,
@@ -159,8 +169,8 @@ export const Sidebar = ({
   );
 
   const handleAddNewType = useCallback(
-    (name: string, color: string) => {
-      onAddBlockType({ name, color });
+    (name: string, color: string, defaultDuration: number | null) => {
+      onAddBlockType({ name, color, ...(defaultDuration !== null && { defaultDuration }) });
       setShowNewTypeForm(false);
     },
     [onAddBlockType],
@@ -174,9 +184,10 @@ export const Sidebar = ({
     [onAddPerson],
   );
 
+  // `defaultDuration: null` removes the category's default (new blocks get 15 minutes again).
   const handleSaveBlockType = useCallback(
-    (id: string, name: string, color: string) => {
-      onUpdateBlockType(id, { name, color });
+    (id: string, name: string, color: string, defaultDuration: number | null) => {
+      onUpdateBlockType(id, { name, color, defaultDuration });
       setEditingBlockTypeId(null);
     },
     [onUpdateBlockType],
@@ -346,6 +357,7 @@ export const Sidebar = ({
                   setEditingPersonId((curr) => (curr === id ? null : id))
                 }
                 onUpdatePerson={handleSavePerson}
+                onChangePersonAccount={onUpdatePerson}
                 onDeletePerson={handleDeletePerson}
                 showNewPersonForm={showNewPersonForm}
                 newPersonColor={newPersonColor}
@@ -359,6 +371,9 @@ export const Sidebar = ({
               {onAddField && onUpdateField && onMoveField && onDeleteField && (
                 <FieldsPanel
                   fields={fields}
+                  builtinFields={builtinFields}
+                  hiddenMaterialCount={hiddenMaterialCount}
+                  onUpdateBuiltinField={onUpdateBuiltinField}
                   isOpen={expandedSections.fields}
                   onToggle={() => handleSectionClick('fields')}
                   onAddField={onAddField}

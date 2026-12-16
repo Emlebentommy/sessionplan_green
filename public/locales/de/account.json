@@ -15,7 +15,8 @@
       "users": "Nutzer*innen",
       "invites": "Einladungen",
       "registration": "Registrierung",
-      "branding": "Branding"
+      "branding": "Branding",
+      "mail": "E-Mail-Versand"
     }
   },
   "common": {
@@ -242,7 +243,14 @@
     "deleteDescription_other": "Das Konto wird endgültig gelöscht. Seine {{count}} Sessions gehen in deinen Besitz über.",
     "deleted_zero": "{{name}} wurde gelöscht.",
     "deleted_one": "{{name}} wurde gelöscht. {{count}} Session gehört jetzt dir.",
-    "deleted_other": "{{name}} wurde gelöscht. {{count}} Sessions gehören jetzt dir."
+    "deleted_other": "{{name}} wurde gelöscht. {{count}} Sessions gehören jetzt dir.",
+    "resetMail": "Passwort-Link per E-Mail senden",
+    "resetMailTitle": "Passwort-Link an {{name}} senden?",
+    "resetMailDescription": "{{email}} erhält einen Link zum Festlegen eines neuen Passworts. Ältere Links verlieren ihre Gültigkeit.",
+    "resetMailConfirm": "Senden",
+    "resetMailSending": "Passwort-Link wird gesendet …",
+    "resetMailSent": "Passwort-Link an {{email}} gesendet.",
+    "resetMailFailed": "Die E-Mail konnte nicht gesendet werden: {{message}} Gib den Link selbst weiter."
   },
   "invites": {
     "title": "Einladungen",
@@ -259,6 +267,7 @@
     "linkFor": "Einladungslink für {{email}}",
     "linkForAnyone": "Einladungslink",
     "linkHint": "Gültig bis {{date}}. Kopiere den Link jetzt, er wird später nicht mehr angezeigt.",
+    "linkValidUntil": "Gültig bis {{date}}.",
     "listTitle": "Alle Einladungen",
     "empty": "Noch keine Einladungen.",
     "anyone": "Beliebige E-Mail-Adresse",
@@ -279,7 +288,29 @@
     "remove": "Entfernen",
     "removeFor": "Einladung für {{who}} aus der Liste entfernen",
     "removeTitle": "Einladung aus der Liste entfernen?",
-    "deleted": "Einladung entfernt."
+    "deleted": "Einladung entfernt.",
+    "sendEmail": "Einladung per E-Mail senden",
+    "sendEmailDescription": "Die Person erhält den Link direkt per E-Mail.",
+    "sendEmailNeedsAddress": "Nur mit E-Mail-Adresse möglich.",
+    "sendEmailNoUmlauts": "An Adressen mit Umlauten kann nicht gesendet werden.",
+    "createAndSend": "Einladung erstellen und senden",
+    "mailSetupHint": "Einladungen per E-Mail versenden:",
+    "mailSetupLink": "E-Mail-Versand einrichten",
+    "mailSent": "Einladung an {{email}} gesendet.",
+    "mailSentCopyHint": "Du kannst den Link zusätzlich kopieren.",
+    "mailFailed": "Die Einladung wurde erstellt, aber die E-Mail konnte nicht gesendet werden: {{message}} Kopiere den Link und gib ihn selbst weiter.",
+    "resend": "Erneut senden",
+    "resendFor": "Einladung an {{email}} erneut senden",
+    "resendTitle": "Einladung erneut senden?",
+    "resendDescription": "{{email}} erhält eine E-Mail mit einem neuen Link. Der bisherige Link funktioniert danach nicht mehr.",
+    "resendConfirm": "Senden",
+    "resending": "Einladung wird gesendet …",
+    "resent": "Einladung erneut an {{email}} gesendet.",
+    "resendFailed": "Die E-Mail konnte nicht gesendet werden: {{message}} Der bisherige Link bleibt gültig.",
+    "newLinkFor": "Neuer Einladungslink für {{email}}",
+    "mailInfoSent_one": "Per E-Mail gesendet am {{date}}",
+    "mailInfoSent_other": "Per E-Mail gesendet am {{date}} ({{count}}×)",
+    "mailInfoFailed": "E-Mail fehlgeschlagen am {{date}}: {{error}}"
   },
   "registration": {
     "title": "Registrierung",
@@ -453,6 +484,124 @@
       "removeTitle": "Profilbild von {{name}} entfernen?",
       "removeDescription": "Das Bild wird gelöscht und überall durch die Initialen ersetzt. {{name}} kann danach ein neues Bild hochladen.",
       "removed": "Profilbild von {{name}} entfernt."
+    }
+  },
+  "mail": {
+    "title": "E-Mail-Versand",
+    "description": "Verbinde einen Mailserver (SMTP), um Einladungen und Passwort-Links direkt per E-Mail zu senden.",
+    "status": {
+      "title": "Status",
+      "ready": "Bereit",
+      "notReady": "Nicht bereit",
+      "off": "Aus",
+      "readyText": "E-Mails können gesendet werden.",
+      "lastTestOk": "Letzte Testmail am {{date}}: erfolgreich.",
+      "lastTestFailed": "Letzte Testmail am {{date}}: fehlgeschlagen.",
+      "updated": "Zuletzt geändert von {{name}} am {{date}}.",
+      "updatedUnknown": "Zuletzt geändert am {{date}}.",
+      "environment": "Diese Einstellungen stammen aus der Server-Konfiguration (SP_SMTP_…) und lassen sich hier nicht ändern."
+    },
+    "problems": {
+      "disabled_by_server": "Der E-Mail-Versand ist auf diesem Server abgeschaltet (SP_MAIL_ENABLED=0).",
+      "not_configured": "Es ist noch kein Mailserver eingerichtet.",
+      "not_enabled": "Der E-Mail-Versand ist ausgeschaltet.",
+      "incomplete": "Es fehlen Server oder Absenderadresse.",
+      "password_missing": "Für den Benutzernamen ist kein Passwort gespeichert. Bitte gib das Passwort ein.",
+      "password_unreadable": "Das gespeicherte SMTP-Passwort lässt sich nicht mehr entschlüsseln (Schlüssel geändert oder secret.key fehlt). Bitte gib es neu ein.",
+      "secret_unavailable": "Das Passwort kann nicht verschlüsselt gespeichert werden. Setze SP_SECRET_KEY oder mache SP_DATA_DIR beschreibbar.",
+      "openssl_missing": "Für verschlüsselte Verbindungen fehlt die PHP-Erweiterung openssl.",
+      "env_invalid": "Die Server-Konfiguration für den E-Mail-Versand ist ungültig.",
+      "public_url_missing": "Für Links in E-Mails muss SP_PUBLIC_URL gesetzt sein. Testmails funktionieren trotzdem."
+    },
+    "server": {
+      "title": "Mailserver (SMTP)",
+      "enabled": "E-Mail-Versand aktivieren",
+      "enabledDescription": "Wenn aus, gibt es Einladungen und Passwort-Links nur zum Kopieren.",
+      "host": "Server",
+      "encryption": "Verschlüsselung",
+      "starttls": "STARTTLS",
+      "starttlsDescription": "Empfohlen, meist Port 587",
+      "tls": "SSL/TLS",
+      "tlsDescription": "Meist Port 465",
+      "none": "Keine",
+      "noneDescription": "Nur für Server im eigenen Netz; eine Anmeldung ist dann nicht möglich.",
+      "port": "Port",
+      "portInvalid": "Bitte gib eine Zahl von 1 bis 65535 ein.",
+      "username": "Benutzername",
+      "usernameHint": "Leer lassen, wenn der Server keine Anmeldung verlangt.",
+      "password": "Passwort",
+      "passwordHint": "Wird verschlüsselt gespeichert und nie wieder angezeigt.",
+      "passwordSaved": "Gespeichert – leer lassen, um es zu behalten",
+      "passwordRemove": "Gespeichertes Passwort entfernen",
+      "passwordWillBeRemoved": "Das gespeicherte Passwort wird beim Speichern entfernt.",
+      "passwordKeep": "Doch behalten",
+      "passwordReenter": "Du hast Server, Port, Verschlüsselung oder Benutzername geändert. Bitte gib das Passwort erneut ein.",
+      "passwordRequired": "Bitte gib das Passwort erneut ein.",
+      "passwordFromEnvSet": "In der Server-Konfiguration gesetzt",
+      "passwordFromEnvMissing": "Nicht gesetzt"
+    },
+    "sender": {
+      "title": "Absender",
+      "fromAddress": "Absenderadresse",
+      "fromAddressHint": "Muss zum Mail-Konto bzw. dessen Domain passen, sonst werden E-Mails abgelehnt oder landen im Spam.",
+      "fromAddressInvalid": "Bitte gib eine gültige Adresse ohne Umlaute an.",
+      "fromName": "Absendername (optional)",
+      "fromNameHint": "Leer = {{appName}}",
+      "replyTo": "Antwortadresse (optional)",
+      "replyToHint": "Antworten auf E-Mails gehen an diese Adresse."
+    },
+    "saved": "E-Mail-Einstellungen gespeichert.",
+    "test": {
+      "title": "Testmail senden",
+      "description": "Prüft die gespeicherten Einstellungen mit einer kurzen E-Mail.",
+      "to": "Empfänger*in",
+      "send": "Testmail senden",
+      "sending": "Wird gesendet …",
+      "saveFirst": "Bitte speichere zuerst deine Änderungen.",
+      "notReady": "Sobald der E-Mail-Versand bereit ist, kannst du eine Testmail senden.",
+      "sent": "Testmail an {{to}} gesendet. Antwort des Servers: {{reply}}",
+      "spamHint": "Kommt sie nicht an, sieh auch im Spam-Ordner nach.",
+      "failed": "Die Testmail konnte nicht gesendet werden.",
+      "details": "Meldung: {{message}}",
+      "transcript": "Protokoll anzeigen",
+      "timeout": "Der Server hat nicht rechtzeitig geantwortet. Die E-Mail wurde eventuell trotzdem gesendet – siehe „Zuletzt gesendet“."
+    },
+    "errors": {
+      "config": "Der E-Mail-Versand ist nicht vollständig eingerichtet.",
+      "invalid_recipient": "An diese Adresse kann nicht gesendet werden (Sonderzeichen werden nicht unterstützt).",
+      "dns": "Der Mailserver wurde nicht gefunden (DNS). Stimmt der Servername?",
+      "refused": "Der Mailserver hat die Verbindung abgelehnt. Stimmen Server und Port?",
+      "timeout": "Keine Verbindung zum Mailserver (Zeitüberschreitung). Häufige Ursache: Der Hosting-Anbieter sperrt ausgehende Mail-Ports.",
+      "unreachable": "Der Mailserver ist nicht erreichbar (Netz nicht erreichbar).",
+      "tls_certificate": "Das TLS-Zertifikat des Mailservers ist ungültig oder passt nicht zum Servernamen.",
+      "tls_mismatch": "Der Port spricht kein direktes SSL/TLS. Für Port 587 „STARTTLS“ wählen, für 465 „SSL/TLS“.",
+      "starttls_unsupported": "Der Mailserver bietet kein STARTTLS an.",
+      "auth_failed": "Anmeldung am Mailserver fehlgeschlagen: Benutzername oder Passwort falsch.",
+      "auth_unsupported": "Der Mailserver bietet kein unterstütztes Anmeldeverfahren an (PLAIN oder LOGIN).",
+      "auth_plaintext": "Ohne Verschlüsselung ist keine Anmeldung möglich – bitte STARTTLS oder SSL/TLS wählen.",
+      "sender_rejected": "Der Mailserver lehnt die Absenderadresse ab. Darf dieses Konto mit dieser Adresse senden?",
+      "recipient_rejected": "Der Mailserver lehnt die Empfängeradresse ab.",
+      "message_rejected": "Der Mailserver hat die Nachricht nicht angenommen.",
+      "temporary": "Der Mailserver meldet einen vorübergehenden Fehler. Bitte versuche es später erneut.",
+      "not_smtp": "Unter dieser Adresse antwortet kein SMTP-Server. Stimmen Server und Port?",
+      "protocol": "Der Mailserver hat unerwartet geantwortet.",
+      "connection_lost": "Die Verbindung zum Mailserver wurde unterbrochen."
+    },
+    "recent": {
+      "title": "Zuletzt gesendet",
+      "empty": "Noch keine E-Mails gesendet.",
+      "kind": {
+        "invite": "Einladung",
+        "reset": "Passwort-Link",
+        "test": "Testmail"
+      },
+      "sent": "Gesendet",
+      "failed": "Fehlgeschlagen",
+      "by": "von {{name}}"
+    },
+    "help": {
+      "title": "Wenn keine Verbindung zustande kommt",
+      "text": "Manche Hosting-Anbieter sperren ausgehende Mail-Ports (25, 465, 587). Frag beim Anbieter nach oder nutze Port 2525, den viele Mail-Dienste zusätzlich anbieten. Gmail braucht ein App-Passwort."
     }
   }
 }

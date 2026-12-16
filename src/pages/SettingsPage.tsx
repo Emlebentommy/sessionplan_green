@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import { Navigate, NavLink, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Building2, Library, ListChecks, Mail, Palette, SlidersHorizontal, Sparkles, User, UserCog, type LucideIcon } from 'lucide-react';
+import { Building2, Library, ListChecks, Mail, Palette, Send, SlidersHorizontal, Sparkles, User, UserCog, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { ADMIN_SETTINGS_TABS, settingsPath, type SettingsTab } from '@/lib/routes';
@@ -15,6 +15,7 @@ import { UsersSettings } from '@/components/settings/admin/UsersSettings';
 import { InvitesSettings } from '@/components/settings/admin/InvitesSettings';
 import { RegistrationSettings } from '@/components/settings/admin/RegistrationSettings';
 import { BrandingSettings } from '@/components/settings/admin/BrandingSettings';
+import { MailSettings } from '@/components/settings/admin/MailSettings';
 
 interface TabDefinition {
   icon: LucideIcon;
@@ -31,6 +32,7 @@ const TABS: Record<SettingsTab, TabDefinition> = {
   invites: { icon: Mail, component: InvitesSettings },
   registration: { icon: ListChecks, component: RegistrationSettings },
   branding: { icon: Building2, component: BrandingSettings },
+  mail: { icon: Send, component: MailSettings },
 };
 
 const PERSONAL_TABS: readonly SettingsTab[] = ['profile', 'design', 'planner', 'library', 'ai'];

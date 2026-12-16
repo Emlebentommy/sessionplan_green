@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FingerprintPattern, ImageOff, KeyRound, Loader2, MoreHorizontal, Pencil, Power, Trash2, UserPlus } from 'lucide-react';
+import { AlertTriangle, FingerprintPattern, ImageOff, KeyRound, Loader2, MoreHorizontal, Pencil, Power, Send, Trash2, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/primitives/badge';
 import { Button } from '@/components/primitives/button';
@@ -41,7 +41,9 @@ import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
 import { CopyField, OptionGroup, SettingsSection } from '../SettingsParts';
 import { errorMessage, formatDateTime } from '../settingsUtils';
 import { AdminLoadState } from './AdminLoadState';
+import { failedMailText, isSendableAddress } from './mailForm';
 import { useAdminData } from './useAdminData';
+import { useMailStatus } from './useMailStatus';
 
 const ROLES: readonly Role[] = ['user', 'admin'];
 
@@ -170,6 +172,8 @@ interface ResetLinkState {
   user: AdminUser;
   url: string;
   expiresAt: string;
+  /** Set when the link was meant to be mailed but the mail failed. */
+  mailError?: string;
 }
 
 /** Settings tab "Nutzer*innen" (admins): accounts, roles, activation, reset links, deletion. */
@@ -184,6 +188,8 @@ export function UsersSettings() {
   const [resetLink, setResetLink] = useState<ResetLinkState | null>(null);
   const [passkeysToRemove, setPasskeysToRemove] = useState<AdminUser | null>(null);
   const [avatarToRemove, setAvatarToRemove] = useState<AdminUser | null>(null);
+  const [resetMailTo, setResetMailTo] = useState<AdminUser | null>(null);
+  const mailStatus = useMailStatus();
 
   const replace = (updated: AdminUser) =>
     setUsers((current) => {
@@ -209,6 +215,30 @@ export function UsersSettings() {
       setResetLink({ user, url: absoluteUrl(resetPath(link.token)), expiresAt: link.expiresAt });
     } catch (error) {
       toast.error(errorMessage(error, tAuth));
+    }
+  };
+
+  const confirmResetMail = async () => {
+    const user = resetMailTo;
+    setResetMailTo(null);
+    if (!user) return;
+    const toastId = toast.loading(t('users.resetMailSending'));
+    try {
+      const link = await adminApi.createResetLink(user.id, { sendEmail: true });
+      if (link.mail?.status === 'sent') {
+        toast.success(t('users.resetMailSent', { email: user.email }), { id: toastId });
+      } else {
+        toast.dismiss(toastId);
+        // The link exists anyway: show it to copy, with the reason.
+        setResetLink({
+          user,
+          url: absoluteUrl(resetPath(link.token)),
+          expiresAt: link.expiresAt,
+          mailError: t('users.resetMailFailed', { message: failedMailText(t, link.mail) }),
+        });
+      }
+    } catch (error) {
+      toast.error(errorMessage(error, tAuth), { id: toastId });
     }
   };
 
@@ -307,6 +337,16 @@ export function UsersSettings() {
                       <KeyRound className="h-4 w-4" aria-hidden="true" />
                       {t('users.resetLink')}
                     </DropdownMenuItem>
+                    {mailStatus.canSendLinks && (
+                      <DropdownMenuItem
+                        className="gap-2"
+                        disabled={!user.isActive || !isSendableAddress(user.email)}
+                        onSelect={() => setResetMailTo(user)}
+                      >
+                        <Send className="h-4 w-4" aria-hidden="true" />
+                        {t('users.resetMail')}
+                      </DropdownMenuItem>
+                    )}
                     {user.avatarUrl && (
                       <DropdownMenuItem className="gap-2" onSelect={() => setAvatarToRemove(user)}>
                         <ImageOff className="h-4 w-4" aria-hidden="true" />
@@ -362,6 +402,17 @@ export function UsersSettings() {
       />
 
       <ConfirmDialog
+        open={resetMailTo !== null}
+        onOpenChange={(open) => !open && setResetMailTo(null)}
+        title={t('users.resetMailTitle', { name: resetMailTo?.name ?? '' })}
+        description={t('users.resetMailDescription', { email: resetMailTo?.email ?? '' })}
+        confirmLabel={t('users.resetMailConfirm')}
+        cancelLabel={t('common.cancel')}
+        destructive={false}
+        onConfirm={() => void confirmResetMail()}
+      />
+
+      <ConfirmDialog
         open={passkeysToRemove !== null}
         onOpenChange={(open) => !open && setPasskeysToRemove(null)}
         title={t('passkeys.admin.removeTitle', { name: passkeysToRemove?.name ?? '' })}
@@ -387,6 +438,12 @@ export function UsersSettings() {
             <DialogTitle>{t('users.resetLinkTitle', { name: resetLink?.user.name ?? '' })}</DialogTitle>
             <DialogDescription>{t('users.resetLinkDescription')}</DialogDescription>
           </DialogHeader>
+          {resetLink?.mailError && (
+            <p role="alert" className="flex gap-2 rounded-md border border-warning/60 bg-warning/10 p-3 text-sm text-warning-text">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              {resetLink.mailError}
+            </p>
+          )}
           {resetLink && (
             <CopyField
               id="admin-reset-link"

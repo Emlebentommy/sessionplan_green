@@ -15,7 +15,7 @@ api/
 │                      den Authorization-Header durch (CGIPassAuth)
 ├── .user.ini          PHP-Upload-Grenzen für PHP-FPM/Shared Hosting (wie im Dockerfile)
 ├── cli.php            Kommandozeile (create-admin, reset-password, migrate, gc-attachments,
-│                      mcp-revoke, mcp-cleanup)
+│                      mcp-revoke, mcp-cleanup, mail-test)
 ├── dev-router.php     Router für `php -S` (nur Entwicklung, wird nicht deployt)
 └── _lib/              Interne Module (per .htaccess gesperrt)
     ├── bootstrap.php  Lädt alles, prüft PHP-Version, liest .env
@@ -41,6 +41,13 @@ api/
     ├── webauthn.php   WebAuthn-Prüfung ohne Composer: CBOR, Authenticator-Daten, COSE
     │                  (ES256/RS256 über openssl, Ed25519 über sodium), Registrierung, Assertion
     ├── passkeys.php   Passkeys: Challenges (Hash, einmalig, 10 min), Speicherung, Optionen
+    ├── secrets.php    Verschlüsselte Geheimnisse (AES-256-GCM): SP_SECRET_KEY oder
+    │                  SP_DATA_DIR/secret.key, Schlüsselwahl per kid
+    ├── smtp.php       SMTP-Client ohne Composer: STARTTLS/TLS mit Zertifikatsprüfung,
+    │                  AUTH PLAIN/LOGIN, Fristen, deutsche Fehlermeldungen
+    ├── mail.php       E-Mail-Versand: SMTP-Einstellungen (app_settings "smtp" oder
+    │                  SP_SMTP_*), Status, MIME-Aufbau, Versand, mail_log, Limits
+    ├── mail_templates.php Texte der E-Mails (Einladung, Passwort-Link, Testmail)
     ├── oauth.php      OAuth-2.1-Server der KI-Verbindung: Metadaten, Scopes,
     │                  Weiterleitungen (inkl. Loopback-Regel), PKCE, CIMD-Abruf mit SSRF-
     │                  Schutz, DCR, Codes, Tokens, Refresh-Rotation, Widerruf, PATs, Aufräumen
@@ -50,7 +57,7 @@ api/
     │                  Semantik)
     ├── router.php     Routing-Tabelle und Request-Lebenszyklus
     └── handlers/      Ein Handler pro Bereich: auth, me, sessions, shares, public, admin,
-                       attachments, live, passkeys, oauth, mcp, me_mcp, avatars
+                       attachments, live, passkeys, oauth, mcp, me_mcp, avatars, mail
 ```
 
 Ablauf einer Anfrage (`router.php`): Basis-Header setzen → Pfad nach `/api/` bestimmen →
@@ -153,6 +160,13 @@ Webroot**, dann `api/.env`; echte Umgebungsvariablen gewinnen). Vorlage: `.env.e
 | `SP_OAUTH_DCR`, `SP_OAUTH_CIMD` | `0` schaltet die dynamische Client-Registrierung bzw. Client-ID-Metadatendokumente ab |
 | `SP_OAUTH_CIMD_HOSTS` | Optionale Liste erlaubter CIMD-Hosts (z. B. `claude.ai,chatgpt.com`) |
 | `SP_MCP_ALLOWED_ORIGINS` | Zusätzlich erlaubte `Origin`-Header für `/api/mcp` (z. B. MCP Inspector `http://localhost:6274`) |
+| `SP_MAIL_ENABLED` | `0` schaltet den E-Mail-Versand hart ab |
+| `SP_SMTP_HOST` … | Gesetzt = SMTP komplett aus der Umgebung (siehe „E-Mail-Versand (SMTP)“ unten), sonst in der Oberfläche |
+| `SP_SMTP_CA_FILE` | PEM-Datei mit vertrauenswürdigen Zertifikaten statt der System-CAs |
+| `SP_SMTP_TIMEOUT` | Gesamtfrist je E-Mail in Sekunden (Standard 30, 2–120) |
+| `SP_MAIL_DAILY_LIMIT` | E-Mails je 24 Stunden für die Instanz (Standard 200, `0` = unbegrenzt) |
+| `SP_SECRET_KEY` | Schlüssel (≥ 32 Zeichen) für das gespeicherte SMTP-Passwort; leer = `SP_DATA_DIR/secret.key` |
+| `SP_TIMEZONE` | Zeitzone für Datumsangaben in E-Mails (Standard `Europe/Berlin`) |
 
 PHP-Grenzen für Uploads: `upload_max_filesize = 12M`, `post_max_size = 16M`,
 `max_file_uploads = 5`, `max_input_time = 300`. Das Docker-Image setzt sie in der php.ini; unter
@@ -231,7 +245,9 @@ immer als `www-data` ausführen (`docker compose exec -u www-data …`), damit S
 ausliefert, ohne `/` am Ende), `SP_FORCE_SECURE_COOKIE=1` und
 `SP_TRUSTED_PROXY_HEADER=X-Forwarded-For` setzen; `docker-compose.yml` reicht diese und die
 übrigen `SP_*`-Variablen (`SP_WEBAUTHN_RP_ID`, `SP_PASSKEYS`, `SP_MCP_ENABLED`, `SP_OAUTH_*`,
-`SP_MCP_ALLOWED_ORIGINS`) durch. Ohne `SP_PUBLIC_URL` startet die App, aber Passkeys und die
+`SP_MCP_ALLOWED_ORIGINS`, `SP_MAIL_*`, `SP_SMTP_*`, `SP_SECRET_KEY`, `SP_TIMEZONE`) durch.
+Für den E-Mail-Versand empfiehlt sich `SP_SECRET_KEY` (z. B. `openssl rand -base64 48`) im
+Environment: Sonst liegt der Schlüssel als `secret.key` im selben Volume wie die SQLite-Datenbank. Ohne `SP_PUBLIC_URL` startet die App, aber Passkeys und die
 KI-Verbindung bleiben aus (Hinweis im Fehlerprotokoll nur bei ungültigem Wert). Nach einem
 Wechsel der Domain sind Passkeys und KI-Verbindungen neu einzurichten.
 
@@ -284,6 +300,42 @@ liegen, nicht in einem Unterverzeichnis). Voraussetzungen:
 - Test mit dem MCP Inspector: `SP_MCP_ALLOWED_ORIGINS=http://localhost:6274`, dann
   `npx @modelcontextprotocol/inspector` und die Server-URL eintragen.
 
+## E-Mail-Versand (SMTP)
+
+Einladungen und Links zum Zurücksetzen des Passworts lassen sich direkt per E-Mail senden,
+sobald ein Mailserver eingerichtet ist: Einstellungen → „E-Mail-Versand“ (nur Admins). Ohne
+Einrichtung bleibt alles wie bisher (Links zum Kopieren). Details und Regeln: `docs/API.md`,
+Abschnitt „E-Mail-Versand (SMTP)“.
+
+- **Voraussetzungen:** `SP_PUBLIC_URL` (Links in E-Mails entstehen nur daraus; Testmails gehen
+  auch ohne), PHP-Erweiterung `openssl` (im Docker-Image enthalten), ausgehende Verbindungen zum
+  Mailserver (Port 587, 465 oder z. B. 2525).
+- **Passwort:** wird nur verschlüsselt gespeichert und nie wieder angezeigt. Schlüssel:
+  `SP_SECRET_KEY` oder automatisch `SP_DATA_DIR/secret.key` (`0600`). Ändert man Server, Port,
+  Verschlüsselung oder Benutzername, muss das Passwort neu eingegeben werden.
+- **Konfiguration per Umgebung** (statt Oberfläche, z. B. mit Docker-Secrets): `SP_SMTP_HOST`,
+  `SP_SMTP_PORT`, `SP_SMTP_ENCRYPTION` (`starttls`/`tls`/`none`), `SP_SMTP_USERNAME`,
+  `SP_SMTP_PASSWORD` oder `SP_SMTP_PASSWORD_FILE`, `SP_SMTP_FROM` (Pflicht), `SP_SMTP_FROM_NAME`,
+  `SP_SMTP_REPLY_TO`. Ist `SP_SMTP_HOST` gesetzt, zeigt die Oberfläche die Werte nur an.
+  `SP_MAIL_ENABLED=0` schaltet den Versand ganz ab.
+- **Prüfen:** In der Oberfläche „Testmail senden“ (zeigt bei Fehlern ein Protokoll) oder auf dem
+  Server: `php api/cli.php mail-test --to=du@example.org` (Docker:
+  `docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php mail-test --to=…`).
+- **Wenn keine Verbindung zustande kommt:** Viele VPS- und Hosting-Anbieter sperren ausgehende
+  Mail-Ports (25, oft auch 465/587) – die Testmail meldet dann eine Zeitüberschreitung. Beim
+  Anbieter nachfragen oder Port 2525 nutzen, den viele Mail-Dienste zusätzlich anbieten.
+  „Port 587 spricht kein direktes SSL/TLS“ heißt: für 587 „STARTTLS“, für 465 „SSL/TLS“ wählen.
+  Gmail braucht ein App-Passwort; Microsoft 365 schaltet die SMTP-Anmeldung mit Passwort ab (ein
+  anderer Relay-Dienst ist dann nötig). Interne CA oder selbst signiertes Zertifikat:
+  `SP_SMTP_CA_FILE=/pfad/zu/ca.pem` (die Prüfung lässt sich nicht abschalten). Fehlen auf
+  Shared Hosting die System-CAs: `SP_SMTP_CA_FILE=/etc/ssl/certs/ca-certificates.crt`.
+- **Zustellbarkeit:** Sessionplan signiert nicht selbst (kein DKIM). Die Absenderadresse muss zum
+  Mail-Konto bzw. dessen Domain passen (SPF/DKIM/DMARC des Anbieters), sonst landen E-Mails im
+  Spam oder werden abgelehnt.
+- **Limits:** 30 E-Mails je Admin und 5 je Empfänger*in in 15 Minuten, 10 Testmails je Admin,
+  `SP_MAIL_DAILY_LIMIT` (200) je Tag für die Instanz. Jede E-Mail steht 90 Tage in `mail_log`
+  (ohne Zugangsdaten); die letzten 20 zeigt die Oberfläche.
+
 ## Backups
 
 Zu sichern sind **die Datenbank und das Verzeichnis `SP_DATA_DIR/blobs/`** (Dateien der
@@ -313,5 +365,9 @@ mehr verweist.
 - **MySQL/MariaDB:** `mysqldump --single-transaction --default-character-set=utf8mb4 -u USER -p DBNAME > sessionplan.sql`
   (bei Hostinger auch über phpMyAdmin → Export).
 - **Anhänge:** `SP_DATA_DIR/blobs/` als Verzeichnis kopieren (siehe oben).
+- **SMTP-Schlüssel:** `SP_DATA_DIR/secret.key` (nur ohne `SP_SECRET_KEY`) getrennt von
+  Datenbank-Backups aufbewahren – zusammen entschlüsseln sie das SMTP-Passwort. Fehlt der
+  Schlüssel nach einer Wiederherstellung, meldet „E-Mail-Versand“, dass das Passwort neu
+  einzugeben ist; sonst geht nichts verloren.
 - Wiederherstellen: Datei zurückkopieren bzw. `mysql -u USER -p DBNAME < sessionplan.sql`, dazu
   `blobs/` (Rechte: Verzeichnisse `0700`, Dateien `0600`, Eigentümer der PHP-Prozess).

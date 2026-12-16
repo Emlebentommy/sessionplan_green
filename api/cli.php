@@ -8,6 +8,7 @@
  *   php api/cli.php gc-attachments [--full]
  *   php api/cli.php mcp-revoke --email=…
  *   php api/cli.php mcp-cleanup
+ *   php api/cli.php mail-test --to=…
  *
  * Ohne --password wird im Terminal nach dem Passwort gefragt; ohne Terminal
  * wird ein zufälliges Passwort erzeugt und ausgegeben.
@@ -188,6 +189,41 @@ function cli_main(array $argv): int
                 . $counts['clients'] . ' Clients, ' . $counts['audit'] . ' Protokolleinträge.');
             return 0;
 
+        case 'mail-test':
+            sp_run_migrations();
+            $to = trim($options['to'] ?? '');
+            if ($to === '' || !mail_address_ok($to)) {
+                cli_fail('Bitte eine gültige Empfängeradresse ohne Umlaute angeben (Aufruf: mail-test --to=…).');
+            }
+            $effective = mail_effective();
+            cli_out('Konfiguration: ' . ($effective['source'] === 'environment' ? 'Umgebung (SP_SMTP_…)' : 'Admin-Einstellungen')
+                . ', ' . ($effective['smtp']['host'] !== '' ? $effective['smtp']['host'] . ':' . $effective['smtp']['port']
+                    . ' (' . $effective['smtp']['encryption'] . ')' : 'kein Server'));
+            foreach ($effective['status']['problems'] as $problem) {
+                cli_out('Hinweis: ' . $problem['message']);
+            }
+            $transport = $effective['transport'];
+            if ($transport === null) {
+                cli_fail('Der E-Mail-Versand ist nicht bereit.');
+            }
+            $branding = settings_get()['branding'];
+            $transcript = [];
+            $result = mail_send('test', $to, mail_template_test([
+                'appName' => $branding['appName'],
+                'accent' => $branding['accentColor'],
+                'host' => $transport['host'],
+                'port' => $transport['port'],
+                'encryption' => $transport['encryption'],
+                'adminName' => null,
+                'at' => now_iso(),
+            ]), null, [], $transcript);
+            cli_out("Protokoll:\n  " . implode("\n  ", $transcript));
+            if ($result['status'] !== 'sent') {
+                cli_fail('Testmail nicht gesendet (' . $result['error']['code'] . '): ' . $result['error']['message']);
+            }
+            cli_out('Testmail an ' . $to . ' gesendet. Antwort des Servers: ' . $result['reply']);
+            return 0;
+
         case 'help':
         case '--help':
         case '-h':
@@ -197,7 +233,8 @@ function cli_main(array $argv): int
                 . "  php api/cli.php migrate\n"
                 . "  php api/cli.php gc-attachments [--full]   Abgelaufene Anhänge löschen (--full: auch Dateien ohne Verweis)\n"
                 . "  php api/cli.php mcp-revoke --email=…      Alle KI-Verbindungen und Zugriffstoken einer Person widerrufen\n"
-                . "  php api/cli.php mcp-cleanup               Abgelaufene OAuth-Codes, Tokens und ungenutzte Verbindungen löschen\n");
+                . "  php api/cli.php mcp-cleanup               Abgelaufene OAuth-Codes, Tokens und ungenutzte Verbindungen löschen\n"
+                . "  php api/cli.php mail-test --to=…          Testmail mit der wirksamen SMTP-Konfiguration senden (mit Protokoll)\n");
             return 0;
 
         default:

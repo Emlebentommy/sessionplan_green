@@ -4,7 +4,11 @@
  * A plan may define up to {@link MAX_FIELDS} fields (`WorkshopData.fields`,
  * plan-wide like persons); every item of every day can carry a value per
  * field in `item.fieldValues[field.id]`. Notes and material stay the items'
- * own `notes` / `material` and are shown as built-in fields next to them.
+ * own `notes` / `material` and are shown as built-in fields next to them;
+ * `WorkshopData.builtinFields` holds their width and whether material is
+ * shown at all (off unless switched on, {@link isMaterialEnabled}). Every
+ * field can have a width on the cards ({@link ownCellWidth},
+ * {@link builtinCellWidths}).
  *
  * Values are checked against the field type whenever they are read, so a
  * value left behind by a type change or a hand-edited file never breaks a
@@ -22,8 +26,10 @@ import {
   MAX_FIELDS,
   generateId,
   type AttachmentRef,
+  type BuiltinFieldsSettings,
   type FieldType,
   type FieldValue,
+  type FieldWidth,
   type LinkValue,
   type PlanField,
   type WorkshopData,
@@ -55,6 +61,127 @@ export const isFieldType = (value: unknown): value is FieldType =>
 /** The plan's own fields in order; empty (same array every time) without any. */
 export const getPlanFields = (data: { fields?: PlanField[] | null }): PlanField[] =>
   Array.isArray(data.fields) && data.fields.length > 0 ? data.fields : NO_FIELDS;
+
+// ── Widths and built-in fields ────────────────────────────────────────────────
+
+export const FIELD_WIDTHS: readonly FieldWidth[] = ['full', 'half', 'third'];
+
+export const isFieldWidth = (value: unknown): value is FieldWidth =>
+  typeof value === 'string' && (FIELD_WIDTHS as readonly string[]).includes(value);
+
+/** A width as chosen in a form: `auto` = automatic, nothing is stored. */
+export type FieldWidthChoice = FieldWidth | 'auto';
+
+export const FIELD_WIDTH_CHOICES: readonly FieldWidthChoice[] = ['auto', ...FIELD_WIDTHS];
+
+/** The stored width as a form choice (`auto` without a valid width). */
+export const fieldWidthChoice = (width: unknown): FieldWidthChoice => (isFieldWidth(width) ? width : 'auto');
+
+/** How wide a value is on a card: `content` = as wide as the value itself. */
+export type CellWidth = 'content' | FieldWidth;
+
+/** Own field: its width, else long text the whole width and everything else as wide as its content. */
+export const ownCellWidth = (field: Pick<PlanField, 'type' | 'width'>): CellWidth =>
+  isFieldWidth(field.width) ? field.width : field.type === 'longtext' ? 'full' : 'content';
+
+/**
+ * Notes and material on a card. Automatic: side by side (halves) when both
+ * are shown, else the whole width; automatic material stands at the end of
+ * its cell (as it always did). A chosen width is used as it is.
+ */
+export const builtinCellWidths = (
+  notes: { shown: boolean; width?: unknown },
+  material: { shown: boolean; width?: unknown },
+): { notes: CellWidth; material: CellWidth; materialAlignEnd: boolean } => {
+  const notesWidth = isFieldWidth(notes.width) ? notes.width : undefined;
+  const materialWidth = isFieldWidth(material.width) ? material.width : undefined;
+  const pair = notes.shown && material.shown && !notesWidth && !materialWidth;
+  return {
+    notes: notesWidth ?? (pair ? 'half' : 'full'),
+    material: materialWidth ?? (pair ? 'half' : 'full'),
+    materialAlignEnd: !materialWidth,
+  };
+};
+
+/** Whether the plan shows material: only when it is switched on (off by default). */
+export const isMaterialEnabled = (data: { builtinFields?: BuiltinFieldsSettings | null }): boolean =>
+  data.builtinFields?.material?.enabled === true;
+
+/** The chosen width of notes or material; undefined = automatic. */
+export const getBuiltinFieldWidth = (
+  data: { builtinFields?: BuiltinFieldsSettings | null },
+  key: BuiltinFieldKey,
+): FieldWidth | undefined => {
+  const width = data.builtinFields?.[key]?.width;
+  return isFieldWidth(width) ? width : undefined;
+};
+
+/** Changes to notes or material: `enabled` (material only), `width` (`auto`/null = automatic). */
+export interface BuiltinFieldUpdates {
+  enabled?: boolean;
+  width?: FieldWidthChoice | null;
+}
+
+/** The plan with these settings; without any the key goes, as in plans that never had one. */
+const withBuiltinFields = (data: WorkshopData, settings: BuiltinFieldsSettings | undefined): WorkshopData => {
+  const { builtinFields: _builtinFields, ...rest } = data;
+  return settings && Object.keys(settings).length > 0 ? { ...rest, builtinFields: settings } : rest;
+};
+
+/**
+ * Switches material on/off or sets the width of notes or material. Stores
+ * only non-defaults (`enabled: true`, a valid width); an empty setting goes.
+ * Unknown widths are ignored. Unchanged settings return the plan itself.
+ */
+export const setBuiltinFieldSettings = (
+  data: WorkshopData,
+  key: BuiltinFieldKey,
+  updates: BuiltinFieldUpdates,
+): WorkshopData => {
+  const current: Record<string, unknown> = isRecord(data.builtinFields) ? data.builtinFields : {};
+  const before: Record<string, unknown> = isRecord(current[key]) ? (current[key] as Record<string, unknown>) : {};
+  const entry: Record<string, unknown> = { ...before };
+  if (key === 'material' && 'enabled' in updates) {
+    if (updates.enabled === true) entry.enabled = true;
+    else delete entry.enabled;
+  }
+  if ('width' in updates) {
+    if (isFieldWidth(updates.width)) entry.width = updates.width;
+    else if (updates.width === 'auto' || updates.width === null || updates.width === undefined) delete entry.width;
+  }
+  if (before.enabled === entry.enabled && before.width === entry.width && Object.keys(before).length === Object.keys(entry).length) {
+    return data;
+  }
+  const { [key]: _old, ...others } = current;
+  const next = Object.keys(entry).length > 0 ? { ...others, [key]: entry } : others;
+  return withBuiltinFields(data, next as BuiltinFieldsSettings);
+};
+
+/**
+ * Settings of notes and material from untrusted input (JSON import, snapshot
+ * take-over): known keys only, `enabled` only as `true`, valid widths only;
+ * undefined when nothing is left.
+ */
+export const sanitizeBuiltinFields = (raw: unknown): BuiltinFieldsSettings | undefined => {
+  if (!isRecord(raw)) return undefined;
+  const out: BuiltinFieldsSettings = {};
+  if (isRecord(raw.notes) && isFieldWidth(raw.notes.width)) out.notes = { width: raw.notes.width };
+  if (isRecord(raw.material)) {
+    const material: NonNullable<BuiltinFieldsSettings['material']> = {};
+    if (raw.material.enabled === true) material.enabled = true;
+    if (isFieldWidth(raw.material.width)) material.width = raw.material.width;
+    if (Object.keys(material).length > 0) out.material = material;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+};
+
+/** Material with something in it (not only whitespace). */
+const hasMaterial = (item: Pick<WorkshopItem, 'material'>): boolean =>
+  typeof item.material === 'string' && item.material.trim() !== '';
+
+/** Whether the item or anything in it carries material (e.g. a library entry). */
+export const itemHasMaterial = (item: WorkshopItem | Omit<WorkshopItem, 'id'>): boolean =>
+  hasMaterial(item) || (item.children ?? []).some(itemHasMaterial);
 
 // ── Values ────────────────────────────────────────────────────────────────────
 
@@ -225,11 +352,16 @@ export const formatFileSize = (bytes: number, locale = 'de'): string => {
 
 export const clampFieldName = (name: string): string => name.trim().slice(0, MAX_FIELD_NAME_LENGTH);
 
-/** A new field with its own ID (the name trimmed and clamped). */
-export const createPlanField = (name: string, type: FieldType): PlanField => ({
+/** A new field with its own ID (the name trimmed and clamped; `auto` or an unknown width = automatic). */
+export const createPlanField = (
+  name: string,
+  type: FieldType,
+  { width }: { width?: FieldWidthChoice | null } = {},
+): PlanField => ({
   id: generateId(),
   name: clampFieldName(name),
   type,
+  ...(isFieldWidth(width) && { width }),
 });
 
 export const canAddField = (data: Pick<WorkshopData, 'fields'>): boolean => getPlanFields(data).length < MAX_FIELDS;
@@ -244,20 +376,23 @@ const withFields = (data: WorkshopData, fields: PlanField[]): WorkshopData => {
   return fields.length > 0 ? { ...rest, fields } : rest;
 };
 
-/** Appends `field`; unchanged at {@link MAX_FIELDS}, with an empty name or a duplicate ID. */
+/** Appends `field`; unchanged at {@link MAX_FIELDS}, with an empty name or a duplicate ID. An unknown width is left out. */
 export const addField = (data: WorkshopData, field: PlanField): WorkshopData => {
   const fields = getPlanFields(data);
   const name = clampFieldName(field.name);
   if (fields.length >= MAX_FIELDS || !name || !isFieldType(field.type) || fields.some((f) => f.id === field.id)) return data;
-  return withFields(data, [...fields, { ...field, name }]);
+  const { width, ...rest } = field;
+  return withFields(data, [...fields, { ...rest, name, ...(isFieldWidth(width) && { width }) }]);
 };
 
-/** Renames and/or changes the type (only text ↔ longtext); an empty name is ignored. */
-export const updateField = (
-  data: WorkshopData,
-  id: string,
-  updates: Partial<Pick<PlanField, 'name' | 'type'>>,
-): WorkshopData => {
+/**
+ * Changes to a field: name, type (only text ↔ longtext) and width (`auto`,
+ * null or undefined = automatic). Keys that are not given stay as they are.
+ */
+export type PlanFieldUpdates = Partial<Pick<PlanField, 'name' | 'type'>> & { width?: FieldWidthChoice | null };
+
+/** Renames, changes the type (only text ↔ longtext) and/or the width; an empty name or an unknown width is ignored. */
+export const updateField = (data: WorkshopData, id: string, updates: PlanFieldUpdates): WorkshopData => {
   const fields = getPlanFields(data);
   if (!fields.some((field) => field.id === id)) return data;
   return withFields(
@@ -266,7 +401,12 @@ export const updateField = (
       if (field.id !== id) return field;
       const name = updates.name === undefined ? field.name : clampFieldName(updates.name) || field.name;
       const type = updates.type && canChangeFieldType(field.type, updates.type) ? updates.type : field.type;
-      return { ...field, name, type };
+      const next: PlanField = { ...field, name, type };
+      if ('width' in updates) {
+        if (isFieldWidth(updates.width)) next.width = updates.width;
+        else if (updates.width === 'auto' || updates.width === null || updates.width === undefined) delete next.width;
+      }
+      return next;
     }),
   );
 };
@@ -308,6 +448,9 @@ const allPlanItems = (data: WorkshopData): WorkshopItem[] => [
   ...allItemsDeep(data.items ?? []),
   ...(data.days ?? []).flatMap((day) => allItemsDeep(day.items ?? [])),
 ];
+
+/** How many items (all days, all levels) carry material, e.g. while it is switched off. */
+export const countItemsWithMaterial = (data: WorkshopData): number => allPlanItems(data).filter(hasMaterial).length;
 
 /** Removes the field and its values from every item of every day (one undo step for the caller). */
 export const removeField = (data: WorkshopData, id: string): WorkshopData => {
@@ -391,21 +534,25 @@ export const sanitizeFieldValue = (field: PlanField, value: unknown): FieldValue
 
 /**
  * Cleans the fields and values of an imported plan (the shapes of `fields`
- * and `fieldValues` are checked before): names clamped, values of unknown
- * fields dropped, values coerced to their field's type and limits. File
- * values are dropped unless `keepAttachments` (a JSON file cannot carry files).
+ * and `fieldValues` are checked before): names clamped, unknown widths
+ * dropped, values of unknown fields dropped, values coerced to their field's
+ * type and limits, the settings of notes and material reduced to what they
+ * may hold ({@link sanitizeBuiltinFields}). File values are dropped unless
+ * `keepAttachments` (a JSON file cannot carry files).
  */
 export const sanitizePlanFields = (
   data: WorkshopData,
   { keepAttachments = false }: { keepAttachments?: boolean } = {},
 ): WorkshopData => {
-  const fields = getPlanFields(data).map((field) => ({
+  const fields = getPlanFields(data).map((field): PlanField => ({
     id: field.id,
     name: clampFieldName(field.name) || field.id,
     type: field.type,
+    ...(isFieldWidth(field.width) && { width: field.width }),
   }));
   const byId = new Map(fields.map((field) => [field.id, field]));
-  return mapPlanItems(withFields(data, fields), (item) => {
+  const cleaned = withBuiltinFields(withFields(data, fields), sanitizeBuiltinFields(data.builtinFields));
+  return mapPlanItems(cleaned, (item) => {
     if (item.fieldValues === undefined) return item;
     const values: Record<string, FieldValue> = {};
     if (isRecord(item.fieldValues)) {

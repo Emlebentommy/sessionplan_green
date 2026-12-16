@@ -503,3 +503,43 @@ function sp_origin_normalize(string $value): ?string
     }
     return $scheme . '://' . strtolower($m[2]) . ($port !== null ? ':' . $port : '');
 }
+
+// ── E-Mail-Versand (Konfiguration; Logik in mail.php und smtp.php) ───────────
+
+/** E-Mail-Versand grundsätzlich erlaubt? SP_MAIL_ENABLED=0 schaltet ihn hart ab. */
+function sp_mail_enabled(): bool
+{
+    return sp_env_flag('SP_MAIL_ENABLED', true);
+}
+
+/** PEM-Datei mit vertrauenswürdigen Zertifikaten für SMTP (SP_SMTP_CA_FILE), sonst null (System-CAs). */
+function sp_smtp_ca_file(): ?string
+{
+    $file = sp_env('SP_SMTP_CA_FILE');
+    return $file !== '' ? $file : null;
+}
+
+/** Gesamtfrist je E-Mail in Sekunden (SP_SMTP_TIMEOUT, 2–120, Standard 30). */
+function sp_smtp_timeout(): int
+{
+    $value = sp_env('SP_SMTP_TIMEOUT', '30');
+    return ctype_digit($value) && (int) $value >= 2 && (int) $value <= 120 ? (int) $value : 30;
+}
+
+/** Höchstzahl E-Mails je 24 Stunden für die ganze Instanz (SP_MAIL_DAILY_LIMIT, 0 = unbegrenzt). */
+function sp_mail_daily_limit(): int
+{
+    $value = sp_env('SP_MAIL_DAILY_LIMIT', '200');
+    return ctype_digit($value) && strlen($value) <= 9 ? (int) $value : 200;
+}
+
+/** Zeitzone für Datumsangaben in E-Mails (SP_TIMEZONE, Standard Europe/Berlin). */
+function sp_timezone(): string
+{
+    $value = sp_env('SP_TIMEZONE', 'Europe/Berlin');
+    if (!in_array($value, timezone_identifiers_list(), true)) {
+        sp_log_config_once('timezone', 'SP_TIMEZONE ("' . str_clip($value, 60) . '") ist keine gültige Zeitzone; verwendet wird Europe/Berlin.');
+        return 'Europe/Berlin';
+    }
+    return $value;
+}

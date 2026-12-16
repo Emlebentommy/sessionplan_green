@@ -692,6 +692,181 @@ describe("tools", () => {
     expect(await check({ fl: { url: "https://example.org" } })).toContain("data.items[0].fieldValues.fl: must be string or array, got object");
   });
 
+  it("accepts field widths and the settings of notes and material, and normalises automatic away", async () => {
+    const res = await toolOk(users.owner.pat, "create_session", {
+      data: workshop("Breiten", {
+        fields: [
+          { id: "f1", name: "Redner*in", type: "text", width: "half" },
+          { id: "f2", name: "Antragsnummer", type: "text", width: "auto" },
+          { id: "f3", name: "Antragstext", type: "longtext", width: null },
+        ],
+        builtinFields: { notes: { width: "third" }, material: { enabled: true, width: "auto" } },
+        items: [item("a", "A", { material: "Stimmkarten" })],
+      }),
+    });
+    // Material is on: no warning about hidden material.
+    expect(res.warnings.join(" ")).not.toContain("material");
+    const data = (await users.owner.client.get(`/api/sessions/${res.sessionId}`)).body.session.data;
+    expect(data.fields).toEqual([
+      { id: "f1", name: "Redner*in", type: "text", width: "half" },
+      { id: "f2", name: "Antragsnummer", type: "text" },
+      { id: "f3", name: "Antragstext", type: "longtext" },
+    ]);
+    expect(data.builtinFields).toEqual({ notes: { width: "third" }, material: { enabled: true } });
+
+    // Empty settings and null go away entirely.
+    const empty = await toolOk(users.owner.pat, "create_session", {
+      data: workshop("Leer", { builtinFields: { notes: { width: "auto" }, material: null }, items: [item("a", "A")] }),
+    });
+    expect((await users.owner.client.get(`/api/sessions/${empty.sessionId}`)).body.session.data).not.toHaveProperty("builtinFields");
+    const none = await toolOk(users.owner.pat, "create_session", { data: workshop("Null", { builtinFields: null, items: [item("a", "A")] }) });
+    expect((await users.owner.client.get(`/api/sessions/${none.sessionId}`)).body.session.data).not.toHaveProperty("builtinFields");
+  });
+
+  it("rejects unknown widths and unknown settings with path messages", async () => {
+    const bad = await toolError(users.owner.pat, "create_session", {
+      data: workshop("Breiten kaputt", {
+        fields: [{ id: "f1", name: "Text", type: "text", width: "quarter" }],
+        builtinFields: { notes: { width: "half", hidden: true }, material: { enabled: "ja" }, foo: {} },
+        items: [item("a", "A")],
+      }),
+    });
+    expect(bad).toContain("data.fields[0].width");
+    expect(bad).toContain("data.builtinFields.notes.hidden: unknown property");
+    expect(bad).toContain("data.builtinFields.material.enabled: must be boolean");
+    expect(bad).toContain("data.builtinFields.foo: unknown property");
+  });
+
+  it("warns when items carry material while it is switched off (it stays stored)", async () => {
+    const off = await toolOk(users.owner.pat, "create_session", {
+      data: workshop("Material aus", {
+        items: [item("a", "A", { material: "Stimmkarten" }), { id: "g", type: "group", title: "G", duration: 5, material: "  ", children: [item("b", "B", { material: "Mikrofon" })] }],
+        days: [{ id: "day-1" }, { id: "day-2", items: [item("c", "C", { material: "Flipchart" })] }],
+      }),
+    });
+    const warning = off.warnings.find((w: string) => w.includes("material"));
+    expect(warning).toContain("3 item(s) carry material");
+    expect(warning).toContain("builtinFields.material.enabled");
+    const data = (await users.owner.client.get(`/api/sessions/${off.sessionId}`)).body.session.data;
+    expect(data.items[0].material).toBe("Stimmkarten");
+    expect(data).not.toHaveProperty("builtinFields");
+
+    const disabled = await toolOk(users.owner.pat, "create_session", {
+      data: workshop("Material false", { builtinFields: { material: { enabled: false } }, items: [item("a", "A", { material: "Stimmkarten" })] }),
+    });
+    expect(disabled.warnings.join(" ")).toContain("1 item(s) carry material");
+    const without = await toolOk(users.owner.pat, "create_session", { data: workshop("Ohne Material", { items: [item("a", "A")] }) });
+    expect(without.warnings.join(" ")).not.toContain("material");
+  });
+
+  it("returns widths and builtinFields with get_session and keeps them in a round trip; omitted settings are kept, null resets them", async () => {
+    const doc = workshop("Rundreise", {
+      fields: [{ id: "f1", name: "Redner*in", type: "text", width: "half" }],
+      builtinFields: { notes: { width: "half" }, material: { enabled: true, width: "half" } },
+      items: [item("a", "A", { material: "Stimmkarten" })],
+    });
+    const id = (await users.owner.client.post("/api/sessions", { data: doc })).body.session.id;
+    const current = await toolOk(users.owner.pat, "get_session", { session: id });
+    expect(current.data.builtinFields).toEqual({ notes: { width: "half" }, material: { enabled: true, width: "half" } });
+    expect(current.data.fields[0].width).toBe("half");
+    const same = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: current.version, data: current.data });
+    expect(same.warnings).toEqual([]);
+    let stored = (await users.owner.client.get(`/api/sessions/${id}`)).body.session.data;
+    expect(stored.builtinFields).toEqual(current.data.builtinFields);
+    expect(stored.fields).toEqual(current.data.fields);
+
+    // A model that rebuilds the plan without the key does not switch material off.
+    const { builtinFields: _omitted, ...rebuilt } = current.data;
+    const kept = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: same.version, data: rebuilt });
+    expect(kept.warnings.join(" ")).toContain("builtinFields was missing");
+    stored = (await users.owner.client.get(`/api/sessions/${id}`)).body.session.data;
+    expect(stored.builtinFields).toEqual(current.data.builtinFields);
+
+    // null resets them: material is off again (and the warning says it is hidden).
+    const reset = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: kept.version, data: { ...current.data, builtinFields: null } });
+    expect(reset.warnings.join(" ")).toContain("1 item(s) carry material");
+    stored = (await users.owner.client.get(`/api/sessions/${id}`)).body.session.data;
+    expect(stored).not.toHaveProperty("builtinFields");
+    expect(stored.items[0].material).toBe("Stimmkarten");
+  });
+
+  it("explains widths and optional material in the rules", async () => {
+    const format = await toolOk(users.owner.pat, "get_session_format");
+    const rules = format.rules.join("\n");
+    expect(rules).toContain("fields[].width");
+    expect(rules).toContain("builtinFields.material.enabled");
+  });
+
+  it("accepts default durations of categories (1–1440 whole minutes) and keeps them in a round trip", async () => {
+    const doc = workshop("Standarddauer", {
+      blockTypes: [
+        { id: "talk", name: "Vortrag", color: "#123456", defaultDuration: 20 },
+        { id: "pause", name: "Pause", color: "#6B7280", defaultDuration: 1440 },
+        { id: "free", name: "Frei", color: "#111111" },
+      ],
+      items: [item("a", "Vortrag", { blockTypeId: "talk", duration: 20 })],
+    });
+    const res = await toolOk(users.owner.pat, "create_session", { data: doc });
+    const current = await toolOk(users.owner.pat, "get_session", { session: res.sessionId });
+    expect(current.data.blockTypes).toEqual(doc.blockTypes);
+    // Stored by a planner (REST) → update_session keeps working on that session.
+    const updated = await toolOk(users.owner.pat, "update_session", { sessionId: res.sessionId, baseVersion: current.version, data: current.data });
+    expect(updated.warnings ?? []).toEqual([]);
+
+    for (const [bad, expected] of [
+      [0, "must be >= 1"],
+      [1441, "must be <= 1440"],
+      [2.5, "must be integer"],
+      ["20", "must be integer"],
+    ] as const) {
+      const message = await toolError(users.owner.pat, "create_session", {
+        data: workshop("Falsch", { blockTypes: [{ id: "talk", name: "Vortrag", color: "#123456", defaultDuration: bad }] }),
+      });
+      expect(message, String(bad)).toContain("data.blockTypes[0].defaultDuration");
+      expect(message, String(bad)).toContain(expected);
+    }
+    const rules = (await toolOk(users.owner.pat, "get_session_format")).rules.join("\n");
+    expect(rules).toContain("blockTypes[].defaultDuration");
+  });
+
+  it("accepts account links of persons, refuses invalid and new duplicate ones, tolerates stored duplicates", async () => {
+    const persons = [
+      { id: "p1", name: "Alex", color: "#1d4ed8", userId: 5 },
+      { id: "p2", name: "Bea", color: "#0891B2" },
+    ];
+    const res = await toolOk(users.owner.pat, "create_session", { data: workshop("Konten", { persons }) });
+    expect((await toolOk(users.owner.pat, "get_session", { session: res.sessionId })).data.persons).toEqual(persons);
+
+    for (const bad of ["5", 0, 1.5, -3]) {
+      const message = await toolError(users.owner.pat, "create_session", {
+        data: workshop("Falsch", { persons: [{ id: "p1", name: "Alex", color: "#1d4ed8", userId: bad }] }),
+      });
+      expect(message, String(bad)).toContain("data.persons[0].userId");
+    }
+    const dup = await toolError(users.owner.pat, "create_session", {
+      data: workshop("Doppelt", { persons: [persons[0], { ...persons[1], userId: 5 }] }),
+    });
+    expect(dup).toContain('data.persons[1].userId: account 5 is already linked to person "p1" (one person per account)');
+
+    // A duplicate the planner stored (REST does not check) is tolerated, a new one is not.
+    const stored = workshop("Altlast", { persons: [persons[0], { ...persons[1], userId: 5 }, { id: "p3", name: "Cem", color: "#111111" }] });
+    const id = (await users.owner.client.post("/api/sessions", { data: stored })).body.session.id;
+    const current = await toolOk(users.owner.pat, "get_session", { session: id });
+    const kept = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: current.version, data: current.data });
+    expect(kept.version).toBe(current.version + 1);
+    const fresh = await toolError(users.owner.pat, "update_session", {
+      sessionId: id,
+      baseVersion: kept.version,
+      data: { ...current.data, persons: [...current.data.persons.slice(0, 2), { id: "p3", name: "Cem", color: "#111111", userId: 9 }, { id: "p4", name: "Dora", color: "#222222", userId: 9 }] },
+    });
+    expect(fresh).toContain("account 9 is already linked");
+    expect(fresh).not.toContain("account 5");
+
+    const rules = (await toolOk(users.owner.pat, "get_session_format")).rules.join("\n");
+    expect(rules).toContain("persons[].userId");
+    expect(rules).toContain("Keep it unchanged");
+  });
+
   it("accepts links with an upper-case scheme saved by older planners (get → update round trip)", async () => {
     const doc = workshop("Großbuchstaben", {
       fields: [{ id: "fl", name: "Link", type: "link" }],

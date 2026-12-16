@@ -1,6 +1,7 @@
-import { useRef, useEffect, useState, type KeyboardEvent } from 'react';
-import { getBlockTypeName } from '@/lib/workshopUtils';
-import { WorkshopItem, BlockType, Person, MAX_FIELDS, type FieldValue } from '@/types/workshop';
+import { useId, useRef, useEffect, useState, type KeyboardEvent } from 'react';
+import { changeBlockTypeUpdate, getBlockTypeName } from '@/lib/workshopUtils';
+import { WorkshopItem, BlockType, Person, MAX_FIELDS, type FieldValue, type FieldWidth } from '@/types/workshop';
+import { cn } from '@/lib/utils';
 import { useBlockFormState } from '@/hooks/useBlockFormState';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useTranslation } from 'react-i18next';
@@ -33,12 +34,25 @@ import {
   SelectValue,
 } from '@/components/primitives/select';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
+import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { DEFAULT_LANES, MIN_LANES, MAX_LANES, DEFAULT_PERSON_COLOR } from '@/lib/workshopDefaults';
 import { InlineEntityForm } from '@/modules/sidebar/InlineEntityForm';
 import { ColorPicker } from '@/modules/sidebar/atoms/ColorPicker';
 import { containerColorOf, DEFAULT_CONTAINER_COLORS } from '@/lib/theme/containerColor';
-import { getTeamMemberIds, groupPersonsByTeam, isWholeTeamSelected, toggleTeamMembers } from '@/lib/people';
+import {
+  findPersonByUserId,
+  getTeamMemberIds,
+  groupPersonsByTeam,
+  isWholeTeamSelected,
+  MIN_TEAM_PILL_SIZE,
+  personDisplay,
+  personForMember,
+  teamColor,
+  toggleTeamMembers,
+} from '@/lib/people';
 import { usePlanTeams } from '@/modules/planner/planTeams';
+import { usePlanMembers } from '@/modules/planner/planMembers';
+import type { SessionMember } from '@/lib/api/types';
 import type { ItemConversionKind, ItemConversionOption } from '@/lib/item-conversions';
 import { ItemTypeTitle } from './ItemTypeTitle';
 import { usePlanFields } from '@/modules/planner/planFields';
@@ -46,6 +60,13 @@ import { getFileValues, withFieldValue } from '@/lib/plan-fields';
 import { FieldEditor } from './fields/FieldEditor';
 import { FieldForm } from './fields/FieldForm';
 import { useFieldUploads } from './fields/useFieldUploads';
+
+/** Accounts offered at once in „Mit Zugriff auf diese Session“; the rest behind „Alle anzeigen“. */
+const MEMBER_CHIPS_SHOWN = 12;
+
+/** Column span of a field in the details grid: half and third fields take one of two columns from `sm`. */
+const dialogColumnSpan = (width: FieldWidth | undefined) =>
+  width === 'half' || width === 'third' ? 'sm:col-span-1' : 'sm:col-span-2';
 
 interface BlockEditDialogProps {
   item: WorkshopItem | null;
@@ -83,7 +104,8 @@ export const BlockEditDialog = ({
   const { t } = useTranslation('common');
   const { t: tFields } = useTranslation('fields');
   const teams = usePlanTeams();
-  const { fields, addField, maxUploadBytes } = usePlanFields();
+  const planMembers = usePlanMembers();
+  const { fields, builtins, addField, maxUploadBytes } = usePlanFields();
 
   useEffect(() => {
     onUnsavedChangesChange?.(hasUnsavedChanges);
@@ -94,6 +116,9 @@ export const BlockEditDialog = ({
   useEffect(() => setShowNewPersonForm(false), [item?.id]);
   const [showAddFieldForm, setShowAddFieldForm] = useState(false);
   useEffect(() => setShowAddFieldForm(false), [item?.id]);
+  const [showAllMembers, setShowAllMembers] = useState(false);
+  useEffect(() => setShowAllMembers(false), [item?.id]);
+  const membersId = useId();
 
   const fixedStartTimeRef = useRef<HTMLInputElement>(null);
   const durationRef = useRef<HTMLInputElement>(null);
@@ -137,6 +162,12 @@ export const BlockEditDialog = ({
     setFormData(next);
     autoSave(next);
   };
+  // Several fields from one event (a category change that also moves the duration), saved together.
+  const handleFieldsChange = (updates: Partial<WorkshopItem>) => {
+    const next: Partial<WorkshopItem> = { ...formData, ...updates };
+    setFormData(next);
+    autoSave(next);
+  };
 
   // Own fields: uploads finish later, so they build on the latest form state.
   const formDataRef = useRef(formData);
@@ -169,6 +200,14 @@ export const BlockEditDialog = ({
     setShowNewPersonForm(false);
   };
 
+  // An account with access becomes a Mitwirkende person (once; later picks reuse it) and is assigned.
+  const handlePickMember = (member: SessionMember) => {
+    if (!onAddPerson) return;
+    const id = findPersonByUserId(persons, member.id)?.id ?? onAddPerson(personForMember(member));
+    const current = formData.personIds || [];
+    if (!current.includes(id)) handleFieldChange('personIds', [...current, id]);
+  };
+
   // Escape closes the open person or field form before it closes the dialog.
   const handleEscapeKeyDown = (e: globalThis.KeyboardEvent) => {
     if (!showNewPersonForm && !showAddFieldForm) return;
@@ -179,6 +218,7 @@ export const BlockEditDialog = ({
 
   const renderPersonChip = (person: Person) => {
     const isSelected = (formData.personIds || []).includes(person.id);
+    const shown = personDisplay(person, teams, planMembers.byId, t);
     return (
       // Every person of the plan is offered here; only checked ones
       // are assigned, the others stay muted and dashed.
@@ -201,6 +241,8 @@ export const BlockEditDialog = ({
         <PersonAvatar
           name={person.name}
           color={person.color}
+          imageUrl={shown.imageUrl}
+          title={shown.title}
           size="xs"
           className={isSelected ? undefined : 'opacity-40'}
         />
@@ -221,6 +263,38 @@ export const BlockEditDialog = ({
       <Plus className="h-4 w-4" />
       {persons.length === 0 && <span className="text-sm">{t('sidebar.addPerson')}</span>}
     </Button>
+  );
+
+  // Accounts with access that no person of the plan stands for yet (owner first, then by name).
+  const unlinkedMembers = onAddPerson ? planMembers.list.filter((member) => !findPersonByUserId(persons, member.id)) : [];
+  const shownMembers = showAllMembers ? unlinkedMembers : unlinkedMembers.slice(0, MEMBER_CHIPS_SHOWN);
+  const membersGroup = unlinkedMembers.length > 0 && (
+    <div className="space-y-1.5" role="group" aria-labelledby={`${membersId}-label`} aria-describedby={`${membersId}-hint`} data-members-group="">
+      <p id={`${membersId}-label`} className="text-xs font-medium text-muted-foreground">{t('dialog.members')}</p>
+      <div className="flex flex-wrap gap-2">
+        {shownMembers.map((member) => (
+          <Button variant="plain" size="none"
+            key={member.id}
+            type="button"
+            data-member-id={member.id}
+            onClick={() => handlePickMember(member)}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg border-2 border-dashed border-border text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors"
+          >
+            <UserAvatar user={member} size="xs" />
+            <span className="text-sm">
+              {member.id === planMembers.currentUserId ? t('dialog.memberYou', { name: member.name }) : member.name}
+            </span>
+            {member.permission === 'view' && <span className="text-xs">{t('dialog.memberViewOnly')}</span>}
+          </Button>
+        ))}
+        {!showAllMembers && unlinkedMembers.length > MEMBER_CHIPS_SHOWN && (
+          <Button variant="link" size="none" type="button" onClick={() => setShowAllMembers(true)} className="h-auto px-0 text-xs">
+            {t('dialog.membersShowAll', { count: unlinkedMembers.length })}
+          </Button>
+        )}
+      </div>
+      <p id={`${membersId}-hint`} className="text-xs text-muted-foreground">{t('dialog.membersHint')}</p>
+    </div>
   );
 
   const formContent = (
@@ -262,7 +336,12 @@ export const BlockEditDialog = ({
           <Label>{t('dialog.blockType')}</Label>
           <Select
             value={formData.blockTypeId || ''}
-            onValueChange={(value) => handleFieldChange('blockTypeId', value)}
+            // The duration follows the new category's default while it is still the old one's.
+            onValueChange={(value) => handleFieldsChange(changeBlockTypeUpdate(
+              { blockTypeId: formData.blockTypeId ?? null, duration: formData.duration ?? 0 },
+              value,
+              blockTypes,
+            ))}
           >
             <SelectTrigger>
               <SelectValue placeholder={t('dialog.selectType')} />
@@ -397,53 +476,59 @@ export const BlockEditDialog = ({
         </div>
       </div>
 
-      {/* Notes */}
-      <div className="space-y-2">
-        <Label htmlFor="notes">{t('dialog.notes')}</Label>
-        <FormattedTextField
-          id="notes"
-          value={formData.notes || ''}
-          onChange={(v) => setFormData(prev => ({ ...prev, notes: v }))}
-          onBlur={(v) => {
-            handleTextareaBlur('notes', v);
-            if (isMobile) autoSave({ ...formData, notes: v });
-          }}
-          placeholder={t('dialog.notesPlaceholder')}
-          multiline
-          rows={4}
-          toolbarSize="sm"
-        />
-      </div>
+      {/* Notes, material (only when switched on) and the plan's own fields (the same for every item):
+          half and third fields side by side from `sm` (thirds as halves: the dialog is narrow), the rest across. */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-dialog-fields="">
+        <div className={cn('space-y-2', dialogColumnSpan(builtins.notes.width))}>
+          <Label htmlFor="notes">{t('dialog.notes')}</Label>
+          <FormattedTextField
+            id="notes"
+            value={formData.notes || ''}
+            onChange={(v) => setFormData(prev => ({ ...prev, notes: v }))}
+            onBlur={(v) => {
+              handleTextareaBlur('notes', v);
+              if (isMobile) autoSave({ ...formData, notes: v });
+            }}
+            placeholder={t('dialog.notesPlaceholder')}
+            multiline
+            rows={4}
+            toolbarSize="sm"
+          />
+        </div>
 
-      {/* Material */}
-      <div className="space-y-2">
-        <Label htmlFor="material">{t('dialog.material')}</Label>
-        <FormattedTextField
-          id="material"
-          value={formData.material || ''}
-          onChange={(v) => setFormData(prev => ({ ...prev, material: v }))}
-          onBlur={(v) => {
-            handleTextareaBlur('material', v);
-            if (isMobile) autoSave({ ...formData, material: v });
-          }}
-          placeholder={t('dialog.materialPlaceholder')}
-          multiline
-          rows={2}
-          toolbarSize="sm"
-        />
-      </div>
+        {/* Material: switched off, it is not offered; the stored value stays in the form and is saved unchanged. */}
+        {builtins.material.enabled && (
+          <div className={cn('space-y-2', dialogColumnSpan(builtins.material.width))}>
+            <Label htmlFor="material">{t('dialog.material')}</Label>
+            <FormattedTextField
+              id="material"
+              value={formData.material || ''}
+              onChange={(v) => setFormData(prev => ({ ...prev, material: v }))}
+              onBlur={(v) => {
+                handleTextareaBlur('material', v);
+                if (isMobile) autoSave({ ...formData, material: v });
+              }}
+              placeholder={t('dialog.materialPlaceholder')}
+              multiline
+              rows={2}
+              toolbarSize="sm"
+            />
+          </div>
+        )}
 
-      {/* Own fields of the plan (the same for every item), then "+ Feld für alle Blöcke" */}
-      {fields.map((field) => (
-        <FieldEditor
-          key={field.id}
-          field={field}
-          values={formData.fieldValues}
-          onDraft={draftFieldValue}
-          onCommit={commitFieldValue}
-          uploads={uploads}
-        />
-      ))}
+        {fields.map((field) => (
+          <FieldEditor
+            key={field.id}
+            field={field}
+            values={formData.fieldValues}
+            onDraft={draftFieldValue}
+            onCommit={commitFieldValue}
+            uploads={uploads}
+            className={dialogColumnSpan(field.width)}
+          />
+        ))}
+      </div>
+      {/* The uploads' file picker, then "+ Feld für alle Blöcke" */}
       {uploads.input}
       {addField && (showAddFieldForm ? (
         <FieldForm
@@ -451,8 +536,8 @@ export const BlockEditDialog = ({
           label={tFields('dialog.addForAll')}
           canUploadFiles={maxUploadBytes > 0}
           submitLabel={tFields('form.add')}
-          onSubmit={(name, type) => {
-            addField({ name, type });
+          onSubmit={(values) => {
+            addField(values);
             setShowAddFieldForm(false);
           }}
           onCancel={() => setShowAddFieldForm(false)}
@@ -488,8 +573,16 @@ export const BlockEditDialog = ({
               {groupPersonsByTeam(persons, teams).map((group) => {
                 const memberIds = group.team ? getTeamMemberIds(persons, group.team.id) : [];
                 const wholeTeam = isWholeTeamSelected(formData.personIds || [], memberIds);
+                // A whole team (as on the cards: at least two members) becomes a bubble in the team's colour.
+                const bubbleColor = group.team && wholeTeam && memberIds.length >= MIN_TEAM_PILL_SIZE ? teamColor(group.team) : null;
                 return (
-                  <div key={group.team?.id ?? 'none'} className="space-y-1.5" data-team-group={group.team?.id ?? ''}>
+                  <div
+                    key={group.team?.id ?? 'none'}
+                    className={cn('space-y-1.5', bubbleColor && 'rounded-xl border-2 p-2')}
+                    style={bubbleColor ? { borderColor: bubbleColor, backgroundColor: `color-mix(in srgb, ${bubbleColor} 10%, transparent)` } : undefined}
+                    data-team-group={group.team?.id ?? ''}
+                    data-whole-team={bubbleColor ? '' : undefined}
+                  >
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <span className="font-medium">{group.team ? group.team.name : t('sidebar.noTeam')}</span>
                       {group.team && (
@@ -517,6 +610,7 @@ export const BlockEditDialog = ({
               {addPersonButton && <div className="flex flex-wrap gap-2">{addPersonButton}</div>}
             </>
           )}
+          {membersGroup}
           {onAddPerson && showNewPersonForm && (
             // Keeps Enter in the name field from saving the whole dialog.
             <div className="max-w-xs -mx-1" onKeyDown={(e) => e.stopPropagation()}>

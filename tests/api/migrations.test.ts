@@ -5,12 +5,20 @@ import { Client, bearer, rawRequest, startServer, type Json, type TestServer } f
 /*
  * Schema migrations (api/_lib/migrations.php): a fresh database ends at the
  * latest version, and a database at schema 5 (end of wave 2) is upgraded to
- * 6 (passkeys), 7 (MCP/OAuth) and 8 (profile pictures) on the first request
+ * 6 (passkeys), 7 (MCP/OAuth), 8 (profile pictures) and the wave 4 versions
+ * (9: sessions.agenda_token, 10: session_user_prefs, 11: mail_log) on the first request
  * without losing data. With SP_DB_DSN=mysql:… this runs against MySQL/MariaDB.
  */
 
-const LATEST = 8;
+/**
+ * Applied schema versions in order. Wave 4: 9 and 10 belong to the sessions
+ * package (agenda link, per-person preferences), 11 is mail_log (e-mail
+ * sending).
+ */
+const VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const LATEST = VERSIONS[VERSIONS.length - 1];
 const WAVE3_TABLES = ["passkeys", "webauthn_challenges", "oauth_clients", "mcp_grants", "mcp_tokens", "oauth_codes", "mcp_audit"];
+const WAVE4_TABLES = ["session_user_prefs", "mail_log"];
 const isMysql = (process.env.SP_DB_DSN ?? "").startsWith("mysql:");
 
 const servers: TestServer[] = [];
@@ -58,13 +66,14 @@ describe("schema migrations", () => {
   it("bring a fresh database to the latest version", async () => {
     const server = await startServer();
     servers.push(server);
-    expect(versions(server)).toEqual(Array.from({ length: LATEST }, (_, i) => i + 1));
-    for (const table of WAVE3_TABLES) expect(tableExists(server, table), table).toBe(true);
+    expect(versions(server)).toEqual(VERSIONS);
+    for (const table of [...WAVE3_TABLES, ...WAVE4_TABLES]) expect(tableExists(server, table), table).toBe(true);
     // New user columns exist (the query fails otherwise).
     expect(server.sql("SELECT webauthn_user_id, avatar_sha256, avatar_mime FROM users").rows).toEqual([]);
+    expect(server.sql("SELECT agenda_token FROM sessions").rows).toEqual([]);
     // Re-running is a no-op.
     expect(server.cli("migrate")).toContain(String(LATEST));
-    expect(versions(server)).toHaveLength(LATEST);
+    expect(versions(server)).toEqual(VERSIONS);
   });
 
   it("upgrade a wave 2 database (schema 5) to the latest version and keep its data", async () => {
@@ -79,9 +88,9 @@ describe("schema migrations", () => {
     );
     servers.push(server);
     expect(seed).toMatchObject({ version: 5 });
-    // The server's first request (startup probe) ran migrations 6–8.
-    expect(versions(server)).toEqual(Array.from({ length: LATEST }, (_, i) => i + 1));
-    for (const table of WAVE3_TABLES) expect(tableExists(server, table), table).toBe(true);
+    // The server's first request (startup probe) ran migrations 6 and later.
+    expect(versions(server)).toEqual(VERSIONS);
+    for (const table of [...WAVE3_TABLES, ...WAVE4_TABLES]) expect(tableExists(server, table), table).toBe(true);
     const rows = server.sql("SELECT email, webauthn_user_id, avatar_sha256, avatar_mime FROM users ORDER BY id").rows;
     expect(rows).toEqual([
       { email: "admin@example.org", webauthn_user_id: null, avatar_sha256: null, avatar_mime: null },
@@ -115,7 +124,14 @@ describe("schema migrations", () => {
       permission: "edit",
       owner: { id: seed.adminId, name: "Ada Admin", avatarUrl: null },
       updatedBy: { id: seed.userId, name: "Uli User", avatarUrl: null },
+      // Wave 4: no Ablauf-Link, not marked as favourite or archived.
+      hasAgendaLink: false,
+      favorite: false,
+      archivedAt: null,
     });
+    expect(server.sql("SELECT agenda_token FROM sessions WHERE id = ?", seed.sessionId).rows).toEqual([{ agenda_token: null }]);
+    const marked = await user.patch(`/api/sessions/${seed.sessionId}/prefs`, { favorite: true });
+    expect(marked.body).toEqual({ favorite: true, archivedAt: null });
     const detail = await user.get(`/api/sessions/${seed.sessionId}`);
     expect(detail.status).toBe(200);
     expect(detail.body.session.data.items[0].title).toBe("Begrüßung");
@@ -148,13 +164,25 @@ describe("schema migrations", () => {
       ["user@example.org", 0],
     ]);
 
+    // Wave 4 e-mail sending: unconfigured after the upgrade, existing
+    // invitations are listed without mail status.
+    server.sql(
+      "INSERT INTO invites (token_hash, email, role, created_by, created_at, expires_at) VALUES (?, ?, 'user', ?, ?, ?)",
+      "a".repeat(64), "old-invite@example.org", seed.adminId, "2026-01-01T00:00:00Z", "2099-01-01T00:00:00Z",
+    );
+    const invites = await admin.get("/api/admin/invites");
+    expect(invites.body.invites.find((i: Json) => i.email === "old-invite@example.org")).toMatchObject({ mail: null });
+    const mail = await admin.get("/api/admin/mail");
+    expect(mail.status).toBe(200);
+    expect(mail.body.status.problems.map((p: Json) => p.code)).toEqual(["not_configured"]);
+
     if (isMysql) {
       // MySQL DDL is not transactional: after an interrupted run the columns
       // and tables of 6–8 may already exist while schema_migrations does not
       // list them. A re-run must tolerate that (error 1060, IF NOT EXISTS).
       server.sql("DELETE FROM schema_migrations WHERE version >= 6");
       expect(server.cli("migrate")).toContain(String(LATEST));
-      expect(versions(server)).toEqual(Array.from({ length: LATEST }, (_, i) => i + 1));
+      expect(versions(server)).toEqual(VERSIONS);
       expect(server.sql("SELECT COUNT(*) AS n FROM mcp_grants").rows[0].n).toBeGreaterThan(0);
     } else {
       expect(server.cli("migrate")).toContain(String(LATEST));

@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 // (the user needs CREATE/DROP rights on these databases).
 export default defineConfig({
   root: fileURLToPath(new URL("../..", import.meta.url)),
+  // Pure client modules (e.g. src/lib/liveSchedule.ts in agenda.test.ts) use the app's "@" alias.
+  resolve: { alias: { "@": fileURLToPath(new URL("../../src", import.meta.url)) } },
   test: {
     environment: "node",
     include: ["tests/api/**/*.test.ts"],

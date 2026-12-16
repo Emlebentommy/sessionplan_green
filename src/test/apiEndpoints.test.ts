@@ -21,7 +21,7 @@ import {
   saveSession,
   transferSession,
 } from '@/lib/api/sessions';
-import { getShares, leaveSession, removeShare, setEditLink, setPublicLink, setShare } from '@/lib/api/shares';
+import { getSessionMembers, getShares, leaveSession, removeShare, setEditLink, setPublicLink, setShare } from '@/lib/api/shares';
 import { getPublicSession, getPublicSessionVersion, joinSession } from '@/lib/api/publicLinks';
 import { searchUsers } from '@/lib/api/users';
 import { listAttachments, publicAttachmentUrl, sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
@@ -190,6 +190,36 @@ describe('session endpoints', () => {
     expect(await setEditLink(created.id, false)).toBeNull();
   });
 
+  it('lists the members (owner first, no emails; permissions only for editors) and strips account links publicly', async () => {
+    api.setAvatar(1);
+    const session = api.addSession({
+      ownerId: 1,
+      shares: { 2: 'edit', 3: 'view' },
+      publicToken: 'public-token-1',
+      data: { ...emptySessionData('Mitglieder'), persons: [{ id: 'p1', name: 'Bea', color: '#1d4ed8', userId: 2 }] },
+    });
+    const members = await getSessionMembers(session.id);
+    expect(api.requestsTo('GET', `/sessions/${session.id}/members`)).toHaveLength(1);
+    expect(members).toEqual([
+      { id: 1, name: 'Alex Admin', avatarUrl: expect.stringMatching(/^\/api\/users\/1\/avatar\?v=/), permission: 'owner' },
+      { id: 2, name: 'Bea', avatarUrl: null, permission: 'edit' },
+      { id: 3, name: 'Can', avatarUrl: null, permission: 'view' },
+    ]);
+    expect(JSON.stringify(members)).not.toContain('@');
+
+    loginAs(3);
+    expect((await getSessionMembers(session.id)).map((member) => Object.keys(member).sort())).toEqual([
+      ['avatarUrl', 'id', 'name'],
+      ['avatarUrl', 'id', 'name'],
+      ['avatarUrl', 'id', 'name'],
+    ]);
+    expect((await getSession(session.id)).data.persons).toEqual([{ id: 'p1', name: 'Bea', color: '#1d4ed8', userId: 2 }]);
+    expect((await getPublicSession('public-token-1')).data.persons).toEqual([{ id: 'p1', name: 'Bea', color: '#1d4ed8' }]);
+
+    const foreign = api.addSession({ ownerId: 1 });
+    await expect(getSessionMembers(foreign.id)).rejects.toMatchObject({ status: 404 });
+  });
+
   it('redeems an edit link and lets the person leave the session again', async () => {
     const session = api.addSession({ ownerId: 1, editToken: 'edit-token-1' });
     expect(await joinSession('edit-token-1')).toBe(session.id);
@@ -318,5 +348,97 @@ describe('attachment endpoints', () => {
       status: 422,
       fields: { attachmentsFrom: expect.any(String) },
     });
+  });
+});
+
+describe('e-mail sending endpoints (admin)', () => {
+  const useMail = (mode: 'off' | 'ready' | 'locked') => {
+    api = createFakeApi({ users: [{ name: 'Alex Admin', email: 'alex@example.org', role: 'admin' }, { name: 'Bea', email: 'bea@example.org' }], mail: mode });
+    api.install();
+    loginAs(1);
+  };
+
+  it('reads and changes the SMTP settings without ever returning the password', async () => {
+    useMail('off');
+    const before = await adminApi.getMailSettings();
+    expect(before).toMatchObject({ source: 'settings', smtp: { enabled: false, passwordSet: false }, status: { ready: false } });
+    expect(before.status.problems.map((p) => p.code)).toEqual(['not_configured']);
+    const saved = await adminApi.updateMailSettings({ enabled: true, host: 'smtp.example.org', username: 'u', password: 'geheim', fromAddress: 'a@example.org' });
+    expect(api.requestsTo('PUT', '/admin/mail').at(-1)?.body).toEqual({
+      smtp: { enabled: true, host: 'smtp.example.org', username: 'u', password: 'geheim', fromAddress: 'a@example.org' },
+    });
+    expect(saved.smtp).toMatchObject({ passwordSet: true, host: 'smtp.example.org' });
+    expect(JSON.stringify(saved)).not.toContain('geheim');
+    expect(saved.status.ready).toBe(true);
+    // Changing the server without a password drops the stored one (server rule).
+    expect((await adminApi.updateMailSettings({ host: 'other.example.org' })).smtp.passwordSet).toBe(false);
+    await expect(adminApi.updateMailSettings({ port: 0 })).rejects.toMatchObject({ status: 422, fields: { 'smtp.port': expect.any(String) } });
+  });
+
+  it('answers 409 mail_locked when the settings come from the environment', async () => {
+    useMail('locked');
+    expect((await adminApi.getMailSettings()).source).toBe('environment');
+    await expect(adminApi.updateMailSettings({ host: 'x.example.org' })).rejects.toMatchObject({ status: 409, code: 'mail_locked' });
+  });
+
+  it('sends test mails, invitations (create and resend) and password links', async () => {
+    useMail('ready');
+    const test = await adminApi.sendTestMail('bea@example.org');
+    expect(api.requestsTo('POST', '/admin/mail/test').at(-1)?.body).toEqual({ to: 'bea@example.org' });
+    expect(test.result).toMatchObject({ status: 'sent', to: 'bea@example.org' });
+    expect(test.transcript.length).toBeGreaterThan(0);
+    await adminApi.sendTestMail();
+    expect(api.requestsTo('POST', '/admin/mail/test').at(-1)?.body).toEqual({});
+
+    const created = await adminApi.createInvite({ email: 'neu@example.org', role: 'user', sendEmail: true });
+    expect(api.requestsTo('POST', '/admin/invites').at(-1)?.body).toEqual({ email: 'neu@example.org', role: 'user', sendEmail: true });
+    expect(created.mail).toMatchObject({ status: 'sent', to: 'neu@example.org' });
+    expect(created.invite.mail).toMatchObject({ sentCount: 1, lastStatus: 'sent' });
+    expect(api.mail.sent.at(-1)).toMatchObject({ kind: 'invite', token: created.token });
+
+    const resent = await adminApi.resendInvite(created.invite.id);
+    expect(api.requestsTo('POST', `/admin/invites/${created.invite.id}/send`)).toHaveLength(1);
+    expect(resent.token).not.toBe(created.token);
+    expect(resent.invite.mail).toMatchObject({ sentCount: 2 });
+    api.mail.failNext = 'recipient_rejected';
+    const failed = await adminApi.resendInvite(created.invite.id);
+    expect(failed).toMatchObject({ token: null, mail: { status: 'failed', error: { code: 'recipient_rejected' } } });
+
+    await expect(adminApi.createInvite({ role: 'user', sendEmail: true })).rejects.toMatchObject({ status: 422, fields: { email: expect.any(String) } });
+
+    const reset = await adminApi.createResetLink(2, { sendEmail: true });
+    expect(api.requestsTo('POST', '/admin/users/2/reset-link').at(-1)?.body).toEqual({ sendEmail: true });
+    expect(reset.mail).toMatchObject({ status: 'sent', to: 'bea@example.org' });
+    const plain = await adminApi.createResetLink(2);
+    expect(plain.mail).toBeUndefined();
+    expect(api.requestsTo('POST', '/admin/users/2/reset-link').at(-1)?.body).toBeUndefined();
+  });
+
+  it('answers 409 mail_unavailable when mail is not ready, and creates nothing', async () => {
+    useMail('off');
+    await expect(adminApi.sendTestMail()).rejects.toMatchObject({ status: 409, code: 'mail_unavailable' });
+    await expect(adminApi.createInvite({ email: 'neu@example.org', role: 'user', sendEmail: true }))
+      .rejects.toMatchObject({ status: 409, code: 'mail_unavailable', body: { problem: 'not_configured' } });
+    expect(api.invites).toHaveLength(0);
+  });
+
+  it('waits longer than the default 15 s for calls that send a mail', async () => {
+    useMail('ready');
+    vi.useFakeTimers();
+    try {
+      api.fail({ method: 'POST', path: '/admin/mail/test', delayMs: 30_000 });
+      const pending = adminApi.sendTestMail();
+      const settled = expect(pending).resolves.toMatchObject({ result: { status: 'sent' } });
+      await vi.advanceTimersByTimeAsync(30_100);
+      await settled;
+      // The fake notices the abort (after MAIL_TIMEOUT_MS) when its delay ends.
+      api.fail({ method: 'POST', path: '/admin/mail/test', delayMs: adminApi.MAIL_TIMEOUT_MS + 5_000 });
+      const tooSlow = adminApi.sendTestMail();
+      const timedOut = expect(tooSlow).rejects.toMatchObject({ code: 'timeout' });
+      await vi.advanceTimersByTimeAsync(adminApi.MAIL_TIMEOUT_MS + 5_100);
+      await timedOut;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

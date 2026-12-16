@@ -1,7 +1,7 @@
 <?php
 /**
  * /api/sessions* – Liste, Anlegen, Lesen, Speichern (optimistisch versioniert),
- * Umbenennen, Löschen, Duplizieren, Übertragen.
+ * Umbenennen, Löschen, Duplizieren, Übertragen, Favorit/Archiv pro Person.
  */
 
 declare(strict_types=1);
@@ -12,10 +12,11 @@ const SP_SESSION_BODY_LIMIT = 2 * 1024 * 1024 + 64 * 1024;
 function h_sessions_list(Request $request): ApiResponse
 {
     $userId = $request->userId();
-    $rows = q_all(session_select_sql(false, '(SELECT my.permission FROM session_shares my WHERE my.session_id = s.id AND my.user_id = ?) AS my_permission') . "
+    $rows = q_all(session_select_sql(false, '(SELECT my.permission FROM session_shares my WHERE my.session_id = s.id AND my.user_id = ?) AS my_permission, '
+            . session_user_columns_sql()) . "
             WHERE s.owner_id = ?
                OR EXISTS (SELECT 1 FROM session_shares x WHERE x.session_id = s.id AND x.user_id = ?)
-            ORDER BY s.updated_at DESC, s.id", [$userId, $userId, $userId]);
+            ORDER BY s.updated_at DESC, s.id", [$userId, $userId, $userId, $userId, $userId]);
     $sessions = [];
     foreach ($rows as $row) {
         $permission = (int) $row['owner_id'] === $userId ? 'owner' : (string) $row['my_permission'];
@@ -74,8 +75,13 @@ function session_insert_row(string $id, int $userId, array $meta, string $json, 
  * dem Blob-Lock. Sonst könnte ein gespeicherter Stand Anhänge erwähnen, die
  * noch als unbenutzt gelten (für `view` unsichtbar, vom Aufräumen bedroht),
  * wenn der Abgleich danach scheitert. Scheitert das Lock, wird nichts
- * gespeichert. Ohne Anhänge genügt das einzelne UPDATE (ein Upload legt
- * seine Zeile an, bevor der Client die ID kennt).
+ * gespeichert. Ohne Anhänge genügt eine Transaktion um Lesen und UPDATE
+ * (ein Upload legt seine Zeile an, bevor der Client die ID kennt).
+ *
+ * Schreibt jemand, der nicht Eigentümer*in ist, führt session_prepare_write()
+ * in derselben Transaktion die für diese Person unsichtbaren Felder wieder
+ * ein und lehnt Änderungen daran ab, wer eingeschränkte Felder sieht
+ * (ApiError 403 visibility_owner_only, 422 bei mehr als 20 Feldern).
  *
  * @param array{title: string, date: ?string}                          $meta
  * @param array{itemCount: int, totalDuration: int, dayCount: ?int}    $stats
@@ -84,6 +90,11 @@ function session_store_versioned(string $id, int $userId, ?string &$json, array 
     ?string $commitId, string $now): bool
 {
     $write = static function () use (&$json, $meta, $stats, $now, $userId, $commitId, $id, $baseVersion): bool {
+        // Wer nicht Eigentümer*in ist: unsichtbare Felder wieder einführen und
+        // die Zugriffsregel prüfen, auf dem Stand $baseVersion (field_visibility.php).
+        if ($json === null || !session_prepare_write($id, $userId, $json, $baseVersion)) {
+            return false;
+        }
         $changed = q('UPDATE sessions
                       SET data_json = ?, title = ?, plan_date = ?, item_count = ?, total_duration = ?, day_count = ?,
                           version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?
@@ -102,7 +113,7 @@ function session_store_versioned(string $id, int $userId, ?string &$json, array 
             attachments_sync_references($id);
             return true;
         })
-        : $write();
+        : db_tx($write);
 }
 
 /**
@@ -142,8 +153,11 @@ function session_rename(string $id, int $userId, string $title): bool
  * Leserecht) oder `{ publicToken }` (öffentlicher Lese-Link). Personen mit
  * nur Leserecht und der Link liefern nur verwendete Anhänge.
  *
+ * Mit eingeschränkten Feldern nur Anhänge, die die Person sehen darf
+ * (`filter`, siehe attachment_access_filter()).
+ *
  * @param array<string,string> $errors
- * @return array{sessionId: string, referencedOnly: bool}|null
+ * @return array{sessionId: string, referencedOnly: bool, filter: ?Closure}|null
  */
 function attachments_source_from_body(mixed $value, int $userId, array &$errors): ?array
 {
@@ -163,16 +177,24 @@ function attachments_source_from_body(mixed $value, int $userId, array &$errors)
             $errors['attachmentsFrom'] = $invalid;
             return null;
         }
-        return ['sessionId' => (string) $sourceId, 'referencedOnly' => $permission === 'view'];
+        return [
+            'sessionId' => (string) $sourceId,
+            'referencedOnly' => $permission === 'view',
+            'filter' => attachment_access_filter((string) $sourceId, $userId, (int) $source['owner_id']),
+        ];
     }
     if (has_prop($value, 'publicToken')) {
         $token = prop($value, 'publicToken');
-        $source = is_string($token) ? session_by_link_token('public_token', $token, 'id') : null;
+        $source = is_string($token) ? session_by_link_token('public_token', $token, 'id, owner_id') : null;
         if ($source === null) {
             $errors['attachmentsFrom'] = $invalid;
             return null;
         }
-        return ['sessionId' => (string) $source['id'], 'referencedOnly' => true];
+        return [
+            'sessionId' => (string) $source['id'],
+            'referencedOnly' => true,
+            'filter' => attachment_access_filter((string) $source['id'], null, (int) $source['owner_id']),
+        ];
     }
     $errors['attachmentsFrom'] = 'attachmentsFrom muss { sessionId } oder { publicToken } sein.';
     return null;
@@ -194,6 +216,10 @@ function h_sessions_create(Request $request): ApiResponse
     $now = now_iso();
     $id = new_session_id();
     $attachmentIds = $source !== null ? attachment_ids_in_json($json) : [];
+    if ($attachmentIds !== [] && $source['filter'] !== null) {
+        // Nie Dateien eingeschränkter Felder, die die Person nicht sehen darf.
+        $attachmentIds = attachment_ids_filtered($source['sessionId'], $attachmentIds, $source['filter']);
+    }
     $insert = static function () use ($id, $userId, $meta, $json, $stats, $now): void {
         session_insert_row($id, $userId, $meta, $json, $stats, $now);
     };
@@ -217,7 +243,7 @@ function h_sessions_create(Request $request): ApiResponse
 function h_session_get(Request $request): ApiResponse
 {
     [$session, $permission] = session_require($request, 'view', true);
-    return ok(['session' => session_detail_out($session, $permission)]);
+    return ok(['session' => session_detail_out($session, $permission, $request->userId())]);
 }
 
 function h_session_version(Request $request): ApiResponse
@@ -299,6 +325,34 @@ function h_session_patch(Request $request): ApiResponse
     session_conflict($id, $userId);
 }
 
+/**
+ * PATCH /api/sessions/{id}/prefs – Favorit und Archiv der aufrufenden
+ * Person (ab Leserecht). Ändert nichts an der Session selbst.
+ */
+function h_session_prefs_patch(Request $request): ApiResponse
+{
+    [$session] = session_require($request, 'view');
+    $body = $request->json();
+    $hasFavorite = has_prop($body, 'favorite');
+    $hasArchived = has_prop($body, 'archived');
+    $favorite = prop($body, 'favorite');
+    $archived = prop($body, 'archived');
+    $errors = [];
+    if (!$hasFavorite && !$hasArchived) {
+        $errors['favorite'] = 'Gib favorite und/oder archived an.';
+    }
+    if ($hasFavorite && !is_bool($favorite)) {
+        $errors['favorite'] = 'favorite muss true oder false sein.';
+    }
+    if ($hasArchived && !is_bool($archived)) {
+        $errors['archived'] = 'archived muss true oder false sein.';
+    }
+    throw_if_errors($errors);
+
+    return ok(session_user_prefs_set((string) $session['id'], $request->userId(),
+        $hasFavorite ? $favorite : null, $hasArchived ? $archived : null, now_iso()));
+}
+
 function h_session_delete(Request $request): ApiResponse
 {
     [$session] = session_require($request, 'owner');
@@ -323,7 +377,10 @@ function h_session_duplicate(Request $request): ApiResponse
         $title = str_clip($session['title'] . ' (Kopie)', SP_SESSION_TITLE_MAX);
     }
 
-    $data = json_decode_stored((string) $session['data_json']);
+    $userId = $request->userId();
+    // Die Kopie enthält nur, was die Person sehen darf (ohne die für sie
+    // unsichtbaren Felder); Anhänge gehen nur mit, wenn diese Daten sie erwähnen.
+    $data = session_data_for_reader((string) $session['data_json'], $permission, $userId, (int) $session['owner_id']);
     unset($session['data_json']);
     if (!$data instanceof stdClass) {
         $data = empty_session_data();
@@ -333,7 +390,6 @@ function h_session_duplicate(Request $request): ApiResponse
     }
     $data->workshop->title = $title;
 
-    $userId = $request->userId();
     $now = now_iso();
     $id = new_session_id();
     $json = json_encode_stored($data);

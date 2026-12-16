@@ -1,13 +1,15 @@
 /**
- * LinkSection — Switch, link and "Neu erzeugen" for one of the owner's two
- * links: the public read link (no login, always the current state) or
- * edit-by-link (logged-in people become editors). Switching off and making a
- * new link end the old link for good, so both ask first.
+ * LinkSection — Switch, link and "Neu erzeugen" for one of the owner's
+ * links: the public read link (no login, always the current state), the
+ * Ablauf-Link (no login, only the agenda) or edit-by-link (logged-in people
+ * become editors). Switching off and making a new link end the old link for
+ * good, so both ask first. With `preview` the link can be opened in a new tab
+ * to check what others see.
  * Used by: src/modules/planner/ShareDialog.tsx
  */
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Switch } from '@/components/primitives/switch';
 import type { SharingLink, SharingLinkAction, SharingLinkKind } from '@/hooks/useSessionSharing';
@@ -20,9 +22,13 @@ interface LinkSectionProps {
   onChange(action: SharingLinkAction): void;
   /** An extra hint below the description (e.g. that the public link also exposes the attachments). */
   note?: string;
+  /** More hints below `note`; empty entries are left out. */
+  notes?: (string | null | undefined)[];
+  /** Offers "Vorschau": opens the link in a new tab. */
+  preview?: boolean;
 }
 
-export function LinkSection({ kind, link, onChange, note }: LinkSectionProps) {
+export function LinkSection({ kind, link, onChange, note, notes = [], preview = false }: LinkSectionProps) {
   const { t } = useTranslation('share');
   const descriptionId = useId();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -48,7 +54,9 @@ export function LinkSection({ kind, link, onChange, note }: LinkSectionProps) {
       )}
     >
       <p id={descriptionId} className="text-sm text-muted-foreground">{t(`${prefix}.description`)}</p>
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      {[note, ...notes].filter((text): text is string => !!text).map((text) => (
+        <p key={text} className="text-xs text-muted-foreground">{text}</p>
+      ))}
       {kind === 'edit' && (
         <p className="flex gap-2 rounded-md bg-warning/10 p-3 text-sm text-warning-text">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -66,18 +74,33 @@ export function LinkSection({ kind, link, onChange, note }: LinkSectionProps) {
           label={t(`${prefix}.label`)}
           url={link.url}
           actions={(
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="flex-1 gap-2 sm:flex-none"
-              disabled={link.pending !== null}
-              aria-busy={link.pending === 'regenerate'}
-              onClick={() => askFirst('regenerate')}
-            >
-              <RefreshCw className={link.pending === 'regenerate' ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} aria-hidden="true" />
-              {t('links.regenerate')}
-            </Button>
+            <>
+              {preview && (
+                <Button asChild size="sm" variant="outline" className="flex-1 gap-2 sm:flex-none">
+                  <a
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={t('links.previewLabel', { title: t(`${prefix}.title`) })}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('links.preview')}
+                  </a>
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="flex-1 gap-2 sm:flex-none"
+                disabled={link.pending !== null}
+                aria-busy={link.pending === 'regenerate'}
+                onClick={() => askFirst('regenerate')}
+              >
+                <RefreshCw className={link.pending === 'regenerate' ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} aria-hidden="true" />
+                {t('links.regenerate')}
+              </Button>
+            </>
           )}
         />
       )}

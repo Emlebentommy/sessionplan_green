@@ -1,4 +1,7 @@
 export const DEFAULT_BLOCK_DURATION = 15;
+/** Range of a category's default duration (`BlockType.defaultDuration`), whole minutes. */
+export const MIN_DEFAULT_DURATION = 1;
+export const MAX_DEFAULT_DURATION = 1440;
 export const DEFAULT_BREAKOUT_DURATION = 30;
 export const DEFAULT_LANES = 2;
 export const MIN_LANES = 1;

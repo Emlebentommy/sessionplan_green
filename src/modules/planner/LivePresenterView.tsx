@@ -26,6 +26,8 @@ import { findItemById } from '@/lib/workshopUtils';
 import { getFileValues, getLinkValues, getTextValue, linkText } from '@/lib/plan-fields';
 import { parseFormatting } from '@/lib/textFormatting';
 import { usePlanFields } from '@/modules/planner/planFields';
+import { usePlanTeams } from '@/modules/planner/planTeams';
+import { segmentAssignedPersons } from '@/lib/people';
 import { cn } from '@/lib/utils';
 import type { Person, WorkshopItem } from '@/types/workshop';
 import { LiveCountdown } from './LiveCountdown';
@@ -81,8 +83,10 @@ const ClockNow = ({ locale }: { locale: string }) => {
 
 export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons, sessionTitle }: LivePresenterViewProps) => {
   const { t } = useTranslation('live');
+  const { t: tCommon } = useTranslation('common');
+  const teams = usePlanTeams();
   const { dateLocale } = useLocale();
-  const { fields } = usePlanFields();
+  const { fields, builtins } = usePlanFields();
   const [variant, setVariant] = useState<PresenterVariant>('audience');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -112,7 +116,14 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
   const next = current ? upcoming : null;
   const delay = schedule ? delayMinutes(schedule.delayMs) : 0;
   const item = current ? findItemById(items, current.step.id) : null;
-  const itemPersons = item ? persons.filter((person) => item.personIds?.includes(person.id)) : [];
+  // As on the cards: a whole team (at least two members) as "Technik (Anna, Ben)", everyone else by name.
+  const personsText = item
+    ? segmentAssignedPersons(item.personIds ?? [], persons, teams)
+      .map((segment) => (segment.kind === 'team'
+        ? tCommon('people.teamWithMembers', { team: segment.team.name, names: segment.members.map((member) => member.name).join(', ') })
+        : segment.person.name))
+      .join(', ')
+    : '';
 
   // The Live Mode keys, inside the dialog (the planner's own shortcuts pause while it is open).
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -238,19 +249,20 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
 
               {variant === 'moderation' && item && (
                 <aside className="flex w-full flex-col gap-4 overflow-y-auto rounded-lg border bg-card p-4 text-left lg:max-w-md">
-                  {itemPersons.length > 0 && (
+                  {personsText !== '' && (
                     <section>
                       <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('presenter.persons')}</h2>
-                      <p>{itemPersons.map((person) => person.name).join(', ')}</p>
+                      <p>{personsText}</p>
                     </section>
                   )}
-                  {item.notes.trim() && (
+                  {item.notes?.trim() && (
                     <section>
                       <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('presenter.notes')}</h2>
                       <p className="whitespace-pre-wrap">{parseFormatting(item.notes)}</p>
                     </section>
                   )}
-                  {item.material.trim() && (
+                  {/* Material only when it is switched on for the plan. */}
+                  {builtins.material.enabled && item.material?.trim() && (
                     <section>
                       <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('presenter.material')}</h2>
                       <p className="whitespace-pre-wrap">{parseFormatting(item.material)}</p>

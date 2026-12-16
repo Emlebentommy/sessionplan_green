@@ -50,6 +50,8 @@
     "copyFailed": "Der Link konnte nicht kopiert werden. Bitte versuche es erneut.",
     "creating": "Link wird erstellt …",
     "regenerate": "Neu erzeugen",
+    "preview": "Vorschau",
+    "previewLabel": "{{title}}: Vorschau in neuem Tab öffnen",
     "public": {
       "title": "Öffentlicher Lese-Link",
       "toggle": "Öffentlichen Lese-Link aktivieren",
@@ -68,6 +70,29 @@
       "regenerateConfirm": {
         "title": "Neuen öffentlichen Link erzeugen?",
         "description": "Der bisherige Link funktioniert danach nicht mehr. Gib den neuen Link an alle weiter, die die Session weiter ansehen sollen.",
+        "confirm": "Neu erzeugen"
+      }
+    },
+    "agenda": {
+      "title": "Ablauf-Link",
+      "toggle": "Ablauf-Link aktivieren",
+      "description": "Zeigt nur Blöcke, Uhrzeiten, Dauer und Kategorie – keine Notizen, kein Material, keine eigenen Felder, keine Mitwirkenden.",
+      "audience": "Wer den Link hat, sieht ohne Anmeldung immer den aktuellen Ablauf, auch im Live-Modus. Gut für Teilnehmende und Publikum.",
+      "noStartTime": "Diese Session hat noch keine Startzeit – der Ablauf zeigt dann nur Reihenfolge und Dauer.",
+      "label": "Ablauf-Link",
+      "enableFailed": "Der Ablauf-Link konnte nicht erstellt werden.",
+      "disableDone": "Der Ablauf-Link ist deaktiviert.",
+      "disableFailed": "Der Ablauf-Link konnte nicht deaktiviert werden.",
+      "regenerateDone": "Neuer Ablauf-Link erstellt. Der bisherige funktioniert nicht mehr.",
+      "regenerateFailed": "Es konnte kein neuer Ablauf-Link erstellt werden.",
+      "disableConfirm": {
+        "title": "Ablauf-Link deaktivieren?",
+        "description": "Wer den Link hat, sieht den Ablauf danach nicht mehr. Aktivierst du ihn später wieder, entsteht ein neuer Link.",
+        "confirm": "Deaktivieren"
+      },
+      "regenerateConfirm": {
+        "title": "Neuen Ablauf-Link erzeugen?",
+        "description": "Der bisherige Link funktioniert danach nicht mehr. Gib den neuen Link an alle weiter, die den Ablauf weiter sehen sollen.",
         "confirm": "Neu erzeugen"
       }
     },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADMIN_SETTINGS_TABS,
   absoluteUrl,
   joinPath,
   loginPath,
@@ -36,6 +37,7 @@ describe('path builders', () => {
     expect(sessionPath('a1B2c3D4e5F6')).toBe('/s/a1B2c3D4e5F6');
     expect(settingsPath()).toBe('/settings');
     expect(settingsPath('branding')).toBe('/settings/branding');
+    expect(settingsPath('mail')).toBe('/settings/mail');
     expect(publicSessionPath('t/k')).toBe('/p/t%2Fk');
     expect(joinPath('tok')).toBe('/join/tok');
     expect(resetPath('tok')).toBe('/reset/tok');
@@ -52,5 +54,19 @@ describe('path builders', () => {
 
   it('makes absolute URLs on the current origin', () => {
     expect(absoluteUrl(publicSessionPath('abc'))).toBe(`${window.location.origin}/p/abc`);
+  });
+});
+
+describe('settings tabs', () => {
+  it('lists "E-Mail-Versand" as the last admin tab', () => {
+    expect(ADMIN_SETTINGS_TABS).toEqual(['users', 'invites', 'registration', 'branding', 'mail']);
+  });
+
+  it('builds the same e-mail link paths as the server (sp_app_url in api/_lib/mail.php)', () => {
+    // The server mails `${SP_PUBLIC_URL}/register?invite=<token>` and `${SP_PUBLIC_URL}/reset/<token>`;
+    // tokens are base64url, so encoding changes nothing.
+    const token = 'Abc_123-xyzABCDEFGHIJKLMNOPQRSTUVWXYZ012345';
+    expect(registerPath(token)).toBe(`/register?invite=${token}`);
+    expect(resetPath(token)).toBe(`/reset/${token}`);
   });
 });

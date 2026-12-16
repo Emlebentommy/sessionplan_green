@@ -46,6 +46,8 @@ export interface DayTabsProps {
   onRemove: (dayId: string) => void;
   onMove: (dayId: string, toIndex: number) => void;
   onUpdate: (dayId: string, updates: DayMetaUpdates) => void;
+  /** Focuses the active day once on mount (the add-day button that was pressed is gone). */
+  focusActiveOnMount?: boolean;
 }
 
 const LiveDot = ({ className }: { className?: string }) => (

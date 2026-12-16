@@ -16,6 +16,8 @@ import type { WorkshopSource } from '@/lib/workshopServer';
 import { clearAllStorage, makeBlock, makeBreakout, makeGroup, makeWorkshop } from './test-helpers';
 import { createFakeApi, type FakeApi } from './fake-api';
 import { GUEST_ID, serveSession } from './planner-session';
+import { READ_ONLY_NOTICE_AUTO_COLLAPSE_MS, READ_ONLY_NOTICE_LISTEN_DELAY_MS } from '@/hooks/useReadOnlyNotice';
+import { noticeKeyOf, READ_ONLY_NOTICE_STORAGE_KEY } from '@/lib/readOnlyNoticeStore';
 
 const plan = () => makeWorkshop({
   workshop: { ...makeWorkshop().workshop, title: 'Klausur', description: 'Zwei Tage' },
@@ -256,5 +258,175 @@ describe('the presenter link', () => {
     const presenter = await screen.findByRole('dialog');
     expect(within(presenter).getByText('presenter.inactive')).toBeInTheDocument();
     expect(api.sessions.get(session.id)!.live.version).toBe(0);
+  });
+});
+
+describe('the read-only notice', () => {
+  const noticeBanner = () => document.querySelector('[data-readonly-notice]');
+  const infoButton = () => screen.getByRole('button', { name: 'planner.readOnlyView.infoTrigger' });
+  const seenKeys = () => Object.keys(JSON.parse(localStorage.getItem(READ_ONLY_NOTICE_STORAGE_KEY) ?? '{"seen":{}}').seen);
+
+  const servePublic = (token = 'public-token') => {
+    const api = createFakeApi({ users: [{ id: 1, name: 'Olga' }, { id: 2 }] });
+    api.addSession({ ownerId: 1, data: plan(), publicToken: token });
+    api.install();
+    return api;
+  };
+
+  const kinds: Array<{ name: string; title: string; open: () => WorkshopSource }> = [
+    {
+      name: 'a snapshot link',
+      title: 'planner.readOnlyView.snapshotTitle',
+      open: () => {
+        const source: WorkshopSource = { kind: 'snapshot', data: plan() };
+        renderPlanner(source, null);
+        return source;
+      },
+    },
+    {
+      name: 'the public link',
+      title: 'planner.readOnlyView.publicTitle',
+      open: () => {
+        const api = servePublic();
+        const source: WorkshopSource = { kind: 'public', token: 'public-token' };
+        renderPlanner(source, api);
+        return source;
+      },
+    },
+    {
+      name: 'a view share',
+      title: 'planner.readOnlyView.sharedTitle',
+      open: () => {
+        const { api, source } = serveSession(plan(), { as: 'view' });
+        renderPlanner(source, api);
+        return source;
+      },
+    },
+  ];
+
+  it.each(kinds)('$name: sits below the sticky chrome, and its X hides it for this link and focuses the badge', async ({ title, open }) => {
+    const source = open();
+    const titleText = await screen.findByText(title);
+    expect(titleText.closest('[data-readonly-notice]')).not.toBeNull();
+    expect(titleText.closest('[data-planner-chrome]')).toBeNull();
+    expect(document.querySelector('[data-planner-chrome] [data-readonly-info]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'planner.readOnlyView.dismiss' }));
+    expect(document.activeElement).toBe(infoButton());
+    expect(seenKeys()).toEqual([noticeKeyOf(source)]);
+    await waitFor(() => expect(noticeBanner()).toBeNull());
+  });
+
+  it('stays collapsed when the same link opens again, a different link shows its own', async () => {
+    const api = servePublic();
+    api.addSession({ ownerId: 1, data: plan(), publicToken: 'other-token' });
+    renderPlanner({ kind: 'public', token: 'public-token' }, api);
+    fireEvent.click(await screen.findByRole('button', { name: 'planner.readOnlyView.dismiss' }));
+    cleanup();
+
+    renderPlanner({ kind: 'public', token: 'public-token' }, api);
+    await screen.findByText('Intro');
+    expect(noticeBanner()).toBeNull();
+    expect(screen.queryByText('planner.readOnlyView.publicTitle')).toBeNull();
+    expect(infoButton()).toBeInTheDocument();
+    cleanup();
+
+    renderPlanner({ kind: 'public', token: 'other-token' }, api);
+    expect(await screen.findByText('planner.readOnlyView.publicTitle')).toBeInTheDocument();
+  });
+
+  it('keeps text and login in the badge popover after collapsing', async () => {
+    const api = servePublic();
+    renderPlanner({ kind: 'public', token: 'public-token' }, api);
+    fireEvent.click(await screen.findByRole('button', { name: 'planner.readOnlyView.dismiss' }));
+    await waitFor(() => expect(noticeBanner()).toBeNull());
+
+    fireEvent.click(infoButton());
+    const popover = await screen.findByRole('dialog', { name: 'planner.readOnlyView.publicTitle' });
+    expect(popover).toHaveTextContent('planner.readOnlyView.publicHint');
+    fireEvent.click(within(popover).getByRole('button', { name: 'planner.loginToCopy' }));
+    expect(screen.getByTestId('where').textContent).toBe('/login');
+  });
+
+  it('takes a snapshot over from the badge popover', async () => {
+    const api = createFakeApi({ users: [{ id: 1 }] });
+    setCsrfToken(api.loginAs(1));
+    api.install();
+    renderPlanner({ kind: 'snapshot', data: plan() }, api);
+
+    fireEvent.click(infoButton());
+    const popover = await screen.findByRole('dialog', { name: 'planner.readOnlyView.snapshotTitle' });
+    fireEvent.click(within(popover).getByRole('button', { name: 'planner.takeOverSnapshot' }));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toMatch(/^\/s\//));
+    expect([...api.sessions.values()]).toHaveLength(1);
+  });
+
+  it('closes the popover on Escape and gives the focus back to the badge', async () => {
+    renderPlanner({ kind: 'snapshot', data: plan() }, null);
+    act(() => infoButton().focus());
+    fireEvent.click(infoButton());
+    const popover = await screen.findByRole('dialog');
+    fireEvent.keyDown(popover, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(infoButton());
+  });
+
+  it('gives way to the alert when the write permission is gone; the badge then explains in general', async () => {
+    const { api, source, sessionId } = serveSession(plan(), { as: 'edit' });
+    renderPlanner(source, api);
+    const title = await waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>('input[data-session-title-input]');
+      if (!input) throw new Error('not editable yet');
+      return input;
+    });
+    expect(noticeBanner()).toBeNull();
+    api.sessions.get(sessionId)!.shares.set(GUEST_ID, { permission: 'view', createdAt: '' });
+    fireEvent.change(title, { target: { value: 'Mine' } });
+
+    expect(await screen.findByText('planner.writeAccessLostBanner', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(noticeBanner()).toBeNull();
+    fireEvent.click(infoButton());
+    expect(await screen.findByRole('dialog')).toHaveTextContent('planner.readOnlyChipDescription');
+  });
+
+  describe('collapsing by itself', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('after 8 seconds, remembered for the snapshot', () => {
+      const source: WorkshopSource = { kind: 'snapshot', data: plan() };
+      renderPlanner(source, null);
+      expect(screen.getByText('planner.readOnlyView.snapshotTitle')).toBeInTheDocument();
+
+      act(() => { vi.advanceTimersByTime(READ_ONLY_NOTICE_AUTO_COLLAPSE_MS - 1); });
+      expect(noticeBanner()).not.toHaveAttribute('aria-hidden');
+
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(noticeBanner()).toHaveAttribute('aria-hidden', 'true');
+      expect(infoButton().querySelector('svg')?.getAttribute('class')).toContain('animate-pulse');
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(noticeBanner()).toBeNull();
+      expect(seenKeys()).toEqual([noticeKeyOf(source)]);
+    });
+
+    it('on the first tap in the plan', () => {
+      renderPlanner({ kind: 'snapshot', data: plan() }, null);
+      act(() => { vi.advanceTimersByTime(READ_ONLY_NOTICE_LISTEN_DELAY_MS); });
+      fireEvent.pointerDown(screen.getByText('Intro'));
+      expect(noticeBanner()).toHaveAttribute('aria-hidden', 'true');
+      expect(seenKeys()).toHaveLength(1);
+    });
+
+    it('not on a tap on the notice itself', () => {
+      renderPlanner({ kind: 'snapshot', data: plan() }, null);
+      act(() => { vi.advanceTimersByTime(READ_ONLY_NOTICE_LISTEN_DELAY_MS); });
+      fireEvent.pointerDown(screen.getByText('planner.readOnlyView.snapshotHint'));
+      expect(noticeBanner()).not.toHaveAttribute('aria-hidden');
+      expect(seenKeys()).toHaveLength(0);
+    });
   });
 });

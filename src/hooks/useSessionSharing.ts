@@ -2,7 +2,8 @@
  * useSessionSharing — Who can open a session, for the share dialog.
  *
  * For the owner it loads and changes the people the session is shared with,
- * the public read link (`/p/…`) and the edit-by-link token (`/join/…`), and
+ * the public read link (`/p/…`), the Ablauf-Link (`/a/…`, agenda only) and
+ * the edit-by-link token (`/join/…`), and
  * transfers the ownership. For a person the session is shared with it offers
  * "remove from my list".
  *
@@ -24,6 +25,7 @@ import {
   getShares,
   leaveSession,
   removeShare as removeShareRequest,
+  setAgendaLink,
   setEditLink,
   setPublicLink,
   setShare,
@@ -38,16 +40,18 @@ import type {
   UserRef,
   UserSearchResult,
 } from '@/lib/api/types';
-import { absoluteUrl, joinPath, publicSessionPath } from '@/lib/routes';
+import { absoluteUrl, agendaSessionPath, joinPath, publicSessionPath } from '@/lib/routes';
 
 /** What the planner header and the session list show about a session's sharing. */
 export interface SharingSummary {
   isPublic: boolean;
+  /** An Ablauf-Link is active. */
+  hasAgendaLink: boolean;
   hasEditLink: boolean;
   shareCount: number;
 }
 
-export type SharingLinkKind = 'public' | 'edit';
+export type SharingLinkKind = 'public' | 'agenda' | 'edit';
 export type SharingLinkAction = 'enable' | 'disable' | 'regenerate';
 
 export interface SharingLink {
@@ -81,6 +85,8 @@ export interface SessionSharing {
   /** A change of this person's access is not confirmed yet. */
   isPending(userId: number): boolean;
   publicLink: SharingLink;
+  /** The Ablauf-Link: only blocks, times, duration and category. */
+  agendaLink: SharingLink;
   editLink: SharingLink;
   /** All resolve to false (or null) on failure; the toast is already shown. */
   addShare(user: UserSearchResult, permission: SharePermission): Promise<boolean>;
@@ -192,16 +198,16 @@ const emptyStore = (sessionId: string): SharingStore => ({
   sessionId,
   status: 'idle',
   loadError: null,
-  data: { shares: [], tokens: { public: null, edit: null } },
+  data: { shares: [], tokens: { public: null, agenda: null, edit: null } },
   pendingUsers: new Map(),
-  linkPending: { public: null, edit: null },
+  linkPending: { public: null, agenda: null, edit: null },
 });
 
 const byName = (a: ShareEntry, b: ShareEntry) => a.user.name.localeCompare(b.user.name);
 
 const fromServer = (state: SharesState): SharingData => ({
   shares: [...state.shares].sort(byName),
-  tokens: { public: state.publicToken, edit: state.editToken },
+  tokens: { public: state.publicToken, agenda: state.agendaToken ?? null, edit: state.editToken },
 });
 
 const withPending = (pending: ReadonlyMap<number, number>, userId: number, delta: 1 | -1) => {
@@ -212,11 +218,17 @@ const withPending = (pending: ReadonlyMap<number, number>, userId: number, delta
   return next;
 };
 
-const linkUrl = (kind: SharingLinkKind, token: string) =>
-  absoluteUrl(kind === 'public' ? publicSessionPath(token) : joinPath(token));
+const LINK_PATHS: Record<SharingLinkKind, (token: string) => string> = {
+  public: publicSessionPath,
+  agenda: agendaSessionPath,
+  edit: joinPath,
+};
+
+const linkUrl = (kind: SharingLinkKind, token: string) => absoluteUrl(LINK_PATHS[kind](token));
 
 const LINK_REQUESTS: Record<SharingLinkKind, (sessionId: string, enabled: boolean) => Promise<string | null>> = {
   public: setPublicLink,
+  agenda: setAgendaLink,
   edit: setEditLink,
 };
 
@@ -387,7 +399,7 @@ export function useSessionSharing(
   }, [current.data.tokens, current.linkPending, enqueue, reportFailure, t, update]);
 
   const report = useCallback((summary: SharingSummary) => {
-    const key = `${summary.isPublic}|${summary.hasEditLink}|${summary.shareCount}`;
+    const key = `${summary.isPublic}|${summary.hasAgendaLink}|${summary.hasEditLink}|${summary.shareCount}`;
     if (key === lastReportedRef.current) return;
     lastReportedRef.current = key;
     onSharingChangedRef.current?.(summary);
@@ -399,7 +411,12 @@ export function useSessionSharing(
       const session = await enqueue(() => transferSession(id, to.id));
       // The owner's view of the sharing settings is no longer ours.
       update(id, () => emptyStore(id));
-      report({ isPublic: session.isPublic, hasEditLink: session.hasEditLink, shareCount: session.shareCount });
+      report({
+        isPublic: session.isPublic,
+        hasAgendaLink: session.hasAgendaLink ?? false,
+        hasEditLink: session.hasEditLink,
+        shareCount: session.shareCount,
+      });
       toast.success(t('transfer.done', { name: to.name }));
       return session;
     } catch (error) {
@@ -429,13 +446,14 @@ export function useSessionSharing(
     };
   };
   const publicLink = linkOf('public');
+  const agendaLink = linkOf('agenda');
   const editLink = linkOf('edit');
   const shareCount = current.data.shares.length;
 
   useEffect(() => {
     if (current.status !== 'ready') return;
-    report({ isPublic: publicLink.enabled, hasEditLink: editLink.enabled, shareCount });
-  }, [current.status, publicLink.enabled, editLink.enabled, shareCount, report]);
+    report({ isPublic: publicLink.enabled, hasAgendaLink: agendaLink.enabled, hasEditLink: editLink.enabled, shareCount });
+  }, [current.status, publicLink.enabled, agendaLink.enabled, editLink.enabled, shareCount, report]);
 
   const pendingUsers = current.pendingUsers;
   const isPending = useCallback((userId: number) => pendingUsers.has(userId), [pendingUsers]);
@@ -448,6 +466,7 @@ export function useSessionSharing(
     shares: current.data.shares,
     isPending,
     publicLink,
+    agendaLink,
     editLink,
     addShare,
     changePermission,

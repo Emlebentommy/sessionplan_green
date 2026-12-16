@@ -32,7 +32,7 @@
       "items": {
         "$ref": "#/$defs/person"
       },
-      "description": "Declared facilitators or participants referenced by personIds and lanePersons; a person may belong to one declared team via teamId."
+      "description": "Declared facilitators or participants referenced by personIds and lanePersons; a person may belong to one declared team via teamId and may stand for a Sessionplan account via userId."
     },
     "teams": {
       "type": "array",
@@ -48,6 +48,19 @@
         "$ref": "#/$defs/field"
       },
       "description": "Optional own fields (extra columns) every item of every day can have, next to notes and material, e.g. \"Ansprechperson\" (text), \"Antragstext\" (longtext) or \"Unterlagen\" (link). Items store their values in fieldValues under the field id. Omit it when the session needs no extra columns."
+    },
+    "builtinFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "notes": {
+          "$ref": "#/$defs/builtinNotes"
+        },
+        "material": {
+          "$ref": "#/$defs/builtinMaterial"
+        }
+      },
+      "description": "Optional settings of the built-in fields notes and material. Material is optional and off by default: it is shown (cards, details, print, CSV, Live mode) only with material.enabled true, also when items already carry material. Items keep notes and material either way (use \"\" when unused); stored material reappears when it is switched on. Omit it for the defaults (material off, automatic widths)."
     },
     "items": {
       "type": "array",
@@ -194,6 +207,12 @@
         "color": {
           "type": "string",
           "description": "CSS color, commonly a hexadecimal color such as #2C8DFE."
+        },
+        "defaultDuration": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440,
+          "description": "Optional duration in minutes that the planner gives a NEW block of this category (15 when omitted). Existing blocks keep their own duration; a block's duration is always its own duration field."
         }
       }
     },
@@ -223,6 +242,12 @@
           "type": "string",
           "minLength": 1,
           "description": "Optional ID of a declared team; a person belongs to at most one team."
+        },
+        "userId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Optional ID of the Sessionplan account this person stands for (set by the planner when someone with access to the session is chosen). Keep it unchanged; never invent one. At most one person per account."
         }
       }
     },
@@ -249,6 +274,15 @@
           "description": "CSS color, commonly a hexadecimal color such as #0891B2."
         }
       }
+    },
+    "fieldWidth": {
+      "type": "string",
+      "enum": [
+        "full",
+        "half",
+        "third"
+      ],
+      "description": "Width on the cards: full, half or a third of the card. Half and third fields stand side by side on wide cards and below each other on narrow ones (phones, breakout rooms). Omit it for automatic (one-line text, links and files as wide as their content, long text full width; notes and material side by side)."
     },
     "field": {
       "type": "object",
@@ -278,6 +312,60 @@
             "file"
           ],
           "description": "text: one line; longtext: longer text with the same formatting as notes; link: a list of web links; file: files uploaded to the session (an import cannot carry files, their values are dropped)."
+        },
+        "width": {
+          "$ref": "#/$defs/fieldWidth"
+        },
+        "visibleTo": {
+          "$ref": "#/$defs/fieldVisibility"
+        }
+      }
+    },
+    "fieldVisibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "personIds": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Ids from persons. A person linked to an account (persons[].userId) lets that account read the field."
+        },
+        "teamIds": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Ids from teams. Every account linked to a person of such a team (persons[].teamId) may read the field."
+        }
+      },
+      "description": "Restricts who may read this field and its values: only the owner of the session plus the accounts linked to the listed persons or to persons of the listed teams; everyone else (editors included), the public link, the agenda link and snapshot links never get it. Omit it for a field everyone with access sees; {} means the owner only. Only the owner may add, change or remove it, or change persons/teams so that more accounts can read a restricted field."
+    },
+    "builtinNotes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "$ref": "#/$defs/fieldWidth"
+        }
+      },
+      "description": "Notes are always shown; only their width can be set."
+    },
+    "builtinMaterial": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "true shows material; absent or false hides it (values stay stored)."
+        },
+        "width": {
+          "$ref": "#/$defs/fieldWidth"
         }
       }
     },
@@ -330,7 +418,7 @@
         },
         "material": {
           "type": "string",
-          "description": "Materials, links or resources."
+          "description": "Materials, links or resources. Shown only when builtinFields.material.enabled is true; keep it (\"\" when unused) either way."
         },
         "durationLocked": {
           "type": "boolean",

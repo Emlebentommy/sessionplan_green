@@ -1,6 +1,7 @@
 /**
  * Session endpoints (`/api/sessions*`): list, create, read, poll, save with
- * optimistic versioning, rename, delete, duplicate, transfer.
+ * optimistic versioning, rename, delete, duplicate, transfer, and the
+ * current person's favourite/archive marks.
  *
  * `commitId` (API extension in FRONTEND_PLAN): a save may carry a client-made
  * id; the server stores it and returns it with the session, its version and
@@ -8,7 +9,7 @@
  * lost. Until the server supports it, `commitId` reads as null.
  */
 import { apiFetch, ApiError, type ApiFetchOptions } from './client';
-import type { SessionDetail, SessionStats, SessionSummary, SessionVersion } from './types';
+import type { SessionDetail, SessionStats, SessionSummary, SessionUserPrefs, SessionVersion } from './types';
 import type { WorkshopData } from '@/types/workshop';
 
 type RequestOptions = Pick<ApiFetchOptions, 'signal' | 'timeoutMs' | 'retries'>;
@@ -122,6 +123,13 @@ export const duplicateSession = async (id: string, title?: string): Promise<Sess
     method: 'POST',
     body: title === undefined ? {} : { title },
   })).session);
+
+/**
+ * `PATCH /api/sessions/{id}/prefs` – the current person's favourite and archive
+ * marks (view and up). Changes nothing for anyone else and never the session's version.
+ */
+export const setSessionPrefs = (id: string, prefs: { favorite?: boolean; archived?: boolean }): Promise<SessionUserPrefs> =>
+  apiFetch<SessionUserPrefs>(`${sessionPath(id)}/prefs`, { method: 'PATCH', body: prefs });
 
 /** `POST /api/sessions/{id}/transfer` – owner only: `userId` becomes owner, the old owner keeps `edit`. */
 export const transferSession = async (id: string, userId: number): Promise<SessionDetail> =>

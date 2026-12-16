@@ -1,7 +1,8 @@
 /**
  * @file workshopServer — Transport of the planner's server sync.
  *
- * Loads a plan by its source (a session by id, or the public read link),
+ * Loads a plan by its source (a session by id, the public read link or the
+ * Ablauf-Link),
  * polls its version cheaply and saves it with optimistic versioning. A thin
  * layer over `src/lib/api` that turns ApiErrors into the planner's vocabulary
  * (load errors and sync failure reasons) and repairs negative durations on
@@ -9,8 +10,8 @@
  */
 import { isApiError } from '@/lib/api/client';
 import { getSession, getSessionVersion, saveSession } from '@/lib/api/sessions';
-import { getPublicSession, getPublicSessionVersion } from '@/lib/api/publicLinks';
-import { getPublicLive, getSessionLive, putSessionLive } from '@/lib/api/live';
+import { getAgendaSession, getAgendaSessionVersion, getPublicSession, getPublicSessionVersion } from '@/lib/api/publicLinks';
+import { getAgendaLive, getPublicLive, getSessionLive, putSessionLive } from '@/lib/api/live';
 import type { SessionDetail, SessionPermission, SessionStats, UserRef } from '@/lib/api/types';
 import { toLiveSnapshot, type LiveSnapshot } from '@/lib/liveSync';
 import { getPlanStats } from '@/lib/workshop-days';
@@ -28,8 +29,18 @@ export type WorkshopSource =
   | { kind: 'public'; token: string }
   | { kind: 'snapshot'; data: WorkshopData };
 
+/**
+ * The Ablauf-Link (`/a/:token`): only the agenda of a session, read-only,
+ * follows changes. Shown by the compact AgendaView, never by the planner, so
+ * it is not a {@link WorkshopSource}. Its token opens no other endpoint.
+ */
+export interface AgendaSource {
+  kind: 'agenda';
+  token: string;
+}
+
 /** The sources that live on the server. */
-export type ServerSource = Exclude<WorkshopSource, { kind: 'snapshot' }>;
+export type ServerSource = Exclude<WorkshopSource, { kind: 'snapshot' }> | AgendaSource;
 
 /**
  * Why a plan could not be opened at all:
@@ -67,6 +78,8 @@ export interface SessionInfo {
   owner: UserRef | null;
   updatedBy: UserRef | null;
   isPublic: boolean;
+  /** An Ablauf-Link is active (true when loaded through one). */
+  hasAgendaLink: boolean;
   hasEditLink: boolean;
   shareCount: number;
 }
@@ -113,6 +126,7 @@ const infoOfSession = (session: SessionDetail): SessionInfo => ({
   owner: session.owner,
   updatedBy: session.updatedBy,
   isPublic: session.isPublic,
+  hasAgendaLink: session.hasAgendaLink ?? false,
   hasEditLink: session.hasEditLink,
   shareCount: session.shareCount,
 });
@@ -127,7 +141,7 @@ const planOfSession = (session: SessionDetail, live: LiveSnapshot | null = null)
 
 const loadErrorKind = (error: unknown, source: ServerSource): LoadErrorKind => {
   if (!isApiError(error)) return 'network';
-  if (error.status === 404) return source.kind === 'public' ? 'linkNotFound' : 'notFound';
+  if (error.status === 404) return source.kind === 'session' ? 'notFound' : 'linkNotFound';
   if (error.status === 401) return 'unauthenticated';
   if (error.code === 'offline' || error.code === 'timeout' || error.code === 'network') return error.code;
   return 'server';
@@ -141,7 +155,10 @@ export const loadPlan = async (source: ServerSource): Promise<LoadPlanResult> =>
       const session = await getSession(source.id, { retries: 1 });
       return { status: 'ok', plan: planOfSession(session, toLiveSnapshot(session, startedAt, Date.now())) };
     }
-    const session = await getPublicSession(source.token, { retries: 1 });
+    const isAgenda = source.kind === 'agenda';
+    const session = isAgenda
+      ? await getAgendaSession(source.token, { retries: 1 })
+      : await getPublicSession(source.token, { retries: 1 });
     const live = toLiveSnapshot(session, startedAt, Date.now());
     return {
       status: 'ok',
@@ -155,7 +172,8 @@ export const loadPlan = async (source: ServerSource): Promise<LoadPlanResult> =>
           updatedAt: session.updatedAt,
           owner: null,
           updatedBy: null,
-          isPublic: true,
+          isPublic: !isAgenda,
+          hasAgendaLink: isAgenda,
           hasEditLink: false,
           shareCount: 0,
         },
@@ -175,7 +193,9 @@ export const fetchPlanVersion = async (source: ServerSource): Promise<PlanVersio
       const answer = await getSessionVersion(source.id);
       return { status: 'ok', version: answer.version, commitId: answer.commitId, live: toLiveSnapshot(answer, startedAt, Date.now()) };
     }
-    const answer = await getPublicSessionVersion(source.token);
+    const answer = source.kind === 'agenda'
+      ? await getAgendaSessionVersion(source.token)
+      : await getPublicSessionVersion(source.token);
     return { status: 'ok', version: answer.version, commitId: null, live: toLiveSnapshot(answer, startedAt, Date.now()) };
   } catch (error) {
     if (isApiError(error) && error.status === 404) return { status: 'gone' };
@@ -233,7 +253,11 @@ export const savePlanBodySize = (data: WorkshopData, baseVersion: number, commit
 export const fetchLive = async (source: ServerSource): Promise<LiveSnapshot | null> => {
   const startedAt = Date.now();
   try {
-    const answer = source.kind === 'session' ? await getSessionLive(source.id) : await getPublicLive(source.token);
+    const answer = source.kind === 'session'
+      ? await getSessionLive(source.id)
+      : source.kind === 'agenda'
+        ? await getAgendaLive(source.token)
+        : await getPublicLive(source.token);
     return toLiveSnapshot(answer, startedAt, Date.now());
   } catch {
     return null;

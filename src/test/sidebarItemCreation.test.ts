@@ -141,3 +141,44 @@ describe('createItemFromLibrary', () => {
     });
   });
 });
+
+describe('library entries dropped into the plan', () => {
+  const drop = (data: ActiveData, over: { id: string; data?: object }, workshopItems: WorkshopItem[] = []) => {
+    const addItem = vi.fn();
+    const onLibraryItemAdded = vi.fn();
+    const { result } = renderHook(() =>
+      useDragHandlers({
+        workshopItems,
+        addItem,
+        updateItem: vi.fn(),
+        moveItem: vi.fn(),
+        reorderItems: vi.fn(),
+        t,
+        onLibraryItemAdded,
+      }),
+    );
+    result.current.handleDragEnd({
+      active: { id: 'sidebar', data: { current: data } },
+      over: { ...over, data: { current: over.data } },
+    } as unknown as DragEndEvent);
+    return { addItem, onLibraryItemAdded };
+  };
+
+  it('reports the added entry (the planner then tells about hidden material)', () => {
+    const entry = makeBlock({ id: 'lib', title: 'Abstimmung', material: 'Stimmkarten' });
+    const { addItem, onLibraryItemAdded } = drop({ type: 'library', item: entry }, { id: 'drop-zone-bottom' });
+    expect(onLibraryItemAdded).toHaveBeenCalledTimes(1);
+    expect(onLibraryItemAdded).toHaveBeenCalledWith(addItem.mock.calls[0][0]);
+    expect(onLibraryItemAdded.mock.calls[0][0]).toMatchObject({ title: 'Abstimmung', material: 'Stimmkarten' });
+  });
+
+  it('reports nothing for other sidebar items or a drop that does not add anything', () => {
+    expect(drop({ type: 'blocktype', blockType: customType }, { id: 'drop-zone-bottom' }).onLibraryItemAdded).not.toHaveBeenCalled();
+    // A group cannot go into a room.
+    const group = makeGroup([], { id: 'lib-group' });
+    const breakout = makeBreakout([], { id: 'br' });
+    const refused = drop({ type: 'library', item: group }, { id: 'br', data: { type: 'breakout-lane', parentId: 'br', laneIndex: 0 } }, [breakout]);
+    expect(refused.addItem).not.toHaveBeenCalled();
+    expect(refused.onLibraryItemAdded).not.toHaveBeenCalled();
+  });
+});

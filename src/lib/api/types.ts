@@ -83,10 +83,22 @@ export interface SessionSummary {
   dayCount: number | null;
   /** A public read link is active. */
   isPublic: boolean;
+  /** An Ablauf-Link (agenda-only read link) is active. Absent on older servers. */
+  hasAgendaLink?: boolean;
   /** An edit-by-link token is active. */
   hasEditLink: boolean;
   /** Number of people the session is shared with. */
   shareCount: number;
+  /** Marked as favourite by the current person (per person). Absent on older servers. */
+  favorite?: boolean;
+  /** When the current person archived it in their overview (per person); null = not archived. */
+  archivedAt?: string | null;
+}
+
+/** `PATCH /api/sessions/{id}/prefs`: the current person's marks after the change. */
+export interface SessionUserPrefs {
+  favorite: boolean;
+  archivedAt: string | null;
 }
 
 /** `GET /api/sessions/{id}`: the summary plus the plan itself. */
@@ -94,6 +106,8 @@ export interface SessionDetail extends SessionSummary {
   data: WorkshopData;
   /** Only for the owner, otherwise null. */
   publicToken: string | null;
+  /** Ablauf-Link token; only for the owner, otherwise null. Absent on older servers. */
+  agendaToken?: string | null;
   /** Only for the owner, otherwise null. */
   editToken: string | null;
   /**
@@ -157,10 +171,25 @@ export interface ShareEntry {
   createdAt: string;
 }
 
+/**
+ * An account with access to a session (`GET /api/sessions/{id}/members`): the
+ * owner first, then the shares. Never an email. `permission` only for callers
+ * who may edit (owner or edit share); people with view access get none.
+ */
+export interface SessionMember {
+  id: number;
+  name: string;
+  /** See {@link AvatarUrl}; absent on older servers (= no picture). */
+  avatarUrl?: AvatarUrl;
+  permission?: SessionPermission;
+}
+
 /** `GET /api/sessions/{id}/shares` (also returned by share changes). */
 export interface SharesState {
   shares: ShareEntry[];
   publicToken: string | null;
+  /** Ablauf-Link token (absent on older servers). */
+  agendaToken?: string | null;
   editToken: string | null;
 }
 
@@ -182,6 +211,18 @@ export interface PublicSessionVersion {
   serverTime?: string;
 }
 
+/**
+ * `GET /api/agenda/{token}`: the Ablauf-Link. Same envelope as the public
+ * link, but `data` holds only what the agenda shows (api/_lib/agenda.php):
+ * block titles, durations, used categories, days, rooms and what the times
+ * need. Notes and material are "", persons is [], group and breakout titles
+ * are "", no fields, teams or descriptions.
+ */
+export type AgendaSession = PublicSession;
+
+/** `GET /api/agenda/{token}/version`. */
+export type AgendaSessionVersion = PublicSessionVersion;
+
 /** An invitation (admin list). The token itself is only returned once, on creation. */
 export interface Invite {
   id: number;
@@ -193,6 +234,115 @@ export interface Invite {
   usedAt: string | null;
   createdBy: UserRef | null;
   usedBy: UserRef | null;
+  /** E-mail status from the mail log; null = never mailed. Absent on older servers. */
+  mail?: InviteMailInfo | null;
+}
+
+// ── E-mail sending (admin, `/api/admin/mail`) ───────────────────────────────
+
+export type SmtpEncryption = 'starttls' | 'tls' | 'none';
+
+/** SMTP settings as the server shows them – never with the password. */
+export interface SmtpSettings {
+  enabled: boolean;
+  host: string;
+  port: number;
+  encryption: SmtpEncryption;
+  /** Empty = no login. */
+  username: string;
+  /** A password is stored (write-only: it is never returned). */
+  passwordSet: boolean;
+  fromAddress: string;
+  /** Empty = the app name from the branding. */
+  fromName: string;
+  replyTo: string | null;
+}
+
+/** Changes for `PUT /api/admin/mail`: only changed fields; `password` only when typed (null/'' removes it). */
+export type SmtpSettingsPatch = Partial<Omit<SmtpSettings, 'passwordSet'>> & { password?: string | null };
+
+export type MailProblemCode =
+  | 'disabled_by_server'
+  | 'not_configured'
+  | 'not_enabled'
+  | 'incomplete'
+  | 'password_missing'
+  | 'password_unreadable'
+  | 'secret_unavailable'
+  | 'openssl_missing'
+  | 'env_invalid'
+  | 'public_url_missing';
+
+export interface MailStatus {
+  /** Mails can be sent (test mails). */
+  ready: boolean;
+  /** Links can be built (SP_PUBLIC_URL); invitations and password links need `ready && linksAvailable`. */
+  linksAvailable: boolean;
+  /** German server messages; translate by `code`. */
+  problems: { code: MailProblemCode; message: string }[];
+}
+
+export type MailErrorCode =
+  | 'config'
+  | 'invalid_recipient'
+  | 'dns'
+  | 'refused'
+  | 'timeout'
+  | 'unreachable'
+  | 'tls_certificate'
+  | 'tls_mismatch'
+  | 'starttls_unsupported'
+  | 'auth_failed'
+  | 'auth_unsupported'
+  | 'auth_plaintext'
+  | 'sender_rejected'
+  | 'recipient_rejected'
+  | 'message_rejected'
+  | 'temporary'
+  | 'not_smtp'
+  | 'protocol'
+  | 'connection_lost';
+
+/** Outcome of one mail. A failed mail is a successful API call (the invitation/link still exists). */
+export type MailResult =
+  | { status: 'sent'; to: string; at: string; messageId: string; reply: string }
+  | {
+      status: 'failed';
+      to: string;
+      at: string;
+      error: { code: MailErrorCode; stage: string; message: string; smtpCode: number | null };
+    };
+
+export interface MailLogEntry {
+  id: number;
+  kind: 'invite' | 'reset' | 'test';
+  recipient: string;
+  status: 'sent' | 'failed';
+  error: string | null;
+  createdAt: string;
+  createdBy: UserRef | null;
+}
+
+/** `GET`/`PUT /api/admin/mail`. */
+export interface MailSettingsResponse {
+  smtp: SmtpSettings;
+  /** `environment`: configured by SP_SMTP_* – read-only in the UI. */
+  source: 'settings' | 'environment';
+  updatedAt: string | null;
+  updatedBy: UserRef | null;
+  status: MailStatus;
+  lastTest: { at: string; ok: boolean; message: string } | null;
+  /** The newest 20 mails. */
+  recent: MailLogEntry[];
+}
+
+/** E-mail status of an invitation (from the mail log). */
+export interface InviteMailInfo {
+  sentAt: string | null;
+  sentCount: number;
+  lastStatus: 'sent' | 'failed';
+  lastAttemptAt: string;
+  lastError: string | null;
 }
 
 /** `GET /api/auth/invite/{token}` – used to prefill the registration form. */

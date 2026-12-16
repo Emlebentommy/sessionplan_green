@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   addField,
+  builtinCellWidths,
   canAddField,
+  countItemsWithMaterial,
+  fieldWidthChoice,
+  getBuiltinFieldWidth,
+  isFieldWidth,
+  isMaterialEnabled,
+  itemHasMaterial,
+  ownCellWidth,
+  sanitizeBuiltinFields,
+  setBuiltinFieldSettings,
   canChangeFieldType,
   collectAttachmentIds,
   createPlanField,
@@ -291,5 +301,135 @@ describe('library and export', () => {
     expect(formatFieldValueForCsv(files, [pdf, { ...pdf, name: 'Liste.xlsx' }])).toBe('Antrag.pdf, Liste.xlsx');
     expect(formatFieldValueForCsv(links, 'falsch')).toBe('');
     expect(formatFieldValueForCsv(text, undefined)).toBe('');
+  });
+});
+
+describe('field widths', () => {
+  it('creates, adds and updates fields with a width; automatic stores none', () => {
+    expect(createPlanField('Redner*in', 'text', { width: 'half' })).toMatchObject({ name: 'Redner*in', type: 'text', width: 'half' });
+    expect(createPlanField('Redner*in', 'text', { width: 'auto' })).not.toHaveProperty('width');
+    expect(createPlanField('Redner*in', 'text', { width: 'quarter' as never })).not.toHaveProperty('width');
+
+    let plan = addField(makeWorkshop(), { ...text, width: 'third' });
+    expect(getPlanFields(plan)[0]).toEqual({ ...text, width: 'third' });
+    plan = addField(plan, { ...long, width: 'quarter' as never });
+    expect(getPlanFields(plan)[1]).toEqual(long);
+
+    plan = updateField(plan, text.id, { width: 'full' });
+    expect(getPlanFields(plan)[0].width).toBe('full');
+    // A rename alone keeps the width.
+    plan = updateField(plan, text.id, { name: 'Kontakt' });
+    expect(getPlanFields(plan)[0]).toEqual({ ...text, name: 'Kontakt', width: 'full' });
+    // Unknown widths are ignored, automatic (auto / null / undefined) removes the key.
+    expect(getPlanFields(updateField(plan, text.id, { width: 'quarter' as never }))[0].width).toBe('full');
+    for (const width of ['auto', null, undefined] as const) {
+      expect(getPlanFields(updateField(plan, text.id, { width }))[0]).not.toHaveProperty('width');
+    }
+  });
+
+  it('keeps valid widths on import and drops unknown ones', () => {
+    const plan = makeWorkshop({ fields: [{ ...text, width: 'half' }, { ...long, width: 'auto' as never }, { ...links, width: 3 as never }] });
+    expect(getPlanFields(sanitizePlanFields(plan))).toEqual([{ ...text, width: 'half' }, long, links]);
+  });
+
+  it('tells widths and form choices apart', () => {
+    expect(isFieldWidth('third')).toBe(true);
+    expect(isFieldWidth('auto')).toBe(false);
+    expect(fieldWidthChoice('half')).toBe('half');
+    expect(fieldWidthChoice(undefined)).toBe('auto');
+    expect(fieldWidthChoice('quarter')).toBe('auto');
+  });
+
+  it('sizes own fields on the cards: the chosen width, else long text across and the rest as wide as its content', () => {
+    expect(ownCellWidth(text)).toBe('content');
+    expect(ownCellWidth(links)).toBe('content');
+    expect(ownCellWidth(files)).toBe('content');
+    expect(ownCellWidth(long)).toBe('full');
+    expect(ownCellWidth({ ...long, width: 'half' })).toBe('half');
+    expect(ownCellWidth({ ...text, width: 'third' })).toBe('third');
+    expect(ownCellWidth({ ...text, width: 'quarter' as never })).toBe('content');
+  });
+
+  it('sizes notes and material: automatic pair as halves, a single one across, chosen widths as they are', () => {
+    const on = { shown: true };
+    const off = { shown: false };
+    expect(builtinCellWidths(on, on)).toEqual({ notes: 'half', material: 'half', materialAlignEnd: true });
+    expect(builtinCellWidths(on, off)).toEqual({ notes: 'full', material: 'full', materialAlignEnd: true });
+    expect(builtinCellWidths(off, on)).toEqual({ notes: 'full', material: 'full', materialAlignEnd: true });
+    expect(builtinCellWidths({ shown: true, width: 'third' }, on)).toEqual({ notes: 'third', material: 'full', materialAlignEnd: true });
+    expect(builtinCellWidths(on, { shown: true, width: 'half' })).toEqual({ notes: 'full', material: 'half', materialAlignEnd: false });
+    expect(builtinCellWidths({ shown: true, width: 'bogus' }, on)).toEqual({ notes: 'half', material: 'half', materialAlignEnd: true });
+  });
+});
+
+describe('built-in fields (notes, material)', () => {
+  it('has material off unless it is switched on, also in plans from before the setting', () => {
+    expect(isMaterialEnabled(makeWorkshop())).toBe(false);
+    expect(isMaterialEnabled(makeWorkshop({ builtinFields: { material: {} } }))).toBe(false);
+    expect(isMaterialEnabled(makeWorkshop({ builtinFields: { material: { enabled: 'yes' as never } } }))).toBe(false);
+    expect(isMaterialEnabled(makeWorkshop({ builtinFields: { material: { enabled: true } } }))).toBe(true);
+  });
+
+  it('switches material on and off and stores only non-defaults', () => {
+    const plan = makeWorkshop({ items: [makeBlock({ id: 'b1', material: 'Stimmkarten' })] });
+    const on = setBuiltinFieldSettings(plan, 'material', { enabled: true });
+    expect(on.builtinFields).toEqual({ material: { enabled: true } });
+    // Values stay in the items either way.
+    expect(on.items[0].material).toBe('Stimmkarten');
+    const off = setBuiltinFieldSettings(on, 'material', { enabled: false });
+    expect(off).toEqual(plan);
+    expect(off).not.toHaveProperty('builtinFields');
+    // Notes cannot be switched off.
+    expect(setBuiltinFieldSettings(plan, 'notes', { enabled: false })).toBe(plan);
+    // Nothing changes: the same plan.
+    expect(setBuiltinFieldSettings(on, 'material', { enabled: true })).toBe(on);
+  });
+
+  it('sets and resets widths of notes and material, keeping the other settings', () => {
+    let plan = setBuiltinFieldSettings(makeWorkshop(), 'notes', { width: 'half' });
+    plan = setBuiltinFieldSettings(plan, 'material', { enabled: true, width: 'third' });
+    expect(plan.builtinFields).toEqual({ notes: { width: 'half' }, material: { enabled: true, width: 'third' } });
+    expect(getBuiltinFieldWidth(plan, 'notes')).toBe('half');
+    expect(getBuiltinFieldWidth(plan, 'material')).toBe('third');
+    expect(setBuiltinFieldSettings(plan, 'notes', { width: 'quarter' as never })).toBe(plan);
+    plan = setBuiltinFieldSettings(plan, 'notes', { width: 'auto' });
+    expect(plan.builtinFields).toEqual({ material: { enabled: true, width: 'third' } });
+    plan = setBuiltinFieldSettings(plan, 'material', { width: null });
+    expect(plan.builtinFields).toEqual({ material: { enabled: true } });
+    expect(getBuiltinFieldWidth(makeWorkshop({ builtinFields: { notes: { width: 'bogus' as never } } }), 'notes')).toBeUndefined();
+  });
+
+  it('cleans the settings of an import: known keys, enabled only as true, valid widths', () => {
+    expect(sanitizeBuiltinFields(undefined)).toBeUndefined();
+    expect(sanitizeBuiltinFields(null)).toBeUndefined();
+    expect(sanitizeBuiltinFields([])).toBeUndefined();
+    expect(sanitizeBuiltinFields({ notes: { width: 'half', hidden: true }, material: { enabled: true, width: 'full' }, foo: 1 })).toEqual({
+      notes: { width: 'half' },
+      material: { enabled: true, width: 'full' },
+    });
+    expect(sanitizeBuiltinFields({ notes: { width: 'quarter' }, material: { enabled: 'true', width: null } })).toBeUndefined();
+    expect(sanitizeBuiltinFields({ material: { enabled: false, width: 'half' } })).toEqual({ material: { width: 'half' } });
+
+    const imported = sanitizePlanFields(makeWorkshop({ builtinFields: { material: { enabled: true, foo: 1 } as never, notes: 'x' as never } }));
+    expect(imported.builtinFields).toEqual({ material: { enabled: true } });
+    expect(sanitizePlanFields(makeWorkshop({ builtinFields: null as never }))).not.toHaveProperty('builtinFields');
+  });
+
+  it('counts material on all days and levels, also while it is switched off', () => {
+    const plan = makeWorkshop({
+      items: [
+        makeBlock({ material: 'Stimmkarten' }),
+        makeBlock({ material: '   ' }),
+        makeGroup([makeBlock({ material: 'Mikrofon' })]),
+      ],
+      days: [{ id: 'day-1' }, { id: 'day-2', items: [makeBreakout([makeBlock({ laneIndex: 0, material: 'Flipchart' })])] }],
+    });
+    expect(countItemsWithMaterial(plan)).toBe(3);
+    expect(itemHasMaterial(makeGroup([makeBlock({ material: 'Mikrofon' })]))).toBe(true);
+    expect(itemHasMaterial(makeBlock({ material: ' ' }))).toBe(false);
+  });
+
+  it('keeps an item with hidden material from being blank (deleting it offers Undo)', () => {
+    expect(isBlankItem(makeBlock({ title: '', material: 'Stimmkarten' }))).toBe(false);
   });
 });

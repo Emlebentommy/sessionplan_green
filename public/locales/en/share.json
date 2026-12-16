@@ -50,6 +50,8 @@
     "copyFailed": "The link could not be copied. Please try again.",
     "creating": "Creating link…",
     "regenerate": "New link",
+    "preview": "Preview",
+    "previewLabel": "{{title}}: open a preview in a new tab",
     "public": {
       "title": "Public read link",
       "toggle": "Turn on the public read link",
@@ -68,6 +70,29 @@
       "regenerateConfirm": {
         "title": "Create a new public link?",
         "description": "The previous link stops working. Pass the new link on to everyone who should still be able to view the session.",
+        "confirm": "Create new link"
+      }
+    },
+    "agenda": {
+      "title": "Agenda link",
+      "toggle": "Turn on the agenda link",
+      "description": "Shows only blocks, times, duration and category – no notes, no material, no own fields, no people involved.",
+      "audience": "Anyone with the link always sees the current agenda without logging in, also in Live Mode. Good for participants and audiences.",
+      "noStartTime": "This session has no start time yet – the agenda then only shows order and duration.",
+      "label": "Agenda link",
+      "enableFailed": "The agenda link could not be created.",
+      "disableDone": "The agenda link is turned off.",
+      "disableFailed": "The agenda link could not be turned off.",
+      "regenerateDone": "New agenda link created. The previous one no longer works.",
+      "regenerateFailed": "No new agenda link could be created.",
+      "disableConfirm": {
+        "title": "Turn off the agenda link?",
+        "description": "People with the link can no longer see the agenda. Turning it on again creates a new link.",
+        "confirm": "Turn off"
+      },
+      "regenerateConfirm": {
+        "title": "Create a new agenda link?",
+        "description": "The previous link stops working. Pass the new link on to everyone who should keep seeing the agenda.",
         "confirm": "Create new link"
       }
     },

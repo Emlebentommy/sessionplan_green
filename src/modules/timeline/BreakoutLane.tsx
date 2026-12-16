@@ -183,7 +183,7 @@ export const BreakoutLane = ({
           <div className="min-w-0 truncate text-xs text-center font-medium text-muted-foreground">{roomName}</div>
         )}
         {/* Assigning rooms only makes sense when there is a choice of people */}
-        {readOnly && <PersonAvatarList personIds={lanePersonIds} persons={persons} />}
+        {readOnly && <PersonAvatarList personIds={lanePersonIds} persons={persons} compact />}
         {availablePersons.length > 1 && !readOnly && (
           // Its popover renders in a portal, but React events still bubble up to the room.
           <span className="room-no-add contents" onClick={(e) => e.stopPropagation()}>

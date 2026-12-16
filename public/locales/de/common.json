@@ -113,7 +113,17 @@
     "deleteTeamNamed": "Team „{{name}}“ löschen",
     "personNameLabel": "Name",
     "teamNameLabel": "Name des Teams",
-    "addSubmit": "Hinzufügen"
+    "addSubmit": "Hinzufügen",
+    "defaultDuration": "Standarddauer",
+    "defaultDurationHint": "Neue Blöcke dieser Kategorie starten mit dieser Dauer.",
+    "defaultDurationTitle": "Standarddauer {{count}} Min.",
+    "linkedAccount": "Verknüpft mit dem Konto „{{name}}“",
+    "linkedNoAccess": "Hat keinen Zugriff mehr auf diese Session",
+    "accountLabel": "Konto: {{name}}",
+    "useAccountName": "Kontonamen übernehmen",
+    "useAccountNameOf": "Kontonamen „{{account}}“ für „{{name}}“ übernehmen",
+    "unlinkAccount": "Verknüpfung lösen",
+    "unlinkAccountOf": "Verknüpfung von „{{name}}“ mit dem Konto lösen"
   },
   "actions": {
     "undo": "Rückgängig",
@@ -204,7 +214,8 @@
     "shareShared": "Teilen (wird bereits geteilt)",
     "reset": "Session schließen",
     "undo": "Letzte Änderung rückgängig machen",
-    "readOnlyChip": "Nur Lesen",
+    "redo": "Wiederholen",
+    "readOnlyChip": "Nur lesen",
     "readOnlyChipDescription": "Du kannst diesen Plan ansehen, aber nicht bearbeiten.",
     "closeSessionConfirmTitle": "Session schließen?",
     "closeSessionConfirmText": "Einige Änderungen sind noch nicht gespeichert. Wenn du die Session jetzt schließt, können sie verloren gehen.",
@@ -258,7 +269,9 @@
       "publicTitle": "Öffentliche Ansicht.",
       "publicHint": "Du siehst immer den aktuellen Stand dieser Session. Bearbeiten ist hier nicht möglich.",
       "snapshotTitle": "Snapshot.",
-      "snapshotHint": "Dieser Link enthält einen festen Stand des Plans. Spätere Änderungen sind darin nicht enthalten."
+      "snapshotHint": "Dieser Link enthält einen festen Stand des Plans. Spätere Änderungen sind darin nicht enthalten.",
+      "dismiss": "Hinweis ausblenden",
+      "infoTrigger": "{{label}} – Hinweis anzeigen"
     }
   },
   "block": {
@@ -348,7 +361,19 @@
     "savedToLibrary": "In Bibliothek gespeichert",
     "addedFromLibrary": "Block aus Bibliothek hinzugefügt",
     "librarySaveFailed": "Speichern in der Bibliothek ist fehlgeschlagen. Bitte versuche es erneut.",
-    "close": "Schließen"
+    "close": "Schließen",
+    "members": "Mit Zugriff auf diese Session",
+    "membersHint": "Auswählen fügt die Person zu den Mitwirkenden hinzu.",
+    "memberYou": "{{name}} (du)",
+    "memberViewOnly": "nur lesen",
+    "membersShowAll": "Alle anzeigen ({{count}})"
+  },
+  "people": {
+    "accountSuffix": "{{name}} (Konto: {{account}})",
+    "teamPill": "Team {{team}}: {{names}}",
+    "showTeamMembers": "Mitglieder von {{team}} anzeigen",
+    "teamMembersTitle": "Team {{team}}",
+    "teamWithMembers": "{{team}} ({{names}})"
   },
   "timeStrip": {
     "ariaLabel": "Zeitlicher Verlauf der Session",
@@ -443,5 +468,25 @@
     "violet": "Violett",
     "magenta": "Magenta",
     "gray": "Grau"
+  },
+  "agenda": {
+    "badge": "Ablauf",
+    "noticeTitle": "Ablauf-Ansicht.",
+    "noticeHint": "Du siehst immer den aktuellen Stand dieser Session – nur Blöcke und Zeiten.",
+    "print": "Drucken",
+    "listLabel": "Ablauf",
+    "dayCount_one": "{{count}} Tag",
+    "dayCount_other": "{{count}} Tage",
+    "now": "Jetzt",
+    "upNext": "Gleich",
+    "next": "Danach: {{title}} · {{time}}",
+    "expected": "ca. {{time}}",
+    "parallel_one": "Parallel",
+    "parallel_other": "Parallel in {{count}} Räumen",
+    "untitled": "Ohne Titel",
+    "empty": "Im Ablauf stehen noch keine Blöcke.",
+    "emptyDay": "An diesem Tag stehen noch keine Blöcke.",
+    "linkRevokedTitle": "Link deaktiviert.",
+    "linkRevokedHint": "Dieser Link wurde deaktiviert oder ersetzt. Du siehst den zuletzt geladenen Stand."
   }
 }

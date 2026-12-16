@@ -24,6 +24,11 @@ import type {
   AuthState,
   Branding,
   Invite,
+  MailErrorCode,
+  MailLogEntry,
+  MailProblemCode,
+  MailResult,
+  MailSettingsResponse,
   McpConnection,
   McpScope,
   McpToken,
@@ -35,6 +40,7 @@ import type {
   SessionPermission,
   SessionSummary,
   SharePermission,
+  SmtpSettings,
   User,
   UserPrefs,
 } from '@/lib/api/types';
@@ -70,12 +76,16 @@ export interface FakeSessionSeed {
   data?: WorkshopData;
   version?: number;
   publicToken?: string | null;
+  /** Ablauf-Link token (`/a/:token`). */
+  agendaToken?: string | null;
   editToken?: string | null;
   commitId?: string | null;
   updatedAt?: string;
   updatedBy?: number | null;
   /** `{ [userId]: 'view' | 'edit' }` */
   shares?: Record<number, SharePermission>;
+  /** Favourite/archive marks per person (`session_user_prefs`): `{ [userId]: { favoriteAt?, archivedAt? } }`. */
+  prefs?: Record<number, { favoriteAt?: string | null; archivedAt?: string | null }>;
 }
 
 export interface FakeSession {
@@ -87,9 +97,12 @@ export interface FakeSession {
   updatedAt: string;
   updatedBy: number | null;
   publicToken: string | null;
+  agendaToken: string | null;
   editToken: string | null;
   commitId: string | null;
   shares: Map<number, { permission: SharePermission; createdAt: string }>;
+  /** Favourite/archive marks per person; an entry exists only while one of them is set. */
+  prefs: Map<number, { favoriteAt: string | null; archivedAt: string | null }>;
   /** Shared Live Mode state (`session_live`); version 0 = never written. */
   live: FakeLive;
 }
@@ -108,6 +121,36 @@ export interface FakeInvite extends Omit<Invite, 'createdBy' | 'usedBy'> {
   usedById: number | null;
 }
 
+/** One mail the fake API "sent" (or failed to send). */
+export interface FakeSentMail {
+  kind: 'invite' | 'reset' | 'test';
+  to: string;
+  status: 'sent' | 'failed';
+  /** Invitation or reset token in the mailed link. */
+  token?: string;
+}
+
+/** E-mail sending state of the fake API (`/admin/mail`, docs/API.md "E-Mail-Versand (SMTP)"). */
+export interface FakeMailState {
+  settings: SmtpSettings;
+  /** `environment` = SP_SMTP_* (read-only, PUT answers 409 mail_locked). */
+  source: 'settings' | 'environment';
+  /** SP_MAIL_ENABLED=0. */
+  disabledByServer: boolean;
+  /** Links possible (SP_PUBLIC_URL). */
+  linksAvailable: boolean;
+  /** The stored password is unreadable (key lost). */
+  passwordUnreadable: boolean;
+  /** Last password received by PUT (to check write-only handling). */
+  lastPassword: string | null;
+  updatedAt: string | null;
+  updatedById: number | null;
+  /** The next mail fails with this code (then reset). */
+  failNext: MailErrorCode | null;
+  sent: FakeSentMail[];
+  log: MailLogEntry[];
+}
+
 export interface FakeApiOptions {
   users?: FakeUserSeed[];
   sessions?: FakeSessionSeed[];
@@ -123,6 +166,11 @@ export interface FakeApiOptions {
   passkeysEnabled?: boolean;
   /** `mcp.enabled` of the auth state (default false, like a server without SP_PUBLIC_URL); MCP routes 404 when off. */
   mcpEnabled?: boolean;
+  /**
+   * E-mail sending: `off` = not configured (default), `ready` = configured
+   * and ready, `locked` = configured by the server environment (read-only).
+   */
+  mail?: 'off' | 'ready' | 'locked';
 }
 
 /** A stored passkey of the fake API (`Passkey` plus owner and user handle). */
@@ -217,6 +265,8 @@ export interface FakeApi {
   users: Map<number, FakeUser>;
   sessions: Map<string, FakeSession>;
   invites: FakeInvite[];
+  /** E-mail settings, sent mails and the mail log. */
+  mail: FakeMailState;
   /** Reset tokens → user id. */
   resetTokens: Map<string, { userId: number; expiresAt: string; usedAt: string | null }>;
   registration: Registration;
@@ -353,6 +403,81 @@ export const makeSessionDetail = (overrides: Partial<SessionDetail> = {}): Sessi
   };
 };
 
+/**
+ * What `GET /api/agenda/{token}` serves: a mirror of the allowlist
+ * session_agenda_data() in api/_lib/agenda.php (test-only; the PHP is the
+ * contract). Block titles, durations, used categories, days, rooms and what
+ * the times need; notes/material "", persons [], no fields, teams or
+ * descriptions; group and breakout titles "" and without colour.
+ */
+export const toAgendaData = (data: WorkshopData): WorkshopData => {
+  const used = new Set<string>();
+  const str = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback);
+  const item = (raw: unknown, depth: number): Record<string, unknown> | null => {
+    if (!isPlainObject(raw) || depth >= 32) return null;
+    const type = raw.type === 'group' || raw.type === 'breakout' ? raw.type : 'block';
+    const container = type !== 'block';
+    const blockTypeId = !container && typeof raw.blockTypeId === 'string' ? raw.blockTypeId : null;
+    if (blockTypeId !== null) used.add(blockTypeId);
+    const out: Record<string, unknown> = {
+      id: str(raw.id),
+      type,
+      title: container ? '' : str(raw.title),
+      blockTypeId,
+      duration: typeof raw.duration === 'number' && Number.isFinite(raw.duration) ? raw.duration : 0,
+      notes: '',
+      material: '',
+    };
+    for (const key of ['durationLocked', 'parallel', 'sameInAllBreakouts']) if (typeof raw[key] === 'boolean') out[key] = raw[key];
+    for (const key of ['lanes', 'laneIndex']) if (Number.isInteger(raw[key])) out[key] = raw[key];
+    if (typeof raw.fixedStartTime === 'string') out.fixedStartTime = raw.fixedStartTime;
+    if (type === 'breakout' && isPlainObject(raw.laneNames)) {
+      const names = Object.fromEntries(Object.entries(raw.laneNames).filter(([key, name]) => /^(0|[1-9][0-9]?)$/.test(key) && typeof name === 'string'));
+      if (Object.keys(names).length > 0) out.laneNames = names;
+    }
+    if (Array.isArray(raw.children)) out.children = items(raw.children, depth + 1);
+    return out;
+  };
+  const items = (list: unknown, depth = 0) =>
+    (Array.isArray(list) ? list : []).map((entry) => item(entry, depth)).filter((entry): entry is Record<string, unknown> => entry !== null);
+
+  const source = data as unknown as Record<string, unknown>;
+  const workshop = isPlainObject(source.workshop) ? source.workshop : {};
+  const out: Record<string, unknown> = {
+    version: str(source.version, '1.0'),
+    workshop: {
+      title: str(workshop.title),
+      description: '',
+      date: typeof workshop.date === 'string' ? workshop.date : null,
+      startTime: typeof workshop.startTime === 'string' ? workshop.startTime : null,
+    },
+    blockTypes: [],
+    persons: [],
+    items: items(source.items),
+  };
+  if (Array.isArray(source.days) && source.days.length > 1) {
+    out.days = source.days.flatMap((day: unknown, index: number) => {
+      const valid = isPlainObject(day) && typeof day.id === 'string';
+      if (index === 0) return [{ id: valid ? day.id : 'day-1', ...(valid && typeof day.title === 'string' ? { title: day.title } : {}) }];
+      if (!valid) return [];
+      return [{
+        id: day.id,
+        ...(typeof day.title === 'string' ? { title: day.title } : {}),
+        ...('date' in day ? { date: typeof day.date === 'string' ? day.date : null } : {}),
+        ...('startTime' in day ? { startTime: typeof day.startTime === 'string' ? day.startTime : null } : {}),
+        items: items(day.items),
+      }];
+    });
+  }
+  const seen = new Set<string>();
+  out.blockTypes = (Array.isArray(source.blockTypes) ? source.blockTypes : []).flatMap((type: unknown) => {
+    if (!isPlainObject(type) || typeof type.id !== 'string' || !used.has(type.id) || seen.has(type.id)) return [];
+    seen.add(type.id);
+    return [{ id: type.id, name: str(type.name), color: str(type.color, '#6B7280') }];
+  });
+  return out as unknown as WorkshopData;
+};
+
 // ── Implementation ───────────────────────────────────────────────────────────
 
 const DEFAULT_BRANDING: Branding = { appName: 'Sessionplan', logoDataUrl: null, accentColor: null, loginMessage: '' };
@@ -412,6 +537,39 @@ interface Route {
   status?: number;
 }
 
+const UNCONFIGURED_SMTP: SmtpSettings = {
+  enabled: false, host: '', port: 587, encryption: 'starttls', username: '', passwordSet: false,
+  fromAddress: '', fromName: '', replyTo: null,
+};
+const READY_SMTP: SmtpSettings = {
+  enabled: true, host: 'smtp.example.org', port: 587, encryption: 'starttls', username: 'noreply@example.org',
+  passwordSet: true, fromAddress: 'noreply@example.org', fromName: '', replyTo: null,
+};
+
+function fakeMailState(mode: 'off' | 'ready' | 'locked'): FakeMailState {
+  return {
+    settings: { ...(mode === 'off' ? UNCONFIGURED_SMTP : READY_SMTP) },
+    source: mode === 'locked' ? 'environment' : 'settings',
+    disabledByServer: false,
+    linksAvailable: true,
+    passwordUnreadable: false,
+    lastPassword: null,
+    updatedAt: mode === 'ready' ? FIXED_NOW : null,
+    updatedById: null,
+    failNext: null,
+    sent: [],
+    log: [],
+  };
+}
+
+/** German texts of the fake mail errors (like api/_lib/smtp.php, shortened). */
+const FAKE_MAIL_ERRORS: Partial<Record<MailErrorCode, string>> = {
+  auth_failed: 'Anmeldung am Mailserver fehlgeschlagen: Benutzername oder Passwort falsch. Antwort: 535 5.7.8 bad credentials',
+  recipient_rejected: 'Der Mailserver lehnt die Empfängeradresse ab. Antwort: 550 5.1.1 User unknown',
+  timeout: 'Keine Verbindung zu smtp.example.org:587 (Zeitüberschreitung).',
+  refused: 'Verbindung zu smtp.example.org:587 abgelehnt. Stimmen Host und Port?',
+};
+
 export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   let clock = Date.parse(FIXED_NOW);
   const now = () => {
@@ -449,6 +607,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     mcpTokens: [] as FakeMcpToken[],
     oauthClients: new Map<string, FakeOAuthClient>(),
     oauthCodes: [] as FakeOAuthCode[],
+    mail: fakeMailState(options.mail ?? 'off'),
   } as FakeApi;
 
   // ── State helpers ──────────────────────────────────────────────────────────
@@ -516,8 +675,12 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     date: metaOf(session.data).date,
     ...statsOf(session.data),
     isPublic: session.publicToken !== null,
+    hasAgendaLink: session.agendaToken !== null,
     hasEditLink: session.editToken !== null,
     shareCount: session.shares.size,
+    // Per person, like the server: the caller's own marks.
+    favorite: (api.currentUserId !== null ? session.prefs.get(api.currentUserId)?.favoriteAt ?? null : null) !== null,
+    archivedAt: api.currentUserId !== null ? session.prefs.get(api.currentUserId)?.archivedAt ?? null : null,
   });
 
   /** `serverTime`: the real (possibly fake-timer) clock plus the configured offset, with milliseconds. */
@@ -537,6 +700,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     ...summaryOf(session, permission),
     data: structuredClone(session.data),
     publicToken: permission === 'owner' ? session.publicToken : null,
+    agendaToken: permission === 'owner' ? session.agendaToken : null,
     editToken: permission === 'owner' ? session.editToken : null,
     commitId: session.commitId,
     live: liveOf(session),
@@ -551,6 +715,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       })
       .sort((a, b) => a.user.name.localeCompare(b.user.name)),
     publicToken: session.publicToken,
+    agendaToken: session.agendaToken,
     editToken: session.editToken,
   });
 
@@ -859,10 +1024,34 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     return { session: detailOf(session, 'edit') };
   });
   route('GET', '/sessions/{id}/shares', 'user', (_req, [id]) => sharesOf(requireSession(id, me(), 'owner')[0]));
+  // Like the server: owner first, then the shares by name; active accounts only, never emails;
+  // `permission` only for callers who may edit.
+  route('GET', '/sessions/{id}/members', 'user', (_req, [id]) => {
+    const [session, permission] = requireSession(id, me(), 'view');
+    const withPermission = permission !== 'view';
+    const member = (user: FakeUser, memberPermission: SessionPermission) => ({
+      id: user.id,
+      name: user.name,
+      avatarUrl: user.avatarUrl ?? null,
+      ...(withPermission ? { permission: memberPermission } : {}),
+    });
+    const owner = api.users.get(session.ownerId);
+    const shares = [...session.shares.entries()]
+      .map(([userId, share]) => ({ user: api.users.get(userId), permission: share.permission }))
+      .filter((entry): entry is { user: FakeUser; permission: SharePermission } => !!entry.user?.isActive && entry.user.id !== session.ownerId)
+      .sort((a, b) => a.user.name.toLowerCase().localeCompare(b.user.name.toLowerCase()) || a.user.id - b.user.id);
+    return {
+      members: [
+        ...(owner?.isActive ? [member(owner, 'owner')] : []),
+        ...shares.map((entry) => member(entry.user, entry.permission)),
+      ],
+    };
+  });
   route('DELETE', '/sessions/{id}/shares/me', 'user', (_req, [id]) => {
     const [session, permission] = requireSession(id, me(), 'view');
     if (permission === 'owner') throw validation({}, 'Die Session gehört dir. Du kannst sie löschen oder übertragen.');
     session.shares.delete(me());
+    session.prefs.delete(me());
     return { ok: true };
   });
   route('PUT', '/sessions/{id}/shares/{userId}', 'user', (req, [id, userIdRaw]) => {
@@ -880,9 +1069,28 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   route('DELETE', '/sessions/{id}/shares/{userId}', 'user', (_req, [id, userIdRaw]) => {
     const [session] = requireSession(id, me(), 'owner');
     session.shares.delete(Number(userIdRaw));
+    session.prefs.delete(Number(userIdRaw));
     return sharesOf(session);
   });
-  for (const [kind, column] of [['public-link', 'publicToken'], ['edit-link', 'editToken']] as const) {
+  // Favourite and archive of the caller (view and up); never touches the session itself.
+  route('PATCH', '/sessions/{id}/prefs', 'user', (req, [id]) => {
+    const [session] = requireSession(id, me(), 'view');
+    const b = body(req);
+    const errors: Record<string, string> = {};
+    if (!('favorite' in b) && !('archived' in b)) errors.favorite = 'Gib favorite und/oder archived an.';
+    if ('favorite' in b && typeof b.favorite !== 'boolean') errors.favorite = 'favorite muss true oder false sein.';
+    if ('archived' in b && typeof b.archived !== 'boolean') errors.archived = 'archived muss true oder false sein.';
+    if (Object.keys(errors).length > 0) throw validation(errors);
+    const current = session.prefs.get(me()) ?? { favoriteAt: null, archivedAt: null };
+    const next = {
+      favoriteAt: typeof b.favorite === 'boolean' ? (b.favorite ? current.favoriteAt ?? now() : null) : current.favoriteAt,
+      archivedAt: typeof b.archived === 'boolean' ? (b.archived ? current.archivedAt ?? now() : null) : current.archivedAt,
+    };
+    if (next.favoriteAt === null && next.archivedAt === null) session.prefs.delete(me());
+    else session.prefs.set(me(), next);
+    return { favorite: next.favoriteAt !== null, archivedAt: next.archivedAt };
+  });
+  for (const [kind, column] of [['public-link', 'publicToken'], ['agenda-link', 'agendaToken'], ['edit-link', 'editToken']] as const) {
     route('POST', `/sessions/{id}/${kind}`, 'user', (req, [id]) => {
       const [session] = requireSession(id, me(), 'owner');
       const enabled = body(req).enabled;
@@ -897,11 +1105,21 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (!session) throw notFound('Dieser Link ist ungültig oder wurde deaktiviert.');
     return session;
   };
+  /** Like the server: public data never names accounts (`persons[].userId`). */
+  const withoutAccountLinks = (data: WorkshopData): WorkshopData => {
+    const copy = structuredClone(data);
+    if (Array.isArray(copy.persons)) {
+      for (const person of copy.persons as unknown as Array<Record<string, unknown>>) {
+        if (person && typeof person === 'object') delete person.userId;
+      }
+    }
+    return copy;
+  };
   route('GET', '/public/{token}', 'public', (_req, [token]) => {
     const session = byPublicToken(token);
     return {
       session: {
-        title: metaOf(session.data).title, data: structuredClone(session.data), version: session.version, updatedAt: session.updatedAt,
+        title: metaOf(session.data).title, data: withoutAccountLinks(session.data), version: session.version, updatedAt: session.updatedAt,
         live: publicLiveOf(session), serverTime: serverTime(),
       },
     };
@@ -912,6 +1130,29 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   });
   route('GET', '/public/{token}/live', 'public', (_req, [token]) => {
     const session = byPublicToken(token);
+    return { live: publicLiveOf(session), serverTime: serverTime() };
+  });
+  // ── Ablauf-Link (/agenda/{token}*): its own token, the allowlist of api/_lib/agenda.php ──
+  const byAgendaToken = (token: string) => {
+    const session = [...api.sessions.values()].find((s) => s.agendaToken === token);
+    if (!session) throw notFound('Dieser Link ist ungültig oder wurde deaktiviert.');
+    return session;
+  };
+  route('GET', '/agenda/{token}', 'public', (_req, [token]) => {
+    const session = byAgendaToken(token);
+    return {
+      session: {
+        title: metaOf(session.data).title, data: toAgendaData(session.data), version: session.version, updatedAt: session.updatedAt,
+        live: publicLiveOf(session), serverTime: serverTime(),
+      },
+    };
+  });
+  route('GET', '/agenda/{token}/version', 'public', (_req, [token]) => {
+    const session = byAgendaToken(token);
+    return { version: session.version, updatedAt: session.updatedAt, live: publicLiveOf(session), serverTime: serverTime() };
+  });
+  route('GET', '/agenda/{token}/live', 'public', (_req, [token]) => {
+    const session = byAgendaToken(token);
     return { live: publicLiveOf(session), serverTime: serverTime() };
   });
   route('POST', '/join/{token}', 'user', (_req, [token]) => {
@@ -1285,13 +1526,200 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     api.users.delete(user.id);
     return { ok: true, transferredSessions };
   });
-  route('POST', '/admin/users/{id}/reset-link', 'admin', (_req, [idRaw]) => {
+  // ── E-mail sending (docs/API.md "E-Mail-Versand (SMTP)") ─────────────────
+  const isSendableAddress = (email: string) => /^[\x21-\x7e]+@[\x21-\x7e]+\.[\x21-\x7e]+$/.test(email);
+  const mailProblems = (): { code: MailProblemCode; message: string }[] => {
+    const mail = api.mail;
+    const settings = mail.settings;
+    const problems: { code: MailProblemCode; message: string }[] = [];
+    if (mail.disabledByServer) {
+      problems.push({ code: 'disabled_by_server', message: 'Der E-Mail-Versand ist auf diesem Server abgeschaltet (SP_MAIL_ENABLED=0).' });
+    } else {
+      if (mail.source === 'settings' && !settings.host && !settings.fromAddress) {
+        problems.push({ code: 'not_configured', message: 'Es ist noch kein Mailserver eingerichtet.' });
+      } else if (mail.source === 'settings' && !settings.enabled) {
+        problems.push({ code: 'not_enabled', message: 'Der E-Mail-Versand ist ausgeschaltet.' });
+      }
+      if (settings.username && !settings.passwordSet) {
+        problems.push({ code: 'password_missing', message: 'Für den Benutzernamen ist kein Passwort gespeichert. Bitte gib das Passwort ein.' });
+      }
+      if (settings.passwordSet && mail.passwordUnreadable) {
+        problems.push({ code: 'password_unreadable', message: 'Das gespeicherte SMTP-Passwort lässt sich nicht mehr entschlüsseln (Schlüssel geändert oder secret.key fehlt). Bitte gib es neu ein.' });
+      }
+    }
+    if (!mail.linksAvailable) {
+      problems.push({ code: 'public_url_missing', message: 'Für Links in E-Mails muss SP_PUBLIC_URL gesetzt sein. Testmails funktionieren trotzdem.' });
+    }
+    return problems;
+  };
+  const mailStatus = () => {
+    const problems = mailProblems();
+    return { ready: problems.every((p) => p.code === 'public_url_missing'), linksAvailable: api.mail.linksAvailable, problems };
+  };
+  const mailResponse = (): MailSettingsResponse => {
+    const lastTest = [...api.mail.log].reverse().find((entry) => entry.kind === 'test');
+    return {
+      smtp: { ...api.mail.settings },
+      source: api.mail.source,
+      updatedAt: api.mail.updatedAt,
+      updatedBy: ref(api.mail.updatedById),
+      status: mailStatus(),
+      lastTest: lastTest
+        ? { at: lastTest.createdAt, ok: lastTest.status === 'sent', message: lastTest.status === 'sent' ? `An ${lastTest.recipient} gesendet.` : lastTest.error ?? '' }
+        : null,
+      recent: [...api.mail.log].reverse().slice(0, 20),
+    };
+  };
+  const requireMailReady = (needLinks: boolean) => {
+    const blocking = mailProblems().find((p) => p.code !== 'public_url_missing' || needLinks);
+    if (blocking) throw new HttpError(409, 'mail_unavailable', blocking.message, undefined, { problem: blocking.code });
+  };
+  const sendFakeMail = (kind: FakeSentMail['kind'], to: string, token?: string): MailResult => {
+    const at = now();
+    const code = api.mail.failNext;
+    api.mail.failNext = null;
+    const result: MailResult = code
+      ? {
+          status: 'failed',
+          to,
+          at,
+          error: {
+            code,
+            stage: code === 'recipient_rejected' ? 'rcpt_to' : code === 'auth_failed' ? 'auth' : 'connect',
+            message: FAKE_MAIL_ERRORS[code] ?? 'Der Mailserver hat einen Fehler gemeldet.',
+            smtpCode: code === 'recipient_rejected' ? 550 : code === 'auth_failed' ? 535 : null,
+          },
+        }
+      : { status: 'sent', to, at, messageId: `<${api.mail.sent.length + 1}@example.org>`, reply: '2.0.0 Ok: queued' };
+    api.mail.sent.push({ kind, to, status: result.status, ...(token ? { token } : {}) });
+    api.mail.log.push({
+      id: api.mail.log.length + 1,
+      kind,
+      recipient: to,
+      status: result.status,
+      error: result.status === 'failed' ? result.error.message : null,
+      createdAt: at,
+      createdBy: ref(me()),
+    });
+    return result;
+  };
+  const noteInviteMail = (invite: FakeInvite, result: MailResult) => {
+    const previous = invite.mail ?? null;
+    const sent = result.status === 'sent';
+    invite.mail = {
+      sentAt: sent ? result.at : previous?.sentAt ?? null,
+      sentCount: (previous?.sentCount ?? 0) + (sent ? 1 : 0),
+      lastStatus: result.status,
+      lastAttemptAt: result.at,
+      lastError: result.status === 'failed' ? result.error.message : null,
+    };
+  };
+  const sendEmailFlag = (b: Record<string, unknown>): boolean => {
+    if (b.sendEmail !== undefined && typeof b.sendEmail !== 'boolean') throw validation({ sendEmail: 'sendEmail muss true oder false sein.' });
+    return b.sendEmail === true;
+  };
+  const UNSENDABLE = 'An diese Adresse kann nicht gesendet werden (Sonderzeichen werden nicht unterstützt).';
+
+  route('GET', '/admin/mail', 'admin', () => mailResponse());
+  route('PUT', '/admin/mail', 'admin', (req) => {
+    const mail = api.mail;
+    if (mail.disabledByServer) throw new HttpError(409, 'mail_locked', 'Der E-Mail-Versand ist auf diesem Server abgeschaltet (SP_MAIL_ENABLED=0).');
+    if (mail.source === 'environment') {
+      throw new HttpError(409, 'mail_locked', 'Die E-Mail-Einstellungen stammen aus der Server-Konfiguration (SP_SMTP_…) und lassen sich hier nicht ändern.');
+    }
+    const patch = body(req).smtp;
+    if (!isPlainObject(patch)) throw validation({ smtp: 'smtp muss ein Objekt sein.' });
+    const current = mail.settings;
+    const next: SmtpSettings = { ...current };
+    const errors: Record<string, string> = {};
+    if ('enabled' in patch) next.enabled = patch.enabled === true;
+    if ('host' in patch) {
+      const host = String(patch.host ?? '').trim().toLowerCase();
+      if (/[:/\s]/.test(host)) errors['smtp.host'] = 'Bitte gib nur den Servernamen an, z. B. smtp.example.org (ohne https:// und ohne Port).';
+      else next.host = host;
+    }
+    if ('port' in patch) {
+      if (typeof patch.port !== 'number' || !Number.isInteger(patch.port) || patch.port < 1 || patch.port > 65535) {
+        errors['smtp.port'] = 'Der Port muss eine Zahl von 1 bis 65535 sein.';
+      } else next.port = patch.port;
+    }
+    if ('encryption' in patch) {
+      if (patch.encryption !== 'starttls' && patch.encryption !== 'tls' && patch.encryption !== 'none') {
+        errors['smtp.encryption'] = 'Verschlüsselung muss starttls, tls oder none sein.';
+      } else next.encryption = patch.encryption;
+    }
+    if ('username' in patch) next.username = String(patch.username ?? '').trim();
+    if ('fromAddress' in patch) {
+      const from = String(patch.fromAddress ?? '').trim();
+      if (from && !isSendableAddress(from)) errors['smtp.fromAddress'] = 'Bitte gib eine gültige Absenderadresse ohne Umlaute an.';
+      else next.fromAddress = from;
+    }
+    if ('fromName' in patch) next.fromName = String(patch.fromName ?? '').trim();
+    if ('replyTo' in patch) {
+      const replyTo = String(patch.replyTo ?? '').trim();
+      if (replyTo && !isSendableAddress(replyTo)) errors['smtp.replyTo'] = 'Bitte gib eine gültige Antwortadresse ohne Umlaute an.';
+      else next.replyTo = replyTo || null;
+    }
+    if (next.enabled && (!next.host || !next.fromAddress) && !errors['smtp.host'] && !errors['smtp.fromAddress']) {
+      errors['smtp.enabled'] = 'Zum Aktivieren brauchst du Server und Absenderadresse.';
+    }
+    if (next.encryption === 'none' && next.username && !['localhost', '127.0.0.1', '::1'].includes(next.host)) {
+      errors['smtp.encryption'] = 'Ohne Verschlüsselung ist keine Anmeldung möglich – bitte STARTTLS oder SSL/TLS wählen.';
+    }
+    if (Object.keys(errors).length > 0) throw validation(errors);
+    const rebound = next.host !== current.host || next.port !== current.port
+      || next.encryption !== current.encryption || next.username !== current.username;
+    if ('password' in patch) {
+      const password = patch.password;
+      if (password === null || password === '') {
+        next.passwordSet = false;
+        mail.lastPassword = null;
+      } else {
+        next.passwordSet = true;
+        mail.lastPassword = String(password);
+        mail.passwordUnreadable = false;
+      }
+    } else if (rebound) {
+      next.passwordSet = false;
+    }
+    mail.settings = next;
+    mail.updatedAt = now();
+    mail.updatedById = me();
+    return mailResponse();
+  });
+  route('POST', '/admin/mail/test', 'admin', (req) => {
+    const b = body(req);
+    const raw = typeof b.to === 'string' ? b.to.trim().toLowerCase() : '';
+    const to = raw || api.users.get(me())!.email;
+    if (!isSendableAddress(to)) throw validation({ to: UNSENDABLE });
+    requireMailReady(false);
+    const { host, port, encryption } = api.mail.settings;
+    const result = sendFakeMail('test', to);
+    const transcript = [
+      `… Verbindung zu ${encryption === 'tls' ? 'tls' : 'tcp'}://${host}:${port}`,
+      'S: 220 smtp.example.org ESMTP',
+      'C: EHLO localhost',
+      'S: 250 smtp.example.org',
+      ...(result.status === 'sent'
+        ? [`C: MAIL FROM:<${api.mail.settings.fromAddress}>`, 'S: 250 2.1.0 Ok', `C: RCPT TO:<${to}>`, 'S: 250 2.1.5 Ok', 'C: DATA', 'S: 354 Go ahead', 'C: [Nachricht, 1234 Byte]', 'S: 250 2.0.0 Ok: queued', 'C: QUIT']
+        : ['C: AUTH PLAIN ***', 'S: 535 5.7.8 bad credentials']),
+    ];
+    return { result, transcript };
+  });
+
+  route('POST', '/admin/users/{id}/reset-link', 'admin', (req, [idRaw]) => {
     const user = adminTarget(idRaw);
+    const sendEmail = sendEmailFlag(body(req));
+    if (sendEmail) {
+      if (!user.isActive) throw new HttpError(409, 'conflict', 'Das Konto ist deaktiviert.');
+      if (!isSendableAddress(user.email)) throw validation({ email: UNSENDABLE }, UNSENDABLE);
+      requireMailReady(true);
+    }
     for (const [token, reset] of api.resetTokens) if (reset.userId === user.id && !reset.usedAt) api.resetTokens.delete(token);
     const token = randomToken();
     const expiresAt = new Date(clock + 7 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     api.resetTokens.set(token, { userId: user.id, expiresAt, usedAt: null });
-    return { token, expiresAt };
+    return sendEmail ? { token, expiresAt, mail: sendFakeMail('reset', user.email, token) } : { token, expiresAt };
   });
   const inviteOut = (invite: FakeInvite): Invite => ({
     id: invite.id,
@@ -1302,6 +1730,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     usedAt: invite.usedAt,
     createdBy: ref(invite.createdById),
     usedBy: ref(invite.usedById),
+    // Only when mailed, so tests that compare whole objects stay valid (the server sends null).
+    ...(invite.mail ? { mail: invite.mail } : {}),
   });
   route('GET', '/admin/invites', 'admin', () => ({ invites: [...api.invites].reverse().map(inviteOut) }));
   route('POST', '/admin/invites', 'admin', (req) => {
@@ -1312,6 +1742,12 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const inviteEmail = typeof b.email === 'string' && b.email.trim() ? b.email.trim().toLowerCase() : null;
     if (inviteEmail && [...api.users.values()].some((u) => u.email === inviteEmail)) {
       throw validation({ email: 'Diese E-Mail-Adresse ist bereits registriert.' });
+    }
+    const sendEmail = sendEmailFlag(b);
+    if (sendEmail) {
+      if (!inviteEmail) throw validation({ email: 'Zum Senden per E-Mail brauchst du eine E-Mail-Adresse.' });
+      if (!isSendableAddress(inviteEmail)) throw validation({ email: UNSENDABLE });
+      requireMailReady(true);
     }
     const invite: FakeInvite = {
       id: nextInviteId++,
@@ -1325,13 +1761,33 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       usedById: null,
     };
     api.invites.push(invite);
-    return { invite: inviteOut(invite), token: invite.token };
+    if (!sendEmail) return { invite: inviteOut(invite), token: invite.token };
+    const mail = sendFakeMail('invite', inviteEmail!, invite.token);
+    noteInviteMail(invite, mail);
+    return { invite: inviteOut(invite), token: invite.token, mail };
   }, 201);
   route('DELETE', '/admin/invites/{id}', 'admin', (_req, [idRaw]) => {
     const index = api.invites.findIndex((i) => i.id === Number(idRaw));
     if (index < 0) throw notFound('Einladung nicht gefunden.');
     api.invites.splice(index, 1);
     return { ok: true };
+  });
+  route('POST', '/admin/invites/{id}/send', 'admin', (_req, [idRaw]) => {
+    const invite = api.invites.find((i) => i.id === Number(idRaw));
+    if (!invite) throw notFound('Einladung nicht gefunden.');
+    if (invite.usedAt || invite.expiresAt <= new Date(clock).toISOString()) {
+      throw new HttpError(409, 'conflict', 'Die Einladung ist nicht mehr offen.');
+    }
+    if (!invite.email) throw validation({ email: 'Die Einladung hat keine E-Mail-Adresse.' }, 'Die Einladung hat keine E-Mail-Adresse.');
+    if ([...api.users.values()].some((u) => u.email === invite.email)) {
+      throw new HttpError(409, 'conflict', 'Für diese E-Mail-Adresse gibt es inzwischen ein Konto.');
+    }
+    requireMailReady(true);
+    const token = randomToken();
+    const mail = sendFakeMail('invite', invite.email, token);
+    if (mail.status === 'sent') invite.token = token;
+    noteInviteMail(invite, mail);
+    return { invite: inviteOut(invite), token: mail.status === 'sent' ? token : null, mail };
   });
   route('GET', '/admin/settings', 'admin', () => ({ registration: api.registration, branding: api.branding }));
   route('PUT', '/admin/settings', 'admin', (req) => {
@@ -1691,9 +2147,14 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       updatedAt: seed.updatedAt ?? createdAt,
       updatedBy: seed.updatedBy === undefined ? seed.ownerId : seed.updatedBy,
       publicToken: seed.publicToken ?? null,
+      agendaToken: seed.agendaToken ?? null,
       editToken: seed.editToken ?? null,
       commitId: seed.commitId ?? null,
       shares: new Map(Object.entries(seed.shares ?? {}).map(([userId, permission]) => [Number(userId), { permission, createdAt }])),
+      prefs: new Map(Object.entries(seed.prefs ?? {}).map(([userId, marks]) => [
+        Number(userId),
+        { favoriteAt: marks.favoriteAt ?? null, archivedAt: marks.archivedAt ?? null },
+      ])),
       live: { version: 0, updatedAt: null, updatedBy: null, state: null },
     };
     api.sessions.set(id, session);

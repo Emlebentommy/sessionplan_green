@@ -2,7 +2,8 @@
  * Live endpoints: the shared Live Mode state of a session (`session_live`),
  * versioned on its own, separate from the plan (docs/API.md, "Live-Zustand").
  *
- * - `GET  /api/sessions/{id}/live` (view) and `GET /api/public/{token}/live`
+ * - `GET  /api/sessions/{id}/live` (view), `GET /api/public/{token}/live` and
+ *   `GET /api/agenda/{token}/live` (Ablauf-Link)
  * - `PUT  /api/sessions/{id}/live` (edit) with `{ state, baseVersion }`;
  *   a stale `baseVersion` answers 409 with the current state, which is
  *   returned here as a result, not thrown.
@@ -27,6 +28,10 @@ export const getSessionLive = (id: string, options: RequestOptions = {}): Promis
 /** `GET /api/public/{token}/live` – without `updatedBy`. */
 export const getPublicLive = (token: string, options: RequestOptions = {}): Promise<LiveResponse<PublicLiveEnvelope>> =>
   apiFetch<LiveResponse<PublicLiveEnvelope>>(`/public/${encodeURIComponent(token)}/live`, options);
+
+/** `GET /api/agenda/{token}/live` – the Ablauf-Link's view, without `updatedBy`. */
+export const getAgendaLive = (token: string, options: RequestOptions = {}): Promise<LiveResponse<PublicLiveEnvelope>> =>
+  apiFetch<LiveResponse<PublicLiveEnvelope>>(`/agenda/${encodeURIComponent(token)}/live`, options);
 
 /**
  * `PUT /api/sessions/{id}/live` – replaces the state on top of `baseVersion`

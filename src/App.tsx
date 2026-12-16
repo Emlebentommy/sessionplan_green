@@ -40,6 +40,7 @@ const router = createBrowserRouter([
       { path: "/setup", lazy: lazyPage(() => import("./pages/SetupPage")) },
       { path: "/reset/:token", lazy: lazyPage(() => import("./pages/ResetPasswordPage")) },
       { path: "/p/:token", lazy: lazyPage(() => import("./pages/PublicSessionPage")) },
+      { path: "/a/:token", lazy: lazyPage(() => import("./pages/AgendaSessionPage")) },
       { path: "/snapshot", lazy: lazyPage(() => import("./pages/SnapshotPage")) },
 
       // ── Login required ──────────────────────────────────────────────────

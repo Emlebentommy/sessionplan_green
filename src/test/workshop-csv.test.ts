@@ -127,6 +127,37 @@ describe('buildWorkshopCsv — header layout', () => {
   });
 });
 
+describe('buildWorkshopCsv — material only when it is switched on', () => {
+  const items = [
+    makeBlock({ id: 'b1', title: 'A', duration: 5, notes: 'Begrüßung', material: 'Stimmkarten' }),
+    makeBlock({ id: 'b2', title: 'B', duration: 5 }),
+  ];
+
+  it('leaves the Material column out while material is off (the default), even with values', () => {
+    const csv = buildWorkshopCsv(makeWorkshop({ items }), LABELS_DE, 'de');
+    const header = splitLines(csv).find((l) => l.startsWith('Nr.'));
+    expect(header).toBe('Nr.;Dauer (Min.);Typ;Titel;Notizen');
+    expect(csv).not.toContain('Material');
+    expect(csv).not.toContain('Stimmkarten');
+  });
+
+  it('exports the Material column once material is switched on', () => {
+    const csv = buildWorkshopCsv(makeWorkshop({ items, builtinFields: { material: { enabled: true } } }), LABELS_DE, 'de');
+    const lines = splitLines(csv);
+    expect(lines.find((l) => l.startsWith('Nr.'))).toBe('Nr.;Dauer (Min.);Typ;Titel;Material;Notizen');
+    expect(lines.find((l) => l.startsWith('1;'))).toBe('1;5;Block;A;Stimmkarten;Begrüßung');
+  });
+
+  it('still drops an empty Material column when material is on', () => {
+    const csv = buildWorkshopCsv(
+      makeWorkshop({ items: [makeBlock({ title: 'A', notes: 'x' })], builtinFields: { material: { enabled: true } } }),
+      LABELS_DE,
+      'de',
+    );
+    expect(csv).not.toContain('Material');
+  });
+});
+
 describe('buildWorkshopCsv — dropping fully-empty columns', () => {
   it('drops all four optional columns when no breakout/notes/material/persons are used', () => {
     const data = makeWorkshop({
