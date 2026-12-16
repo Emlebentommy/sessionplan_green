@@ -1,6 +1,7 @@
 /**
  * The session overview against the fake API: listing with indicators,
- * search/filter/order, the row actions (optimistic, with rollback), the ways
+ * search/filter/order, the row actions (optimistic, with rollback),
+ * favourites and the archive (per person), the ways
  * to start a session, sharing, and taking over sessions earlier versions kept
  * in the browser. Texts are the real German strings, so missing keys fail.
  */
@@ -463,6 +464,286 @@ describe('DashboardPage row actions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Übertragen' }));
     expect(rowOf('Klausur').getByText('Kann bearbeiten')).toBeInTheDocument();
     expect(rowOf('Klausur').getByText(/Gehört Bea/)).toBeInTheDocument();
+  });
+});
+
+describe('DashboardPage favourites and archive', () => {
+  const rowIn = (title: string) => within(screen.getByRole('link', { name: title }).closest('li')!);
+  const titlesIn = (name: string) => within(screen.getByRole('list', { name })).getAllByRole('link').map((link) => link.textContent);
+  const star = (title: string) => screen.getByRole('button', { name: `„${title}“ als Favorit` });
+  const filterChip = (name: string | RegExp) => within(screen.getByRole('group', { name: 'Anzeigen' })).getByRole('radio', { name });
+  const marksOf = (api: FakeApi, id: string, userId = 1) => api.sessions.get(id)!.prefs.get(userId) ?? null;
+  const lastToast = () => vi.mocked(toast.success).mock.calls.at(-1) as unknown as [string, { action: { label: string; onClick(): void } }];
+
+  it('pins a starred session under „Favoriten“, keeps it after a reload and changes nothing for others', async () => {
+    const api = setup([
+      { id: 'aaaaaaaaaaa1', ownerId: 1, data: plan('Auftakt'), updatedAt: minutesAgo(1) },
+      { id: 'bbbbbbbbbbb1', ownerId: 1, data: plan('Bilanz'), updatedAt: minutesAgo(2) },
+      { id: 'ccccccccccc1', ownerId: 2, data: plan('Chronik'), updatedAt: minutesAgo(3), shares: { 1: 'view', 3: 'edit' } },
+    ]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Chronik' });
+    expect(screen.queryByRole('heading', { name: 'Favoriten' })).toBeNull();
+    expect(star('Chronik')).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(star('Chronik'));
+    // At once, before the server answered.
+    expect(star('Chronik')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: 'Favoriten' })).toBeInTheDocument();
+    expect(titlesIn('Favoriten')).toEqual(['Chronik']);
+    expect(titlesIn('Weitere Sessions')).toEqual(['Auftakt', 'Bilanz']);
+    await waitFor(() => expect(marksOf(api, 'ccccccccccc1')?.favoriteAt).toEqual(expect.any(String)));
+    expect(api.requestsTo('PATCH', '/sessions/ccccccccccc1/prefs').map((request) => request.body)).toEqual([{ favorite: true }]);
+    // Per person: Chris (3) is not affected, and the session itself did not change.
+    expect(marksOf(api, 'ccccccccccc1', 3)).toBeNull();
+    expect(api.sessions.get('ccccccccccc1')!.version).toBe(1);
+    expect(toast.success).not.toHaveBeenCalled();
+
+    cleanup();
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Chronik' });
+    expect(titlesIn('Favoriten')).toEqual(['Chronik']);
+    expect(star('Chronik')).toHaveAttribute('aria-pressed', 'true');
+
+    // The menu offers the same, and removing the last favourite ends the sections.
+    fireEvent.click(openMenu('Aktionen für „Chronik“').getByRole('menuitem', { name: 'Aus Favoriten entfernen' }));
+    expect(screen.queryByRole('heading', { name: 'Favoriten' })).toBeNull();
+    expect(rowTitles()).toEqual(['Auftakt', 'Bilanz', 'Chronik']);
+    await waitFor(() => expect(marksOf(api, 'ccccccccccc1')).toBeNull());
+  });
+
+  it('keeps the focus on the star when the row moves between the lists, and says what changed', async () => {
+    const api = setup([
+      { id: 'aaaaaaaaaaa1', ownerId: 1, data: plan('Auftakt'), updatedAt: minutesAgo(1) },
+      { id: 'bbbbbbbbbbb1', ownerId: 1, data: plan('Bilanz'), updatedAt: minutesAgo(2) },
+    ]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Bilanz' });
+    const before = star('Bilanz');
+    before.focus();
+    fireEvent.click(before);
+    // The row now lives in „Favoriten“ (a new element); the focus follows it.
+    await waitFor(() => expect(document.activeElement).toBe(star('Bilanz')));
+    expect(star('Bilanz')).not.toBe(before);
+    expect(document.querySelector('[data-favorite-announcement]')).toHaveTextContent('„Bilanz“ ist jetzt ein Favorit.');
+
+    star('Bilanz').focus();
+    fireEvent.click(star('Bilanz'));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Favoriten' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(star('Bilanz')));
+    expect(document.querySelector('[data-favorite-announcement]')).toHaveTextContent('„Bilanz“ ist kein Favorit mehr.');
+  });
+
+  it('rolls the star back with an error toast when saving fails', async () => {
+    const api = setup([{ id: 'aaaaaaaaaaa1', ownerId: 1, data: plan('Auftakt') }]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Auftakt' });
+    api.fail({ method: 'PATCH', path: '/sessions/aaaaaaaaaaa1/prefs', status: 500 });
+
+    fireEvent.click(star('Auftakt'));
+    expect(star('Auftakt')).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(star('Auftakt')).toHaveAttribute('aria-pressed', 'false'));
+    expect(toast.error).toHaveBeenCalledWith('Der Favorit konnte nicht gespeichert werden.', {
+      description: 'Auf dem Server ist ein Fehler aufgetreten. Bitte versuche es später noch einmal.',
+    });
+    expect(marksOf(api, 'aaaaaaaaaaa1')).toBeNull();
+  });
+
+  it('drops a session that is gone when marking it', async () => {
+    const api = setup([
+      { id: 'aaaaaaaaaaa1', ownerId: 2, data: plan('Weg'), shares: { 1: 'view' } },
+      { id: 'bbbbbbbbbbb1', ownerId: 1, data: plan('Bleibt') },
+    ]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Weg' });
+    api.sessions.get('aaaaaaaaaaa1')!.shares.delete(1);
+
+    fireEvent.click(star('Weg'));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Weg' })).toBeNull());
+    expect(rowTitles()).toEqual(['Bleibt']);
+    expect(toast.error).toHaveBeenCalledWith('Der Favorit konnte nicht gespeichert werden.', { description: 'Diese Session gibt es nicht mehr.' });
+  });
+
+  it('keeps the star when a list load that started earlier answers later', async () => {
+    const api = setup([
+      { id: 'aaaaaaaaaaa1', ownerId: 1, data: plan('Auftakt'), updatedAt: minutesAgo(1) },
+      { id: 'bbbbbbbbbbb1', ownerId: 1, data: plan('Bilanz'), updatedAt: minutesAgo(2) },
+    ]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Bilanz' });
+
+    // Closing the share dialog reloads the list; this load answers late with the old marks.
+    rowAction('Auftakt', 'Teilen …');
+    const dialog = await screen.findByRole('dialog', { name: 'Teilen: Auftakt (owner)' });
+    api.fail({ method: 'GET', path: '/sessions', delayMs: 60 });
+    const loads = api.requestsTo('GET', '/sessions').length;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Schließen' }));
+    await waitFor(() => expect(api.requestsTo('GET', '/sessions')).toHaveLength(loads + 1));
+
+    fireEvent.click(star('Bilanz'));
+    await waitFor(() => expect(marksOf(api, 'bbbbbbbbbbb1')?.favoriteAt).toEqual(expect.any(String)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+    expect(star('Bilanz')).toHaveAttribute('aria-pressed', 'true');
+    expect(titlesIn('Favoriten')).toEqual(['Bilanz']);
+  });
+
+  it('ends a quick double click in the state of the last click, on the screen and on the server', async () => {
+    const api = setup([{ id: 'aaaaaaaaaaa1', ownerId: 1, data: plan('Auftakt') }]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Auftakt' });
+    api.fail({ method: 'PATCH', path: '/sessions/aaaaaaaaaaa1/prefs', delayMs: 30 });
+
+    fireEvent.click(star('Auftakt'));
+    fireEvent.click(star('Auftakt'));
+    expect(star('Auftakt')).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => expect(api.requestsTo('PATCH', '/sessions/aaaaaaaaaaa1/prefs')).toHaveLength(2));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+    expect(api.requestsTo('PATCH', '/sessions/aaaaaaaaaaa1/prefs').map((request) => request.body)).toEqual([
+      { favorite: true },
+      { favorite: false },
+    ]);
+    expect(marksOf(api, 'aaaaaaaaaaa1')).toBeNull();
+    expect(star('Auftakt')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('archives from the menu with undo, then lists and restores it in the archive', async () => {
+    const api = setup([
+      { id: 'aaaaaaaaaaa1', ownerId: 1, data: plan('Auftakt'), updatedAt: minutesAgo(1) },
+      { id: 'bbbbbbbbbbb1', ownerId: 1, data: plan('Bilanz'), updatedAt: minutesAgo(2), prefs: { 1: { favoriteAt: minutesAgo(10) } } },
+    ]);
+    const router = renderDashboard(api);
+    await screen.findByRole('link', { name: 'Bilanz' });
+    expect(screen.queryByRole('radio', { name: /Archiv/ })).toBeNull();
+
+    rowAction('Bilanz', 'Archivieren');
+    expect(screen.queryByRole('link', { name: 'Bilanz' })).toBeNull();
+    expect(filterChip('Archiv 1')).toBeInTheDocument();
+    expect(filterChip('Alle 1')).toBeChecked();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('„Bilanz“ archiviert', expect.anything()));
+    expect(marksOf(api, 'bbbbbbbbbbb1')).toMatchObject({ favoriteAt: expect.any(String), archivedAt: expect.any(String) });
+    expect(api.sessions.get('bbbbbbbbbbb1')!.version).toBe(1);
+
+    // „Rückgängig“ brings it back – still a favourite.
+    const [, undo] = lastToast();
+    expect(undo.action.label).toBe('Rückgängig');
+    act(() => undo.action.onClick());
+    expect(await screen.findByRole('link', { name: 'Bilanz' })).toBeInTheDocument();
+    expect(titlesIn('Favoriten')).toEqual(['Bilanz']);
+    await waitFor(() => expect(marksOf(api, 'bbbbbbbbbbb1')?.archivedAt).toBeNull());
+    expect(screen.queryByRole('radio', { name: /Archiv/ })).toBeNull();
+
+    rowAction('Bilanz', 'Archivieren');
+    await waitFor(() => expect(marksOf(api, 'bbbbbbbbbbb1')?.archivedAt).toEqual(expect.any(String)));
+    fireEvent.click(filterChip('Archiv 1'));
+    expect(router.state.location.search).toBe('?filter=archived');
+    expect(screen.getByText(/Das Archiv gilt nur für dich/)).toBeInTheDocument();
+    expect(rowTitles()).toEqual(['Bilanz']);
+    // Not pinned in the archive, no star there: a restore button instead.
+    expect(screen.queryByRole('heading', { name: 'Favoriten' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '„Bilanz“ als Favorit' })).toBeNull();
+    // The fake server's clock decides the phrase („gerade eben“, „vorgestern“, …).
+    expect(rowOf('Bilanz').getByText(/^Archiviert \S/)).toBeInTheDocument();
+    expect(openMenu('Aktionen für „Bilanz“').queryByRole('menuitem', { name: /Favorit/ })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+    fireEvent.click(screen.getByRole('button', { name: '„Bilanz“ aus dem Archiv holen' }));
+    expect(await screen.findByRole('heading', { name: 'Keine archivierten Sessions' })).toBeInTheDocument();
+    // The chip stays while the archive is shown.
+    expect(filterChip('Archiv 0')).toBeChecked();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('„Bilanz“ ist wieder in deiner Übersicht', expect.anything()));
+    expect(lastToast()[1].action.label).toBe('Öffnen');
+    await waitFor(() => expect(marksOf(api, 'bbbbbbbbbbb1')?.archivedAt).toBeNull());
+
+    fireEvent.click(filterChip('Alle 2'));
+    expect(titlesIn('Favoriten')).toEqual(['Bilanz']);
+  });
+
+  it('rolls an archived session back into the list when archiving fails', async () => {
+    const api = setup([{ id: 'aaaaaaaaaaa1', ownerId: 1, data: plan('Auftakt') }, { ownerId: 1, data: plan('Bilanz') }]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Auftakt' });
+    api.fail({ method: 'PATCH', path: '/sessions/aaaaaaaaaaa1/prefs', status: 0, network: 'before' });
+
+    rowAction('Auftakt', 'Archivieren');
+    expect(screen.queryByRole('link', { name: 'Auftakt' })).toBeNull();
+    expect(await screen.findByRole('link', { name: 'Auftakt' })).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith('Die Session konnte nicht archiviert werden.', expect.anything());
+    expect(screen.queryByRole('radio', { name: /Archiv/ })).toBeNull();
+  });
+
+  it('offers favourite, archive and remove-from-list for a shared session', async () => {
+    const api = setup([{ ownerId: 2, data: plan('Teamtag'), shares: { 1: 'edit' } }]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Teamtag' });
+    const menu = openMenu('Aktionen für „Teamtag“');
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Umbenennen …',
+      'Duplizieren',
+      'Teilen …',
+      'Als Favorit markieren',
+      'Archivieren',
+      'Aus meiner Liste entfernen …',
+    ]);
+  });
+
+  it('says when everything is archived and points to archived matches while searching', async () => {
+    const api = setup([
+      { id: 'aaaaaaaaaaa1', ownerId: 1, data: plan('Klausur alt'), prefs: { 1: { archivedAt: minutesAgo(60) } } },
+      { id: 'bbbbbbbbbbb1', ownerId: 2, data: plan('Teamtag'), shares: { 1: 'view' }, prefs: { 1: { archivedAt: minutesAgo(30) } } },
+    ]);
+    const router = renderDashboard(api);
+    expect(await screen.findByRole('heading', { name: 'Alle Sessions sind archiviert' })).toBeInTheDocument();
+    expect(filterChip('Archiv 2')).toBeInTheDocument();
+    // „Neue Session“ in the header and in the empty state.
+    expect(screen.getAllByRole('button', { name: 'Neue Session' })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Archiv anzeigen' }));
+    expect(router.state.location.search).toBe('?filter=archived');
+    expect(rowTitles()).toEqual(['Teamtag', 'Klausur alt']);
+
+    // Restore one; outside the archive a search also counts archived matches.
+    fireEvent.click(screen.getByRole('button', { name: '„Teamtag“ aus dem Archiv holen' }));
+    await waitFor(() => expect(marksOf(api, 'bbbbbbbbbbb1')).toBeNull());
+    fireEvent.click(filterChip('Alle 1'));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'klausur' } });
+    expect(await screen.findByRole('heading', { name: 'Keine passenden Sessions' })).toBeInTheDocument();
+    expect(screen.getByText('1 passende Session im Archiv')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+    fireEvent.click(rowOf('Teamtag').getByRole('button', { name: '„Teamtag“ als Favorit' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a' } });
+    // A match outside the archive: the list, and the hint below it.
+    expect(rowTitles()).toEqual(['Teamtag']);
+    expect(screen.getByText('1 passende Session im Archiv')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Im Archiv anzeigen' }));
+    expect(router.state.location.search).toBe('?q=a&filter=archived');
+    expect(rowTitles()).toEqual(['Klausur alt']);
+  });
+
+  it('moves the focus to the next row after archiving, else to the previous one, else to the heading', async () => {
+    const api = setup([
+      { ownerId: 1, data: plan('Auftakt'), updatedAt: minutesAgo(1) },
+      { ownerId: 1, data: plan('Bilanz'), updatedAt: minutesAgo(2) },
+      { ownerId: 1, data: plan('Chronik'), updatedAt: minutesAgo(3) },
+    ]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Chronik' });
+
+    rowAction('Bilanz', 'Archivieren');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Aktionen für „Chronik“' })).toHaveFocus());
+    rowAction('Chronik', 'Archivieren');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Aktionen für „Auftakt“' })).toHaveFocus());
+    rowAction('Auftakt', 'Archivieren');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sessions', level: 1 })).toHaveFocus());
+    expect(screen.getByRole('heading', { name: 'Alle Sessions sind archiviert' })).toBeInTheDocument();
+  });
+
+  it('shows the Ablauf-Link indicator and warns about it when deleting', async () => {
+    const api = setup([{ id: 'own000000001', ownerId: 1, data: plan('Parteitag'), agendaToken: 'agenda-token-1' }]);
+    renderDashboard(api);
+    await screen.findByRole('link', { name: 'Parteitag' });
+    expect(rowOf('Parteitag').getByText('Ablauf-Link')).toBeInTheDocument();
+    expect(rowOf('Parteitag').queryByText('Öffentlicher Link')).toBeNull();
+    rowAction('Parteitag', 'Löschen …');
+    expect(within(screen.getByRole('alertdialog')).getByText(/auch für alle, mit denen du sie teilst/)).toBeInTheDocument();
   });
 });
 

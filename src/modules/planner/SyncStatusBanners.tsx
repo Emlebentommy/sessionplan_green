@@ -1,4 +1,4 @@
-import type { SyncFailureReason } from '@/lib/workshopServer';
+import type { SyncFailureDetail, SyncFailureReason } from '@/lib/workshopServer';
 import {
   IncomingUpdateBanner,
   SessionDeletedBanner,
@@ -13,11 +13,17 @@ interface SyncStatusBannersProps {
   restoredConflict?: boolean;
   hasUnsyncedChanges: boolean;
   syncFailureReason: SyncFailureReason | null;
+  /** Why a `rejected` save was refused (server code and message). */
+  syncFailureDetail?: SyncFailureDetail | null;
   onAcceptIncomingUpdate: () => void;
   /** Saves the local state as a new session of the logged-in person. */
   onSaveCopy: () => void;
   isSavingCopy: boolean;
   onDownload: () => void;
+  /** Undo for a refused save; absent when there is nothing to undo. */
+  onUndo?: () => void;
+  /** After a refused save: back to the saved state. */
+  onReloadServerState?: () => void;
 }
 
 /**
@@ -29,10 +35,13 @@ export const SyncStatusBanners = ({
   restoredConflict = false,
   hasUnsyncedChanges,
   syncFailureReason,
+  syncFailureDetail = null,
   onAcceptIncomingUpdate,
   onSaveCopy,
   isSavingCopy,
   onDownload,
+  onUndo,
+  onReloadServerState,
 }: SyncStatusBannersProps) => {
   if (incomingUpdate) {
     return (
@@ -48,7 +57,16 @@ export const SyncStatusBanners = ({
   if (syncFailureReason === 'forbidden') {
     return <WriteAccessLostBanner onSaveCopy={onSaveCopy} isSavingCopy={isSavingCopy} hasUnsavedChanges={hasUnsyncedChanges} />;
   }
-  if (syncFailureReason === 'rejected') return <SyncRejectedBanner onDownload={onDownload} />;
+  if (syncFailureReason === 'rejected') {
+    return (
+      <SyncRejectedBanner
+        onDownload={onDownload}
+        detail={syncFailureDetail}
+        onUndo={onUndo}
+        onReloadServerState={onReloadServerState}
+      />
+    );
+  }
   if (syncFailureReason === 'server') return <UnsyncedChangesBanner onDownload={onDownload} />;
   return null;
 };

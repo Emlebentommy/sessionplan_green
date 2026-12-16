@@ -41,7 +41,10 @@ export interface UseReadOnlyNoticeOptions {
    * there is no notice to show: loading, an error, an alert banner instead, an editable plan.
    */
   storageKey: string | null;
-  /** The sticky chrome above the notice: the notice counts as visible only below it. */
+  /**
+   * The sticky chrome above the notice: the notice counts as visible only
+   * below it. A chrome after the notice in the page does not count.
+   */
   chromeRef?: RefObject<HTMLElement | null>;
   /** Receives the focus after the X; default: the first `[data-readonly-info]` badge. */
   getFocusTarget?: () => HTMLElement | null;
@@ -79,6 +82,17 @@ const prefersReducedMotion = (): boolean => {
 
 const defaultFocusTarget = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-readonly-info]');
 
+/**
+ * How much of the top of the viewport the sticky chrome covers for the
+ * notice: its bottom edge, but nothing when it comes after the notice in the
+ * page (e.g. a strip below it), which then never hides it while it is read.
+ */
+const chromeCover = (chrome: HTMLElement | null | undefined, notice: HTMLElement | null): number => {
+  if (!chrome) return 0;
+  if (notice && chrome.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_PRECEDING) return 0;
+  return Math.max(0, chrome.getBoundingClientRect().bottom);
+};
+
 export function useReadOnlyNotice({ storageKey, chromeRef, getFocusTarget }: UseReadOnlyNoticeOptions): ReadOnlyNoticeState {
   // Collapsed during this visit (also when storage is unavailable).
   const [collapsedKey, setCollapsedKey] = useState<string | null>(null);
@@ -103,7 +117,7 @@ export function useReadOnlyNotice({ storageKey, chromeRef, getFocusTarget }: Use
     let animate = !!wrapper && !prefersReducedMotion();
     if (wrapper) {
       const rect = wrapper.getBoundingClientRect();
-      const chromeBottom = Math.max(0, chromeRef?.current?.getBoundingClientRect().bottom ?? 0);
+      const chromeBottom = chromeCover(chromeRef?.current, wrapper);
       if (rect.height > 0 && rect.bottom <= chromeBottom) {
         // Out of view already: no animation, and the content below must not jump up.
         animate = false;
@@ -180,7 +194,7 @@ export function useReadOnlyNotice({ storageKey, chromeRef, getFocusTarget }: Use
 
     let observer: IntersectionObserver | undefined;
     if (typeof IntersectionObserver !== 'undefined') {
-      const chromeBottom = Math.max(0, Math.round(chromeRef?.current?.getBoundingClientRect().bottom ?? 0));
+      const chromeBottom = Math.round(chromeCover(chromeRef?.current, node));
       observer = new IntersectionObserver(
         (entries) => {
           const entry = entries[entries.length - 1];
@@ -188,7 +202,7 @@ export function useReadOnlyNotice({ storageKey, chromeRef, getFocusTarget }: Use
           inView = entry.isIntersecting && entry.intersectionRatio >= 0.5;
           update();
         },
-        { threshold: [0, 0.5, 1], rootMargin: `-${chromeBottom}px 0px 0px 0px` },
+        { threshold: [0, 0.5, 1], rootMargin: `${chromeBottom > 0 ? `-${chromeBottom}` : 0}px 0px 0px 0px` },
       );
       observer.observe(node);
     }

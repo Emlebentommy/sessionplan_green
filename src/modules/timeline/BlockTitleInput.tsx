@@ -4,6 +4,7 @@ import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { cn } from '@/lib/utils';
 import { isBlankItem } from '@/lib/workshopUtils';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { usePlanFields } from '@/modules/planner/planFields';
 
 interface BlockTitleInputProps {
   item: WorkshopItem;
@@ -28,6 +29,7 @@ export const BlockTitleInput = ({
 }: BlockTitleInputProps) => {
   const { t } = useTranslation('common');
   const readOnly = usePlannerReadOnly();
+  const { hasHiddenFields } = usePlanFields();
 
   if (readOnly) {
     // Same font and offsets as the field; an empty title keeps the field's placeholder look.
@@ -39,8 +41,9 @@ export const BlockTitleInput = ({
   }
 
   // Backspace in an empty title removes the item only when nothing would be lost: no notes,
-  // material (also while it is switched off), own field values, people or content.
-  const canDeleteOnBackspace = item.title === '' && isBlankItem(item);
+  // material (also while it is switched off), own field values, people or content – and no
+  // fields hidden from this person, whose values the item might hold without showing them.
+  const canDeleteOnBackspace = item.title === '' && !hasHiddenFields && isBlankItem(item);
 
   return (
     <div className="relative w-full">

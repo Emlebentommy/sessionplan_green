@@ -38,7 +38,7 @@ import type { SessionDetail, SessionPermission, UserRef, UserSearchResult } from
 import { ROUTES } from '@/lib/routes';
 import { getDayParamValue, getDays } from '@/lib/workshop-days';
 import { buildSnapshotUrl } from '@/lib/workshopUrl';
-import { hasAttachmentValues } from '@/lib/plan-fields';
+import { hasAttachmentValues, hasRestrictedFields } from '@/lib/plan-fields';
 import { withoutNegativeDurations } from '@/lib/workshopUtils';
 import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
 import type { WorkshopData } from '@/types/workshop';
@@ -179,6 +179,8 @@ const CopiesSections = ({ plan, hasError, onRetry, activeDayId, onExportJson, on
       <ShareSection title={t('snapshot.title')} aside={stand && <span className="text-xs text-muted-foreground">{stand}</span>}>
         <p className="text-sm text-muted-foreground">{t('snapshot.description')}</p>
         {hasAttachmentValues(plan) && <p className="text-xs text-muted-foreground">{tFields('share.snapshotWithoutFiles')}</p>}
+        {/* Snapshot links are anonymous: restricted fields stay out (buildSnapshotUrl). */}
+        {hasRestrictedFields(plan) && <p className="text-xs text-muted-foreground">{tFields('share.snapshotRestricted')}</p>}
         <CopyButton copied={copied} label={t('snapshot.copy')} copiedLabel={t('snapshot.copied')} onClick={copySnapshotLink} />
         <span className="sr-only" aria-live="polite">{copied ? t('snapshot.copied') : ''}</span>
       </ShareSection>
@@ -329,6 +331,7 @@ export const ShareDialog = ({
             onChange={(action) => void sharing.changeLink('public', action)}
             // Files of the plan can be downloaded through the link as well.
             note={shownPlan && hasAttachmentValues(shownPlan) ? tFields('share.publicLinkAttachments') : undefined}
+            notes={[shownPlan && hasRestrictedFields(shownPlan) ? tFields('share.publicLinkRestricted') : null]}
           />
           <LinkSection
             kind="agenda"
@@ -340,7 +343,12 @@ export const ShareDialog = ({
             ]}
             preview
           />
-          <LinkSection kind="edit" link={sharing.editLink} onChange={(action) => void sharing.changeLink('edit', action)} />
+          <LinkSection
+            kind="edit"
+            link={sharing.editLink}
+            onChange={(action) => void sharing.changeLink('edit', action)}
+            notes={[shownPlan && hasRestrictedFields(shownPlan) ? tFields('share.editLinkRestricted') : null]}
+          />
         </>
       );
     } else {

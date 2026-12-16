@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/primitives/popover';
@@ -34,6 +34,7 @@ export const TeamPill = ({ team, members }: TeamPillProps) => {
   const label = t('people.teamPill', { team: team.name, names });
   const style = { '--team-color': teamColor(team) } as CSSProperties;
   const display = (person: Person) => personDisplay(person, teams, planMembers.byId, t);
+  const titleId = useId();
 
   const body = (
     <>
@@ -79,8 +80,12 @@ export const TeamPill = ({ team, members }: TeamPillProps) => {
           {body}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-auto min-w-[12rem] max-w-[min(20rem,calc(100vw-2rem))] p-3">
-        <p className="mb-2 text-sm font-semibold">{t('people.teamMembersTitle', { team: team.name })}</p>
+      <PopoverContent
+        align="end"
+        aria-labelledby={titleId}
+        className="w-auto min-w-[12rem] max-w-[min(20rem,calc(100vw-2rem))] p-3"
+      >
+        <p id={titleId} className="mb-2 text-sm font-semibold">{t('people.teamMembersTitle', { team: team.name })}</p>
         <ul className="space-y-1.5" data-team-pill-members={team.id}>
           {members.map((member) => {
             const shown = display(member);

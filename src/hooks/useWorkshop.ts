@@ -12,6 +12,8 @@
  * Used by: WorkshopPlanner
  */
 import { useState, useCallback, useRef, useMemo } from 'react';
+import i18next from 'i18next';
+import { toast } from 'sonner';
 import {
   WorkshopData,
   WorkshopItem,
@@ -19,6 +21,7 @@ import {
   Person,
   Team,
   PlanField,
+  MAX_FIELDS,
   type BlockTypeUpdates,
   type ItemUpdate,
   createEmptyWorkshop,
@@ -61,8 +64,9 @@ import {
   updateField as updateFieldInPlan,
   type BuiltinFieldKey,
   type BuiltinFieldUpdates,
-  type FieldWidthChoice,
+  type NewPlanField,
   type PlanFieldUpdates,
+  visibilityViolation,
 } from '@/lib/plan-fields';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -112,6 +116,10 @@ export const useWorkshop = (source: WorkshopSource) => {
   // permission was known or changed.
   const canEditRef = useRef(sync.canEdit);
   canEditRef.current = sync.canEdit;
+  // Own fields this person may add: fields hidden from them (visibleTo) count towards the limit.
+  const fieldLimit = MAX_FIELDS - Math.min(MAX_FIELDS, sync.sessionInfo?.hiddenFieldCount ?? 0);
+  const fieldLimitRef = useRef(fieldLimit);
+  fieldLimitRef.current = fieldLimit;
 
   const { activeDayId, activeDayRef, setActiveDay, selectDay, showChangedDay } = useActiveDay(
     workshop,
@@ -536,19 +544,23 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified, nextUndoStepKey],
   );
 
-  /** Adds an own field for all items of all days; returns its ID, or null (read-only, at the limit, no name). */
+  /**
+   * Adds an own field for all items of all days; returns its ID, or null
+   * (read-only, at the limit incl. fields hidden from this person, no name).
+   * `visibleTo` restricts it (only the owner may; the server refuses it from others).
+   */
   const addField = useCallback(
-    (field: Omit<PlanField, 'id' | 'width'> & { width?: FieldWidthChoice }): string | null => {
-      if (!canEditRef.current || !canAddField(workshopRef.current)) return null;
-      const newField = createPlanField(field.name, field.type, { width: field.width });
+    (field: NewPlanField): string | null => {
+      if (!canEditRef.current || !canAddField(workshopRef.current, fieldLimitRef.current)) return null;
+      const newField = createPlanField(field.name, field.type, { width: field.width, visibleTo: field.visibleTo });
       if (!newField.name) return null;
-      mutate((prev) => withLastModified(addFieldToPlan(prev, newField)));
+      mutate((prev) => withLastModified(addFieldToPlan(prev, newField, fieldLimitRef.current)));
       return newField.id;
     },
     [mutate, withLastModified],
   );
 
-  /** Renames a field, switches it between text and longtext or changes its width; values stay. */
+  /** Renames a field, switches it between text and longtext, changes its width or (owner) who sees it; values stay. */
   const updateField = useCallback(
     (id: string, updates: PlanFieldUpdates) => {
       mutate((prev) => withLastModified(updateFieldInPlan(prev, id, updates), `field:${id}`));
@@ -631,10 +643,39 @@ export const useWorkshop = (source: WorkshopSource) => {
     mutate((prev) => withLastModified(updateDayMeta(prev, dayId, updates), `day:${dayId}`));
   }, [mutate, withLastModified]);
 
+  // Read at call time: undo/redo run from shortcuts and toasts created before the info changed.
+  const sessionInfoRef = useRef(sync.sessionInfo);
+  sessionInfoRef.current = sync.sessionInfo;
+  const getLastSyncedData = sync.getLastSyncedData;
+
+  /**
+   * Someone who is not the owner may not reach a state the server refuses
+   * (403 visibility_owner_only): e.g. undoing the deletion of a restricted
+   * field, of a person a hidden field names, or the owner's change to a team.
+   * Checked against the last saved state, including the fields hidden from
+   * this person (their audiences come with the session).
+   */
+  const isRefusedHistoryState = useCallback((candidate: WorkshopData): boolean => {
+    const info = sessionInfoRef.current;
+    if (!info || info.permission === 'owner') return false;
+    const base = getLastSyncedData() ?? workshopRef.current;
+    return visibilityViolation(base, candidate, info.owner?.id ?? null, info.hiddenFieldAudiences) !== null;
+  }, [getLastSyncedData]);
+
+  const refuseHistoryStep = useCallback((step: 'undo' | 'redo') => {
+    lastUndoRecordRef.current = null;
+    toast(i18next.t(step === 'undo' ? 'fields:visibility.undoRefused' : 'fields:visibility.redoRefused'));
+  }, []);
+
   const undo = useCallback(() => {
     if (!canEditRef.current) return false;
     const previous = undoStackRef.current.pop()?.data;
     if (!previous) return false;
+    if (isRefusedHistoryState(previous)) {
+      // The step is gone from the history: the next Undo goes further back.
+      refuseHistoryStep('undo');
+      return false;
+    }
 
     redoStackRef.current = [...redoStackRef.current.slice(-(UNDO_LIMIT - 1)), workshopRef.current];
     lastUndoRecordRef.current = null;
@@ -643,7 +684,7 @@ export const useWorkshop = (source: WorkshopSource) => {
     workshopRef.current = previous;
     markDirty();
     return true;
-  }, [markDirty, showChangedDay]);
+  }, [markDirty, showChangedDay, isRefusedHistoryState, refuseHistoryStep]);
 
   /**
    * Undoes the change with this history key, but only while it is the latest
@@ -658,6 +699,10 @@ export const useWorkshop = (source: WorkshopSource) => {
     if (!canEditRef.current) return false;
     const next = redoStackRef.current.pop();
     if (!next) return false;
+    if (isRefusedHistoryState(next)) {
+      refuseHistoryStep('redo');
+      return false;
+    }
 
     undoStackRef.current = [...undoStackRef.current.slice(-(UNDO_LIMIT - 1)), { data: workshopRef.current, key: 'redo' }];
     lastUndoRecordRef.current = null;
@@ -666,7 +711,7 @@ export const useWorkshop = (source: WorkshopSource) => {
     workshopRef.current = next;
     markDirty();
     return true;
-  }, [markDirty, showChangedDay]);
+  }, [markDirty, showChangedDay, isRefusedHistoryState, refuseHistoryStep]);
 
   const days = useMemo(() => getDays(workshop), [workshop]);
   const dayWorkshop = useMemo(() => projectDay(workshop, activeDayId), [workshop, activeDayId]);
@@ -725,9 +770,15 @@ export const useWorkshop = (source: WorkshopSource) => {
     incomingUpdate: sync.incomingUpdate,
     hasUnsyncedChanges: sync.hasUnsyncedChanges,
     syncFailureReason: sync.syncFailureReason,
+    /** Code and server message of a refused save (banner text). */
+    syncFailureDetail: sync.syncFailureDetail,
+    /** Most own fields this person may have in the plan (20 minus the fields hidden from them). */
+    fieldLimit,
     restoredEdits: sync.restoredEdits,
     acceptIncomingUpdate: sync.acceptIncomingUpdate,
     discardUnsavedChanges: sync.discardUnsavedChanges,
+    /** After a refused save: back to the server state (the refused one is given up). */
+    reloadServerState: sync.reloadServerState,
     setHasPendingFormEdits: sync.setHasPendingFormEdits,
     getHasUnsavedCloseRisk: sync.getHasUnsavedCloseRisk,
     /** Shared Live Mode state of a server source (null for snapshots). */

@@ -1,10 +1,11 @@
 /**
  * What the overview shows instead of the list: no sessions yet, nothing that
- * matches the search or filter, or a failed load.
+ * matches the search or filter (with a way into the archive when archived
+ * sessions would match), an empty archive, or a failed load.
  */
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, FileUp, Inbox, LayoutTemplate, Loader2, Plus, SearchX, Users } from 'lucide-react';
+import { AlertTriangle, Archive, FileUp, Inbox, LayoutTemplate, Loader2, Plus, SearchX, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import type { SessionFilter } from './sessionListModel';
@@ -76,17 +77,79 @@ export function NoSessions({ onCreate, onFromTemplate, onImport, isCreating }: N
   );
 }
 
+/**
+ * „n passende Sessions im Archiv – Im Archiv anzeigen“: outside the archive,
+ * when archived sessions match the search. Switching keeps the search.
+ */
+export function ArchivedMatchesHint({ count, onShowArchive }: { count: number; onShowArchive(): void }) {
+  const { t } = useTranslation('dashboard');
+  if (count <= 0) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+      <Archive className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{t('list.archivedMatches', { count })}</span>
+      <Button variant="link" size="sm" className="h-auto p-0" onClick={onShowArchive}>
+        {t('list.showArchived')}
+      </Button>
+    </p>
+  );
+}
+
 export interface NoMatchesProps {
   query: string;
   filter: SessionFilter;
   onReset(): void;
   onCreate(): void;
   isCreating: boolean;
+  /** Archived sessions that match search and filter (outside the archive view). */
+  archivedMatches?: number;
+  /** Switches to the archive (the search stays). */
+  onShowArchive?(): void;
 }
 
 /** The search or filter hides every session. */
-export function NoMatches({ query, filter, onReset, onCreate, isCreating }: NoMatchesProps) {
+export function NoMatches({
+  query,
+  filter,
+  onReset,
+  onCreate,
+  isCreating,
+  archivedMatches = 0,
+  onShowArchive = () => {},
+}: NoMatchesProps) {
   const { t } = useTranslation('dashboard');
+  if (!query.trim() && filter === 'archived') {
+    return (
+      <EmptyFrame icon={Archive} title={t('empty.noArchived.title')}>
+        <p>{t('empty.noArchived.text')}</p>
+      </EmptyFrame>
+    );
+  }
+  if (!query.trim() && archivedMatches > 0) {
+    // Everything of this filter is archived: say so instead of "nothing found".
+    return (
+      <EmptyFrame
+        icon={Archive}
+        title={t(`empty.allArchived.${filter === 'mine' ? 'mine' : filter === 'shared' ? 'shared' : 'all'}`)}
+        actions={(
+          <>
+            <Button variant="outline" onClick={onShowArchive}>
+              <Archive aria-hidden="true" />
+              {t('empty.allArchived.show')}
+            </Button>
+            {filter !== 'shared' && (
+              <Button onClick={onCreate} disabled={isCreating}>
+                {isCreating ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                {t('new.button')}
+              </Button>
+            )}
+          </>
+        )}
+      >
+        <p>{t('empty.allArchived.text')}</p>
+      </EmptyFrame>
+    );
+  }
   if (!query.trim() && filter === 'shared') {
     return (
       <EmptyFrame icon={Users} title={t('empty.noShared.title')}>
@@ -114,9 +177,20 @@ export function NoMatches({ query, filter, onReset, onCreate, isCreating }: NoMa
     <EmptyFrame
       icon={SearchX}
       title={t('empty.noMatches.title')}
-      actions={<Button variant="outline" onClick={onReset}>{t('empty.noMatches.reset')}</Button>}
+      actions={(
+        <>
+          {filter !== 'archived' && archivedMatches > 0 && (
+            <Button variant="outline" onClick={onShowArchive}>
+              <Archive aria-hidden="true" />
+              {t('list.showArchived')}
+            </Button>
+          )}
+          <Button variant="outline" onClick={onReset}>{t('empty.noMatches.reset')}</Button>
+        </>
+      )}
     >
       <p>{t('empty.noMatches.text', { query: query.trim() })}</p>
+      {filter !== 'archived' && archivedMatches > 0 && <p className="mt-1">{t('list.archivedMatches', { count: archivedMatches })}</p>}
     </EmptyFrame>
   );
 }

@@ -2,7 +2,7 @@
  * Types of the JSON API (docs/API.md). Field names and nullability follow the
  * contract exactly; timestamps are ISO-8601 strings in UTC (`…Z`).
  */
-import type { WorkshopData } from '@/types/workshop';
+import type { FieldVisibility, WorkshopData } from '@/types/workshop';
 
 /** Role of an account. Admins manage people, invites, registration and branding. */
 export type Role = 'admin' | 'user';
@@ -110,6 +110,19 @@ export interface SessionDetail extends SessionSummary {
   agendaToken?: string | null;
   /** Only for the owner, otherwise null. */
   editToken: string | null;
+  /**
+   * Own fields this person may not read (`fields[].visibleTo`): left out of
+   * `data`, but they count towards the limit of 20 fields. 0 for the owner;
+   * absent on older servers.
+   */
+  hiddenFieldCount?: number;
+  /**
+   * For people with edit permission: who may read each field hidden from
+   * them (person and team ids only, no names or values), so that the planner
+   * can tell edits the server would refuse (403 visibility_owner_only) before
+   * saving them. Empty for the owner and viewers; absent on older servers.
+   */
+  hiddenFieldAudiences?: FieldVisibility[];
   /**
    * `commitId` of the write that produced this version (API extension, see
    * FRONTEND_PLAN). Null when the last write sent none or the server does

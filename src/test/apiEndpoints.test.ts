@@ -19,10 +19,21 @@ import {
   listSessions,
   renameSession,
   saveSession,
+  setSessionPrefs,
   transferSession,
 } from '@/lib/api/sessions';
-import { getSessionMembers, getShares, leaveSession, removeShare, setEditLink, setPublicLink, setShare } from '@/lib/api/shares';
-import { getPublicSession, getPublicSessionVersion, joinSession } from '@/lib/api/publicLinks';
+import {
+  getSessionMembers,
+  getShares,
+  leaveSession,
+  removeShare,
+  setAgendaLink,
+  setEditLink,
+  setPublicLink,
+  setShare,
+} from '@/lib/api/shares';
+import { getAgendaSession, getAgendaSessionVersion, getPublicSession, getPublicSessionVersion, joinSession } from '@/lib/api/publicLinks';
+import { getAgendaLive } from '@/lib/api/live';
 import { searchUsers } from '@/lib/api/users';
 import { listAttachments, publicAttachmentUrl, sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
 import type { AttachmentRef } from '@/types/workshop';
@@ -220,6 +231,77 @@ describe('session endpoints', () => {
     await expect(getSessionMembers(foreign.id)).rejects.toMatchObject({ status: 404 });
   });
 
+  it('serves the Ablauf-Link on its own token with only the agenda, and opens nothing else with it', async () => {
+    const session = api.addSession({
+      ownerId: 2,
+      publicToken: 'public-token-1',
+      data: {
+        ...emptySessionData('Parteitag'),
+        persons: [{ id: 'p1', name: 'Geheimname', color: '#1d4ed8', userId: 3 }],
+        fields: [{ id: 'f1', name: 'Geheimfeld', type: 'text' }],
+        items: [makeBlock({ id: 'b1', title: 'Begrüßung', duration: 15, notes: 'Geheime Notiz', personIds: ['p1'], fieldValues: { f1: 'geheim' } })],
+      },
+    });
+    const agendaToken = await setAgendaLink(session.id, true);
+    expect(agendaToken).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(api.requestsTo('POST', `/sessions/${session.id}/agenda-link`).at(-1)?.body).toEqual({ enabled: true });
+    expect(await getShares(session.id)).toMatchObject({ publicToken: 'public-token-1', agendaToken });
+    expect((await getSession(session.id)).agendaToken).toBe(agendaToken);
+    expect((await listSessions()).find((entry) => entry.id === session.id)).toMatchObject({ hasAgendaLink: true, isPublic: true });
+
+    const agenda = await getAgendaSession(agendaToken!);
+    expect(api.requestsTo('GET', `/agenda/${agendaToken}`)).toHaveLength(1);
+    expect(agenda).toMatchObject({ title: 'Parteitag', version: 1 });
+    expect(agenda.data.items).toEqual([
+      { id: 'b1', type: 'block', title: 'Begrüßung', blockTypeId: null, duration: 15, notes: '', material: '' },
+    ]);
+    expect(agenda.data.persons).toEqual([]);
+    expect(agenda.data).not.toHaveProperty('fields');
+    expect(JSON.stringify(agenda)).not.toMatch(/Geheim|geheim/);
+    expect(await getAgendaSessionVersion(agendaToken!)).toMatchObject({ version: 1 });
+    expect(await getAgendaLive(agendaToken!)).toMatchObject({ live: { version: 0, state: null } });
+
+    // Each token opens only its own view.
+    await expect(getPublicSession(agendaToken!)).rejects.toMatchObject({ status: 404 });
+    await expect(getAgendaSession('public-token-1')).rejects.toMatchObject({ status: 404 });
+
+    const renewed = await setAgendaLink(session.id, true);
+    expect(renewed).not.toBe(agendaToken);
+    await expect(getAgendaSession(agendaToken!)).rejects.toMatchObject({ status: 404 });
+    expect(await setAgendaLink(session.id, false)).toBeNull();
+    await expect(getAgendaSessionVersion(renewed!)).rejects.toMatchObject({ status: 404 });
+    await expect(getAgendaLive(renewed!)).rejects.toMatchObject({ status: 404 });
+    expect(await getPublicSession('public-token-1')).toMatchObject({ title: 'Parteitag' });
+  });
+
+  it('keeps favourite and archive per person, without changing the session', async () => {
+    const session = api.addSession({ ownerId: 2, shares: { 3: 'view' } });
+    expect(await setSessionPrefs(session.id, { favorite: true })).toEqual({ favorite: true, archivedAt: null });
+    expect(api.requestsTo('PATCH', `/sessions/${session.id}/prefs`).at(-1)?.body).toEqual({ favorite: true });
+    const archived = await setSessionPrefs(session.id, { archived: true });
+    expect(archived).toEqual({ favorite: true, archivedAt: expect.any(String) });
+    // Setting it again keeps the first time.
+    expect(await setSessionPrefs(session.id, { archived: true })).toEqual(archived);
+    expect((await listSessions()).find((entry) => entry.id === session.id)).toMatchObject({
+      favorite: true,
+      archivedAt: archived.archivedAt,
+      version: 1,
+    });
+    expect(await getSession(session.id)).toMatchObject({ favorite: true, archivedAt: archived.archivedAt });
+
+    await expect(setSessionPrefs(session.id, {})).rejects.toMatchObject({ status: 422, fields: { favorite: expect.any(String) } });
+    await expect(setSessionPrefs(session.id, { archived: 'ja' as unknown as boolean })).rejects.toMatchObject({
+      status: 422,
+      fields: { archived: expect.any(String) },
+    });
+
+    loginAs(3);
+    expect((await listSessions()).find((entry) => entry.id === session.id)).toMatchObject({ favorite: false, archivedAt: null });
+    expect(await setSessionPrefs(session.id, { archived: true })).toMatchObject({ favorite: false });
+    loginAs(1);
+    await expect(setSessionPrefs(session.id, { favorite: true })).rejects.toMatchObject({ status: 404 });
+  });
+
   it('redeems an edit link and lets the person leave the session again', async () => {
     const session = api.addSession({ ownerId: 1, editToken: 'edit-token-1' });
     expect(await joinSession('edit-token-1')).toBe(session.id);
@@ -332,6 +414,21 @@ describe('attachment endpoints', () => {
     await setShare(session.id, 3, 'view');
     loginAs(3);
     await expect(uploadAttachment(session.id, pdf())).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('shows editors only used files and their own unsaved uploads, like the server', async () => {
+    loginAs(2);
+    const session = await createSession();
+    const ownerUpload = await uploadAttachment(session.id, pdf('Eigentuemerin.pdf'));
+    await setShare(session.id, 3, 'edit');
+    loginAs(3);
+    const own = await uploadAttachment(session.id, pdf('Eigen.pdf'));
+    expect((await listAttachments(session.id)).attachments.map((a) => a.attachmentId)).toEqual([own.attachmentId]);
+    const copy = await createSession({ data: planWith(ownerUpload), attachmentsFrom: { sessionId: session.id } });
+    expect((await listAttachments(copy.id)).attachments).toEqual([]);
+    loginAs(2);
+    expect((await listAttachments(session.id)).attachments.map((a) => a.attachmentId).sort())
+      .toEqual([ownerUpload.attachmentId, own.attachmentId].sort());
   });
 
   it('copies the files a new session refers to with attachmentsFrom', async () => {

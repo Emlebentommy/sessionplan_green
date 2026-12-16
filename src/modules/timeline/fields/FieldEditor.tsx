@@ -9,6 +9,7 @@ import { FIELD_TYPE_ICONS } from './fieldIcons';
 import { FileFieldValue } from './FileFieldValue';
 import { LinkFieldValue } from './LinkFieldValue';
 import type { FieldUploads } from './useFieldUploads';
+import { FieldLockBadge } from './FieldLockBadge';
 
 interface FieldEditorProps {
   field: PlanField;
@@ -34,10 +35,12 @@ export const FieldEditor = ({ field, values, onDraft, onCommit, uploads, classNa
   const id = useId();
   const source = { fieldValues: values };
   const Icon = FIELD_TYPE_ICONS[field.type];
+  // A restricted field names who may read it (as text: touch devices have no tooltips).
   const heading = (
-    <span className="flex items-center gap-1.5">
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
       <Icon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
       {field.name}
+      <FieldLockBadge field={field} showText />
     </span>
   );
 

@@ -44,7 +44,19 @@ import type {
   User,
   UserPrefs,
 } from '@/lib/api/types';
-import { DEFAULT_BLOCK_TYPES, type AttachmentRef, type WorkshopData } from '@/types/workshop';
+import { DEFAULT_BLOCK_TYPES, MAX_FIELDS, type AttachmentRef, type FieldValue, type WorkshopData, type WorkshopItem } from '@/types/workshop';
+import {
+  PUBLIC_AUDIENCE,
+  audienceForUser,
+  countHiddenFields,
+  getPlanFields,
+  hasRestrictedFields,
+  isFieldVisibleTo,
+  mapPlanItems,
+  normalizeFieldVisibility,
+  redactPlanFields,
+  visibilityViolation,
+} from '@/lib/plan-fields';
 
 // ── Public types ─────────────────────────────────────────────────────────────
 
@@ -105,6 +117,11 @@ export interface FakeSession {
   prefs: Map<number, { favoriteAt: string | null; archivedAt: string | null }>;
   /** Shared Live Mode state (`session_live`); version 0 = never written. */
   live: FakeLive;
+  /**
+   * `sessions.removed_hidden_values`: restricted values (and values without a
+   * field) of items a save removed, by item id, so that undo gets them back.
+   */
+  removedHidden: Map<string, Record<string, FieldValue>>;
 }
 
 /** `session_live` of a fake session. */
@@ -696,9 +713,103 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     return live;
   };
 
-  const detailOf = (session: FakeSession, permission: SessionPermission): SessionDetail => ({
+  // ── Field visibility, like api/_lib/field_visibility.php ──
+  /** The plan as `readerId` may read it: the owner everything, everyone else without the fields hidden from them. */
+  const readableData = (session: FakeSession, readerId: number | null): WorkshopData =>
+    readerId !== null && readerId === session.ownerId
+      ? structuredClone(session.data)
+      : redactPlanFields(structuredClone(session.data), audienceForUser(session.data, readerId));
+  const hiddenFieldCountFor = (session: FakeSession, readerId: number | null): number =>
+    readerId !== null && readerId === session.ownerId ? 0 : countHiddenFields(session.data, audienceForUser(session.data, readerId));
+  /** Who reads each field hidden from `readerId` (ids only), like hiddenFieldAudiences in session_detail_out(). */
+  const hiddenAudiencesFor = (session: FakeSession, readerId: number | null) => {
+    const audience = audienceForUser(session.data, readerId);
+    return getPlanFields(session.data)
+      .filter((field) => field.visibleTo !== undefined && !isFieldVisibleTo(field, audience))
+      .map((field) => normalizeFieldVisibility(field.visibleTo));
+  };
+  /**
+   * Merge-back for a writer who is not the owner (session_merge_hidden_fields):
+   * hidden field definitions go back to their stored positions, hidden values
+   * (and values without a field) back onto the items that still exist.
+   */
+  const mergeHiddenFields = (
+    stored: WorkshopData,
+    incoming: WorkshopData,
+    userId: number,
+    removed: Map<string, Record<string, FieldValue>> = new Map(),
+  ): WorkshopData => {
+    const audience = audienceForUser(stored, userId);
+    const storedFields = getPlanFields(stored);
+    const hiddenIds = new Set(storedFields.filter((field) => !isFieldVisibleTo(field, audience)).map((field) => field.id));
+    const fields = getPlanFields(incoming).filter((field) => !hiddenIds.has(field.id));
+    storedFields.forEach((field, index) => {
+      if (hiddenIds.has(field.id)) fields.splice(Math.min(index, fields.length), 0, structuredClone(field));
+    });
+    const visibleIds = new Set(storedFields.map((field) => field.id).filter((id) => !hiddenIds.has(id)));
+    const definedNow = new Set(fields.map((field) => field.id));
+    const storedValues = new Map<string, Record<string, FieldValue>[]>();
+    mapPlanItems(stored, (item) => {
+      const restore = Object.fromEntries(Object.entries(item.fieldValues ?? {}).filter(([key]) => !visibleIds.has(key)));
+      storedValues.set(item.id, [...(storedValues.get(item.id) ?? []), restore]);
+      return item;
+    });
+    const seen = new Map<string, number>();
+    const { fields: _fields, ...rest } = incoming;
+    return mapPlanItems({ ...rest, ...(fields.length > 0 && { fields }) } as WorkshopData, (item: WorkshopItem) => {
+      const values: Record<string, FieldValue> = Object.fromEntries(
+        Object.entries(item.fieldValues ?? {}).filter(([key]) => !hiddenIds.has(key)),
+      );
+      const occurrence = (seen.get(item.id) ?? -1) + 1;
+      seen.set(item.id, occurrence);
+      // An item that a save removed and that comes back (undo) gets its remembered values.
+      const restore = storedValues.has(item.id)
+        ? storedValues.get(item.id)?.[occurrence] ?? {}
+        : (occurrence === 0 && removed.get(item.id)) || {};
+      for (const [key, value] of Object.entries(restore)) {
+        if (!hiddenIds.has(key) && (definedNow.has(key) || key in values)) continue;
+        values[key] = value;
+      }
+      const { fieldValues: _values, ...withoutValues } = item;
+      return Object.keys(values).length > 0 ? { ...withoutValues, fieldValues: values } : withoutValues;
+    });
+  };
+
+  /**
+   * After a save (owner or not), like removed_hidden_values_after_write():
+   * forget items that are back, remember the restricted values (and values
+   * without a field) of removed items; nothing while nothing is restricted.
+   */
+  const rememberRemovedHidden = (session: FakeSession, stored: WorkshopData, result: WorkshopData) => {
+    if (!hasRestrictedFields(result)) {
+      session.removedHidden.clear();
+      return;
+    }
+    const present = new Set<string>();
+    mapPlanItems(result, (item) => {
+      present.add(item.id);
+      return item;
+    });
+    for (const id of [...session.removedHidden.keys()]) if (present.has(id)) session.removedHidden.delete(id);
+    const fields = getPlanFields(stored);
+    const restricted = new Set(fields.filter((field) => field.visibleTo !== undefined).map((field) => field.id));
+    const open = new Set(fields.map((field) => field.id).filter((id) => !restricted.has(id)));
+    const seen = new Set<string>();
+    mapPlanItems(stored, (item) => {
+      if (present.has(item.id) || seen.has(item.id)) return item;
+      seen.add(item.id);
+      const kept = Object.fromEntries(Object.entries(item.fieldValues ?? {}).filter(([key]) => !open.has(key)));
+      if (Object.keys(kept).length > 0) session.removedHidden.set(item.id, structuredClone(kept));
+      return item;
+    });
+  };
+
+  const detailOf = (session: FakeSession, permission: SessionPermission, readerId: number | null = api.currentUserId): SessionDetail => ({
     ...summaryOf(session, permission),
-    data: structuredClone(session.data),
+    data: readableData(session, readerId),
+    hiddenFieldCount: hiddenFieldCountFor(session, readerId),
+    // Editors only: they may make changes the server would refuse for these fields.
+    hiddenFieldAudiences: permission === 'edit' ? hiddenAudiencesFor(session, readerId) : [],
     publicToken: permission === 'owner' ? session.publicToken : null,
     agendaToken: permission === 'owner' ? session.agendaToken : null,
     editToken: permission === 'owner' ? session.editToken : null,
@@ -976,7 +1087,23 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         session: detailOf(session, permissionOf(session, me()) as SessionPermission),
       });
     }
-    session.data = data;
+    let saved = data;
+    if (me() !== session.ownerId && (hasRestrictedFields(session.data) || hasRestrictedFields(data))) {
+      // Like session_prepare_write(): hidden fields come back, then the limit and the access rule.
+      saved = mergeHiddenFields(session.data, data, me(), session.removedHidden);
+      const count = getPlanFields(saved).length;
+      if (count > MAX_FIELDS && count > getPlanFields(session.data).length) {
+        const message = `Eine Session kann höchstens ${MAX_FIELDS} eigene Felder haben – mitgezählt die, die du nicht sehen kannst.`;
+        throw new HttpError(422, 'validation', message, { fields: message }, { reason: 'field_limit' });
+      }
+      const violation = visibilityViolation(session.data, saved, session.ownerId);
+      if (violation) {
+        throw new HttpError(403, 'visibility_owner_only', 'Nur die Eigentümer*in kann ändern, wer eingeschränkte Felder sieht.', undefined, { reason: violation });
+      }
+    }
+    if (hasRestrictedFields(session.data)) rememberRemovedHidden(session, session.data, saved);
+    else session.removedHidden.clear();
+    session.data = saved;
     session.version += 1;
     session.updatedAt = now();
     session.updatedBy = me();
@@ -1004,7 +1131,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const [source, permission] = requireSession(id, me(), 'view');
     const requested = body(req).title;
     const title = typeof requested === 'string' && requested.trim() ? requested.trim() : `${metaOf(source.data).title} (Kopie)`;
-    const data = structuredClone(source.data);
+    // Only what this person may read (no fields hidden from them, no files of those fields).
+    const data = readableData(source, me());
     data.workshop = { ...data.workshop, title };
     const referenced = referencedIds(data);
     const files = visibleAttachments(source, permission === 'view').filter((a) => referenced.has(a.attachmentId));
@@ -1021,6 +1149,11 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     session.shares.delete(target.id);
     session.ownerId = target.id;
     session.shares.set(me(), { permission: 'edit', createdAt: now() });
+    // Like session_owner_change_bump(): open planners reload the state of their new role.
+    if (hasRestrictedFields(session.data)) {
+      session.version += 1;
+      session.commitId = null;
+    }
     return { session: detailOf(session, 'edit') };
   });
   route('GET', '/sessions/{id}/shares', 'user', (_req, [id]) => sharesOf(requireSession(id, me(), 'owner')[0]));
@@ -1119,7 +1252,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const session = byPublicToken(token);
     return {
       session: {
-        title: metaOf(session.data).title, data: withoutAccountLinks(session.data), version: session.version, updatedAt: session.updatedAt,
+        title: metaOf(session.data).title, data: withoutAccountLinks(redactPlanFields(session.data, PUBLIC_AUDIENCE)), version: session.version, updatedAt: session.updatedAt,
         live: publicLiveOf(session), serverTime: serverTime(),
       },
     };
@@ -1192,12 +1325,24 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     walk(data);
     return ids;
   };
-  /** The session's attachments; with `usedOnly` (view permission, public link) only those its plan refers to. */
-  const visibleAttachments = (session: FakeSession, usedOnly: boolean): FakeAttachment[] => {
-    const all = api.attachments.get(session.id) ?? [];
-    if (!usedOnly) return all;
-    const used = referencedIds(session.data);
-    return all.filter((attachment) => used.has(attachment.attachmentId));
+  /**
+   * The session's attachments; with `usedOnly` (view permission, public link)
+   * only those its plan refers to. `readerId` (null = public link), like
+   * attachment_access_filter(): the owner gets all; everybody else no files
+   * that only fields hidden from them mention, and unreferenced files only
+   * when they uploaded them (also without restricted fields).
+   */
+  const visibleAttachments = (session: FakeSession, usedOnly: boolean, readerId: number | null = api.currentUserId): FakeAttachment[] => {
+    let all = api.attachments.get(session.id) ?? [];
+    if (usedOnly) {
+      const used = referencedIds(session.data);
+      all = all.filter((attachment) => used.has(attachment.attachmentId));
+    }
+    if (readerId === session.ownerId) return all;
+    const referenced = referencedIds(session.data);
+    const readable = hasRestrictedFields(session.data) ? referencedIds(readableData(session, readerId)) : referenced;
+    return all.filter((attachment) => readable.has(attachment.attachmentId)
+      || (!referenced.has(attachment.attachmentId) && readerId !== null && attachment.createdBy === readerId));
   };
   const refOf = ({ attachmentId, name, size, mime }: FakeAttachment): AttachmentRef => ({ attachmentId, name, size, mime });
   const attachmentsToCopy = (from: unknown, data: WorkshopData): FakeAttachment[] => {
@@ -1212,7 +1357,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     } else if (typeof from.publicToken === 'string') {
       const source = [...api.sessions.values()].find((s) => s.publicToken === from.publicToken);
       if (!source) throw invalid();
-      files = visibleAttachments(source, true);
+      files = visibleAttachments(source, true, null);
     } else {
       throw invalid();
     }
@@ -1294,7 +1439,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     return fileResponse(attachment);
   });
   route('GET', '/public/{token}/attachments/{attachmentId}', 'public', (_req, [token, attachmentId]) => {
-    const attachment = visibleAttachments(byPublicToken(token), true).find((a) => a.attachmentId === attachmentId);
+    const attachment = visibleAttachments(byPublicToken(token), true, null).find((a) => a.attachmentId === attachmentId);
     if (!attachment) throw notFound('Anhang nicht gefunden.');
     return fileResponse(attachment);
   });
@@ -2156,6 +2301,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         { favoriteAt: marks.favoriteAt ?? null, archivedAt: marks.archivedAt ?? null },
       ])),
       live: { version: 0, updatedAt: null, updatedBy: null, state: null },
+      removedHidden: new Map(),
     };
     api.sessions.set(id, session);
     return session;
@@ -2168,7 +2314,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   api.authState = authState;
   api.sessionDetail = (id, userId) => {
     const [session, permission] = requireSession(id, userId, 'view');
-    return detailOf(session, permission);
+    return detailOf(session, permission, userId);
   };
   api.serverClockOffsetMs = 0;
   api.setLiveAs = (id, userId, state) => {

@@ -274,9 +274,10 @@ describe("attachments", () => {
     const viewList = await listOf(viewer.client, sessionId);
     expect(viewList.attachments).toEqual([]);
     expect(viewList.usage.ownerBytes).toBeNull();
-    // Editors see all attachments of the session, but not the owner's (deduplicated) usage either.
+    // Editors see the attachments the plan uses plus their own unsaved uploads (here: none used
+    // yet), but not other people's unsaved uploads, nor the owner's (deduplicated) usage.
     const editList = await listOf(editor.client, sessionId);
-    expect(editList.attachments).toHaveLength(list.attachments.length);
+    expect(editList.attachments.map((a: Json) => a.attachmentId)).toEqual([txtRef.attachmentId]);
     expect(editList.usage).toEqual({ sessionBytes: total, ownerBytes: null });
     expectError(await stranger.client.get(url()), 404, "not_found");
   });
@@ -321,9 +322,11 @@ describe("attachments", () => {
     );
   });
 
-  it("lets editors download fresh uploads, viewers only attachments the plan uses", async () => {
+  it("lets editors download their own fresh uploads, viewers only attachments the plan uses", async () => {
     const path = url(`/${pdfRef.attachmentId}`);
-    expect((await editor.client.fetchRaw("GET", path)).status).toBe(200);
+    // The owner's unsaved upload is not for editors; their own is.
+    expectError(await editor.client.get(path), 404, "not_found");
+    expect((await editor.client.fetchRaw("GET", url(`/${txtRef.attachmentId}`))).status).toBe(200);
     expectError(await viewer.client.get(path), 404, "not_found");
     expectError(await stranger.client.get(path), 404, "not_found");
     expectError(await admin.get(path), 404, "not_found");
@@ -333,6 +336,7 @@ describe("attachments", () => {
 
     await save(owner.client, sessionId, planWith([pdfRef, txtRef]));
     expect((await viewer.client.fetchRaw("GET", path)).status).toBe(200);
+    expect((await editor.client.fetchRaw("GET", path)).status).toBe(200);
     const viewList = await listOf(viewer.client, sessionId);
     expect(viewList.attachments.map((a: Json) => a.attachmentId).sort()).toEqual([pdfRef.attachmentId, txtRef.attachmentId].sort());
     expect(viewList.attachments.every((a: Json) => a.referenced)).toBe(true);

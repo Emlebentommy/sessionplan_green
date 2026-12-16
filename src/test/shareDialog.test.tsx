@@ -1,6 +1,6 @@
 /**
  * The share dialog against the fake API: the owner's people, public link,
- * edit link and ownership transfer; the view of a person the session is
+ * Ablauf-Link, edit link and ownership transfer; the view of a person the session is
  * shared with; snapshot link and exports (with the plan of the planner or
  * loaded by the dialog); dialog on desktop, drawer on phones.
  */
@@ -126,7 +126,7 @@ describe('owner: people', () => {
     expect(await screen.findByText('people.you Olga')).toBeInTheDocument();
     expect(peopleList().getByText('Bea')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'people.access Bea permission.edit' })).toHaveTextContent('permission.edit');
-    expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasEditLink: false, shareCount: 1 });
+    expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasAgendaLink: false, hasEditLink: false, shareCount: 1 });
     // The planner passed the plan: the session itself is not loaded.
     expect(api.requestsTo('GET', `/sessions/${sessionId}`)).toHaveLength(0);
   });
@@ -160,7 +160,7 @@ describe('owner: people', () => {
     expect(search).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(api.sessions.get(sessionId)!.shares.get(ALEX)?.permission).toBe('edit'));
     expect(api.requestsTo('PUT', `/sessions/${sessionId}/shares/${ALEX}`)[0].body).toEqual({ permission: 'edit' });
-    await waitFor(() => expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasEditLink: false, shareCount: 2 }));
+    await waitFor(() => expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasAgendaLink: false, hasEditLink: false, shareCount: 2 }));
     expect(toast.success).toHaveBeenCalledWith('people.added Alex');
   });
 
@@ -190,7 +190,7 @@ describe('owner: people', () => {
     expect(peopleList().queryByText('Bea')).toBeNull();
     await waitFor(() => expect(peopleList().getByText('Bea')).toBeInTheDocument());
     expect(toast.error).toHaveBeenCalledWith('people.removeFailed Bea', { description: 'errors.network' });
-    expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasEditLink: false, shareCount: 1 });
+    expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasAgendaLink: false, hasEditLink: false, shareCount: 1 });
   });
 
   it('closes an open result list with Escape before the dialog', async () => {
@@ -260,7 +260,7 @@ describe('owner: links', () => {
     const first = api.sessions.get(sessionId)!.publicToken!;
     expect(field).toHaveValue(`${window.location.origin}/p/${first}`);
     expect(api.requestsTo('POST', `/sessions/${sessionId}/public-link`)[0].body).toEqual({ enabled: true });
-    await waitFor(() => expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: true, hasEditLink: false, shareCount: 0 }));
+    await waitFor(() => expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: true, hasAgendaLink: false, hasEditLink: false, shareCount: 0 }));
 
     fireEvent.click(screen.getByRole('button', { name: 'links.copy' }));
     await waitFor(() => expect(clipboard).toHaveBeenCalledWith(`${window.location.origin}/p/${first}`));
@@ -280,7 +280,7 @@ describe('owner: links', () => {
     await waitFor(() => expect(api.sessions.get(sessionId)!.publicToken).toBeNull());
     expect(toggle).not.toBeChecked();
     expect(screen.queryByLabelText('links.public.label')).toBeNull();
-    await waitFor(() => expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasEditLink: false, shareCount: 0 }));
+    await waitFor(() => expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasAgendaLink: false, hasEditLink: false, shareCount: 0 }));
   });
 
   it('keeps the link when the person cancels', async () => {
@@ -314,10 +314,77 @@ describe('owner: links', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'links.edit.toggle' }));
     const field = await screen.findByLabelText('links.edit.label');
     expect(field).toHaveValue(`${window.location.origin}/join/${api.sessions.get(sessionId)!.editToken}`);
-    await waitFor(() => expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasEditLink: true, shareCount: 1 }));
+    await waitFor(() => expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasAgendaLink: false, hasEditLink: true, shareCount: 1 }));
 
     fireEvent.click(openMenu('people.access Bea permission.edit').getByRole('menuitem', { name: 'people.remove' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('people.removedRejoinHint Bea'));
+  });
+});
+
+describe('owner: Ablauf-Link', () => {
+  it('sits between the public link and the edit link and says what it shows', async () => {
+    const { api, sessionId } = setup();
+    renderDialog(api, { sessionId, plan: twoDays() });
+    await screen.findByRole('switch', { name: 'links.agenda.toggle' });
+    expect(screen.getAllByRole('switch').map((toggle) => toggle.getAttribute('aria-label') ?? toggle.textContent)).toEqual([
+      'links.public.toggle',
+      'links.agenda.toggle',
+      'links.edit.toggle',
+    ]);
+    expect(screen.getByText('links.agenda.description')).toBeInTheDocument();
+    expect(screen.getByText('links.agenda.audience')).toBeInTheDocument();
+    // twoDays() has no start time: the agenda then only shows order and duration.
+    expect(screen.getByText('links.agenda.noStartTime')).toBeInTheDocument();
+  });
+
+  it('says nothing about a missing start time when the plan has one', async () => {
+    const { api, sessionId } = setup();
+    const plan = twoDays();
+    renderDialog(api, { sessionId, plan: { ...plan, workshop: { ...plan.workshop, startTime: '09:00' } } });
+    await screen.findByRole('switch', { name: 'links.agenda.toggle' });
+    expect(screen.queryByText('links.agenda.noStartTime')).toBeNull();
+  });
+
+  it('turns it on with its own token and a preview, renews it and turns it off after asking', async () => {
+    const { api, sessionId } = setup({ publicToken: 'tok-public' });
+    const { props } = renderDialog(api, { sessionId, plan: twoDays() });
+    const toggle = await screen.findByRole('switch', { name: 'links.agenda.toggle' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByRole('link', { name: /links\.previewLabel/ })).toBeNull();
+
+    fireEvent.click(toggle);
+    const field = await screen.findByLabelText('links.agenda.label');
+    const first = api.sessions.get(sessionId)!.agendaToken!;
+    expect(first).not.toBe('tok-public');
+    expect(field).toHaveValue(`${window.location.origin}/a/${first}`);
+    expect(api.requestsTo('POST', `/sessions/${sessionId}/agenda-link`)[0].body).toEqual({ enabled: true });
+    expect(api.requestsTo('POST', `/sessions/${sessionId}/public-link`)).toHaveLength(0);
+    await waitFor(() =>
+      expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: true, hasAgendaLink: true, hasEditLink: false, shareCount: 0 }),
+    );
+
+    // „Vorschau“ opens what the audience sees, in a new tab without access to this one.
+    const preview = screen.getByRole('link', { name: 'links.previewLabel links.agenda.title' });
+    expect(preview).toHaveAttribute('href', `${window.location.origin}/a/${first}`);
+    expect(preview).toHaveAttribute('target', '_blank');
+    expect(preview.getAttribute('rel')).toContain('noopener');
+
+    fireEvent.click(within(field.closest('div')!.parentElement!).getByRole('button', { name: 'links.regenerate' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('links.agenda.regenerateConfirm.title');
+    confirm('links.agenda.regenerateConfirm.confirm');
+    await waitFor(() => expect(api.sessions.get(sessionId)!.agendaToken).not.toBe(first));
+    const second = api.sessions.get(sessionId)!.agendaToken!;
+    await waitFor(() => expect(screen.getByLabelText('links.agenda.label')).toHaveValue(`${window.location.origin}/a/${second}`));
+    expect(toast.success).toHaveBeenCalledWith('links.agenda.regenerateDone');
+    expect(api.sessions.get(sessionId)!.publicToken).toBe('tok-public');
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('links.agenda.disableConfirm.description');
+    confirm('links.agenda.disableConfirm.confirm');
+    await waitFor(() => expect(api.sessions.get(sessionId)!.agendaToken).toBeNull());
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByLabelText('links.agenda.label')).toBeNull();
+    expect(screen.getByLabelText('links.public.label')).toHaveValue(`${window.location.origin}/p/tok-public`);
   });
 });
 
@@ -343,7 +410,7 @@ describe('owner: transfer', () => {
     expect(api.sessions.get(sessionId)!.ownerId).toBe(ALEX);
     expect(api.requestsTo('POST', `/sessions/${sessionId}/transfer`)[0].body).toEqual({ userId: ALEX });
     expect(onTransferred).toHaveBeenCalledWith(expect.objectContaining({ id: sessionId, permission: 'edit' }));
-    expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasEditLink: false, shareCount: 1 });
+    expect(props.onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasAgendaLink: false, hasEditLink: false, shareCount: 1 });
     expect(screen.queryByRole('combobox', { name: 'people.add' })).toBeNull();
     expect(screen.getByRole('button', { name: 'shared.leave' })).toBeInTheDocument();
     expect(toast.success).toHaveBeenCalledWith('transfer.done Alex');

@@ -19,7 +19,8 @@
   "filter": {
     "all": "All",
     "mine": "Mine",
-    "shared": "Shared with me"
+    "shared": "Shared with me",
+    "archived": "Archive"
   },
   "sort": {
     "updated": "Last changed",
@@ -30,7 +31,12 @@
     "label": "Your sessions",
     "loading": "Loading sessions …",
     "resultCount_one": "{{count}} session found",
-    "resultCount_other": "{{count}} sessions found"
+    "resultCount_other": "{{count}} sessions found",
+    "favorites": "Favourites",
+    "others": "Other sessions",
+    "archivedMatches_one": "{{count}} matching session in the archive",
+    "archivedMatches_other": "{{count}} matching sessions in the archive",
+    "showArchived": "Show in archive"
   },
   "row": {
     "actions": "Actions for “{{title}}”",
@@ -43,7 +49,10 @@
     "changed": "Changed {{when}}",
     "changedBy": "Changed {{when}} by {{name}}",
     "changedByYou": "Changed {{when}} by you",
-    "duplicating": "Creating copy …"
+    "duplicating": "Creating copy …",
+    "favorite": "“{{title}}” as favourite",
+    "restore": "Restore “{{title}}” from the archive",
+    "archivedAt": "Archived {{when}}"
   },
   "when": {
     "justNow": "just now",
@@ -57,7 +66,8 @@
     "public": "Public link",
     "editLink": "Edit link",
     "people_one": "Shared with {{count}} person",
-    "people_other": "Shared with {{count}} people"
+    "people_other": "Shared with {{count}} people",
+    "agendaLink": "Agenda link"
   },
   "actions": {
     "open": "Open",
@@ -69,7 +79,19 @@
     "copyTitle": "{{title}} (copy)",
     "duplicated": "“{{title}}” created",
     "deleted": "“{{title}}” deleted",
-    "left": "“{{title}}” removed from your list"
+    "left": "“{{title}}” removed from your list",
+    "favorite": "Mark as favourite",
+    "unfavorite": "Remove from favourites",
+    "favorited": "“{{title}}” is now a favourite.",
+    "unfavorited": "“{{title}}” is no longer a favourite.",
+    "archive": "Archive",
+    "unarchive": "Restore from archive",
+    "archived": "“{{title}}” archived",
+    "unarchived": "“{{title}}” is back in your overview",
+    "undo": "Undo"
+  },
+  "archive": {
+    "hint": "Only you see these sessions as archived. Nothing changes for anyone else, and they still count towards your sessions."
   },
   "rename": {
     "title": "Rename session",
@@ -107,6 +129,17 @@
       "title": "No matching sessions",
       "text": "Nothing found for “{{query}}”.",
       "reset": "Reset search and filter"
+    },
+    "noArchived": {
+      "title": "No archived sessions",
+      "text": "Archiving a session only removes it from your overview. You can restore it here at any time."
+    },
+    "allArchived": {
+      "all": "All sessions are archived",
+      "mine": "All your own sessions are archived",
+      "shared": "All sessions shared with you are archived",
+      "text": "You find archived sessions in the archive. You can restore them there at any time.",
+      "show": "Show archive"
     }
   },
   "templates": {
@@ -169,6 +202,9 @@
     "tooLarge": "The plan is too large.",
     "limitReached": "You have reached the maximum number of sessions. Delete sessions you no longer need.",
     "rateLimited": "Too many requests. Please wait a moment.",
-    "server": "Something went wrong on the server. Please try again later."
+    "server": "Something went wrong on the server. Please try again later.",
+    "favoriteFailed": "The favourite could not be saved.",
+    "archiveFailed": "The session could not be archived.",
+    "unarchiveFailed": "The session could not be restored from the archive."
   }
 }

@@ -161,6 +161,23 @@ describe('the public link', () => {
     renderPlanner({ kind: 'public', token: 'old-token' }, api);
     expect(await screen.findByText('errors.link.linkNotFound.title')).toBeInTheDocument();
   });
+
+  it('says so when the link is turned off while open, and keeps the last state', async () => {
+    const { api, session } = servePublic();
+    renderPlanner({ kind: 'public', token: 'public-token' }, api);
+    await screen.findByText('Intro');
+    expect(screen.queryByText('planner.readOnlyView.linkRevokedTitle')).toBeNull();
+
+    api.sessions.get(session.id)!.publicToken = null;
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(await screen.findByText('planner.readOnlyView.linkRevokedTitle')).toBeInTheDocument();
+    expect(screen.getByText('planner.readOnlyView.linkRevokedHint')).toBeInTheDocument();
+    expect(screen.getByText('Intro')).toBeInTheDocument();
+    // The alert replaces the read-only note.
+    expect(screen.queryByText('planner.readOnlyView.publicTitle')).toBeNull();
+  });
 });
 
 describe('a session shared for viewing', () => {

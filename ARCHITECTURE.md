@@ -31,7 +31,7 @@ sessionplan/
 │   │   ├── ai/           # „Mit KI verbinden (MCP)“: Dialog, Anleitungen je KI-App
 │   │   ├── atoms/        # Kleine Bausteine (Eingaben, Marke, Sprachumschalter, UserAvatar …)
 │   │   ├── auth/         # RequireAuth, Formularfelder und Layout der Anmeldeseiten
-│   │   ├── dashboard/    # Sessions-Übersicht: Liste, Werkzeugleiste, Dialoge, Datenhooks
+│   │   ├── dashboard/    # Sessions-Übersicht: Liste, Werkzeugleiste, Favoriten/Archiv, Dialoge, Datenhooks
 │   │   ├── layout/       # AppShell (Kopfleiste für Übersicht/Einstellungen), Header, Footer
 │   │   ├── primitives/   # shadcn/ui-Komponenten (Radix)
 │   │   ├── sections/     # Größere Bereiche (Fehlerseite für Links, Tastenkürzel-Dialog)
@@ -46,6 +46,7 @@ sessionplan/
 │   │   ├── theme/        # Akzentfarben, Design anwenden, Branding, Gruppen-/Breakout-Farben
 │   │   └── …             # Planer-Logik, Snapshot-Links, Zeitberechnung, Export, Routen
 │   ├── modules/          # Bereiche des Planers
+│   │   ├── agenda/       # Ablauf-Link (`/a/:token`): kompakte Ablauf-Liste, Laden/Polling, Modell
 │   │   ├── planner/      # Kopfzeile, Tage, Live-Modus (Leiste, Countdown, Präsentation),
 │   │   │                 # Banner, Teilen-Dialog, Kontexte (Teams, Felder, Live, Nur-Lesen)
 │   │   ├── sidebar/      # Blocktypen, Mitwirkende und Teams, Felder, Bibliothek,
@@ -68,8 +69,9 @@ sessionplan/
 |---|---|---|
 | `/login`, `/register?invite=…`, `/setup`, `/reset/:token` | öffentlich | Anmeldung, Registrierung (Einladung oder offen), Ersteinrichtung, neues Passwort |
 | `/p/:token` | öffentlich | Öffentlicher Lese-Link: Planer nur lesend, Live-Modus möglich |
+| `/a/:token` | öffentlich | Ablauf-Link: kompakte Liste der Blöcke mit Uhrzeit, Dauer und Kategorie (`AgendaView`), folgt dem Live-Modus |
 | `/snapshot#data=…` | öffentlich | Snapshot mit eingebettetem Plan, nur lesend, „In meine Sessions übernehmen“ |
-| `/` | angemeldet | Sessions-Übersicht |
+| `/` | angemeldet | Sessions-Übersicht (Favoriten oben, Filter „Archiv“) |
 | `/s/:sessionId` | angemeldet | Planer (Vollbild mit Seitenleiste) |
 | `/settings/:tab?` | angemeldet | Einstellungen: `profile` (inkl. Profilbild und Passkeys), `design`, `planner`, `library`, `ai` (nur wenn MCP an ist); für Admins `users`, `invites`, `registration`, `branding`, `mail` (E-Mail-Versand) |
 | `/join/:token` | angemeldet | Bearbeiten-per-Link einlösen, weiter zu `/s/:id` |
@@ -136,8 +138,12 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 - **Sessions** gehören einer Person. `data` ist der Plan als JSON (`WorkshopData`, siehe
   unten), dazu Titel, Kennzahlen für die Übersicht, `version` (optimistisches Speichern) und
   `commitId` (Kennung des letzten Schreibvorgangs).
-- **Freigaben**: `session_shares` mit `view` oder `edit`; `public_token` (öffentlicher Lese-Link)
-  und `edit_token` (Bearbeiten per Link) je Session.
+- **Freigaben**: `session_shares` mit `view` oder `edit`; `public_token` (öffentlicher Lese-Link),
+  `agenda_token` (Ablauf-Link, zeigt nur den Ablauf) und `edit_token` (Bearbeiten per Link) je
+  Session.
+- **Favoriten und Archiv** (`session_user_prefs`): pro Person und Session `favorite_at` und
+  `archived_at`; ändern nichts an der Session (keine neue Version) und gelten nur für die
+  Übersicht dieser Person.
 - **Anhänge** (`attachments`) gehören zu einer Session: Name, MIME-Typ, Größe und der SHA-256 der
   Datei, die inhaltsadressiert unter `SP_DATA_DIR/blobs/` liegt (gleicher Inhalt nur einmal).
   Der Plan verweist über `AttachmentRef` darauf; der Server gleicht die Verweise nach jedem
@@ -153,8 +159,11 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   über `api/_lib/secrets.php`, nie öffentlich). Einladungen und Reset-Links lassen sich per
   E-Mail senden (`api/_lib/smtp.php`, `mail.php`, Protokoll in `mail_log`, Migration 11).
 - **Migrationen** (`api/_lib/migrations.php`): 1–5 Grundschema bis Live-Zustand, 6 Passkeys,
-  7 MCP/OAuth, 8 Profilbilder, 11 E-Mail-Protokoll (`mail_log`); sie laufen beim ersten Request nach einem Update von selbst
-  (`tests/api/migrations.test.ts` prüft das Upgrade einer Datenbank auf Stand 5).
+  7 MCP/OAuth, 8 Profilbilder, 9 Ablauf-Link (`sessions.agenda_token`), 10 Favoriten und Archiv
+  (`session_user_prefs`), 11 E-Mail-Protokoll (`mail_log`), 12 Werte eingeschränkter Felder
+  entfernter Einträge für Rückgängig (`sessions.removed_hidden_values`); sie laufen beim ersten Request
+  nach einem Update von selbst (`tests/api/migrations.test.ts` prüft das Upgrade einer
+  Datenbank auf Stand 5).
 
 ### Der Plan (`WorkshopData`)
 
@@ -213,6 +222,28 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   es nur mit `builtinFields.material.enabled === true` (`isMaterialEnabled`). Die Werte bleiben
   in `item.material` und erscheinen beim Einschalten wieder; Import, Vorlagen und Bibliothek
   behalten sie. Notizen sind immer da. Umschalten und Breiten im Seitenbereich „Felder“.
+- **Sichtbarkeit eigener Felder** (`fields[].visibleTo = { personIds?, teamIds? }`): echter
+  Schutz auf dem Server (`api/_lib/field_visibility.php`). Ein eingeschränktes Feld lesen nur
+  die Owner-Person und Konten, die über `persons[].userId` mit einer genannten Person oder einer
+  Person eines genannten Teams verknüpft sind – auch Bearbeitende sonst nicht. Jeder Leseweg
+  (Detail, 409, Umbenennen, Duplizieren, `attachmentsFrom`, Anhänge, MCP `get_session`) gibt nur
+  lesbare Felder heraus (`session_data_for_reader()`, `hiddenFieldCount`); öffentlicher Link,
+  Ablauf-Link und Snapshot-Links (`redactPlanFields(…, PUBLIC_AUDIENCE)` in `buildSnapshotUrl`)
+  nie. Schreiben andere als die Owner-Person (REST `PUT`, MCP `update_session`), führt der
+  gemeinsame Speicherkern (`session_store_versioned()` → `session_prepare_write()`) die
+  unsichtbaren Felder und Werte in derselben Transaktion wieder ein und lehnt mit 403
+  `visibility_owner_only` ab, was ändert, wer ein eingeschränktes Feld liest. Das Frontend
+  spiegelt die Regeln in `src/lib/plan-fields.ts` (Fake-API, Schlösser, Hinweise): „Sichtbar für“
+  (`FieldVisibilityPicker`) nur für die Owner-Person, Schloss mit Publikum (`FieldLockBadge`,
+  Text aus `PlanFieldsContext.fieldAudience`), Feldlimit `20 − hiddenFieldCount`, Hinweis im
+  Personen-Formular vor einem abgelehnten Team-Wechsel – auch wegen unsichtbarer Felder, deren
+  Publikum Bearbeitende als IDs bekommen (`hiddenFieldAudiences`). Rückgängig/Wiederholen
+  (`useWorkshop`) lässt keinen Stand zu, den der Server so ablehnen würde. Werte eingeschränkter
+  Felder entfernter Einträge merkt sich der Server eine Zeit lang
+  (`sessions.removed_hidden_values`), damit Rückgängig nach dem Speichern nichts verliert.
+  Der Sync behandelt den 403 wie ein abgelehntes Speichern (lokaler Stand und Schreibrecht
+  bleiben, Banner mit Grund, „Rückgängig“ und „Gespeicherten Stand laden“). Nicht (mehr)
+  erwähnte Anhänge sehen andere als die Owner-Person nur, wenn sie sie selbst hochgeladen haben.
 - **Mehrere Tage**: bis zu 14. Der erste Tag nutzt weiter `workshop` und `items`; das optionale
   Array `days` gibt es erst ab zwei Tagen. Nur `src/lib/workshop-days.ts` kennt diese Form,
   alles andere liest Tage über `getDays()` und `projectDay()`. Der aktive Tag steht in `?day=<n>`.
@@ -225,6 +256,19 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 - `WorkshopPlanner({ source })` mit `source = {kind:'session', id} | {kind:'public', token} |
   {kind:'snapshot', data}`; die Seiten `SessionPage`, `PublicSessionPage` und `SnapshotPage`
   wählen die Quelle.
+- **Ablauf-Link** (`/a/:token`, `AgendaSessionPage`): kein Planer, sondern die eigene, kompakte
+  `AgendaView` (`src/modules/agenda/`) mit der Quelle `{kind:'agenda', token}` (`AgendaSource`,
+  bewusst kein `WorkshopSource`). Der Server liefert nur den Ablauf (Allowlist
+  `session_agenda_data()` in `api/_lib/agenda.php`); `agendaModel` macht daraus eine flache,
+  chronologische Liste der Blöcke mit denselben Zeiten wie Planer und Live-Modus
+  (`buildLiveSteps`): parallele Breakout-Blöcke mit gleicher Uhrzeit und Raum, Tagesüberschriften
+  nur bei mehreren Tagen, keine Gruppen-/Breakout-Titel, Personen, Notizen, Material oder Felder.
+  `useAgendaSession` lädt und pollt `/api/agenda/{token}/version` im Takt des öffentlichen Links;
+  der Live-Modus folgt über `useLiveDay` („Jetzt“, Restzeit oben, einmaliges Scrollen zum
+  laufenden Block, ohne Animation bei reduzierter Bewegung). Wird der Link deaktiviert, bleibt der
+  letzte Stand mit dem Hinweis „Link deaktiviert.“ stehen (`LinkRevokedBanner`; ebenso im Planer
+  beim öffentlichen Lese-Link). Badge „Ablauf“ und Hinweis nutzen
+  `ReadOnlyBadge`/`ReadOnlyNotice`; Drucken ja, Kopie und JSON-Export nicht.
 - `useWorkshop(source)` hält den Plan, alle Änderungen und Rückgängig/Wiederholen.
   `useWorkshopServerSync` lädt die Session (`src/lib/workshopServer.ts`) und speichert:
   - Änderungen gehen gebündelt (1 s, höchstens 5 s Verzug) als `PUT /api/sessions/{id}` mit
@@ -298,7 +342,7 @@ Der Live-Modus legt einen **Live-Lauf** über den Plan, statt ihn zu ändern:
 - `useLiveRun` entscheidet, welcher Lauf gilt: Eigentümer\*innen und Bearbeitende steuern einen
   **geteilten Lauf** (`PUT /api/sessions/{id}/live` mit `baseVersion`, optimistisch; bei 409
   werden die noch nicht bestätigten Aktionen auf den neueren Stand neu angewendet, Op-IDs
-  verhindern Doppelzählung). Personen mit Leserecht und der öffentliche Lese-Link folgen ihm
+  verhindern Doppelzählung). Personen mit Leserecht, der öffentliche Lese-Link und der Ablauf-Link folgen ihm
   („Live · gesteuert von …“); ohne geteilten Lauf dürfen sie lokal starten. Snapshots laufen nur
   lokal. Ohne Lauf startet ein Tag in seinem geplanten Zeitfenster von selbst (impliziter Lauf).
   Lokale Läufe stehen in `localStorage` (`sp:live:<quelle>`). Stopp zeigt einen
@@ -313,11 +357,24 @@ Der Live-Modus legt einen **Live-Lauf** über den Plan, statt ihn zu ändern:
   Live-Modus; ein Ton erklingt eine Minute vor Ende eines Schritts von mehr als zwei Minuten und
   beim Wechsel (abschaltbar).
 
+## Sessions-Übersicht
+
+`DashboardPage` mit `useDashboardSessions` (Liste, optimistische Aktionen mit Rücknahme) und
+`sessionListModel` (Suche, Filter, Sortierung; rein). Favoriten und Archiv gelten pro Person
+(`PATCH /api/sessions/{id}/prefs`, ändern die Session nicht): Favoriten stehen in jeder Sortierung
+oben unter „Favoriten“ (Stern an der Zeile und im Menü), archivierte Sessions nur unter dem
+Filter „Archiv“ (der Chip erscheint erst, wenn etwas archiviert ist); bei einer Suche weist „n
+passende Sessions im Archiv“ auf Treffer dort hin. Markierungen werden sofort angezeigt, Anfragen
+je Session nacheinander geschickt (der letzte Klick gilt) und eine Listen-Ladung, die vorher
+begann, wird verworfen. Archivieren hat „Rückgängig“ im Toast; danach geht der Fokus zur nächsten
+Zeile.
+
 ## Teilen
 
 `ShareDialog` (Dialog am Desktop, Drawer mobil) wird aus Planer und Übersicht geöffnet.
 Eigentümer\*innen verwalten darin Personen (Suche über `GET /api/users?q=`), den öffentlichen
-Lese-Link, Bearbeiten per Link und die Übertragung des Eigentums (`useSessionSharing`, optimistisch
+Lese-Link, den Ablauf-Link (nur Blöcke, Uhrzeiten, Dauer und Kategorie; mit „Vorschau“),
+Bearbeiten per Link und die Übertragung des Eigentums (`useSessionSharing`, optimistisch
 mit Rücknahme bei Fehlern); enthält der Plan Anhänge, weist der Dialog darauf hin, dass der
 öffentliche Lese-Link auch sie freigibt. Alle sehen Snapshot-Link und Exporte. Snapshot-Links
 tragen den Plan LZ-komprimiert im Fragment (`/snapshot#data=…`, `src/lib/workshopUrl.ts`), aber
@@ -375,7 +432,8 @@ Lesen-Ändern-Schreiben gespeichert, damit Änderungen von anderen Geräten erha
 Inhalte liegen auf dem Server; der Browser speichert nur Geräte-Zustand und Caches:
 `sp:theme` (Farbschema, next-themes), `sp:lang`, `sp:prefs` (eingeklappte Seitenleiste),
 `sp:prefs-cache`, `sp:design`, `sp:branding`, `sp:dashboard-sort`, `sp:live:<quelle>` (lokaler
-Live-Lauf, lokales Beenden, ausgeblendeter geteilter Lauf) und `sp:live:autoAdvance`. Daten
+Live-Lauf, lokales Beenden, ausgeblendeter geteilter Lauf; für den Ablauf-Link
+`sp:live:a:<Hash des Tokens>`) und `sp:live:autoAdvance`. Daten
 früherer Versionen (`sp:sessions`, `sp:lib:*`, `sp:templates:*`) liest die App nur noch, um sie
 einmalig in das Konto zu übernehmen (Hinweis in der Übersicht bzw. im Bibliotheks-Tab).
 
@@ -409,5 +467,8 @@ vom Service Worker zwischengespeichert, und Navigationen unter `/api/`, `/data/`
   mit der Content-Security-Policy aus `.htaccess` und den Upload-Grenzen der php.ini – von der
   Ersteinrichtung über Teams, Gruppenfarben, eigene Felder und Anhänge, Profilbild, PT Sans,
   Passkey (virtueller Authenticator über CDP), Zugriffstoken und OAuth-Freigabe mit MCP-Aufrufen
-  bis zum Live-Modus, dem der öffentliche Lese-Link folgt (Ablauf: siehe
-  [README](./README.md#tests-und-prüfungen)).
+  bis zum Live-Modus, dem der öffentliche Lese-Link folgt; danach Standarddauer, Material,
+  Feldbreiten, Konten als Mitwirkende, Feld-Sichtbarkeit (API-Antwort, Merge-back, 403),
+  Team-Blase, Handy-Kontext (390 × 844, Touch: „Tag hinzufügen“, Hinweis des öffentlichen Links),
+  Snapshot- und Ablauf-Link, Favoriten/Archiv und E-Mail-Versand über einen SMTP-Empfänger im
+  Skript (Ablauf: siehe [README](./README.md#tests-und-prüfungen)).

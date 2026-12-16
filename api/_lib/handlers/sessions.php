@@ -81,7 +81,9 @@ function session_insert_row(string $id, int $userId, array $meta, string $json, 
  * Schreibt jemand, der nicht Eigentümer*in ist, führt session_prepare_write()
  * in derselben Transaktion die für diese Person unsichtbaren Felder wieder
  * ein und lehnt Änderungen daran ab, wer eingeschränkte Felder sieht
- * (ApiError 403 visibility_owner_only, 422 bei mehr als 20 Feldern).
+ * (ApiError 403 visibility_owner_only, 422 bei mehr als 20 Feldern). Mit
+ * eingeschränkten Feldern merkt es sich außerdem deren Werte entfernter
+ * Einträge (sessions.removed_hidden_values), damit Rückgängig sie nicht verliert.
  *
  * @param array{title: string, date: ?string}                          $meta
  * @param array{itemCount: int, totalDuration: int, dayCount: ?int}    $stats
@@ -92,15 +94,18 @@ function session_store_versioned(string $id, int $userId, ?string &$json, array 
     $write = static function () use (&$json, $meta, $stats, $now, $userId, $commitId, $id, $baseVersion): bool {
         // Wer nicht Eigentümer*in ist: unsichtbare Felder wieder einführen und
         // die Zugriffsregel prüfen, auf dem Stand $baseVersion (field_visibility.php).
-        if ($json === null || !session_prepare_write($id, $userId, $json, $baseVersion)) {
+        // $removed: gemerkte Werte entfernter Einträge (null = unverändert, '' = leeren).
+        $removed = null;
+        if ($json === null || !session_prepare_write($id, $userId, $json, $baseVersion, $removed)) {
             return false;
         }
         $changed = q('UPDATE sessions
                       SET data_json = ?, title = ?, plan_date = ?, item_count = ?, total_duration = ?, day_count = ?,
-                          version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?
+                          version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?'
+                      . ($removed !== null ? ', removed_hidden_values = ?' : '') . '
                       WHERE id = ? AND version = ?', [
             $json, $meta['title'], $meta['date'], $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
-            $now, $userId, $commitId, $id, $baseVersion,
+            $now, $userId, $commitId, ...($removed !== null ? [$removed === '' ? null : $removed] : []), $id, $baseVersion,
         ])->rowCount();
         $json = null; // der Abgleich liest die Daten neu
         return $changed === 1;
@@ -153,8 +158,8 @@ function session_rename(string $id, int $userId, string $title): bool
  * Leserecht) oder `{ publicToken }` (öffentlicher Lese-Link). Personen mit
  * nur Leserecht und der Link liefern nur verwendete Anhänge.
  *
- * Mit eingeschränkten Feldern nur Anhänge, die die Person sehen darf
- * (`filter`, siehe attachment_access_filter()).
+ * Wer nicht Eigentümer*in ist, bekommt nur Anhänge, die die Person sehen
+ * darf, und eigene unbenutzte Uploads (`filter`, siehe attachment_access_filter()).
  *
  * @param array<string,string> $errors
  * @return array{sessionId: string, referencedOnly: bool, filter: ?Closure}|null
@@ -448,6 +453,8 @@ function h_session_transfer(Request $request): ApiResponse
         if ($moved !== 1) {
             fail_not_found('Session nicht gefunden.');
         }
+        // Eingeschränkte Felder: offene Planer laden den Stand ihrer neuen Rolle (field_visibility.php).
+        session_owner_change_bump('id = ?', [$id]);
         if ($before !== null) {
             attachment_quota_check_after_transfer($targetId, $before);
         }

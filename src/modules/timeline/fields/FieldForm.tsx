@@ -4,20 +4,31 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Input } from '@/components/primitives/input';
 import { cn } from '@/lib/utils';
-import { FIELD_TYPES, MAX_FIELD_NAME_LENGTH, fieldWidthChoice, type FieldWidthChoice } from '@/lib/plan-fields';
-import type { FieldType, FieldWidth } from '@/types/workshop';
+import {
+  FIELD_TYPES,
+  MAX_FIELD_NAME_LENGTH,
+  fieldWidthChoice,
+  normalizeFieldVisibility,
+  sameFieldVisibility,
+  type FieldWidthChoice,
+} from '@/lib/plan-fields';
+import type { FieldType, FieldVisibility, FieldWidth, Person, Team } from '@/types/workshop';
 import { FIELD_TYPE_ICONS } from './fieldIcons';
 import { FieldChoiceOption } from './FieldChoiceOption';
 import { FieldWidthPicker } from './FieldWidthPicker';
+import { FieldVisibilityPicker } from './FieldVisibilityPicker';
 
 /**
- * What the form submits. `width` is absent for "Automatisch". New settings of
- * a field (e.g. who may see it) go here too, each with its own fieldset.
+ * What the form submits. `width` is absent for "Automatisch". `visibleTo`
+ * only with the `visibility` prop (the owner): null = everyone, else the
+ * chosen persons and teams. New settings of a field go here too, each with
+ * its own fieldset.
  */
 export interface FieldFormValues {
   name: string;
   type: FieldType;
   width?: FieldWidth;
+  visibleTo?: FieldVisibility | null;
 }
 
 interface FieldFormProps {
@@ -31,6 +42,11 @@ interface FieldFormProps {
   types?: readonly FieldType[];
   /** Without uploads on the server a file field could hold nothing: offered but disabled. */
   canUploadFiles: boolean;
+  /**
+   * "Sichtbar für" (the session's owner only): the plan's persons and teams
+   * to choose from and the field's restriction so far (absent = everyone).
+   */
+  visibility?: { persons: Person[]; teams: Team[]; initial?: FieldVisibility };
   submitLabel: string;
   onSubmit: (values: FieldFormValues) => void;
   onCancel: () => void;
@@ -38,7 +54,7 @@ interface FieldFormProps {
 }
 
 /**
- * Name, type and width of a field (new or changed). Enter saves, Escape
+ * Name, type, width and (for the owner) visibility of a field (new or changed). Enter saves, Escape
  * cancels; key presses stay in the form, so Enter never saves a dialog
  * around it.
  * Used by: FieldsPanel (sidebar) and the details dialog ("+ Feld für alle Blöcke").
@@ -50,6 +66,7 @@ export const FieldForm = ({
   initialWidth,
   types = FIELD_TYPES,
   canUploadFiles,
+  visibility,
   submitLabel,
   onSubmit,
   onCancel,
@@ -61,6 +78,8 @@ export const FieldForm = ({
   const [type, setType] = useState<FieldType>(initialType);
   const initialWidthChoice = fieldWidthChoice(initialWidth);
   const [width, setWidth] = useState<FieldWidthChoice>(initialWidthChoice);
+  const initialVisibleTo = visibility?.initial !== undefined ? normalizeFieldVisibility(visibility.initial) : null;
+  const [visibleTo, setVisibleTo] = useState<FieldVisibility | null>(initialVisibleTo);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -69,12 +88,22 @@ export const FieldForm = ({
   }, []);
 
   const trimmed = name.trim();
-  const unchanged = trimmed === initialName.trim() && type === initialType && width === initialWidthChoice;
+  const sameVisibility = sameFieldVisibility(
+    { visibleTo: initialVisibleTo ?? undefined },
+    { visibleTo: visibleTo ?? undefined },
+  );
+  const unchanged = trimmed === initialName.trim() && type === initialType && width === initialWidthChoice && sameVisibility;
   const canSubmit = trimmed.length > 0 && !(initialName && unchanged) && (type !== 'file' || canUploadFiles);
 
   const submit = () => {
-    if (canSubmit) onSubmit({ name: trimmed, type, ...(width !== 'auto' && { width }) });
-    else if (initialName && unchanged) onCancel();
+    if (canSubmit) {
+      onSubmit({
+        name: trimmed,
+        type,
+        ...(width !== 'auto' && { width }),
+        ...(visibility && { visibleTo }),
+      });
+    } else if (initialName && unchanged) onCancel();
   };
 
   return (
@@ -145,6 +174,9 @@ export const FieldForm = ({
         </fieldset>
       )}
       <FieldWidthPicker value={width} onChange={setWidth} />
+      {visibility && (
+        <FieldVisibilityPicker value={visibleTo} onChange={setVisibleTo} persons={visibility.persons} teams={visibility.teams} />
+      )}
       <div className="flex justify-end">
         <Button type="button" size="sm" onClick={submit} disabled={!canSubmit} className="h-7 px-2">
           {submitLabel}

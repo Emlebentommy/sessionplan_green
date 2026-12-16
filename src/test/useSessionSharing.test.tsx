@@ -1,7 +1,8 @@
 /**
  * useSessionSharing and useUserSearch against the fake API: optimistic
  * changes that run one after another and undo only what failed, link
- * changes, reporting the sharing state, and the debounced people search.
+ * changes (public link, Ablauf-Link, edit link), reporting the sharing
+ * state, and the debounced people search.
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -139,19 +140,57 @@ describe('useSessionSharing', () => {
     expect(result.current.editLink.url).toBe(`${window.location.origin}/join/${api.sessions.get(sessionId)!.editToken}`);
   });
 
+  it('turns the Ablauf-Link on, renews and turns it off on its own token, and keeps it when that fails', async () => {
+    const { api, sessionId } = setup({}, 'public-token');
+    const onSharingChanged = vi.fn();
+    const { result } = renderSharing(sessionId, { onSharingChanged });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.agendaLink).toEqual({ enabled: false, url: null, pending: null });
+
+    await act(() => result.current.changeLink('agenda', 'enable'));
+    const first = api.sessions.get(sessionId)!.agendaToken!;
+    expect(first).toEqual(expect.any(String));
+    expect(result.current.agendaLink).toEqual({ enabled: true, url: `${window.location.origin}/a/${first}`, pending: null });
+    // The other links stay as they were.
+    expect(result.current.publicLink.url).toBe(`${window.location.origin}/p/public-token`);
+    expect(api.requestsTo('POST', `/sessions/${sessionId}/agenda-link`).map((request) => request.body)).toEqual([{ enabled: true }]);
+    expect(onSharingChanged).toHaveBeenLastCalledWith({ isPublic: true, hasAgendaLink: true, hasEditLink: false, shareCount: 0 });
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await act(() => result.current.changeLink('agenda', 'regenerate'));
+    const second = api.sessions.get(sessionId)!.agendaToken!;
+    expect(second).not.toBe(first);
+    expect(result.current.agendaLink.url).toBe(`${window.location.origin}/a/${second}`);
+    expect(toast.success).toHaveBeenLastCalledWith('links.agenda.regenerateDone');
+
+    api.fail({ method: 'POST', path: `/sessions/${sessionId}/agenda-link`, status: 500 });
+    await act(async () => {
+      expect(await result.current.changeLink('agenda', 'disable')).toBe(false);
+    });
+    expect(result.current.agendaLink).toEqual({ enabled: true, url: `${window.location.origin}/a/${second}`, pending: null });
+    expect(toast.error).toHaveBeenCalledWith('links.agenda.disableFailed', { description: 'errors.server' });
+
+    await act(() => result.current.changeLink('agenda', 'disable'));
+    expect(api.sessions.get(sessionId)!.agendaToken).toBeNull();
+    expect(result.current.agendaLink).toEqual({ enabled: false, url: null, pending: null });
+    expect(onSharingChanged).toHaveBeenLastCalledWith({ isPublic: true, hasAgendaLink: false, hasEditLink: false, shareCount: 0 });
+    // Reported once per change: on, off (renewing changes nothing for the summary).
+    expect(onSharingChanged.mock.calls.map(([summary]) => summary.hasAgendaLink)).toEqual([false, true, false]);
+  });
+
   it('reports the sharing state once per change', async () => {
     const { sessionId } = setup({ [BEA]: 'view' });
     const onSharingChanged = vi.fn();
     const { result, rerender } = renderSharing(sessionId, { onSharingChanged });
     await waitFor(() => expect(onSharingChanged).toHaveBeenCalledTimes(1));
-    expect(onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasEditLink: false, shareCount: 1 });
+    expect(onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasAgendaLink: false, hasEditLink: false, shareCount: 1 });
 
     // Opening the dialog again loads again; the same state is not reported twice.
     rerender({ enabled: false, onSharingChanged });
     rerender({ enabled: true, onSharingChanged });
     await act(() => result.current.changeLink('public', 'enable'));
     expect(onSharingChanged).toHaveBeenCalledTimes(2);
-    expect(onSharingChanged).toHaveBeenLastCalledWith({ isPublic: true, hasEditLink: false, shareCount: 1 });
+    expect(onSharingChanged).toHaveBeenLastCalledWith({ isPublic: true, hasAgendaLink: false, hasEditLink: false, shareCount: 1 });
   });
 
   it('transfers the ownership and leaves a shared session', async () => {
@@ -165,7 +204,7 @@ describe('useSessionSharing', () => {
       session = await result.current.transfer({ id: ALEX, name: 'Alex' });
     });
     expect(session).toMatchObject({ permission: 'edit', owner: { id: ALEX, name: 'Alex' } });
-    expect(onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasEditLink: false, shareCount: 1 });
+    expect(onSharingChanged).toHaveBeenLastCalledWith({ isPublic: false, hasAgendaLink: false, hasEditLink: false, shareCount: 1 });
     expect(result.current.status).toBe('idle');
 
     await act(async () => {

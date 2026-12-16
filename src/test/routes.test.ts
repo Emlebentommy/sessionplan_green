@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ADMIN_SETTINGS_TABS,
   absoluteUrl,
+  agendaSessionPath,
   joinPath,
   loginPath,
   publicSessionPath,
@@ -39,6 +40,7 @@ describe('path builders', () => {
     expect(settingsPath('branding')).toBe('/settings/branding');
     expect(settingsPath('mail')).toBe('/settings/mail');
     expect(publicSessionPath('t/k')).toBe('/p/t%2Fk');
+    expect(agendaSessionPath('t/k')).toBe('/a/t%2Fk');
     expect(joinPath('tok')).toBe('/join/tok');
     expect(resetPath('tok')).toBe('/reset/tok');
     expect(registerPath()).toBe('/register');

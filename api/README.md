@@ -29,7 +29,10 @@ api/
     ├── auth.php       Login-Cookie, Logins, CSRF, require_login/require_admin
     ├── settings.php   Registrierung & Branding (app_settings), Logo-Prüfung
     ├── models.php     Personen/Sessions lesen & darstellen, session_permission(),
-    │                  Standardkategorien (SP_DEFAULT_BLOCK_TYPES)
+    │                  Standardkategorien (SP_DEFAULT_BLOCK_TYPES), Favorit/Archiv pro
+    │                  Person (session_user_prefs)
+    ├── agenda.php     Ablauf-Link: session_agenda_data() baut die Plandaten als Allowlist
+    │                  neu auf (nur Blöcke, Zeiten, Dauer, verwendete Kategorien, Tage, Räume)
     ├── blobs.php      Inhaltsadressierte Dateiablage (SP_DATA_DIR/blobs), Registry der
     │                  Verweis-Tabellen (SP_BLOB_REFERENCES), Freigeben, Abgleich
     ├── attachments.php Anhänge: erlaubte Typen (finfo), Dateinamen, Kontingente,
@@ -78,6 +81,14 @@ Wichtige Regeln im Code:
   Admins haben keinen automatischen Zugriff auf fremde Sessions.
 - **Speichern** ist optimistisch versioniert in einem Statement
   (`UPDATE … SET version = version + 1 … WHERE id = ? AND version = ?`).
+- **Feldsichtbarkeit** (`fields[].visibleTo`) setzt ausschließlich `field_visibility.php` durch:
+  Jeder Weg, der Session-Daten an andere als die Owner-Person ausliefert (auch Kopien, Anhänge,
+  Links, MCP), muss `session_data_for_reader()` bzw. `session_public_data()` und für Anhänge
+  `attachment_access_filter()` verwenden. Schreiben läuft nur über `session_store_versioned()`,
+  das für andere als die Owner-Person unsichtbare Felder wieder einführt und die Zugriffsregel
+  prüft (403 `visibility_owner_only`). Ein neuer Schreib- oder Leseweg ohne diese Funktionen ist
+  ein Datenleck. `sessions.removed_hidden_values` (Werte eingeschränkter Felder entfernter
+  Einträge, für Rückgängig) liest nur `session_prepare_write()`; nie in eine Antwort übernehmen.
 - **Tokens:** Login-, Einladungs- und Reset-Tokens sowie OAuth-Codes, Zugriffs-, Refresh- und
   persönliche Zugriffstoken (MCP) liegen nur als SHA-256 in der Datenbank.
 - **KI-Verbindung (MCP):** `/api/mcp` nimmt nur `Authorization: Bearer`, nie Cookies; REST nimmt
@@ -247,9 +258,14 @@ ausliefert, ohne `/` am Ende), `SP_FORCE_SECURE_COOKIE=1` und
 übrigen `SP_*`-Variablen (`SP_WEBAUTHN_RP_ID`, `SP_PASSKEYS`, `SP_MCP_ENABLED`, `SP_OAUTH_*`,
 `SP_MCP_ALLOWED_ORIGINS`, `SP_MAIL_*`, `SP_SMTP_*`, `SP_SECRET_KEY`, `SP_TIMEZONE`) durch.
 Für den E-Mail-Versand empfiehlt sich `SP_SECRET_KEY` (z. B. `openssl rand -base64 48`) im
-Environment: Sonst liegt der Schlüssel als `secret.key` im selben Volume wie die SQLite-Datenbank. Ohne `SP_PUBLIC_URL` startet die App, aber Passkeys und die
-KI-Verbindung bleiben aus (Hinweis im Fehlerprotokoll nur bei ungültigem Wert). Nach einem
-Wechsel der Domain sind Passkeys und KI-Verbindungen neu einzurichten.
+Environment: Sonst liegt der Schlüssel als `secret.key` im selben Volume wie die
+SQLite-Datenbank. Viele VPS- und Hosting-Anbieter (auch die Server, auf denen Dokploy läuft)
+sperren ausgehende Mail-Ports (25, oft auch 465/587): nach dem Deployment im Terminal des
+Dienstes `php /var/www/html/api/cli.php mail-test --to=…` als `www-data` ausführen; bei einer
+Zeitüberschreitung den Port beim Anbieter freischalten lassen oder Port 2525 des Mail-Dienstes
+nutzen (siehe „E-Mail-Versand (SMTP)“). Ohne `SP_PUBLIC_URL` startet die App, aber Passkeys, die
+KI-Verbindung und Links in E-Mails bleiben aus (Hinweis im Fehlerprotokoll nur bei ungültigem
+Wert). Nach einem Wechsel der Domain sind Passkeys und KI-Verbindungen neu einzurichten.
 
 ## Passkeys
 

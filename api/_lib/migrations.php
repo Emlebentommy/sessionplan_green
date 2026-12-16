@@ -632,7 +632,6 @@ function sp_migrations(): array
                 )$mysqlTable",
             ],
         ],
-        // WAVE4:SES
         // 11: Protokoll des E-Mail-Versands (Einladungen, Passwort-Links,
         //     Testmails), 90 Tage aufbewahrt (mail.php). Enthält Empfänger,
         //     Ergebnis und Fehler, nie Zugangsdaten. Die SMTP-Einstellungen
@@ -683,7 +682,21 @@ function sp_migrations(): array
                 )$mysqlTable",
             ],
         ],
-        // WAVE4:MAIL
+        // 12: sessions.removed_hidden_values – Werte eingeschränkter Felder
+        //     (und Werte ohne Feld) von Einträgen, die ein Speichern entfernt
+        //     hat, je Eintrags-ID mit Zeitpunkt (JSON, NULL = keine). Wer ein
+        //     Feld nicht sehen kann, hat dessen Werte auch nicht im eigenen
+        //     Rückgängig-Stand; stellt so jemand einen gelöschten Eintrag
+        //     wieder her, setzt field_visibility.php die Werte von hier wieder
+        //     ein. Nie ausgeliefert; nach SP_ATTACHMENT_GRACE_HOURS verworfen.
+        12 => [
+            'sqlite' => [
+                'ALTER TABLE sessions ADD COLUMN removed_hidden_values TEXT NULL',
+            ],
+            'mysql' => [
+                'ALTER TABLE sessions ADD COLUMN removed_hidden_values MEDIUMTEXT NULL',
+            ],
+        ],
     ];
 }
 

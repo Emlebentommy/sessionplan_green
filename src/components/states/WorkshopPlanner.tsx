@@ -49,7 +49,7 @@ import { useSessionCloseFlow } from '@/hooks/useSessionCloseFlow';
 import { KeyboardShortcutHints } from '@/components/sections/KeyboardShortcutHints';
 import { calculateEffectiveDuration } from '@/lib/workshopStorage';
 import { parseWorkshopJson } from '@/lib/workshopLocalStorage';
-import type { WorkshopItem } from '@/types/workshop';
+import type { FieldVisibility, Person, PlanField, WorkshopItem } from '@/types/workshop';
 import { WorkshopHeader } from '@/modules/planner/WorkshopHeader';
 import { Timeline } from '@/modules/timeline/Timeline';
 import { Sidebar } from '@/modules/sidebar/Sidebar';
@@ -73,6 +73,7 @@ import { HeaderActionButtons } from '@/modules/planner/HeaderActionButtons';
 import { PlannerLoadingScreen } from '@/modules/planner/PlannerLoadingScreen';
 import { SyncStatusBanners } from '@/modules/planner/SyncStatusBanners';
 import { ReadOnlyNotice } from '@/modules/planner/ReadOnlyNotice';
+import { LinkRevokedBanner } from '@/modules/planner/SessionBanners';
 import type { ReadOnlyNoticeContent } from '@/modules/planner/readOnlyNotice';
 import { useReadOnlyNotice } from '@/hooks/useReadOnlyNotice';
 import { noticeKeyOf } from '@/lib/readOnlyNoticeStore';
@@ -81,7 +82,17 @@ import { PlanTeamsContext } from '@/modules/planner/planTeams';
 import { NO_MEMBERS, PlanMembersContext, planMembersOf } from '@/modules/planner/planMembers';
 import { useSessionMembers } from '@/hooks/useSessionMembers';
 import { PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
-import { collectAttachmentIds, countItemsWithMaterial, getBuiltinFieldWidth, getPlanFields, isMaterialEnabled, itemHasMaterial } from '@/lib/plan-fields';
+import {
+  collectAttachmentIds,
+  countItemsWithMaterial,
+  fieldAudienceNames,
+  getBuiltinFieldWidth,
+  getPlanFields,
+  isMaterialEnabled,
+  isRestrictedField,
+  itemHasMaterial,
+  visibilityViolation,
+} from '@/lib/plan-fields';
 import { publicAttachmentUrl, sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
 import { getTeams } from '@/lib/people';
 import type { WorkshopSource } from '@/lib/workshopServer';
@@ -122,6 +133,8 @@ const shareDialogLoader = createModuleLoader(() => import('@/modules/planner/Sha
 const POINTER_DRAG_ACTIVATION_DISTANCE_PX = 8;
 const TOUCH_DRAG_ACTIVATION_DELAY_MS = 250;
 const TOUCH_DRAG_ACTIVATION_TOLERANCE_PX = 5;
+/** No fields hidden from this person (stable reference for memoised checks). */
+const NO_AUDIENCES: FieldVisibility[] = [];
 
 interface SharingState {
   isPublic: boolean;
@@ -189,9 +202,12 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     incomingUpdate,
     hasUnsyncedChanges,
     syncFailureReason,
+    syncFailureDetail,
+    fieldLimit,
     restoredEdits,
     acceptIncomingUpdate,
     discardUnsavedChanges,
+    reloadServerState,
     setHasPendingFormEdits,
     getHasUnsavedCloseRisk,
     liveChannel,
@@ -505,11 +521,17 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     showUndoToast(t(`actions.converted.${conversion}`), stepKey);
   };
 
-  /** An item with something in it offers Undo; an empty one is just gone. */
+  // Fields hidden from this person (fields[].visibleTo; never for the owner).
+  const hasHiddenFields = sessionInfo?.permission !== 'owner' && (sessionInfo?.hiddenFieldCount ?? 0) > 0;
+
+  /**
+   * An item with something in it offers Undo; an empty one is just gone. With fields hidden
+   * from this person, an item that looks empty may hold their values: it offers Undo, too.
+   */
   const handleDeleteItem = (id: string) => {
     const item = findItemById(activeDay.items, id);
     const stepKey = deleteItem(id);
-    if (!item || isBlankItem(item)) return;
+    if (!item || (isBlankItem(item) && !hasHiddenFields)) return;
     showUndoToast(t(`actions.deleted.${item.type}`), stepKey);
   };
 
@@ -550,8 +572,20 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     [sessionId, sessionMembers, currentUserId],
   );
 
-  // A field goes with its values on every day; Undo brings both back.
+  // Field visibility (fields[].visibleTo): only the owner restricts fields or changes who reads them.
+  const isOwner = sessionInfo?.permission === 'owner';
+  const ownerId = sessionInfo?.owner?.id ?? null;
+  const hiddenFieldAudiences = sessionInfo?.hiddenFieldAudiences ?? NO_AUDIENCES;
+
+  // A field goes with its values on every day; Undo brings both back. A restricted field deleted by
+  // someone else cannot come back: re-adding it would change who sees it, which only the owner may.
   const handleDeleteField = (id: string) => {
+    const field = planFields.find((candidate) => candidate.id === id);
+    if (sessionId && !isOwner && field && isRestrictedField(field)) {
+      deleteField(id);
+      toast(tFields('visibility.deletedRestricted', { name: field.name }));
+      return;
+    }
     showUndoToast(tFields('deleted'), deleteField(id));
   };
 
@@ -569,6 +603,32 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   }), [planBuiltinFields]);
   // Material entered while it is off (all days): the Fields panel says how much is hidden.
   const hiddenMaterialCount = useMemo(() => (builtins.material.enabled ? 0 : countItemsWithMaterial(plan)), [builtins.material.enabled, plan]);
+  // The lock of a restricted field names who besides the owner may read it (plan persons and teams).
+  const planPersonList = activeDay.persons;
+  const fieldAudience = useCallback((field: PlanField): string | null => {
+    if (!isRestrictedField(field)) return null;
+    const names = fieldAudienceNames(field, planPersonList ?? [], teams).join(', ');
+    if (isOwner) return names ? tFields('visibility.badgeOwner', { names }) : tFields('visibility.badgeOwnerOnly');
+    return names ? tFields('visibility.badge', { names }) : tFields('visibility.badgeOnlyOwner');
+  }, [planPersonList, teams, isOwner, tFields]);
+  // Everyone but the owner: moving a person into a team that would let another account read a
+  // restricted field is refused by the server, so the person form says so before saving.
+  const personTeamWarning = useCallback((person: Person, teamId: string | null): string | null => {
+    const persons = planPersonList ?? [];
+    const after = persons.map((candidate) => {
+      if (candidate.id !== person.id) return candidate;
+      const { teamId: _teamId, ...rest } = candidate;
+      return teamId ? { ...rest, teamId } : rest;
+    });
+    // Fields hidden from this person count too: the server refuses the move for them as well.
+    const violation = visibilityViolation(
+      { fields: planFieldList, persons },
+      { fields: planFieldList, persons: after },
+      ownerId,
+      hiddenFieldAudiences,
+    );
+    return violation ? tFields('visibility.teamChangeBlocked') : null;
+  }, [planPersonList, planFieldList, ownerId, hiddenFieldAudiences, tFields]);
   const planFieldsValue = useMemo<PlanFieldsContextValue>(() => ({
     fields: planFields,
     builtins,
@@ -583,7 +643,10 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       : undefined,
     maxUploadBytes: attachmentMaxBytes,
     addField: canEdit ? addField : undefined,
-  }), [planFields, builtins, source, canEdit, attachmentMaxBytes, addField]);
+    maxFields: fieldLimit,
+    fieldAudience,
+    hasHiddenFields,
+  }), [planFields, builtins, source, canEdit, attachmentMaxBytes, addField, fieldLimit, fieldAudience, hasHiddenFields]);
 
   const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
   const dayIds = useMemo(() => days.map((day) => day.id), [days]);
@@ -642,11 +705,17 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       restoredConflict={restoredEdits === 'conflict'}
       hasUnsyncedChanges={hasUnsyncedChanges}
       syncFailureReason={syncFailureReason}
+      syncFailureDetail={syncFailureDetail}
       onAcceptIncomingUpdate={acceptIncomingUpdate}
       onSaveCopy={handleSaveCopy}
       isSavingCopy={isSavingCopy}
       onDownload={dataActions.handleExport}
+      onUndo={canUndo ? undo : undefined}
+      onReloadServerState={() => void reloadServerState()}
     />
+  ) : source.kind === 'public' && syncFailureReason === 'deleted' ? (
+    // The public link was turned off or replaced while open: say so instead of going stale silently.
+    <LinkRevokedBanner />
   ) : null;
 
   const copyAction = isLoggedIn ? (
@@ -795,6 +864,9 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
                 onMoveField={moveField}
                 onDeleteField={handleDeleteField}
                 canUploadFiles={attachmentMaxBytes > 0}
+                maxFields={fieldLimit}
+                canChangeFieldVisibility={isOwner}
+                personTeamWarning={sessionId && !isOwner ? personTeamWarning : undefined}
                 showFullPreviewText={showFullPreviewText}
                 onSetShowFullPreviewText={preferences.setShowFullPreviewText}
                 playModeSounds={playModeSounds}

@@ -134,17 +134,29 @@ const AgendaContent = ({ token, plan, title, liveChannel, revoked }: AgendaConte
   const noticeContent: ReadOnlyNoticeContent = { title: t('agenda.noticeTitle'), hint: t('agenda.noticeHint') };
 
   const longDate = formatLongDate(days[0].date, locale);
-  const subtitle = [longDate, multiDay ? t('agenda.dayCount', { count: days.length }) : null].filter(Boolean).join(' · ');
+  // Each part stays in one piece on narrow screens („2 Tage“ never splits).
+  const subtitleParts = [longDate, multiDay ? t('agenda.dayCount', { count: days.length }) : null].filter((part): part is string => !!part);
 
   return (
     <div className="min-h-dvh bg-background text-foreground print:bg-white">
       {live && <LiveTabTitle playMode={playMode} title={title} />}
       <header className="mx-auto flex max-w-2xl items-start gap-2 px-4 pb-2 pt-4">
         <div className="min-w-0 flex-1">
-          <h1 className="break-words text-xl font-semibold leading-tight">{title}</h1>
-          {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
+          {/* Long German compounds break with a hyphen, not anywhere (the page is lang="de"). */}
+          <h1 className="hyphens-auto break-words text-xl font-semibold leading-tight">{title}</h1>
+          {subtitleParts.length > 0 && (
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              {subtitleParts.map((part, index) => (
+                <span key={part} className="whitespace-nowrap">
+                  {index > 0 && ' · '}
+                  {part}
+                </span>
+              ))}
+            </p>
+          )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        {/* Paper shows only title, date and the list. */}
+        <div className="flex shrink-0 items-center gap-1 print:hidden">
           <ReadOnlyBadge label={t('agenda.badge')} notice={noticeContent} pulse={notice.justCollapsed} />
           <Button
             type="button"
@@ -153,19 +165,24 @@ const AgendaContent = ({ token, plan, title, liveChannel, revoked }: AgendaConte
             onClick={() => window.print()}
             aria-label={t('agenda.print')}
             title={t('agenda.print')}
-            className="print:hidden"
           >
             <Printer className="h-4 w-4" aria-hidden />
           </Button>
         </div>
       </header>
 
-      <div className="mx-auto max-w-2xl">
-        {revoked && <LinkRevokedBanner />}
-        <ReadOnlyNotice notice={notice} content={noticeContent} />
-      </div>
+      {revoked && (
+        <div className="mx-auto max-w-2xl">
+          <LinkRevokedBanner />
+        </div>
+      )}
 
       {live && <LiveStrip stripRef={stripRef} playMode={playMode} rowsById={rowsById} currentIds={currentIds} locale={locale} />}
+
+      {/* Below the sticky Live strip, as in the planner: it is read (and collapses) in the open page. */}
+      <div className="mx-auto max-w-2xl">
+        <ReadOnlyNotice notice={notice} content={noticeContent} />
+      </div>
 
       <main className="mx-auto max-w-2xl px-4 pb-12 pt-2">
         {rows.length === 0 ? (

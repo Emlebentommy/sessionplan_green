@@ -1,17 +1,19 @@
 /**
- * Pure parts of the session overview: search, filter and order of the list,
- * the date phrases, and reading/removing the sessions earlier versions kept
- * in the browser.
+ * Pure parts of the session overview: search, filter and order of the list
+ * (with favourites and the archive), the date phrases, and reading/removing
+ * the sessions earlier versions kept in the browser.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TFunction } from 'i18next';
 import {
   clipTitle,
+  countArchivedMatches,
   countByFilter,
   formatEventDate,
   formatWhen,
   matchesQuery,
   selectSessions,
+  splitFavorites,
   TITLE_MAX_LENGTH,
   toSummary,
 } from '@/components/dashboard/sessionListModel';
@@ -46,7 +48,7 @@ describe('selectSessions', () => {
     expect(ids(selectSessions(all, { query: '', filter: 'all', sort: 'updated' }, context))).toEqual(['shared', 'own', 'soon', 'old']);
     expect(ids(selectSessions(all, { query: '', filter: 'mine', sort: 'updated' }, context))).toEqual(['own', 'old']);
     expect(ids(selectSessions(all, { query: '', filter: 'shared', sort: 'updated' }, context))).toEqual(['shared', 'soon']);
-    expect(countByFilter(all)).toEqual({ all: 4, mine: 2, shared: 2 });
+    expect(countByFilter(all)).toEqual({ all: 4, mine: 2, shared: 2, archived: 0 });
   });
 
   it('orders titles naturally and event dates upcoming first, then past, then undated', () => {
@@ -69,6 +71,51 @@ describe('selectSessions', () => {
     expect(ids(selectSessions([untitled], { query: 'new', filter: 'all', sort: 'updated' }, { ...context, titleOf }))).toEqual(['u']);
   });
 
+  describe('favourites and archive (per person)', () => {
+    const favShared = { ...shared, favorite: true };
+    const favOld = { ...ownOld, favorite: true };
+    const archivedOwn = makeSessionSummary({ id: 'arch', title: 'Klausur 8', updatedAt: '2026-12-13T10:00:00Z', archivedAt: '2026-12-14T08:00:00Z' });
+    const archivedFav = makeSessionSummary({
+      id: 'archfav',
+      title: 'Alte Übergabe',
+      permission: 'edit',
+      owner: { id: 2, name: 'Jörg Müller' },
+      updatedAt: '2026-12-11T10:00:00Z',
+      favorite: true,
+      archivedAt: '2026-12-12T08:00:00Z',
+    });
+    const marked = [own, favOld, favShared, upcoming, archivedOwn, archivedFav];
+
+    it('leaves archived sessions out of every filter but the archive and counts them apart', () => {
+      expect(ids(selectSessions(marked, { query: '', filter: 'mine', sort: 'updated' }, context))).toEqual(['old', 'own']);
+      expect(ids(selectSessions(marked, { query: '', filter: 'shared', sort: 'updated' }, context))).toEqual(['shared', 'soon']);
+      expect(ids(selectSessions(marked, { query: '', filter: 'archived', sort: 'updated' }, context))).toEqual(['arch', 'archfav']);
+      expect(countByFilter(marked)).toEqual({ all: 4, mine: 2, shared: 2, archived: 2 });
+    });
+
+    it('puts favourites first in every order, keeping the order within both groups, but not in the archive', () => {
+      expect(ids(selectSessions(marked, { query: '', filter: 'all', sort: 'updated' }, context))).toEqual(['shared', 'old', 'own', 'soon']);
+      expect(ids(selectSessions(marked, { query: '', filter: 'all', sort: 'title' }, context))).toEqual(['old', 'shared', 'soon', 'own']);
+      expect(ids(selectSessions(marked, { query: '', filter: 'all', sort: 'date' }, context))).toEqual(['old', 'shared', 'soon', 'own']);
+      // The archive keeps the plain order, favourite or not.
+      expect(ids(selectSessions(marked, { query: '', filter: 'archived', sort: 'title' }, context))).toEqual(['archfav', 'arch']);
+      const { favorites, others } = splitFavorites(selectSessions(marked, { query: '', filter: 'all', sort: 'updated' }, context));
+      expect(ids(favorites)).toEqual(['shared', 'old']);
+      expect(ids(others)).toEqual(['own', 'soon']);
+    });
+
+    it('counts the archived sessions that match the search and the own/shared rule', () => {
+      expect(countArchivedMatches(marked, { query: '', filter: 'all' })).toBe(2);
+      expect(countArchivedMatches(marked, { query: 'klausur', filter: 'all' })).toBe(1);
+      expect(countArchivedMatches(marked, { query: 'müller', filter: 'all' })).toBe(1);
+      expect(countArchivedMatches(marked, { query: '', filter: 'mine' })).toBe(1);
+      expect(countArchivedMatches(marked, { query: 'klausur', filter: 'shared' })).toBe(0);
+      expect(countArchivedMatches(marked, { query: 'nichts', filter: 'all' })).toBe(0);
+      // Searches the title as shown.
+      expect(countArchivedMatches(marked, { query: 'anders', filter: 'all' }, () => 'Anders')).toBe(2);
+    });
+  });
+
   it('matches every word of the query', () => {
     expect(matchesQuery('Strategie-Klausur', 'Alex', 'klausur alex')).toBe(true);
     expect(matchesQuery('Strategie-Klausur', 'Alex', 'klausur bea')).toBe(false);
@@ -78,11 +125,14 @@ describe('selectSessions', () => {
 
 describe('list entry helpers', () => {
   it('strips data and tokens from a session detail', () => {
-    const detail = makeSessionDetail({ id: 'd1', publicToken: 'p', editToken: 'e', commitId: 'c' });
+    const detail = makeSessionDetail({ id: 'd1', publicToken: 'p', agendaToken: 'a', editToken: 'e', commitId: 'c', favorite: true });
     const summary = toSummary(detail);
     expect(summary.id).toBe('d1');
+    expect(summary.favorite).toBe(true);
     expect(summary).not.toHaveProperty('data');
     expect(summary).not.toHaveProperty('publicToken');
+    expect(summary).not.toHaveProperty('agendaToken');
+    expect(summary).not.toHaveProperty('editToken');
     expect(summary).not.toHaveProperty('commitId');
   });
 

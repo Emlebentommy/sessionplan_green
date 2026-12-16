@@ -12,7 +12,7 @@ import { BlockTypesPanel } from './BlockTypesPanel';
 import { PersonsPanel } from './PersonsPanel';
 import { FieldsPanel } from './FieldsPanel';
 import { DEFAULT_PLAN_BUILTINS, type PlanBuiltinFields } from '@/modules/planner/planFields';
-import type { BuiltinFieldKey, BuiltinFieldUpdates, PlanFieldUpdates } from '@/lib/plan-fields';
+import type { BuiltinFieldKey, BuiltinFieldUpdates, NewPlanField, PlanFieldUpdates } from '@/lib/plan-fields';
 import { LibraryPanel, TemplatesPanel } from './LibraryAndTemplatesPanel';
 import { CollapsedView } from './CollapsedView';
 import { SettingsPanel } from './SettingsPanel';
@@ -51,12 +51,22 @@ interface SidebarProps {
   /** Items with material while it is off (the panel says they are hidden). */
   hiddenMaterialCount?: number;
   onUpdateBuiltinField?: (key: BuiltinFieldKey, updates: BuiltinFieldUpdates) => void;
-  onAddField?: (field: Omit<PlanField, 'id'>) => void;
+  onAddField?: (field: NewPlanField) => void;
   onUpdateField?: (id: string, updates: PlanFieldUpdates) => void;
   onMoveField?: (id: string, toIndex: number) => void;
   onDeleteField?: (id: string) => void;
   /** Uploads are on: file fields can be created. */
   canUploadFiles?: boolean;
+  /** Most own fields this person may have (fields restricted to others count too); default 20. */
+  maxFields?: number;
+  /** The session's owner may restrict fields ("Sichtbar für" in the field forms). */
+  canChangeFieldVisibility?: boolean;
+  /**
+   * A short hint when moving a person into this team would let another
+   * account read a restricted field (only the owner may); the form then
+   * cannot be saved. Absent for the owner.
+   */
+  personTeamWarning?: (person: Person, teamId: string | null) => string | null;
   showFullPreviewText?: boolean;
   onSetShowFullPreviewText?: (value: boolean) => void;
   playModeSounds?: boolean;
@@ -103,6 +113,9 @@ export const Sidebar = ({
   onMoveField,
   onDeleteField,
   canUploadFiles = false,
+  maxFields,
+  canChangeFieldVisibility = false,
+  personTeamWarning,
   showFullPreviewText,
   onSetShowFullPreviewText,
   playModeSounds,
@@ -357,6 +370,7 @@ export const Sidebar = ({
                   setEditingPersonId((curr) => (curr === id ? null : id))
                 }
                 onUpdatePerson={handleSavePerson}
+                teamChangeWarning={personTeamWarning}
                 onChangePersonAccount={onUpdatePerson}
                 onDeletePerson={handleDeletePerson}
                 showNewPersonForm={showNewPersonForm}
@@ -381,6 +395,8 @@ export const Sidebar = ({
                   onMoveField={onMoveField}
                   onDeleteField={onDeleteField}
                   canUploadFiles={canUploadFiles}
+                  maxFields={maxFields}
+                  visibility={canChangeFieldVisibility ? { persons, teams } : undefined}
                 />
               )}
 

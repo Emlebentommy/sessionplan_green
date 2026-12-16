@@ -227,8 +227,15 @@
     "sessionDeletedBanner": "This session was deleted.",
     "sessionDeletedHint": "You can save what you see as a new session.",
     "syncRejectedBanner": "The server rejected this plan.",
+    "syncRejectedChangeTitle": "Change not saved.",
     "syncRejectedHint": "Your changes were not saved, for example because the plan is too large. Download it so you don't lose anything.",
+    "syncRejectedReasonHint": "{{reason}} Undo the change or load the saved version, and saving resumes. You can keep the plan as a JSON file first.",
+    "syncRejectedVisibility": "Only the owner can change who sees restricted fields.",
     "syncRejectedDownload": "Download as JSON",
+    "syncRejectedReload": "Load saved version",
+    "syncRejectedReloadTitle": "Load the saved version?",
+    "syncRejectedReloadText": "Everything you changed since the last save will be lost. Keep the plan as a JSON file first if you want anything from it.",
+    "syncRejectedReloadCancel": "Cancel",
     "unsyncedChangesBanner": "Unsaved changes",
     "unsyncedChangesHintBefore": "Saving was not possible just now and will be retried shortly. If the connection stays down, you can download your plan ",
     "unsyncedChangesLink": "as a JSON file",
@@ -264,14 +271,16 @@
       "tooLarge": "This plan is too large for a session."
     },
     "readOnlyView": {
-      "sharedTitle": "View only.",
+      "sharedTitle": "Read only.",
       "sharedHint": "{{owner}} shared this session with you for viewing.",
       "publicTitle": "Public view.",
       "publicHint": "You always see the current state of this session. Editing is not possible here.",
       "snapshotTitle": "Snapshot.",
       "snapshotHint": "This link holds a fixed state of the plan. Later changes are not included.",
       "dismiss": "Hide notice",
-      "infoTrigger": "{{label}} – show notice"
+      "infoTrigger": "{{label}} – show notice",
+      "linkRevokedTitle": "Link turned off.",
+      "linkRevokedHint": "This link was turned off or replaced. You are seeing the last loaded state."
     }
   },
   "block": {
@@ -365,7 +374,7 @@
     "members": "With access to this session",
     "membersHint": "Choosing someone adds them to the cast.",
     "memberYou": "{{name}} (you)",
-    "memberViewOnly": "view only",
+    "memberViewOnly": "can view",
     "membersShowAll": "Show all ({{count}})"
   },
   "people": {
@@ -485,8 +494,6 @@
     "parallel_other": "In parallel in {{count}} rooms",
     "untitled": "Untitled",
     "empty": "The agenda has no blocks yet.",
-    "emptyDay": "This day has no blocks yet.",
-    "linkRevokedTitle": "Link turned off.",
-    "linkRevokedHint": "This link was turned off or replaced. You are seeing the last loaded state."
+    "emptyDay": "This day has no blocks yet."
   }
 }

@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import { useLayoutEffect, useRef, type ComponentType } from 'react';
 import { Navigate, NavLink, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Building2, Library, ListChecks, Mail, Palette, Send, SlidersHorizontal, Sparkles, User, UserCog, type LucideIcon } from 'lucide-react';
@@ -79,6 +79,19 @@ export default function SettingsPage() {
 
   usePageTitle(allowed ? `${t(`settings.tabs.${tab}`)} – ${t('settings.title')}` : t('settings.title'));
 
+  // Below `md` the tabs are one row that scrolls sideways: bring the open one into view (e.g. the
+  // last tab „E-Mail-Versand“), without scrolling the page itself.
+  const navRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+    const navBox = nav.getBoundingClientRect();
+    const box = active.getBoundingClientRect();
+    if (box.left >= navBox.left && box.right <= navBox.right) return;
+    nav.scrollLeft += box.left - navBox.left - (navBox.width - box.width) / 2;
+  }, [tab, allowed]);
+
   if (!allowed) return <Navigate to={settingsPath(DEFAULT_TAB)} replace />;
   const Content = TABS[tab].component;
 
@@ -86,7 +99,7 @@ export default function SettingsPage() {
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
       <h1 className="text-2xl font-bold tracking-tight">{t('settings.title')}</h1>
       <div className="mt-6 flex flex-col gap-6 md:flex-row md:gap-10">
-        <nav aria-label={t('settings.navLabel')} className="relative -mx-4 overflow-x-auto px-4 md:mx-0 md:w-56 md:shrink-0 md:overflow-visible md:px-0">
+        <nav ref={navRef} aria-label={t('settings.navLabel')} className="relative -mx-4 overflow-x-auto px-4 md:mx-0 md:w-56 md:shrink-0 md:overflow-visible md:px-0">
           <div className="flex gap-4 md:flex-col md:gap-6">
             <div className="flex items-center gap-1 md:block">
               <p className="sr-only md:not-sr-only md:mb-2 md:px-3 md:text-xs md:font-semibold md:uppercase md:tracking-wide md:text-muted-foreground">

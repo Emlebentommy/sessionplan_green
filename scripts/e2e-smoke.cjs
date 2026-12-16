@@ -33,7 +33,28 @@
  * no profile pictures) → Live Mode: start, "Weiter", +1/+5 on the countdown
  * without an "überschritten" message and without changing the plan, jump to a
  * block; the public link follows the jump and the stop with its next poll →
- * logout, protected routes go to /login.
+ * wave 4: a default duration for the category „Pause“ that a new „Pause“ block
+ * gets → Material is off by default, switched on in the Fields panel it
+ * appears in the dialog and on the card → two own fields with „Halbe Breite“
+ * stand side by side on a desktop card → the second person adds a profile
+ * picture and the owner picks them as a person („Mit Zugriff auf diese
+ * Session“), shown with that picture → field visibility: a field restricted to
+ * a team never reaches the editor outside it (API response and UI), the
+ * editor's change keeps the hidden value, changing visibility through the API
+ * is refused (403), and after the owner moves the editor's person into the
+ * team they see it → the whole team on a block shows the team pill → on a
+ * phone (390×844, touch): half-width fields stack, the pill shows only its
+ * name, a one-day session gets a second day from the action bar; the public
+ * link's notice sits below the sticky chrome, collapses by itself, stays
+ * collapsed after a reload, can be closed with its X, and the (i) on „Nur
+ * lesen“ shows it with the copy action; the public data carries no restricted
+ * field, no account link and no profile picture → snapshot link: the same →
+ * Ablauf-Link in a fresh context: title, time, duration and category, and its
+ * data has no notes, material, fields or people → overview: a favourite is
+ * pinned at the top, an archived session moves to the „Archiv“ filter (only
+ * for that person) and comes back → E-Mail-Versand: SMTP to a local sink in
+ * this script (plain, 127.0.0.1), a test mail, an invitation sent by e-mail
+ * whose link opens the registration → logout, protected routes go to /login.
  *
  * The app is opened at http://localhost:<port> (the PHP server listens on
  * 127.0.0.1): passkeys need a domain as relying party ID, browsers reject IP
@@ -48,7 +69,8 @@
  * -e SP_PUBLIC_URL=http://localhost:8089`), with E2E_SETUP_TOKEN as its setup
  * token. Passkeys and MCP must be on there (SP_PUBLIC_URL = the URL the test
  * opens). It creates accounts and sessions, so never point it at a production
- * instance.
+ * instance. The e-mail step needs the SMTP sink on this machine and is skipped
+ * there.
  */
 'use strict';
 
@@ -109,6 +131,21 @@ const TOKEN_NAME = 'E2E – Skript';
 const MCP_SESSION_TITLE = 'Per MCP angelegt';
 const OAUTH_CLIENT_NAME = 'E2E-KI-App';
 const MCP_TOOLS = ['get_session_format', 'list_sessions', 'get_session', 'create_session', 'update_session', 'rename_session'];
+// Wave 4
+const PAUSE_CATEGORY = 'Pause';
+const PAUSE_DEFAULT_DURATION = 10;
+const NOTES_TEXT = 'Schlüssel beim Hausmeister';
+const MATERIAL_TEXT = 'Flipchart und Moderationskoffer';
+const HALF_FIELDS = [
+  { name: 'Raum', value: 'Saal 1' },
+  { name: 'Technik', value: 'Beamer' },
+];
+const RESTRICTED_FIELD = { name: 'Regie', value: 'Funkstrecke 3' };
+const GUEST_EDIT_TITLE = 'Begrüßung, Check-in und Ablauf';
+const INVITE_EMAIL = 'cleo@example.org';
+const MAIL_SENDER = 'sessionplan@example.org';
+/** A phone (iPhone 12–15 size) with touch. */
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
 /** A 320×240 PNG with a colour gradient, as a photo picked for the profile picture would be. */
 const pngImage = (width = 320, height = 240) => {
@@ -248,6 +285,81 @@ const startCallbackServer = async () => {
   return { redirectUri: `http://127.0.0.1:${server.address().port}/callback`, received, close: () => server.close() };
 };
 
+/**
+ * A tiny SMTP sink (plain SMTP on 127.0.0.1, no TLS, no AUTH) that keeps every
+ * message: { from, to: [], raw }.
+ */
+const startSmtpSink = async () => {
+  const messages = [];
+  const server = net.createServer((socket) => {
+    socket.setEncoding('latin1');
+    let buffer = '';
+    let inData = false;
+    let envelope = { from: '', to: [] };
+    const reply = (line) => socket.write(`${line}\r\n`);
+    socket.on('error', () => {});
+    reply('220 e2e-sink ESMTP');
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      for (;;) {
+        if (inData) {
+          const end = buffer.indexOf('\r\n.\r\n');
+          if (end === -1) return;
+          // Dot-stuffing: a line starting with ".." was "." in the message.
+          messages.push({ ...envelope, raw: buffer.slice(0, end).replace(/^\.\./gm, '.') });
+          buffer = buffer.slice(end + 5);
+          inData = false;
+          envelope = { from: '', to: [] };
+          reply('250 2.0.0 Ok: queued');
+          continue;
+        }
+        const eol = buffer.indexOf('\r\n');
+        if (eol === -1) return;
+        const line = buffer.slice(0, eol);
+        buffer = buffer.slice(eol + 2);
+        const verb = line.split(' ')[0].toUpperCase();
+        if (verb === 'EHLO') socket.write('250-e2e-sink\r\n250-8BITMIME\r\n250 ENHANCEDSTATUSCODES\r\n');
+        else if (verb === 'HELO') reply('250 e2e-sink');
+        else if (verb === 'MAIL') {
+          envelope.from = line.replace(/^MAIL FROM:\s*/i, '');
+          reply('250 2.1.0 Ok');
+        } else if (verb === 'RCPT') {
+          envelope.to.push(line.replace(/^RCPT TO:\s*/i, ''));
+          reply('250 2.1.5 Ok');
+        } else if (verb === 'DATA') {
+          inData = true;
+          reply('354 End data with <CR><LF>.<CR><LF>');
+        } else if (verb === 'RSET') {
+          envelope = { from: '', to: [] };
+          reply('250 2.0.0 Ok');
+        } else if (verb === 'NOOP') reply('250 2.0.0 Ok');
+        else if (verb === 'QUIT') {
+          reply('221 2.0.0 Bye');
+          socket.end();
+          return;
+        } else reply('502 5.5.2 Command not implemented');
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { port: server.address().port, messages, close: () => server.close() };
+};
+
+/** Quoted-printable (RFC 2045) to text: soft line breaks and =XX bytes (UTF-8). */
+const decodeQuotedPrintable = (text) => {
+  const bytes = [];
+  const joined = text.replace(/=\r?\n/g, '');
+  for (let i = 0; i < joined.length; i += 1) {
+    if (joined[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(joined.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(joined.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(joined.charCodeAt(i) & 0xff);
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
+};
+
 const startServer = async (port, dataDir) => {
   const env = {
     ...process.env,
@@ -265,6 +377,14 @@ const startServer = async (port, dataDir) => {
     SP_PASSKEYS: '',
     SP_MCP_ENABLED: '',
     SP_OAUTH_DCR: '',
+    // E-mail: configured in the settings (not from the environment), key file in SP_DATA_DIR.
+    SP_MAIL_ENABLED: '',
+    SP_SECRET_KEY: '',
+    SP_SMTP_HOST: '',
+    SP_SMTP_PASSWORD: '',
+    SP_SMTP_PASSWORD_FILE: '',
+    SP_SMTP_CA_FILE: '',
+    SP_MAIL_DAILY_LIMIT: '',
   };
   const log = fs.openSync(path.join(dataDir, 'php.log'), 'a');
   const php = spawn('php', [...PHP_UPLOAD_INI, '-S', `127.0.0.1:${port}`, '-t', DIST, ROUTER], { env, stdio: ['ignore', log, log] });
@@ -312,11 +432,13 @@ async function main() {
   const pages = [];
   let passed = false;
 
-  const newPage = async (label) => {
+  /** A page in a new browser context; `options` override the desktop defaults (e.g. PHONE, storageState). */
+  const newPage = async (label, options = {}) => {
     const context = await browser.newContext({
       serviceWorkers: 'block',
       viewport: { width: 1280, height: 900 },
       locale: 'de-DE',
+      ...options,
     });
     const page = await context.newPage();
     page.setDefaultTimeout(STEP_TIMEOUT_MS);
@@ -421,6 +543,80 @@ async function main() {
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
   };
+
+  /**
+   * A request with the login of `page`'s browser context, sent from Node (not
+   * from the page, so an expected 4xx does not show up as a console error).
+   */
+  const nodeApi = async (page, method, apiPath, body) => {
+    const cookie = (await page.context().cookies(base)).map((c) => `${c.name}=${c.value}`).join('; ');
+    const headers = { Accept: 'application/json', 'X-Requested-With': 'sessionplan', Cookie: cookie };
+    const state = await (await fetch(`${base}/api/auth/state`, { headers })).json();
+    const res = await fetch(`${base}/api${apiPath}`, {
+      method,
+      headers: { ...headers, 'Content-Type': 'application/json', ...(state.csrfToken ? { 'X-CSRF-Token': state.csrfToken } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+
+  /** Opens the sidebar of a planner page if it is collapsed, and the section `name` in it. */
+  const openSidebarSection = async (page, name) => {
+    const aside = page.locator('aside');
+    if ((await aside.locator('.sidebar-panel').count()) === 0) {
+      await page.getByRole('button', { name: 'Menü öffnen', exact: true }).click();
+    }
+    const header = aside.getByRole('button', { name: new RegExp(`^${name}`) }).first();
+    await header.waitFor();
+    if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
+    return aside;
+  };
+
+  /** Opens the details dialog of an item (a click on its card). */
+  const openItemDialog = async (page, itemId) => {
+    await page.locator(`[data-item-id="${itemId}"] .block-card`).first().dispatchEvent('click');
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    return dialog;
+  };
+
+  /** Fills an own text field of a block through the card's hover row of empty fields. */
+  const fillFieldOnCard = async (page, itemId, field, value) => {
+    const card = page.locator(`[data-item-id="${itemId}"]`).first();
+    await card.hover();
+    const slot = card.locator(`[data-field-slot="${field.id}"]`).first();
+    await waitFor(async () => Number(await slot.evaluate((el) => getComputedStyle(el.parentElement).opacity)) > 0.9, {
+      what: `the empty field "${field.name}" to appear on hover`,
+    });
+    await slot.click();
+    const editor = card.getByRole('textbox', { name: field.name });
+    await waitFor(() => editor.evaluate((el) => el === document.activeElement), { what: `the cursor in "${field.name}"` });
+    await page.keyboard.type(value);
+    await page.keyboard.press('Tab');
+  };
+
+  /** The bounding box of an own field's cell on a card. */
+  const fieldCellBox = (page, itemId, fieldId) =>
+    page.locator(`[data-item-id="${itemId}"] .field-cell[data-field-id="${fieldId}"]`).first().boundingBox();
+
+  /** Uploads AVATAR as profile picture in Settings → Profil; returns the new avatarUrl. */
+  const uploadProfilePicture = async (page) => {
+    await page.goto(`${base}/settings/profile`);
+    await page.getByRole('heading', { name: 'Profilbild', exact: true }).waitFor();
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: 'Bild auswählen …', exact: true }).click(),
+    ]);
+    await chooser.setFiles(AVATAR);
+    const crop = page.getByRole('dialog', { name: 'Bildausschnitt wählen' });
+    await crop.getByRole('button', { name: 'Übernehmen', exact: true }).click();
+    await crop.waitFor({ state: 'detached' });
+    await page.locator('[data-sonner-toast]', { hasText: 'Profilbild gespeichert.' }).waitFor();
+    return waitFor(async () => (await apiGet(page, '/auth/state')).body?.user?.avatarUrl ?? null, { what: 'the profile picture to be saved' });
+  };
+
+  /** Whether an element is rendered (display not none, also for its ancestors). */
+  const isDisplayed = (locator) => locator.evaluate((el) => el.checkVisibility());
 
   try {
     // ── Setup ─────────────────────────────────────────────────────────
@@ -1051,7 +1247,7 @@ async function main() {
     await guest.getByRole('link', { name: SESSION_TITLE }).click();
     await guest.waitForURL(`${base}/s/${sessionId}`);
     await guest.getByRole('heading', { level: 1, name: SESSION_TITLE }).waitFor();
-    await guest.getByText('Nur ansehen.').waitFor();
+    await guest.getByText('Nur lesen.', { exact: true }).waitFor();
     await guest.getByText(BLOCK_TITLE, { exact: true }).waitFor();
     expect((await guest.locator('input[data-session-title-input]').count()) === 0, 'no editable title');
     expect((await guest.locator('input[data-block-id]').count()) === 0, 'no editable block titles');
@@ -1217,6 +1413,495 @@ async function main() {
     const stopSavedAt = await stopWrite;
     await anonymous.locator('[data-live-bar]').waitFor({ state: 'detached', timeout: POLL_TIMEOUT_MS });
     expectWithinOnePoll(stopSavedAt, 'the public link no longer shows Live Mode');
+
+    // ── Wave 4: default duration per category ─────────────────────────
+    step('Kategorien: „Pause“ gets a default duration; a new „Pause“ block starts with it');
+    await owner.goto(`${base}/s/${sessionId}`);
+    await owner.locator('input[data-session-title-input]').waitFor();
+    let aside = await openSidebarSection(owner, 'Kategorien');
+    const pauseRow = aside.locator('.sidebar-item', { has: owner.locator('span.flex-1', { hasText: new RegExp(`^${PAUSE_CATEGORY}$`) }) }).first();
+    await pauseRow.hover();
+    await pauseRow.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+    const categoryForm = aside.getByRole('group', { name: 'Kategorie bearbeiten', exact: true });
+    await categoryForm.getByLabel('Standarddauer').fill(String(PAUSE_DEFAULT_DURATION));
+    await categoryForm.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await categoryForm.waitFor({ state: 'detached' });
+    const pauseType = (
+      await waitForData(
+        owner,
+        sessionId,
+        (data) => data.blockTypes.some((type) => type.name === PAUSE_CATEGORY && type.defaultDuration === PAUSE_DEFAULT_DURATION),
+        'the default duration to be saved',
+      )
+    ).blockTypes.find((type) => type.name === PAUSE_CATEGORY);
+    ok(`„${PAUSE_CATEGORY}“: Standarddauer ${PAUSE_DEFAULT_DURATION} Min. saved`);
+    await pauseRow.locator(`[data-default-duration="${PAUSE_DEFAULT_DURATION}"]`).waitFor();
+    ok('the sidebar row shows the default duration');
+    const pauseCountBefore = allItems(await sessionData(owner, sessionId)).filter((item) => item.blockTypeId === pauseType.id).length;
+    await pauseRow.click();
+    const pauseData = await waitForData(
+      owner,
+      sessionId,
+      (data) => allItems(data).filter((item) => item.blockTypeId === pauseType.id).length === pauseCountBefore + 1,
+      'the new „Pause“ block to be saved',
+    );
+    const pauseBlock = allItems(pauseData).filter((item) => item.blockTypeId === pauseType.id).pop();
+    expect(pauseBlock.duration === PAUSE_DEFAULT_DURATION, `the new „Pause“ block lasts ${pauseBlock.duration} minutes`);
+
+    // ── Wave 4: Material optional ─────────────────────────────────────
+    step('Material is off by default; switched on in the Fields panel it appears in the dialog and on the card');
+    const firstBlockId = itemByTitle(pauseData, EDITED_BLOCK_TITLE).id;
+    const secondBlockId = itemByTitle(pauseData, SECOND_BLOCK_TITLE).id;
+    expect(!pauseData.builtinFields?.material?.enabled, 'the session has no material setting (off)');
+    aside = await openSidebarSection(owner, 'Felder');
+    const materialSwitch = aside.getByRole('switch', { name: 'Material anzeigen', exact: true });
+    expect((await materialSwitch.getAttribute('aria-checked')) === 'false', 'the Fields panel lists „Material“, switched off');
+    let itemDialog = await openItemDialog(owner, firstBlockId);
+    await itemDialog.getByLabel('Notizen', { exact: true }).waitFor();
+    expect((await itemDialog.getByLabel('Material', { exact: true }).count()) === 0, 'the details dialog has no „Material“');
+    await itemDialog.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+    await itemDialog.waitFor({ state: 'detached' });
+    await materialSwitch.click();
+    await waitForData(owner, sessionId, (data) => data.builtinFields?.material?.enabled === true, 'material to be switched on');
+    ok('switched on: builtinFields.material.enabled is saved');
+    itemDialog = await openItemDialog(owner, firstBlockId);
+    await itemDialog.getByLabel('Notizen', { exact: true }).fill(NOTES_TEXT);
+    await itemDialog.getByLabel('Material', { exact: true }).fill(MATERIAL_TEXT);
+    await itemDialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await itemDialog.waitFor({ state: 'detached' });
+    await waitForData(
+      owner,
+      sessionId,
+      (data) => itemByTitle(data, EDITED_BLOCK_TITLE)?.material === MATERIAL_TEXT && itemByTitle(data, EDITED_BLOCK_TITLE)?.notes === NOTES_TEXT,
+      'notes and material to be saved',
+    );
+    await owner.locator(`[data-item-id="${firstBlockId}"] [data-builtin-field="material"]`, { hasText: MATERIAL_TEXT }).first().waitFor();
+    ok('the card shows the material');
+
+    // ── Wave 4: field widths ──────────────────────────────────────────
+    step('Two own fields with „Halbe Breite“ stand side by side on a desktop card');
+    for (const field of HALF_FIELDS) {
+      await aside.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
+      const form = aside.getByRole('group', { name: 'Feld hinzufügen', exact: true });
+      await form.getByRole('textbox', { name: 'Name des Feldes' }).fill(field.name);
+      await form.getByText('Halbe Breite', { exact: true }).click();
+      expect(await form.getByRole('radio', { name: 'Halbe Breite' }).isChecked(), `„${field.name}“: width „Halbe Breite“ chosen`);
+      await form.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+      await form.waitFor({ state: 'detached' });
+    }
+    const widthData = await waitForData(
+      owner,
+      sessionId,
+      (data) => HALF_FIELDS.every(({ name }) => (data.fields ?? []).some((field) => field.name === name && field.width === 'half')),
+      'the half-width fields to be saved',
+    );
+    const halfFields = HALF_FIELDS.map(({ name, value }) => ({ ...widthData.fields.find((field) => field.name === name), value }));
+    ok(`fields saved with width "half": ${halfFields.map((field) => field.name).join(', ')}`);
+    for (const field of halfFields) {
+      await fillFieldOnCard(owner, secondBlockId, field, field.value);
+      await waitForData(
+        owner,
+        sessionId,
+        (data) => itemByTitle(data, SECOND_BLOCK_TITLE)?.fieldValues?.[field.id] === field.value,
+        `"${field.name}" to be saved`,
+      );
+    }
+    await owner.mouse.move(0, 0);
+    const [halfA, halfB] = [await fieldCellBox(owner, secondBlockId, halfFields[0].id), await fieldCellBox(owner, secondBlockId, halfFields[1].id)];
+    expect(
+      !!halfA && !!halfB && Math.abs(halfA.y - halfB.y) < 2 && halfB.x >= halfA.x + halfA.width - 1,
+      `1280 px: side by side (${Math.round(halfA?.x)}/${Math.round(halfA?.width)} px and ${Math.round(halfB?.x)}/${Math.round(halfB?.width)} px, same top)`,
+    );
+
+    // ── Wave 4: accounts with access as Mitwirkende ───────────────────
+    step('The second person adds a profile picture; the owner picks them as a person („Mit Zugriff auf diese Session“)');
+    const guestAvatarUrl = await uploadProfilePicture(guest);
+    const guestId = (await apiGet(guest, '/auth/state')).body.user.id;
+    ok(`the second person's picture: ${guestAvatarUrl}`);
+    // The planner loads the members (with their pictures) when it opens.
+    await owner.reload();
+    await owner.locator('input[data-session-title-input]').waitFor();
+    itemDialog = await openItemDialog(owner, secondBlockId);
+    const membersGroup = itemDialog.getByRole('group', { name: 'Mit Zugriff auf diese Session' });
+    await membersGroup.locator(`[data-member-id="${guestId}"]`).click();
+    await itemDialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await itemDialog.waitFor({ state: 'detached' });
+    const linkedData = await waitForData(
+      owner,
+      sessionId,
+      (data) => {
+        const person = data.persons.find((entry) => entry.userId === guestId);
+        return !!person && itemByTitle(data, SECOND_BLOCK_TITLE)?.personIds?.includes(person.id);
+      },
+      'the linked person to be saved and assigned',
+    );
+    const guestPerson = linkedData.persons.find((entry) => entry.userId === guestId);
+    expect(guestPerson.name === GUEST.name, `a person „${guestPerson.name}“ linked to the account (userId ${guestId})`);
+    const guestCardAvatar = owner.locator(`[data-item-id="${secondBlockId}"] img[src="${guestAvatarUrl}"]`).first();
+    await guestCardAvatar.waitFor();
+    await waitFor(() => guestCardAvatar.evaluate((img) => img.complete && img.naturalWidth > 0), { what: 'the picture on the card' });
+    ok('the card shows the person with the account’s profile picture');
+
+    // ── Wave 4: field visibility ──────────────────────────────────────
+    step('Field visibility: the owner restricts a field to a team; the editor outside it never gets it');
+    const team = linkedData.teams.find((entry) => entry.name === TEAM_NAME);
+    aside = await openSidebarSection(owner, 'Felder');
+    await aside.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
+    const restrictForm = aside.getByRole('group', { name: 'Feld hinzufügen', exact: true });
+    await restrictForm.getByRole('textbox', { name: 'Name des Feldes' }).fill(RESTRICTED_FIELD.name);
+    await restrictForm.getByText('Nur du und ausgewählte Mitwirkende', { exact: true }).click();
+    await restrictForm.getByRole('checkbox', { name: new RegExp(`^${TEAM_NAME}`) }).check();
+    await restrictForm.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+    await restrictForm.waitFor({ state: 'detached' });
+    const restrictedData = await waitForData(
+      owner,
+      sessionId,
+      (data) => (data.fields ?? []).some((field) => field.name === RESTRICTED_FIELD.name && JSON.stringify(field.visibleTo) === JSON.stringify({ teamIds: [team.id] })),
+      'the restricted field to be saved',
+    );
+    const restrictedField = restrictedData.fields.find((field) => field.name === RESTRICTED_FIELD.name);
+    ok(`„${RESTRICTED_FIELD.name}“ saved with visibleTo = team „${TEAM_NAME}“`);
+    await fillFieldOnCard(owner, firstBlockId, restrictedField, RESTRICTED_FIELD.value);
+    await waitForData(
+      owner,
+      sessionId,
+      (data) => itemByTitle(data, EDITED_BLOCK_TITLE)?.fieldValues?.[restrictedField.id] === RESTRICTED_FIELD.value,
+      'the restricted value to be saved',
+    );
+    await owner.locator(`[data-item-id="${firstBlockId}"] [data-field-lock]`).first().waitFor();
+    ok('the owner sees the value, with a lock');
+
+    const sessionResponse = (page) =>
+      page.waitForResponse((res) => res.request().method() === 'GET' && new URL(res.url()).pathname === `/api/sessions/${sessionId}`);
+    let guestDetail = sessionResponse(guest);
+    await guest.goto(`${base}/s/${sessionId}`);
+    let guestJson = await (await guestDetail).text();
+    expect(
+      !guestJson.includes(RESTRICTED_FIELD.value) && !guestJson.includes(`"${RESTRICTED_FIELD.name}"`) && !guestJson.includes(restrictedField.id),
+      'the editor’s API response has neither the field nor its value',
+    );
+    expect(JSON.parse(guestJson).session.hiddenFieldCount === 1, 'and says that one field is hidden (hiddenFieldCount 1)');
+    const guestFirstTitle = guest.locator(`input[data-block-id="${firstBlockId}"]`);
+    await guestFirstTitle.waitFor();
+    expect((await guest.getByText(RESTRICTED_FIELD.value).count()) === 0, 'the editor’s planner does not show it');
+    await guestFirstTitle.fill(GUEST_EDIT_TITLE);
+    await guestFirstTitle.blur();
+    await waitFor(async () => (await sessionText(guest, sessionId)).includes(GUEST_EDIT_TITLE), { what: 'the editor’s change to be saved' });
+    ok('the editor changes the block that holds the hidden value');
+    const afterGuestEdit = await sessionData(owner, sessionId);
+    const editedBlock = itemByTitle(afterGuestEdit, GUEST_EDIT_TITLE);
+    expect(
+      editedBlock?.fieldValues?.[restrictedField.id] === RESTRICTED_FIELD.value &&
+        afterGuestEdit.fields.some((field) => field.id === restrictedField.id && field.visibleTo),
+      'the stored plan keeps the hidden field and its value',
+    );
+    await waitFor(async () => (await owner.locator(`input[data-block-id="${firstBlockId}"]`).inputValue()) === GUEST_EDIT_TITLE, {
+      timeout: POLL_TIMEOUT_MS,
+      interval: 500,
+      what: 'the owner’s planner to show the editor’s change',
+    });
+    await owner.locator(`[data-item-id="${firstBlockId}"]`).getByText(RESTRICTED_FIELD.value, { exact: true }).first().waitFor();
+    ok('the owner still sees the hidden value after the editor’s change');
+
+    const guestCopy = await nodeApi(guest, 'GET', `/sessions/${sessionId}`);
+    const tampered = structuredClone(guestCopy.body.session.data);
+    tampered.fields = tampered.fields.map((field) => (field.id === textField.id ? { ...field, visibleTo: {} } : field));
+    const denied = await nodeApi(guest, 'PUT', `/sessions/${sessionId}`, { data: tampered, baseVersion: guestCopy.body.session.version });
+    expect(
+      denied.status === 403 && denied.body?.error === 'visibility_owner_only',
+      `the editor cannot restrict a field through the API (HTTP ${denied.status} ${denied.body?.error})`,
+    );
+    expect(
+      !(await sessionData(owner, sessionId)).fields.find((field) => field.id === textField.id).visibleTo,
+      'nothing was stored',
+    );
+
+    aside = await openSidebarSection(owner, 'Mitwirkende');
+    const guestRow = aside.locator('.sidebar-item', { hasText: GUEST.name }).first();
+    await guestRow.hover();
+    await guestRow.getByRole('button', { name: `„${GUEST.name}“ bearbeiten`, exact: true }).click();
+    const personForm = aside.getByRole('group', { name: 'Person bearbeiten', exact: true });
+    await personForm.getByRole('combobox').click();
+    await owner.getByRole('option', { name: TEAM_NAME, exact: true }).click();
+    await personForm.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await personForm.waitFor({ state: 'detached' });
+    await waitForData(
+      owner,
+      sessionId,
+      (data) => data.persons.some((person) => person.userId === guestId && person.teamId === team.id),
+      'the person to join the team',
+    );
+    ok(`the owner moves „${GUEST.name}“ into „${TEAM_NAME}“`);
+    guestDetail = sessionResponse(guest);
+    await guest.reload();
+    guestJson = await (await guestDetail).text();
+    expect(guestJson.includes(RESTRICTED_FIELD.value) && !JSON.parse(guestJson).session.hiddenFieldCount, 'now the API gives the editor the field');
+    await guest.locator(`[data-item-id="${firstBlockId}"]`).getByText(RESTRICTED_FIELD.value, { exact: true }).first().waitFor();
+    expect((await guest.locator(`[data-item-id="${firstBlockId}"] [data-field-lock]`).count()) > 0, 'and the planner shows it, with a lock');
+
+    // ── Wave 4: team pill ─────────────────────────────────────────────
+    step('The whole team on a block: the card shows the team pill');
+    itemDialog = await openItemDialog(owner, secondBlockId);
+    await itemDialog.getByRole('button', { name: `Ganzes Team ${TEAM_NAME}`, exact: true }).click();
+    await itemDialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await itemDialog.waitFor({ state: 'detached' });
+    await waitForData(
+      owner,
+      sessionId,
+      (data) => {
+        const members = data.persons.filter((person) => person.teamId === team.id).map((person) => person.id);
+        const assigned = itemByTitle(data, SECOND_BLOCK_TITLE)?.personIds ?? [];
+        return members.length === 2 && members.every((id) => assigned.includes(id));
+      },
+      'the whole team to be assigned',
+    );
+    const pill = owner.locator(`[data-item-id="${secondBlockId}"] .team-pill`).first();
+    await pill.waitFor();
+    expect((await pill.innerText()).includes(TEAM_NAME), `the pill names the team: "${(await pill.innerText()).replace(/\s+/g, ' ').trim()}"`);
+    expect(await isDisplayed(pill.locator('.team-pill-avatars')), '1280 px: the pill shows the members’ pictures');
+    expect((await pill.locator(`img[src="${guestAvatarUrl}"]`).count()) === 1, 'including the linked account’s profile picture');
+
+    // ── Wave 4: phone, owner ──────────────────────────────────────────
+    step('Phone (390×844): fields stack, the pill shows only its name; a one-day session gets a day from the action bar');
+    const ownerPhone = await newPage('owner-phone', { ...PHONE, storageState: await owner.context().storageState() });
+    await ownerPhone.goto(`${base}/s/${sessionId}`);
+    const phonePill = ownerPhone.locator(`[data-item-id="${secondBlockId}"] .team-pill`).first();
+    await phonePill.waitFor();
+    const [phoneA, phoneB] = [await fieldCellBox(ownerPhone, secondBlockId, halfFields[0].id), await fieldCellBox(ownerPhone, secondBlockId, halfFields[1].id)];
+    expect(!!phoneA && !!phoneB && phoneB.y >= phoneA.y + phoneA.height - 1, `the half-width fields stack (tops ${Math.round(phoneA?.y)} and ${Math.round(phoneB?.y)} px)`);
+    expect(
+      (await phonePill.innerText()).includes(TEAM_NAME) && !(await isDisplayed(phonePill.locator('.team-pill-avatars'))),
+      'the team pill shows only the team name',
+    );
+    await ownerPhone.goto(`${base}/s/${created.sessionId}`);
+    const addDayButton = ownerPhone.locator('[data-add-day]:visible');
+    await addDayButton.first().waitFor();
+    expect((await addDayButton.count()) === 1, 'one-day session: exactly one „Tag hinzufügen“ in the action bar');
+    await addDayButton.tap();
+    await ownerPhone.getByRole('group', { name: 'Tage' }).waitFor();
+    const focusedDay = await ownerPhone.evaluate(() => ({ current: document.activeElement?.getAttribute('aria-current'), text: document.activeElement?.textContent ?? '' }));
+    expect(focusedDay.current === 'true' && /Tag 2/.test(focusedDay.text), `the new day has the focus ("${focusedDay.text.trim()}")`);
+    await waitForData(ownerPhone, created.sessionId, (data) => (data.days?.length ?? 1) === 2, 'the second day to be saved');
+    ok('the session now has two days');
+
+    // ── Wave 4: phone, public link ────────────────────────────────────
+    step('Public link on a phone: the notice sits below the chrome, collapses by itself, and the (i) on „Nur lesen“ shows it');
+    const publicToken = publicUrl.split('/p/')[1];
+    const publicPhone = await newPage('public-phone', PHONE);
+    const publicData = publicPhone.waitForResponse((res) => new URL(res.url()).pathname === `/api/public/${publicToken}`);
+    const publicOpenedAt = Date.now();
+    await publicPhone.goto(publicUrl);
+    await publicPhone.getByText('Öffentliche Ansicht.').waitFor();
+    const publicJson = await (await publicData).text();
+    expect(!publicJson.includes('userId'), 'the public data names no account (no userId)');
+    expect(
+      !publicJson.includes(RESTRICTED_FIELD.value) && !publicJson.includes(`"${RESTRICTED_FIELD.name}"`),
+      'the public data has no restricted field',
+    );
+    expect(
+      (await publicPhone.locator('img[src*="/avatar"], [data-avatar="image"]').count()) === 0,
+      'no profile pictures on the public link (also not of the linked person)',
+    );
+    const chrome = await publicPhone.evaluate(() => {
+      const bar = document.querySelector('[data-planner-chrome]').getBoundingClientRect();
+      const notice = document.querySelector('[data-readonly-notice]');
+      return { height: Math.round(bar.height), noticeInChrome: !!notice?.closest('[data-planner-chrome]'), noticeTop: Math.round(notice?.getBoundingClientRect().top ?? -1) };
+    });
+    expect(chrome.height < 200 && !chrome.noticeInChrome && chrome.noticeTop >= chrome.height - 2, `the notice is below the sticky chrome (${chrome.height} px high)`);
+    await publicPhone.locator('[data-readonly-notice]').waitFor({ state: 'detached', timeout: 14_000 });
+    ok(`the notice collapsed by itself after ${((Date.now() - publicOpenedAt) / 1000).toFixed(1)} s`);
+    await publicPhone.reload();
+    await publicPhone.getByRole('heading', { level: 1, name: SESSION_TITLE }).waitFor();
+    await sleep(600);
+    expect((await publicPhone.locator('[data-readonly-notice]').count()) === 0, 'after a reload it stays collapsed (remembered for this link)');
+    await publicPhone.getByRole('button', { name: 'Nur lesen – Hinweis anzeigen', exact: true }).tap();
+    const noticePopover = publicPhone.getByRole('dialog', { name: 'Öffentliche Ansicht.' });
+    await noticePopover.waitFor();
+    expect(
+      (await noticePopover.innerText()).includes('Du siehst immer den aktuellen Stand') &&
+        (await noticePopover.getByRole('button', { name: 'Anmelden, um eine Kopie zu speichern', exact: true }).count()) === 1,
+      'the (i) on „Nur lesen“ shows the notice with the copy action',
+    );
+    // Radix attaches its Escape handler right after opening.
+    await sleep(200);
+    await publicPhone.keyboard.press('Escape');
+    await noticePopover.waitFor({ state: 'detached' });
+    ok('Escape closes it');
+    const dismissPhone = await newPage('public-phone-dismiss', PHONE);
+    await dismissPhone.goto(publicUrl);
+    const dismissButton = dismissPhone.getByRole('button', { name: 'Hinweis ausblenden', exact: true });
+    await dismissButton.waitFor();
+    await sleep(400);
+    await dismissButton.tap();
+    await dismissPhone.locator('[data-readonly-notice]').waitFor({ state: 'detached', timeout: 3_000 });
+    expect(
+      await dismissPhone.evaluate(() => document.activeElement?.hasAttribute('data-readonly-info') ?? false),
+      'the X closes the notice and moves the focus to the badge',
+    );
+
+    // ── Wave 4: snapshot link ─────────────────────────────────────────
+    step('Snapshot link: no restricted field, no account link, no profile picture');
+    await owner.evaluate(() => {
+      window.__copiedTexts = [];
+      navigator.clipboard.writeText = async (text) => {
+        window.__copiedTexts.push(text);
+      };
+    });
+    dialog = await openShareDialog(owner);
+    await dialog.getByRole('button', { name: 'Snapshot-Link kopieren' }).click();
+    const snapshotUrl = await waitFor(() => owner.evaluate(() => window.__copiedTexts?.[0] ?? null), { what: 'the snapshot link to be copied' });
+    await closeDialog(owner, dialog);
+    const LZString = require(path.join(ROOT, 'node_modules', 'lz-string'));
+    const snapshotParam = snapshotUrl.split('#data=')[1].split('&')[0];
+    const snapshotJson = LZString.decompressFromEncodedURIComponent(decodeURIComponent(snapshotParam).replace(/^v2:/, ''));
+    expect(
+      !!snapshotJson && snapshotJson.includes(TEXT_FIELD_VALUE) && !snapshotJson.includes(RESTRICTED_FIELD.value) && !snapshotJson.includes('userId'),
+      'the snapshot keeps the open field but not the restricted one, and names no account',
+    );
+    const snapshotPage = await newPage('snapshot');
+    await snapshotPage.goto(snapshotUrl);
+    await snapshotPage.getByRole('heading', { level: 1, name: SESSION_TITLE }).waitFor();
+    await snapshotPage.getByText('Snapshot.').first().waitFor();
+    expect(
+      (await snapshotPage.getByText(RESTRICTED_FIELD.value).count()) === 0 &&
+        (await snapshotPage.locator('img[src*="/avatar"], [data-avatar="image"]').count()) === 0,
+      'the snapshot page shows neither the restricted value nor profile pictures',
+    );
+
+    // ── Wave 4: Ablauf-Link ───────────────────────────────────────────
+    step('Ablauf-Link: blocks with time, duration and category only');
+    await owner.locator('[data-start-time-trigger]:visible').first().click();
+    const startTimeInput = owner.locator('[data-radix-popper-content-wrapper] input[type="time"]');
+    await startTimeInput.fill('09:00');
+    await startTimeInput.press('Enter');
+    await waitForData(owner, sessionId, (data) => data.workshop.startTime === '09:00', 'the start time to be saved');
+    ok('the session starts at 09:00');
+    dialog = await openShareDialog(owner);
+    await dialog.getByRole('switch', { name: 'Ablauf-Link aktivieren' }).click();
+    const agendaField = dialog.getByRole('textbox', { name: 'Ablauf-Link' });
+    await agendaField.waitFor();
+    const agendaUrl = await agendaField.inputValue();
+    expect(/\/a\/[A-Za-z0-9_-]+$/.test(agendaUrl), 'Ablauf-Link enabled');
+    // Copy, preview and regenerate do not squeeze the link field (they wrap below it instead).
+    const agendaFieldWidth = (await agendaField.boundingBox()).width;
+    expect(agendaFieldWidth >= 220, `the Ablauf-Link field stays readable next to its buttons (${Math.round(agendaFieldWidth)} px)`);
+    await closeDialog(owner, dialog);
+    const agendaPage = await newPage('agenda', PHONE);
+    const agendaData = agendaPage.waitForResponse((res) => /^\/api\/agenda\/[^/]+$/.test(new URL(res.url()).pathname));
+    await agendaPage.goto(agendaUrl);
+    await agendaPage.getByRole('heading', { level: 1, name: SESSION_TITLE }).waitFor();
+    const agendaJson = await (await agendaData).text();
+    const agendaPlan = JSON.parse(agendaJson).session.data;
+    const agendaSecrets = [
+      NOTES_TEXT,
+      MATERIAL_TEXT,
+      RESTRICTED_FIELD.value,
+      `"${TEXT_FIELD_VALUE}"`,
+      ...HALF_FIELDS.map((field) => field.value),
+      PERSON_NAME,
+      GUEST.name,
+      TEAM_NAME,
+      GROUP_TITLE,
+      'userId',
+      '"fieldValues"',
+      '"fields"',
+      '"teams"',
+    ];
+    const leaked = agendaSecrets.filter((secret) => agendaJson.includes(secret));
+    expect(leaked.length === 0 && agendaPlan.persons.length === 0, `the agenda data has no notes, material, fields, people or group titles${leaked.length ? ` (found: ${leaked.join(', ')})` : ''}`);
+    const firstRow = agendaPage.locator(`[data-agenda-row="${firstBlockId}"]`);
+    const firstRowText = (await firstRow.innerText()).replace(/\s+/g, ' ');
+    expect(firstRowText.includes(GUEST_EDIT_TITLE) && firstRowText.includes('09:00'), `row with time and title: "${firstRowText}"`);
+    const pauseRowText = (await agendaPage.locator(`[data-agenda-row="${pauseBlock.id}"]`).innerText()).replace(/\s+/g, ' ');
+    expect(
+      pauseRowText.includes(`${PAUSE_DEFAULT_DURATION} Min.`) && pauseRowText.includes(PAUSE_CATEGORY),
+      `row with duration and category: "${pauseRowText}"`,
+    );
+    const agendaText = await agendaPage.locator('body').innerText();
+    expect(![NOTES_TEXT, MATERIAL_TEXT, RESTRICTED_FIELD.value, PERSON_NAME, TEAM_NAME].some((secret) => agendaText.includes(secret)), 'the page shows none of it either');
+
+    // ── Wave 4: favourites and archive ────────────────────────────────
+    step('Overview: a favourite is pinned at the top; archiving hides a session for this person only');
+    await owner.goto(`${base}/`);
+    const sessionLink = (title) => owner.getByRole('link', { name: title, exact: true });
+    await sessionLink(MCP_SESSION_TITLE).waitFor();
+    await sessionLink(SESSION_TITLE).waitFor();
+    const topOf = async (title) => (await sessionLink(title).boundingBox()).y;
+    // Favour whichever session is listed second, so the pin is visible.
+    const [upper, lower] = (await topOf(MCP_SESSION_TITLE)) < (await topOf(SESSION_TITLE)) ? [MCP_SESSION_TITLE, SESSION_TITLE] : [SESSION_TITLE, MCP_SESSION_TITLE];
+    await owner.getByRole('button', { name: `„${lower}“ als Favorit`, exact: true }).click();
+    await owner.getByRole('heading', { name: 'Favoriten' }).waitFor();
+    await waitFor(async () => (await topOf(lower)) < (await topOf(upper)), { what: 'the favourite to move to the top' });
+    ok(`„${lower}“ is pinned under „Favoriten“`);
+    const favoriteId = lower === SESSION_TITLE ? sessionId : created.sessionId;
+    expect(
+      (await apiGet(owner, '/sessions')).body.sessions.find((entry) => entry.id === favoriteId)?.favorite === true,
+      'the favourite is saved',
+    );
+    await owner.getByRole('button', { name: `Aktionen für „${SESSION_TITLE}“`, exact: true }).click();
+    await owner.getByRole('menuitem', { name: 'Archivieren', exact: true }).click();
+    await sessionLink(SESSION_TITLE).waitFor({ state: 'detached' });
+    ok(`„${SESSION_TITLE}“ archived: gone from the list`);
+    const guestRowAfterArchive = (await apiGet(guest, '/sessions')).body.sessions.find((entry) => entry.id === sessionId);
+    expect(guestRowAfterArchive?.archivedAt === null && guestRowAfterArchive?.favorite === false, 'for the second person it is neither archived nor a favourite');
+    await owner.getByRole('radio', { name: /Archiv\s*1/ }).click();
+    await owner.getByText(/Das Archiv gilt nur für dich/).waitFor();
+    await sessionLink(SESSION_TITLE).waitFor();
+    ok('the „Archiv“ filter lists it');
+    await owner.getByRole('button', { name: `„${SESSION_TITLE}“ aus dem Archiv holen`, exact: true }).click();
+    await waitFor(async () => (await apiGet(owner, '/sessions')).body.sessions.find((entry) => entry.id === sessionId)?.archivedAt === null, {
+      what: 'the session to be restored',
+    });
+    await owner.goto(`${base}/`);
+    await sessionLink(SESSION_TITLE).waitFor();
+    expect((await owner.getByRole('radio', { name: /Archiv/ }).count()) === 0, 'restored: back in the overview, the archive filter is gone');
+
+    // ── Wave 4: e-mail ────────────────────────────────────────────────
+    step('E-Mail-Versand: SMTP to a local sink, a test mail, an invitation sent by e-mail');
+    if (external) {
+      ok('skipped: the SMTP sink of this script is not reachable from an external instance');
+    } else {
+      const sink = await startSmtpSink();
+      try {
+        await owner.goto(`${base}/settings/mail`);
+        await owner.getByRole('heading', { name: 'E-Mail-Versand', level: 2 }).waitFor();
+        const mailSwitch = owner.getByRole('switch', { name: 'E-Mail-Versand aktivieren' });
+        if ((await mailSwitch.getAttribute('aria-checked')) !== 'true') await mailSwitch.click();
+        await owner.getByLabel('Server', { exact: true }).fill('127.0.0.1');
+        await owner.getByRole('radio', { name: /Keine/ }).click();
+        await owner.getByLabel('Port', { exact: true }).fill(String(sink.port));
+        await owner.getByLabel('Absenderadresse', { exact: true }).fill(MAIL_SENDER);
+        await owner.getByRole('button', { name: 'Speichern', exact: true }).click();
+        await owner.getByText('Bereit', { exact: true }).waitFor();
+        ok(`SMTP saved (127.0.0.1:${sink.port}, no encryption, no login): ready`);
+        await owner.getByRole('button', { name: 'Testmail senden', exact: true }).click();
+        await owner.getByText(`Testmail an ${OWNER.email} gesendet`, { exact: false }).waitFor();
+        const testMail = await waitFor(() => sink.messages.find((message) => message.to.some((to) => to.includes(OWNER.email))), {
+          what: 'the test mail to reach the sink',
+        });
+        expect(/^Subject: .*Testmail/im.test(testMail.raw), 'the sink received the test mail');
+
+        await owner.goto(`${base}/settings/invites`);
+        await owner.getByLabel('E-Mail-Adresse (optional)').fill(INVITE_EMAIL);
+        const sendSwitch = owner.getByRole('switch', { name: 'Einladung per E-Mail senden' });
+        await sendSwitch.waitFor();
+        expect((await sendSwitch.getAttribute('aria-checked')) === 'true', '„Einladung per E-Mail senden“ is on by default');
+        await owner.getByRole('button', { name: 'Einladung erstellen und senden', exact: true }).click();
+        await owner.getByText(`Einladung an ${INVITE_EMAIL} gesendet.`).waitFor();
+        const copiedInvite = await owner.getByLabel(`Einladungslink für ${INVITE_EMAIL}`).inputValue();
+        const inviteMail = await waitFor(() => sink.messages.find((message) => message.to.some((to) => to.includes(INVITE_EMAIL))), {
+          what: 'the invitation to reach the sink',
+        });
+        const mailedLink = (decodeQuotedPrintable(inviteMail.raw).match(/https?:\/\/[^\s"<>]+\/register\?invite=[A-Za-z0-9_-]+/) ?? [])[0];
+        expect(!!mailedLink && mailedLink === copiedInvite, 'the mail carries the invitation link (the same as in the copy field)');
+        const invitee = await newPage('invitee');
+        await invitee.goto(mailedLink);
+        await invitee.getByText('Du wurdest eingeladen.', { exact: false }).waitFor();
+        expect((await invitee.getByLabel('E-Mail-Adresse').inputValue()) === INVITE_EMAIL, 'the link from the mail opens the registration for that address');
+      } finally {
+        sink.close();
+      }
+    }
 
     // ── Logout ────────────────────────────────────────────────────────
     step('Logout; protected routes lead to the login');

@@ -14,6 +14,9 @@
  *     einen unsichtbaren Wert eines Eintrags, den es noch gibt, nimmt nie
  *     einen unsichtbaren Wert eines gelöschten Eintrags mit, und die
  *     schreibende Person sieht danach genau das, was sie geschickt hat.
+ *  F) Werte entfernter Einträge (sessions.removed_hidden_values): Wer einen
+ *     Eintrag löscht und das rückgängig macht, verliert nichts, was er nicht
+ *     sehen konnte – auch als Eigenschaftstest.
  *
  * Exit-Code 0 = alles bestanden.
  */
@@ -243,7 +246,7 @@ check('Anna bearbeitet sichtbare Werte: unsichtbare bleiben, Positionen stimmen'
     $incoming->fields[] = decode('{"id":"f-new","name":"Neu","type":"text"}');
     session_merge_hidden_fields($stored, $incoming, ANNA);
     same(['f-pub', 'f-tech', 'f-ben', 'f-owner', 'f-new'], field_ids($incoming));
-    same(sample()->items[0]->fieldValues, (object) (['f-pub' => 'neu'] + (array) sample()->items[0]->fieldValues));
+    same((object) (['f-pub' => 'neu'] + (array) sample()->items[0]->fieldValues), $incoming->items[0]->fieldValues, 'alle Werte von a');
     same('neu', $incoming->items[0]->fieldValues->{'f-pub'});
     same('GEHEIM-ben-a', $incoming->items[0]->fieldValues->{'f-ben'});
     same('GEHEIM-orphan-a', $incoming->items[0]->fieldValues->{'f-gone'}, 'Wert ohne Feld bleibt');
@@ -345,6 +348,14 @@ check('verboten: mehr Konten lesen (eigenes Konto verknüpfen, Team wechseln, ne
         $d->persons[0]->userId = CARL; // Anna-Person (für f-tech und Ben-Feld?) auf Carl umhängen
     }, CARL));
 });
+check('das Konto der Eigentümer*in zählt nicht als neues Publikum', static function (): void {
+    $stored = sample();
+    $incoming = reader($stored, CARL);
+    $incoming->persons[2]->userId = OWNER; // Cleo (Technik) mit der Eigentümer*in verknüpfen
+    session_merge_hidden_fields($stored, $incoming, CARL);
+    same(null, session_visibility_violation($stored, $incoming, OWNER));
+    same('widened', session_visibility_violation($stored, $incoming), 'ohne Eigentümer*in-ID streng');
+});
 check('Konten nur verlieren ist erlaubt (Team löschen, Person entfernen)', static function () use ($violation): void {
     same(null, $violation(static function (stdClass $d): void {
         $d->teams = [];
@@ -364,6 +375,103 @@ check('Feld-Limit zählt unsichtbare Felder', static function (): void {
     }
     session_merge_hidden_fields($stored, $incoming, CARL);
     same(22, count($incoming->fields));
+});
+
+echo "F) Werte entfernter Einträge\n";
+check('gemerkt werden nur eingeschränkte Werte und Werte ohne Feld entfernter Einträge', static function (): void {
+    $stored = sample();
+    $result = copy_of($stored);
+    array_shift($result->items);                  // a entfernt
+    $result->days[1]->items = [];                 // b entfernt
+    $entries = removed_hidden_values_after_write([], $stored, $result, 1000);
+    same(['a', 'b'], array_keys($entries));
+    same((object) ['f-tech' => 'GEHEIM-tech-a', 'f-ben' => 'GEHEIM-ben-a', 'f-owner' => sample()->items[0]->fieldValues->{'f-owner'},
+        'f-gone' => 'GEHEIM-orphan-a'], $entries['a']['v'], 'ohne f-pub');
+    same((object) ['f-ben' => 'GEHEIM-ben-b'], $entries['b']['v']);
+    same(1000, $entries['a']['at']);
+    // Was wieder da ist, braucht niemand mehr; offene Werte allein werden nicht gemerkt.
+    $back = removed_hidden_values_after_write($entries, $result, sample(), 2000);
+    same([], array_keys($back));
+    $open = decode('{"fields":[{"id":"o"}],"items":[{"id":"x","fieldValues":{"o":"1"}}]}');
+    same([], removed_hidden_values_after_write([], $open, decode('{"items":[]}'), 1));
+});
+check('Rückgängig nach dem Löschen: Ben und Carl bekommen die unsichtbaren Werte zurück', static function (): void {
+    foreach ([BEN, CARL] as $writer) {
+        $stored = sample();
+        $undoState = reader($stored, $writer);    // so steht es im Rückgängig-Stapel der Person
+        $deleted = copy_of($undoState);
+        array_shift($deleted->items);             // a gelöscht (mit Gruppe g bleibt)
+        $deleted->items[0]->children = [];        // g1 gelöscht
+        session_merge_hidden_fields($stored, $deleted, $writer);
+        $entries = removed_hidden_values_after_write([], $stored, $deleted, 1000);
+        $restored = copy_of($undoState);
+        session_merge_hidden_fields($deleted, $restored, $writer, $entries);
+        same(sample(), $restored, "Schreibende $writer");
+        same([], array_keys(removed_hidden_values_after_write($entries, $deleted, $restored, 1001)), 'verbraucht');
+    }
+});
+check('wer ein Feld sieht, entscheidet selbst über dessen Werte; Fremdes wird nicht untergeschoben', static function (): void {
+    $stored = sample();
+    $deleted = copy_of($stored);
+    array_shift($deleted->items);
+    $entries = removed_hidden_values_after_write([], $stored, $deleted, 1000);
+    // Anna sieht f-tech und stellt a ohne f-tech-Wert wieder her: bleibt leer; f-ben/f-owner/f-gone kommen zurück.
+    $restored = reader($stored, ANNA);
+    unset($restored->items[0]->fieldValues->{'f-tech'});
+    session_merge_hidden_fields($deleted, $restored, ANNA, $entries);
+    truthy(!property_exists($restored->items[0]->fieldValues, 'f-tech'), 'f-tech bleibt gelöscht');
+    same('GEHEIM-ben-a', $restored->items[0]->fieldValues->{'f-ben'});
+    same('GEHEIM-orphan-a', $restored->items[0]->fieldValues->{'f-gone'});
+    // Ein anderer neuer Eintrag bekommt nichts.
+    $other = reader($stored, CARL);
+    $other->items[0]->id = 'neu';
+    session_merge_hidden_fields($deleted, $other, CARL, $entries);
+    same((object) ['f-pub' => 'pub-a'], $other->items[0]->fieldValues);
+});
+check('abgelaufene, kaputte und zu viele Einträge fallen weg', static function (): void {
+    $grace = sp_attachment_grace_seconds();
+    $json = removed_hidden_values_encode([
+        'alt' => ['at' => 1000, 'v' => (object) ['h' => 'x']],
+        'neu' => ['at' => 1000 + $grace, 'v' => (object) ['h' => 'y']],
+    ]);
+    same(['neu'], array_keys(removed_hidden_values_decode($json, 1001 + $grace)));
+    same(['alt', 'neu'], array_keys(removed_hidden_values_decode($json, 1000 + $grace)));
+    same([], removed_hidden_values_decode('{kaputt', 1));
+    same([], removed_hidden_values_decode('[1,2]', 1));
+    same([], removed_hidden_values_decode('{"x":{"at":"1","v":{}}}', 1));
+    same(null, removed_hidden_values_encode([]));
+    $many = [];
+    for ($i = 0; $i < SP_REMOVED_HIDDEN_MAX_ITEMS + 5; $i++) {
+        $many['i' . $i] = ['at' => $i, 'v' => (object) ['h' => $i]];
+    }
+    $kept = removed_hidden_values_decode(removed_hidden_values_encode($many), 0);
+    same(SP_REMOVED_HIDDEN_MAX_ITEMS, count($kept));
+    truthy(!isset($kept['i0']) && isset($kept['i' . (SP_REMOVED_HIDDEN_MAX_ITEMS + 4)]), 'die ältesten fallen weg');
+    $big = ['a' => ['at' => 1, 'v' => (object) ['h' => str_repeat('x', SP_SESSION_DATA_MAX)]], 'b' => ['at' => 2, 'v' => (object) ['h' => 'y']]];
+    same(['b'], array_keys(removed_hidden_values_decode(removed_hidden_values_encode($big), 0)), 'Größe begrenzt');
+});
+$undoRuns = max(50, intdiv((int) ($argv[1] ?? 400), 2));
+check("Eigenschaft: Löschen und Rückgängig stellt den Stand wieder her ($undoRuns Durchläufe)", static function () use ($undoRuns): void {
+    mt_srand(((int) ($GLOBALS['argv'][2] ?? 20261216)) + 1);
+    for ($run = 0; $run < $undoRuns; $run++) {
+        [$stored, $writer] = random_session($run);
+        $undoState = reader($stored, $writer);
+        $deleted = copy_of($undoState);
+        foreach (item_lists($deleted) as [$owner, $key]) {
+            $list = $owner->{$key} ?? [];
+            if ($list !== [] && mt_rand(0, 1) === 1) {
+                array_splice($list, mt_rand(0, count($list) - 1), 1);
+                $owner->{$key} = $list;
+            }
+        }
+        session_merge_hidden_fields($stored, $deleted, $writer);
+        $entries = removed_hidden_values_after_write([], $stored, $deleted, 1000);
+        // Die gemerkten Werte reisen durch die Datenbank (JSON).
+        $entries = removed_hidden_values_decode(removed_hidden_values_encode($entries), 1000);
+        $restored = copy_of($undoState);
+        session_merge_hidden_fields($deleted, $restored, $writer, $entries);
+        same($stored, $restored, "run $run (Konto $writer)");
+    }
 });
 
 echo "E) Eigenschaftstest (Zufallsdaten)\n";
@@ -610,8 +718,15 @@ function check_merge(stdClass $stored, stdClass $sent, stdClass $merged, int $wr
             }
         }
     });
-    $expectedRedacted = session_data_redact($expected, $audience);
-    same($expectedRedacted, session_data_redact(copy_of($merged), $audience), "run $run: Rundreise");
+    // Ein leeres `fields` und ein fehlendes bedeuten dasselbe (keine eigenen Felder).
+    $withoutEmptyFields = static function (mixed $data): mixed {
+        if ($data instanceof stdClass && ($data->fields ?? null) === []) {
+            unset($data->fields);
+        }
+        return $data;
+    };
+    same($withoutEmptyFields(session_data_redact($expected, $audience)),
+        $withoutEmptyFields(session_data_redact(copy_of($merged), $audience)), "run $run: Rundreise");
     // 8. Ohne Änderung an Sichtbarkeit, Personen oder Teams: keine Verletzung der Zugriffsregel.
     same(null, session_visibility_violation($stored, $merged), "run $run: Zugriffsregel");
 }

@@ -9,12 +9,14 @@ import {
   isFieldWidth,
   type BuiltinFieldKey,
   type BuiltinFieldUpdates,
+  type NewPlanField,
   type PlanFieldUpdates,
 } from '@/lib/plan-fields';
-import { MAX_FIELDS, type FieldType, type PlanField } from '@/types/workshop';
+import { MAX_FIELDS, type FieldType, type Person, type PlanField, type Team } from '@/types/workshop';
 import { DEFAULT_PLAN_BUILTINS, type PlanBuiltinFields } from '@/modules/planner/planFields';
 import { BUILTIN_FIELD_ICONS, FIELD_TYPE_ICONS } from '@/modules/timeline/fields/fieldIcons';
 import { FieldForm } from '@/modules/timeline/fields/FieldForm';
+import { FieldLockBadge } from '@/modules/timeline/fields/FieldLockBadge';
 import { SidebarSectionHeader } from './SidebarSectionHeader';
 import { SidebarRowActions } from './SidebarRowActions';
 import { BuiltinFieldWidthForm } from './BuiltinFieldWidthForm';
@@ -29,12 +31,23 @@ interface FieldsPanelProps {
   onUpdateBuiltinField?: (key: BuiltinFieldKey, updates: BuiltinFieldUpdates) => void;
   isOpen: boolean;
   onToggle: () => void;
-  onAddField: (field: Omit<PlanField, 'id'>) => void;
+  onAddField: (field: NewPlanField) => void;
   onUpdateField: (id: string, updates: PlanFieldUpdates) => void;
   onMoveField: (id: string, toIndex: number) => void;
   onDeleteField: (id: string) => void;
   /** Uploads are on: file fields can be created. */
   canUploadFiles: boolean;
+  /**
+   * Most own fields this person may have (fields restricted to others count
+   * too, see the planner); default 20.
+   */
+  maxFields?: number;
+  /**
+   * The session's owner: the forms offer "Sichtbar für" with these persons
+   * and teams. Without it (everyone else) visibility cannot be changed;
+   * restricted fields show their lock either way.
+   */
+  visibility?: { persons: Person[]; teams: Team[] };
 }
 
 /** Editing key of a built-in row (own fields use their ID). */
@@ -47,7 +60,10 @@ const builtinEditKey = (key: BuiltinFieldKey) => `builtin:${key}`;
  * fields (text, longer text, links, files) are added, renamed, reordered and
  * deleted here. Every field has a width on the cards. Deleting removes the
  * values on all days without asking; the planner offers Undo. The type of a
- * field stays, except text ↔ longer text.
+ * field stays, except text ↔ longer text. Only the session's owner chooses
+ * who sees a field ("Sichtbar für", `visibility`); restricted fields show a
+ * lock for everyone who sees them. Fields hidden from this person count
+ * towards the limit (`maxFields`).
  */
 export const FieldsPanel = ({
   fields,
@@ -61,12 +77,14 @@ export const FieldsPanel = ({
   onMoveField,
   onDeleteField,
   canUploadFiles,
+  maxFields = MAX_FIELDS,
+  visibility,
 }: FieldsPanelProps) => {
   const { t } = useTranslation(['fields', 'common']);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const hiddenHintId = useId();
-  const atLimit = fields.length >= MAX_FIELDS;
+  const atLimit = fields.length >= Math.min(maxFields, MAX_FIELDS);
   const materialEnabled = builtinFields.material.enabled;
 
   const startEditing = (id: string) => {
@@ -181,6 +199,7 @@ export const FieldsPanel = ({
                       initialWidth={field.width}
                       types={FIELD_TYPES.filter((type: FieldType) => canChangeFieldType(field.type, type))}
                       canUploadFiles={canUploadFiles}
+                      visibility={visibility && { ...visibility, initial: field.visibleTo }}
                       submitLabel={t('common:dialog.save')}
                       onSubmit={({ width, ...values }) => {
                         // No width = automatic: an earlier width goes.
@@ -201,6 +220,7 @@ export const FieldsPanel = ({
                       {' '}({t(`types.${field.type}`)}{isFieldWidth(field.width) ? `, ${t(`widths.${field.width}`)}` : ''})
                     </span>
                   </span>
+                  <FieldLockBadge field={field} className="shrink-0" />
                   <SidebarRowActions
                     menuLabel={t('common:sidebar.rowActions', { name: field.name })}
                     actions={[
@@ -244,6 +264,7 @@ export const FieldsPanel = ({
               className="mx-1 my-0.5"
               label={t('panel.add')}
               canUploadFiles={canUploadFiles}
+              visibility={visibility}
               submitLabel={t('form.add')}
               onSubmit={(values) => {
                 onAddField(values);
@@ -252,7 +273,10 @@ export const FieldsPanel = ({
               onCancel={() => setShowAddForm(false)}
             />
           ) : atLimit ? (
-            <p className="px-3 py-1 text-xs text-muted-foreground">{t('panel.limit', { count: MAX_FIELDS })}</p>
+            <p className="px-3 py-1 text-xs text-muted-foreground">
+              {t('panel.limit', { count: MAX_FIELDS })}
+              {maxFields < MAX_FIELDS && ` ${t('visibility.limitHidden', { count: MAX_FIELDS - maxFields })}`}
+            </p>
           ) : (
             <Button
               variant="plain"

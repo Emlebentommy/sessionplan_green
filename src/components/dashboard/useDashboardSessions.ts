@@ -8,13 +8,18 @@
  *   Pending changes are kept as an overlay on top of the loaded list, so a
  *   reload that finishes in between cannot bring a removed entry back.
  * - Duplicating adds the copy at the top once the server made it.
+ * - Favourite and archive marks (per person, `PATCH …/prefs`) are optimistic
+ *   too. They do not change the session's version, so a list load that was
+ *   already running when a mark changed is ignored (it could bring back the
+ *   old mark). Requests for one session run one after another, so quick
+ *   clicks end in the state of the last click.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { isApiError } from '@/lib/api/client';
-import { deleteSession, duplicateSession, listSessions, renameSession } from '@/lib/api/sessions';
+import { deleteSession, duplicateSession, listSessions, renameSession, setSessionPrefs } from '@/lib/api/sessions';
 import { leaveSession } from '@/lib/api/shares';
 import type { SessionSummary } from '@/lib/api/types';
 import { sessionPath } from '@/lib/routes';
@@ -29,6 +34,8 @@ export type DashboardStatus = 'loading' | 'ready' | 'error';
 /** Sharing indicators of a list entry, as the share dialog reports them. */
 export interface SharingState {
   isPublic: boolean;
+  /** An Ablauf-Link is active. */
+  hasAgendaLink?: boolean;
   hasEditLink: boolean;
   shareCount: number;
 }
@@ -57,6 +64,10 @@ export interface DashboardSessions {
   remove(id: string): Promise<boolean>;
   /** Removes a session shared with me from my list; optimistic. */
   leave(id: string): Promise<boolean>;
+  /** Marks or unmarks a favourite (only for me); optimistic, resolves false after an error toast. */
+  setFavorite(id: string, favorite: boolean): Promise<boolean>;
+  /** Archives (hides from my overview) or restores; optimistic, with a toast that can undo or open it. */
+  setArchived(id: string, archived: boolean): Promise<boolean>;
   /** Updates the sharing indicators of an entry. */
   updateSharing(id: string, sharing: SharingState): void;
   /** Drops an entry that is already gone for the person (e.g. left in the share dialog), without a request. */
@@ -87,6 +98,9 @@ const toggleIn = <T,>(setter: Dispatch<SetStateAction<ReadonlySet<T>>>, value: T
 
 const identity = (title: string) => title;
 
+/** Optimistic favourite/archive marks of an entry until the server confirms them. */
+type Marks = Partial<Pick<SessionSummary, 'favorite' | 'archivedAt'>>;
+
 export function useDashboardSessions({ displayTitle = identity }: DashboardSessionsOptions = {}): DashboardSessions {
   const { t } = useTranslation('dashboard');
   const navigate = useNavigate();
@@ -96,6 +110,10 @@ export function useDashboardSessions({ displayTitle = identity }: DashboardSessi
   // Overlay of optimistic changes (see the module comment).
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [marks, setMarks] = useState<ReadonlyMap<string, Marks>>(() => new Map());
+  // Per session: number of the latest mark change, and the queue of its requests.
+  const markSeqRef = useRef(new Map<string, number>());
+  const markQueueRef = useRef(new Map<string, Promise<unknown>>());
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
   const requestRef = useRef(0);
   const loadedAtRef = useRef(0);
@@ -152,9 +170,11 @@ export function useDashboardSessions({ displayTitle = identity }: DashboardSessi
         .filter((session) => !hidden.has(session.id))
         .map((session) => {
           const title = titles.get(session.id);
-          return title === undefined ? session : { ...session, title };
+          const mark = marks.get(session.id);
+          if (title === undefined && mark === undefined) return session;
+          return { ...session, ...(title === undefined ? {} : { title }), ...mark };
         }),
-    [loaded, hidden, titles],
+    [loaded, hidden, titles, marks],
   );
 
   const sessionsRef = useRef(sessions);
@@ -237,6 +257,83 @@ export function useDashboardSessions({ displayTitle = identity }: DashboardSessi
   const remove = useCallback((id: string) => removeOptimistically(id, () => deleteSession(id), 'delete'), [removeOptimistically]);
   const leave = useCallback((id: string) => removeOptimistically(id, () => leaveSession(id), 'leave'), [removeOptimistically]);
 
+  const setArchivedRef = useRef<(id: string, archived: boolean) => Promise<boolean>>(async () => false);
+
+  /** Applies the marks at once, then asks the server (after earlier requests for the same session). */
+  const changeMarks = useCallback(
+    async (id: string, change: { favorite?: boolean; archived?: boolean }, action: 'favorite' | 'archive' | 'unarchive') => {
+      const seq = (markSeqRef.current.get(id) ?? 0) + 1;
+      markSeqRef.current.set(id, seq);
+      const isLatest = () => markSeqRef.current.get(id) === seq;
+      const entry = sessionsRef.current.find((session) => session.id === id);
+      const title = displayTitle(entry?.title ?? '');
+      const optimistic: Marks = {};
+      if (change.favorite !== undefined) optimistic.favorite = change.favorite;
+      if (change.archived !== undefined) {
+        optimistic.archivedAt = change.archived ? entry?.archivedAt ?? new Date().toISOString() : null;
+      }
+      setMarks((current) => new Map(current).set(id, { ...current.get(id), ...optimistic }));
+      // A list load already running answers with the old marks: ignore it.
+      requestRef.current += 1;
+      const dropMarks = () => {
+        if (!isLatest()) return;
+        setMarks((current) => {
+          const next = new Map(current);
+          next.delete(id);
+          return next;
+        });
+      };
+
+      const before = markQueueRef.current.get(id) ?? Promise.resolve();
+      const request = before.catch(() => undefined).then(() => setSessionPrefs(id, change));
+      markQueueRef.current.set(id, request);
+      try {
+        const prefs = await request;
+        requestRef.current += 1;
+        if (!mountedRef.current) return true;
+        setLoaded((current) =>
+          current.map((session) => (session.id === id ? { ...session, favorite: prefs.favorite, archivedAt: prefs.archivedAt } : session)),
+        );
+        dropMarks();
+        if (!isLatest()) return true;
+        if (action === 'archive') {
+          toast.success(t('actions.archived', { title }), {
+            action: { label: t('actions.undo'), onClick: () => void setArchivedRef.current(id, false) },
+          });
+        } else if (action === 'unarchive') {
+          toast.success(t('actions.unarchived', { title }), {
+            action: { label: t('actions.open'), onClick: () => navigate(sessionPath(id)) },
+          });
+        }
+        return true;
+      } catch (error) {
+        requestRef.current += 1;
+        if (!mountedRef.current) return false;
+        dropMarks();
+        if (isApiError(error) && error.status === 404) {
+          // Gone (deleted, or my access ended): drop it from the list.
+          toggleIn(setHidden, id, true);
+          setLoaded((current) => current.filter((session) => session.id !== id));
+        }
+        if (isLatest()) toastSessionError(error, action, t);
+        return false;
+      } finally {
+        if (markQueueRef.current.get(id) === request) markQueueRef.current.delete(id);
+      }
+    },
+    [displayTitle, navigate, t],
+  );
+
+  const setFavorite = useCallback(
+    (id: string, favorite: boolean) => changeMarks(id, { favorite }, 'favorite'),
+    [changeMarks],
+  );
+  const setArchived = useCallback(
+    (id: string, archived: boolean) => changeMarks(id, { archived }, archived ? 'archive' : 'unarchive'),
+    [changeMarks],
+  );
+  setArchivedRef.current = setArchived;
+
   const updateSharing = useCallback((id: string, sharing: SharingState) => {
     setLoaded((current) => current.map((session) => (session.id === id ? { ...session, ...sharing } : session)));
   }, []);
@@ -251,5 +348,20 @@ export function useDashboardSessions({ displayTitle = identity }: DashboardSessi
     setLoaded((current) => withEntry(current, entry));
   }, []);
 
-  return { status, sessions, loadError, busyIds, reload, rename, duplicate, remove, leave, updateSharing, forget, replace };
+  return {
+    status,
+    sessions,
+    loadError,
+    busyIds,
+    reload,
+    rename,
+    duplicate,
+    remove,
+    leave,
+    setFavorite,
+    setArchived,
+    updateSharing,
+    forget,
+    replace,
+  };
 }

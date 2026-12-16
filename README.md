@@ -23,15 +23,29 @@ Servers und lassen sich mit anderen teilen.
 - **Eigene Felder:** neben Notizen und Material bis zu 20 weitere Spalten für alle Einträge einer
   Session – Text, langer Text, Links oder Dateien (Anhänge, z. B. PDF oder Office-Dokumente, auf
   dem Server gespeichert). Beim Überfahren einer Karte erscheinen leere Felder als Platzhalter,
-  ein Klick setzt den Cursor direkt hinein.
-- **Mehrtägige Pläne:** bis zu 14 Tage mit eigenem Datum, eigener Startzeit und eigenem Ablauf.
+  ein Klick setzt den Cursor direkt hinein. Jedes Feld (auch Notizen und Material) kann die ganze,
+  die halbe Breite oder ein Drittel der Karte einnehmen; Felder mit halber Breite oder einem
+  Drittel stehen nebeneinander, auf schmalen Karten und Handys untereinander. „Material“ ist
+  optional und anfangs ausgeschaltet (Schalter unter „Felder“; eingetragenes Material bleibt
+  gespeichert und erscheint wieder, sobald es eingeschaltet wird). Die Eigentümer*in kann ein
+  Feld auf ausgewählte Mitwirkende oder Teams beschränken („Sichtbar für“): Der Server gibt es
+  dann nur an sie und an die Eigentümer*in heraus – nicht an andere Bearbeitende, nicht über
+  Links, Exporte oder die KI-Verbindung.
+- **Mehrtägige Pläne:** bis zu 14 Tage mit eigenem Datum, eigener Startzeit und eigenem Ablauf;
+  auf dem Handy fügt „Tag hinzufügen“ in der Aktionsleiste auch einem eintägigen Plan einen Tag
+  hinzu.
+- **Auf dem Handy lesen:** Der Hinweis in Lese-Ansichten (öffentlicher Link, Ansehen, Snapshot)
+  scrollt mit, lässt sich schließen und klappt nach einigen Sekunden oder bei der ersten
+  Bedienung von selbst ein (je Link gemerkt); danach zeigt ihn das (i) am Abzeichen „Nur lesen“.
 - **Live-Modus:** ein Live-Lauf über dem Plan, ohne ihn zu ändern: große Restzeit, „Weiter“ und
   „Zurück“, +1/+5/−1 Minute für den laufenden Schritt, Pause, zu jedem Block oder jeder Gruppe
   springen („Jetzt hier“), Verzug und voraussichtliches Ende, Präsentationsansicht für Beamer
   (`?present=1`), eigene Tastenkürzel. Wer die Session bearbeiten darf, steuert einen gemeinsamen
-  Lauf auf dem Server; alle anderen Geräte – auch der öffentliche Lese-Link – folgen ihm.
+  Lauf auf dem Server; alle anderen Geräte – auch der öffentliche Lese-Link und der Ablauf-Link –
+  folgen ihm.
 - **Sessions-Übersicht:** eigene und geteilte Sessions suchen, filtern und sortieren;
-  anlegen (leer, aus Vorlage, aus JSON, mit KI), umbenennen, duplizieren, löschen.
+  anlegen (leer, aus Vorlage, aus JSON, mit KI), umbenennen, duplizieren, löschen; Favoriten
+  oben anheften und Sessions archivieren (beides nur für die eigene Übersicht, Filter „Archiv“).
 - **KI-Verbindung (MCP):** Claude, ChatGPT, Claude Code und andere MCP-fähige Assistenten
   verbinden sich mit dem eigenen Konto (Anmeldung per OAuth mit Freigabeseite oder mit einem
   persönlichen Zugriffstoken) und können Sessions lesen, anlegen, bearbeiten und umbenennen –
@@ -43,6 +57,9 @@ Servers und lassen sich mit anderen teilen.
   - mit Nutzer\*innen der Instanz zum Ansehen oder Bearbeiten,
   - öffentlicher Lese-Link ohne Anmeldung (immer der aktuelle Stand samt verwendeter Anhänge,
     widerrufbar),
+  - Ablauf-Link ohne Anmeldung für Teilnehmende und Publikum: eine kompakte Liste nur mit Blöcken,
+    Uhrzeit, Dauer und Kategorie (keine Notizen, kein Material, keine eigenen Felder, keine
+    Mitwirkenden), folgt dem Live-Modus, druckbar, eigenes Token,
   - Bearbeiten per Link für angemeldete Personen,
   - Snapshot-Link mit eingebettetem Stand sowie Export als JSON, CSV und PDF (Druck).
   Ein Import legt immer eine neue eigene Session an.
@@ -120,7 +137,16 @@ zweiten Person, Standardschrift im Branding (gilt für die zweite Person, nicht 
 Wahl), Teilen zum Ansehen (Feldwerte, Anhang und Profilbild sichtbar) und Bearbeiten, Übernahme
 fremder Änderungen per Polling, öffentlichen Lese-Link (Feldwerte, Download, keine
 Profilbilder), Live-Modus (Start, „Weiter“, +1/+5 ohne „überschritten“-Meldung, Springen; der
-öffentliche Lese-Link folgt mit seiner nächsten Abfrage, auch dem Beenden) und Abmelden. Er
+öffentliche Lese-Link folgt mit seiner nächsten Abfrage, auch dem Beenden), Standarddauer einer
+Kategorie, Material ein- und ausschalten, zwei Felder mit halber Breite (nebeneinander auf dem
+Desktop, untereinander auf dem Handy), die zweite Person mit ihrem Profilbild als Mitwirkende,
+Sichtbarkeit eines Feldes (fehlt in der API-Antwort für Bearbeitende außerhalb des Teams, bleibt
+bei ihren Änderungen erhalten, 403 beim Versuch, die Sichtbarkeit zu ändern; sichtbar, sobald die
+Person im Team ist), Team-Blase, auf dem Handy (390 × 844, Touch) „Tag hinzufügen“ und den
+Hinweis des öffentlichen Links (klappt von selbst ein, X, (i) am „Nur lesen“), Snapshot- und
+Ablauf-Link ohne eingeschränkte Felder, Kontoverknüpfungen und Profilbilder, Favoriten und
+Archiv, E-Mail-Versand über einen SMTP-Empfänger im Skript (Testmail, Einladung per E-Mail,
+deren Link zur Registrierung führt) und Abmelden. Er
 schlägt bei Seitenfehlern, Konsolenfehlern und 5xx-Antworten fehl. `E2E_HEADED=1` zeigt den Browser,
 `E2E_KEEP=1` behält Datenverzeichnis und Screenshots.
 
@@ -146,13 +172,21 @@ stehen unter `/.well-known/`). Hinter einem Reverse Proxy (z. B. Dokploy/Traefik
 [`api/README.md` → Konfiguration](./api/README.md#konfiguration).
 
 Anhänge und Profilbilder liegen als Dateien im Datenverzeichnis (`SP_DATA_DIR/blobs/`, auch bei
-MySQL) und gehören deshalb mit ins Backup. Uploads brauchen die PHP-Erweiterung `fileinfo` und passende
+MySQL) und gehören deshalb mit ins Backup – ebenso `SP_DATA_DIR/secret.key`, falls der
+E-Mail-Versand ohne `SP_SECRET_KEY` eingerichtet ist (ohne den Schlüssel ist das gespeicherte
+SMTP-Passwort nicht mehr lesbar). Uploads brauchen die PHP-Erweiterung `fileinfo` und passende
 PHP-Grenzen (`upload_max_filesize = 12M`, `post_max_size = 16M`; Docker setzt sie, auf Shared
 Hosting mit PHP-FPM gilt `api/.user.ini`). Nicht mehr verwendete Anhänge räumt ein täglicher
 Cronjob mit `php api/cli.php gc-attachments` zuverlässig auf.
 
+**E-Mail-Versand:** Der Mailserver wird unter Einstellungen → E-Mail-Versand eingerichtet (oder
+per `SP_SMTP_*`); in Docker/Dokploy `SP_SECRET_KEY` setzen. Viele Hosting- und VPS-Anbieter
+sperren ausgehende Mail-Ports (25, oft auch 465/587) – nach dem Deployment deshalb eine Testmail
+senden (`php api/cli.php mail-test --to=…`); Details:
+[`api/README.md` → E-Mail-Versand](./api/README.md#e-mail-versand-smtp).
+
 Konfiguration (Datenbank, Datenverzeichnis, Setup-Token, öffentliche Adresse, Passkeys,
-KI-Verbindung, Proxy, Cookies, Grenzen für Anhänge) und Backups:
+KI-Verbindung, E-Mail-Versand, Proxy, Cookies, Grenzen für Anhänge) und Backups:
 [`api/README.md`](./api/README.md#konfiguration).
 
 ## Erstes Admin-Konto

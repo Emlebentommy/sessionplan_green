@@ -195,3 +195,33 @@ describe('wording', () => {
     }
   });
 });
+
+describe('terminology across namespaces', () => {
+  const strings = (locale: string) => {
+    const out: string[] = [];
+    for (const file of namespaceFiles) walk(readNamespace(locale, file), (path, value) => {
+      if (typeof value === 'string') out.push(`${file}:${path.join('.')} ${value}`);
+    });
+    return out;
+  };
+
+  it('calls the people of a session "Cast" in English everywhere (the sidebar section)', () => {
+    expect(strings('en').filter((entry) => /contributor/i.test(entry))).toEqual([]);
+  });
+
+  it('uses typographic quotes in English, not straight ones around names', () => {
+    expect(strings('en').filter((entry) => /"\{\{|\}\}"/.test(entry))).toEqual([]);
+  });
+});
+
+describe('one wording for read-only access', () => {
+  it.each(['de', 'en'])('%s: the badge and the notice say the same, the member picker says what the share dialog says', (locale) => {
+    const common = readNamespace(locale, 'common.json') as {
+      planner: { readOnlyChip: string; readOnlyView: { sharedTitle: string } };
+      dialog: { memberViewOnly: string };
+    };
+    const share = readNamespace(locale, 'share.json') as { permission: { view: string } };
+    expect(common.planner.readOnlyView.sharedTitle).toBe(`${common.planner.readOnlyChip}.`);
+    expect(common.dialog.memberViewOnly).toBe(share.permission.view.toLowerCase());
+  });
+});

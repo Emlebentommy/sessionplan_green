@@ -36,6 +36,12 @@ export interface Team {
   color: string;
 }
 
+/**
+ * A block, group or breakout. The Ablauf-Link (`/a/:token`) gets items only
+ * through the server's allowlist `session_agenda_data()` (api/_lib/agenda.php):
+ * a new key that changes computed start times or Live Mode steps
+ * (`buildLiveSteps`) must be added there too, or the agenda shows wrong times.
+ */
 export interface WorkshopItem {
   id: string;
   type: 'block' | 'group' | 'breakout';
@@ -90,6 +96,19 @@ export type FieldType = 'text' | 'longtext' | 'link' | 'file';
  */
 export type FieldWidth = 'full' | 'half' | 'third';
 
+/**
+ * Who may read a restricted own field besides the session's owner: the
+ * accounts linked (`Person.userId`) to one of these persons or to a person of
+ * one of these teams. Everyone else – editors included, the public link, the
+ * agenda link and snapshot links – never gets the field or its values (the
+ * server removes them). `{}` = the owner only. Dangling ids are ignored.
+ * Only the owner may add, change or remove it.
+ */
+export interface FieldVisibility {
+  personIds?: string[];
+  teamIds?: string[];
+}
+
 /** An own field ("Spalte") of a plan: every item of every day can have a value. */
 export interface PlanField {
   id: string;
@@ -97,6 +116,11 @@ export interface PlanField {
   type: FieldType;
   /** Width on the cards; absent = automatic (never stored as "auto"). */
   width?: FieldWidth;
+  /**
+   * Restricts who sees the field (see FieldVisibility); absent = everyone
+   * who can open the session. Read it with the helpers in `src/lib/plan-fields.ts`.
+   */
+  visibleTo?: FieldVisibility;
 }
 
 /**

@@ -39,6 +39,20 @@ const Harness = ({ storageKey = KEY }: { storageKey?: string | null }) => {
   );
 };
 
+/** Like the Ablauf view in Live Mode before the fix: a sticky strip that comes after the notice. */
+const HarnessChromeBelow = () => {
+  const chromeRef = useRef<HTMLDivElement | null>(null);
+  const notice = useReadOnlyNotice({ storageKey: KEY, chromeRef });
+  return (
+    <div>
+      <button type="button" data-readonly-info>badge</button>
+      {notice.rendered && <div ref={notice.ref} data-testid="notice" />}
+      <div ref={chromeRef} data-testid="chrome">strip</div>
+      <output data-testid="state">{notice.expanded ? 'expanded' : 'collapsed'}</output>
+    </div>
+  );
+};
+
 const state = () => screen.getByTestId('state').textContent;
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const listen = () => advance(READ_ONLY_NOTICE_LISTEN_DELAY_MS);
@@ -153,6 +167,27 @@ describe('useReadOnlyNotice timer', () => {
     report(1);
     advance(READ_ONLY_NOTICE_AUTO_COLLAPSE_MS);
     expect(state()).toContain('collapsed');
+  });
+
+  it('does not count a sticky strip that comes after the notice as covering it', () => {
+    let callback: IntersectionObserverCallback = () => {};
+    const options: IntersectionObserverInit[] = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(cb: IntersectionObserverCallback, init: IntersectionObserverInit) {
+        callback = cb;
+        options.push(init);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 291, height: 195 } as DOMRect);
+    render(<HarnessChromeBelow />);
+    expect(options[0].rootMargin).toBe('0px 0px 0px 0px');
+    act(() => {
+      callback([{ isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry], {} as IntersectionObserver);
+    });
+    advance(READ_ONLY_NOTICE_AUTO_COLLAPSE_MS);
+    expect(state()).toBe('collapsed');
   });
 
   it('works without IntersectionObserver', () => {

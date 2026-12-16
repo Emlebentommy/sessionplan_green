@@ -39,6 +39,11 @@ export type ApiErrorCode =
   | 'mail_locked'
   /** 409: the SMTP password cannot be stored encrypted (no key available). */
   | 'mail_secret_unavailable'
+  /**
+   * 403 on saving a session: only the owner may change who reads a restricted
+   * field (`fields[].visibleTo`, or persons/teams that would widen it).
+   */
+  | 'visibility_owner_only'
   | 'network'
   | 'timeout'
   | 'offline'
@@ -161,7 +166,7 @@ const STATUS_CODES: Record<number, ApiErrorCode> = {
 const KNOWN_CODES = new Set<string>([
   'bad_request', 'unauthenticated', 'forbidden', 'csrf', 'not_found', 'method_not_allowed', 'conflict',
   'setup_done', 'payload_too_large', 'validation', 'rate_limited', 'server_error',
-  'mail_unavailable', 'mail_locked', 'mail_secret_unavailable',
+  'mail_unavailable', 'mail_locked', 'mail_secret_unavailable', 'visibility_owner_only',
 ]);
 
 const codeFor = (status: number, body: ErrorBody | null): ApiErrorCode => {

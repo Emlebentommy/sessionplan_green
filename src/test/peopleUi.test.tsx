@@ -9,6 +9,8 @@
  *   category change;
  * - the sidebar's persons panel shows the link and its account actions.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -140,6 +142,8 @@ describe('PersonAvatarList and team pills', () => {
     const pill = screen.getByRole('button', { name: 'people.showTeamMembers Moderation' });
     fireEvent.click(pill);
     const list = await screen.findByText('people.teamMembersTitle Moderation');
+    // The popover is named by its title.
+    expect(screen.getByRole('dialog', { name: 'people.teamMembersTitle Moderation' })).toBeInTheDocument();
     const members = list.parentElement!.querySelector('[data-team-pill-members="mod"]')!;
     expect([...members.querySelectorAll('li')].map((li) => li.textContent)).toEqual(
       ['MMia', 'MMax', 'MMo', 'MMila', 'MMats', 'MMerle'],
@@ -435,5 +439,15 @@ describe('persons panel: linked accounts', () => {
     expect(onChangePersonAccount).toHaveBeenCalledWith('o', { name: 'Olga Owner' });
     fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: 'sidebar.unlinkAccount' }));
     expect(onChangePersonAccount).toHaveBeenCalledWith('o', { userId: undefined });
+  });
+});
+
+describe('team pill avatars (src/index.css)', () => {
+  it('overlap only slightly, so both initials of a 20px avatar stay readable', () => {
+    const css = readFileSync(join(process.cwd(), 'src/index.css'), 'utf-8');
+    const overlap = /\.team-pill-avatar \+ \.team-pill-avatar \{ margin-left: -([\d.]+)rem; \}/.exec(css);
+    expect(overlap).not.toBeNull();
+    // 0.125rem = 2px, plus the 2px ring: the right 4px of a 20px avatar, outside the initials.
+    expect(Number(overlap![1])).toBeLessThanOrEqual(0.125);
   });
 });

@@ -7,7 +7,10 @@
  * - Zertifikate werden immer geprüft (verify_peer, verify_peer_name). Eigene
  *   CAs bzw. selbst signierte Zertifikate über SP_SMTP_CA_FILE.
  * - AUTH PLAIN oder LOGIN, nur über TLS (außer bei localhost).
- * - Feste Gesamtfrist (Wanduhr) für Verbindung, Antworten und Daten.
+ * - Feste Gesamtfrist (Wanduhr) für Verbindung, TLS-Handshake, Antworten und
+ *   Daten: Gelesen und geschrieben wird nicht blockierend (stream_select), die
+ *   Frist wird nach jedem Stück geprüft – ein Server, der Byte für Byte
+ *   tröpfelt, hält einen PHP-Prozess so nicht länger als die Frist fest.
  * - Antworten, die kein SMTP sind, werden nie wiedergegeben (sonst ließe
  *   sich das Testmail-Formular als Banner-Leser für interne Dienste nutzen).
  * - Fehler als SmtpError mit Stufe, Grund (stabiler Code) und deutscher
@@ -100,6 +103,8 @@ final class SmtpClient
     private array $caps = [];
     private float $deadline = 0.0;
     private bool $secure = false;
+    /** Empfangene, noch nicht verarbeitete Bytes (nicht blockierendes Lesen). */
+    private string $buffer = '';
 
     /**
      * @param array{host: string, port: int, encryption: string, username: string, password: string,
@@ -124,6 +129,7 @@ final class SmtpClient
             }
         }
         $this->deadline = microtime(true) + max(1, $this->c['totalTimeout']);
+        $this->buffer = '';
         try {
             $this->connect();
             $this->expect('greeting', [220]);
@@ -213,6 +219,9 @@ final class SmtpClient
             $detail = trim($errstr . ' ' . implode(' ', $warnings));
             throw smtp_map_connect_error($detail, (int) $errno, $host, $port, $this->c['encryption'] === 'tls' && $errno === 0 ? 'tls' : 'connect');
         }
+        // Ab hier nicht blockierend: Jede Wartezeit begrenzt stream_select() auf
+        // die Restfrist (blockierendes fgets/fwrite warten je Stück neu).
+        stream_set_blocking($socket, false);
         $this->socket = $socket;
         $this->secure = $this->c['encryption'] === 'tls';
         if ($this->secure) {
@@ -222,14 +231,29 @@ final class SmtpClient
 
     private function enableTls(): void
     {
+        if ($this->buffer !== '') {
+            // Daten nach „220“ auf STARTTLS kämen unverschlüsselt herein und
+            // würden sonst als Antworten der TLS-Sitzung gelesen (Befehlseinschleusung).
+            throw new SmtpError('starttls', 'protocol', 'Ungültige Antwort des Mailservers (Daten vor dem TLS-Handshake).');
+        }
         $warnings = [];
         set_error_handler(static function (int $no, string $msg) use (&$warnings): bool {
             $warnings[] = $msg;
             return true;
         });
         try {
-            stream_set_timeout($this->socket, max(1, (int) ceil(min((float) $this->c['readTimeout'], $this->remaining()))));
-            $ok = stream_socket_enable_crypto($this->socket, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT);
+            // Nicht blockierend: 0 = Handshake braucht weitere Daten. Gewartet
+            // wird in kurzen Schritten bis zur Restfrist (ob gelesen oder
+            // geschrieben werden muss, verrät PHP nicht).
+            while (($ok = stream_socket_enable_crypto($this->socket, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT)) === 0) {
+                if ($this->remaining() <= 0) {
+                    throw new SmtpError('tls', 'timeout', 'Der TLS-Handshake mit dem Mailserver dauert zu lange (Zeitlimit erreicht).');
+                }
+                $read = [$this->socket];
+                $write = null;
+                $except = null;
+                @stream_select($read, $write, $except, 0, (int) max(1000, min(100000, $this->remaining() * 1e6)));
+            }
         } finally {
             restore_error_handler();
         }
@@ -299,15 +323,37 @@ final class SmtpClient
     {
         $this->transcript[] = 'C: ' . $logAs;
         $remaining = $data;
+        $lastProgress = microtime(true);
         while ($remaining !== '') {
             $this->checkDeadline('write');
-            stream_set_timeout($this->socket, max(1, (int) ceil(min((float) $this->c['readTimeout'], $this->remaining()))));
             $n = @fwrite($this->socket, $remaining);
-            if ($n === false || $n === 0) {
+            if ($n === false) {
                 throw new SmtpError('write', 'connection_lost', 'Die Verbindung zum Mailserver wurde unterbrochen.');
             }
-            $remaining = substr($remaining, $n);
+            if ($n > 0) {
+                $remaining = substr($remaining, $n);
+                $lastProgress = microtime(true);
+                continue;
+            }
+            // Puffer voll: warten, bis wieder geschrieben werden kann – höchstens
+            // bis zur Restfrist bzw. readTimeout ohne Fortschritt.
+            $wait = $this->waitTime($lastProgress);
+            if ($wait <= 0) {
+                throw new SmtpError('write', 'timeout', 'Der Mailserver nimmt keine Daten mehr an (Zeitlimit erreicht).');
+            }
+            $read = null;
+            $writable = [$this->socket];
+            $except = null;
+            if (@stream_select($read, $writable, $except, (int) floor($wait), (int) (($wait - floor($wait)) * 1e6)) === false) {
+                throw new SmtpError('write', 'connection_lost', 'Die Verbindung zum Mailserver wurde unterbrochen.');
+            }
         }
+    }
+
+    /** Sekunden, die höchstens noch gewartet werden darf: Restfrist und readTimeout seit dem letzten Fortschritt. */
+    private function waitTime(float $lastProgress): float
+    {
+        return min($this->remaining(), $lastProgress + (float) $this->c['readTimeout'] - microtime(true));
     }
 
     private function checkDeadline(string $stage): void
@@ -315,6 +361,58 @@ final class SmtpClient
         if ($this->remaining() <= 0) {
             throw new SmtpError($stage, 'timeout', 'Der Mailserver antwortet zu langsam (Zeitlimit erreicht).');
         }
+    }
+
+    /**
+     * Liest eine Zeile (bis einschließlich "\n", höchstens 4095 Byte davor),
+     * nicht blockierend: Nach jedem empfangenen Stück wird die Frist geprüft.
+     */
+    private function readLine(string $stage): string
+    {
+        $lastProgress = microtime(true);
+        while (true) {
+            $newline = strpos($this->buffer, "\n");
+            if (($newline === false ? strlen($this->buffer) : $newline) >= 4095) {
+                throw new SmtpError($stage, 'protocol', 'Ungültige Antwort des Mailservers (Zeile zu lang).');
+            }
+            if ($newline !== false) {
+                $line = substr($this->buffer, 0, $newline + 1);
+                $this->buffer = (string) substr($this->buffer, $newline + 1);
+                return $line;
+            }
+            if ($this->remaining() <= 0) {
+                throw $this->readTimeout($stage);
+            }
+            $chunk = @fread($this->socket, 4096);
+            if ($chunk === false) {
+                throw new SmtpError($stage, 'connection_lost', 'Der Mailserver hat die Verbindung beendet.');
+            }
+            if ($chunk !== '') {
+                $this->buffer .= $chunk;
+                $lastProgress = microtime(true);
+                continue;
+            }
+            if (feof($this->socket)) {
+                throw new SmtpError($stage, 'connection_lost', 'Der Mailserver hat die Verbindung beendet.');
+            }
+            $wait = $this->waitTime($lastProgress);
+            if ($wait <= 0) {
+                throw $this->readTimeout($stage);
+            }
+            $readable = [$this->socket];
+            $write = null;
+            $except = null;
+            if (@stream_select($readable, $write, $except, (int) floor($wait), (int) (($wait - floor($wait)) * 1e6)) === false) {
+                throw new SmtpError($stage, 'connection_lost', 'Der Mailserver hat die Verbindung beendet.');
+            }
+        }
+    }
+
+    private function readTimeout(string $stage): SmtpError
+    {
+        $hint = $stage === 'greeting' && $this->c['encryption'] !== 'tls' && $this->c['port'] === 465
+            ? ' Port 465 erwartet „SSL/TLS“.' : '';
+        return new SmtpError($stage, 'timeout', 'Der Mailserver antwortet nicht (Zeitüberschreitung).' . $hint);
     }
 
     /**
@@ -336,22 +434,7 @@ final class SmtpClient
         $lines = [];
         $code = null;
         while (true) {
-            $this->checkDeadline($stage);
-            stream_set_timeout($this->socket, max(1, (int) ceil(min((float) $this->c['readTimeout'], $this->remaining()))));
-            $line = @fgets($this->socket, 4096);
-            if ($line === false) {
-                $meta = stream_get_meta_data($this->socket);
-                if (!empty($meta['timed_out']) || $this->remaining() <= 0) {
-                    $hint = $stage === 'greeting' && $this->c['encryption'] !== 'tls' && $this->c['port'] === 465
-                        ? ' Port 465 erwartet „SSL/TLS“.' : '';
-                    throw new SmtpError($stage, 'timeout', 'Der Mailserver antwortet nicht (Zeitüberschreitung).' . $hint);
-                }
-                throw new SmtpError($stage, 'connection_lost', 'Der Mailserver hat die Verbindung beendet.');
-            }
-            if (!str_ends_with($line, "\n") && strlen($line) >= 4095) {
-                throw new SmtpError($stage, 'protocol', 'Ungültige Antwort des Mailservers (Zeile zu lang).');
-            }
-            $line = rtrim($line, "\r\n");
+            $line = rtrim($this->readLine($stage), "\r\n");
             if (!preg_match('/^([2-5][0-9]{2})([ -])(.*)$/s', $line, $m) && !preg_match('/^([2-5][0-9]{2})()$/', $line, $m)) {
                 // Kein SMTP: fremde Protokolldaten nie an Admins zurückgeben.
                 throw new SmtpError($stage, 'not_smtp', 'Unter dieser Adresse antwortet kein SMTP-Server. Stimmen Host und Port?');

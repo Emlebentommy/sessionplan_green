@@ -108,12 +108,6 @@ function field_visibility_lists(mixed $visibleTo): ?array
     return $lists;
 }
 
-/** Ob ein Felddefinitions-Eintrag eingeschränkt ist (auch: kein Objekt – fail closed). */
-function field_is_restricted(mixed $field): bool
-{
-    return !$field instanceof stdClass || property_exists($field, 'visibleTo');
-}
-
 /**
  * Ob ein Feld für ein Publikum sichtbar ist (nicht für die Eigentümer*in
  * fragen: die sieht immer alles).
@@ -207,10 +201,13 @@ function field_hidden_entries(mixed $fields, array $audience): array
  *
  * @param array{persons: array<string,true>, teams: array<string,true>} $audience
  * @param int|null $hiddenCount Anzahl entfernter Felddefinitionen
+ * @param list<array{personIds: list<string>, teamIds: list<string>}>|null $hiddenAudiences
+ *        Publikum jeder entfernten eingeschränkten Definition (nur IDs, sortiert; fehlerhaft = leer)
  */
-function session_data_redact(mixed $data, array $audience, ?int &$hiddenCount = null): mixed
+function session_data_redact(mixed $data, array $audience, ?int &$hiddenCount = null, ?array &$hiddenAudiences = null): mixed
 {
     $hiddenCount = 0;
+    $hiddenAudiences = [];
     if (!$data instanceof stdClass) {
         return $data;
     }
@@ -221,6 +218,15 @@ function session_data_redact(mixed $data, array $audience, ?int &$hiddenCount = 
         foreach (array_values($data->fields) as $index => $field) {
             if (isset($hidden['indexes'][$index])) {
                 $hiddenCount++;
+                if ($field instanceof stdClass && property_exists($field, 'visibleTo')) {
+                    $lists = field_visibility_lists($field->visibleTo) ?? ['personIds' => [], 'teamIds' => []];
+                    foreach ($lists as $key => $ids) {
+                        $ids = array_values(array_unique($ids));
+                        sort($ids, SORT_STRING);
+                        $lists[$key] = $ids;
+                    }
+                    $hiddenAudiences[] = $lists;
+                }
                 continue;
             }
             $kept[] = $field;
@@ -275,24 +281,19 @@ function session_data_without_accounts(mixed $data): mixed
  * unsichtbaren Felder. Schneller Weg ohne `"visibleTo"` im JSON.
  *
  * @param int|null $hiddenCount Anzahl der für diese Person unsichtbaren Felder
+ * @param list<array{personIds: list<string>, teamIds: list<string>}>|null $hiddenAudiences
+ *        siehe session_data_redact()
  */
-function session_data_for_reader(string $json, string $permission, int $userId, int $ownerId, ?int &$hiddenCount = null): mixed
+function session_data_for_reader(string $json, string $permission, int $userId, int $ownerId, ?int &$hiddenCount = null,
+    ?array &$hiddenAudiences = null): mixed
 {
     $hiddenCount = 0;
+    $hiddenAudiences = [];
     $data = json_decode_stored($json);
     if ($permission === 'owner' || $userId === $ownerId || !field_visibility_in_json($json)) {
         return $data;
     }
-    return session_data_redact($data, field_audience($data, $userId), $hiddenCount);
-}
-
-/** Wie session_data_for_reader(), für schon dekodierte Daten (an Ort und Stelle). */
-function session_decoded_data_for_reader(mixed $data, int $userId, int $ownerId): mixed
-{
-    if ($userId === $ownerId) {
-        return $data;
-    }
-    return session_data_redact($data, field_audience($data, $userId));
+    return session_data_redact($data, field_audience($data, $userId), $hiddenCount, $hiddenAudiences);
 }
 
 /** Die Plandaten für öffentliche Links: ohne eingeschränkte Felder und ohne Kontoverknüpfungen. */
@@ -323,12 +324,15 @@ function session_visible_attachment_ids(string $json, ?int $userId, int $ownerId
 }
 
 /**
- * Filter für Anhang-Zeilen (id, created_by) einer Session, soweit es die
- * Feldsichtbarkeit betrifft; null = keine Einschränkung. Mit
- * eingeschränkten Feldern darf eine Person, die nicht Eigentümer*in ist:
- *   - Anhänge, die ihre sichtbaren Daten erwähnen;
- *   - nicht (mehr) erwähnte Anhänge nur, wenn sie sie selbst hochgeladen hat
- *     (sonst könnte sie entfernte Dateien eingeschränkter Felder holen);
+ * Filter für Anhang-Zeilen (id, created_by, unreferenced_since) einer
+ * Session; null = keine Einschränkung (nur für die Eigentümer*in). Wer nicht
+ * Eigentümer*in ist, darf:
+ *   - Anhänge, die die für sie sichtbaren Daten erwähnen;
+ *   - nicht (mehr) erwähnte Anhänge nur, wenn sie sie selbst hochgeladen hat –
+ *     immer, nicht nur, solange die Daten eingeschränkte Felder enthalten:
+ *     Löscht die Eigentümer*in das letzte eingeschränkte Feld, bleiben dessen
+ *     Dateien für die Karenzzeit liegen und dürfen dann nicht an alle
+ *     Bearbeitenden gehen (auch nicht als Kopie über `attachmentsFrom`);
  *   - nie Anhänge, die nur unsichtbare Felder erwähnen.
  * Lese-Recht und öffentlicher Link sehen ohnehin nur erwähnte Anhänge (SQL).
  *
@@ -339,15 +343,23 @@ function attachment_access_filter(string $sessionId, ?int $userId, int $ownerId)
     if ($userId === $ownerId) {
         return null;
     }
+    $ownUpload = static fn (array $row): bool => $userId !== null && (int) ($row['created_by'] ?? 0) === $userId;
     // LIKE prüft in der Datenbank; nur eingeschränkte Sessions übertragen ihre Daten.
     $json = q_val('SELECT data_json FROM sessions WHERE id = ? AND data_json LIKE ?', [$sessionId, '%"visibleTo"%']);
     if (!is_string($json) || !field_visibility_in_json($json)) {
-        return null;
+        // Ohne eingeschränkte Felder sind alle erwähnten Anhänge sichtbar;
+        // ob einer erwähnt ist, hält unreferenced_since fest (gleiche Transaktion wie das Speichern).
+        return static function (array $row) use ($ownUpload): bool {
+            if (!array_key_exists('unreferenced_since', $row)) {
+                throw new LogicException('attachment_access_filter: Zeile ohne unreferenced_since');
+            }
+            return $row['unreferenced_since'] === null || $ownUpload($row);
+        };
     }
     $referenced = array_fill_keys(attachment_ids_in_json($json), true);
     $visible = session_visible_attachment_ids($json, $userId, $ownerId) ?? [];
     unset($json);
-    return static function (array $row) use ($referenced, $visible, $userId): bool {
+    return static function (array $row) use ($referenced, $visible, $ownUpload): bool {
         $id = (string) $row['id'];
         if (isset($visible[$id])) {
             return true;
@@ -355,7 +367,7 @@ function attachment_access_filter(string $sessionId, ?int $userId, int $ownerId)
         if (isset($referenced[$id])) {
             return false;
         }
-        return $userId !== null && (int) ($row['created_by'] ?? 0) === $userId;
+        return $ownUpload($row);
     };
 }
 
@@ -370,7 +382,7 @@ function attachment_ids_filtered(string $sessionId, array $ids, Closure $filter)
 {
     $kept = [];
     foreach (array_chunk(array_values(array_filter(array_unique($ids), 'is_attachment_id')), 200) as $chunk) {
-        $rows = q_all('SELECT id, created_by FROM attachments WHERE session_id = ? AND id IN ('
+        $rows = q_all('SELECT id, created_by, unreferenced_since FROM attachments WHERE session_id = ? AND id IN ('
             . implode(', ', array_fill(0, count($chunk), '?')) . ')', [$sessionId, ...$chunk]);
         foreach ($rows as $row) {
             if ($filter($row)) {
@@ -379,6 +391,23 @@ function attachment_ids_filtered(string $sessionId, array $ids, Closure $filter)
         }
     }
     return $kept;
+}
+
+/**
+ * Vor einem Wechsel der Eigentümer*in (Übertragen, Löschen einer Person):
+ * Sessions mit eingeschränkten Feldern bekommen eine neue Version (ohne
+ * commitId). Wer sie offen hat, lädt so den Stand der neuen Rolle, statt mit
+ * dem alten zu speichern – sonst speicherte etwa die neue Eigentümer*in (ohne
+ * Zusammenführen) ihren gekürzten Stand und löschte die Felder, die sie vorher
+ * nicht sah. Ändert weder Daten noch updated_at. Innerhalb der Transaktion des
+ * Wechsels aufrufen; $where muss die betroffenen Sessions noch vor dem Wechsel treffen.
+ *
+ * @param list<mixed> $params
+ */
+function session_owner_change_bump(string $where, array $params): void
+{
+    q('UPDATE sessions SET version = version + 1, commit_id = NULL WHERE (' . $where . ') AND data_json LIKE ?',
+        [...$params, '%"visibleTo"%']);
 }
 
 // ── Schreiben durch Personen, die nicht Eigentümer*in sind ────────────────────
@@ -431,16 +460,17 @@ function field_account_audiences(stdClass $data): array
 }
 
 /**
- * Die Konten, die ein eingeschränktes Feld lesen können (ohne die Eigentümer*in).
+ * Die Konten, die ein eingeschränktes Feld lesen können, ohne die
+ * Eigentümer*in (die liest ohnehin alles).
  *
  * @param array<int,array{persons: array<string,true>, teams: array<string,true>}> $audiences
  * @return array<int,true>
  */
-function field_reader_accounts(array $audiences, stdClass $field): array
+function field_reader_accounts(array $audiences, stdClass $field, ?int $ownerId): array
 {
     $accounts = [];
     foreach ($audiences as $account => $audience) {
-        if (field_visible_for($field, $audience)) {
+        if ($account !== $ownerId && field_visible_for($field, $audience)) {
             $accounts[$account] = true;
         }
     }
@@ -471,11 +501,16 @@ function field_definitions_by_id(mixed $fields): array
  *      gespeichert gibt, bekommt die gespeicherten Werte zurück, die die
  *      Person nicht sehen konnte: Werte unsichtbarer Felder und Werte ohne
  *      Feld (beim Lesen ebenfalls entfernt), Letztere nur, wenn die
- *      eingehenden Daten den Schlüssel nicht selbst belegen. Gelöschte
- *      Einträge verlieren ihre Werte – das ist eine Löschung.
+ *      eingehenden Daten den Schlüssel nicht selbst belegen. Gibt es die ID
+ *      gespeichert nicht mehr, aber in $removed (ein Speichern hat den
+ *      Eintrag vor Kurzem entfernt, siehe removed_hidden_values_after_write()),
+ *      kommen die Werte von dort – so verliert Rückgängig nach dem Löschen
+ *      nichts, was die Person nicht sehen konnte.
  * Bei mehrfach vorkommenden Eintrags-IDs gilt die Reihenfolge des Vorkommens.
+ *
+ * @param array<string,array{at: int, v: stdClass}> $removed
  */
-function session_merge_hidden_fields(stdClass $stored, stdClass $incoming, int $userId): void
+function session_merge_hidden_fields(stdClass $stored, stdClass $incoming, int $userId, array $removed = []): void
 {
     $storedFields = is_array($stored->fields ?? null) ? array_values($stored->fields) : [];
     $hiddenInfo = field_hidden_entries($storedFields, field_audience($stored, $userId));
@@ -530,7 +565,7 @@ function session_merge_hidden_fields(stdClass $stored, stdClass $incoming, int $
         $storedValues[$item->id][] = $restore;
     });
     $seen = [];
-    field_visibility_walk_items($incoming, static function (stdClass $item) use ($storedValues, $hidden, $definedNow, &$seen): void {
+    field_visibility_walk_items($incoming, static function (stdClass $item) use ($storedValues, $removed, $hidden, $definedNow, &$seen): void {
         $values = ($item->fieldValues ?? null) instanceof stdClass ? $item->fieldValues : null;
         if ($values !== null) {
             foreach (array_keys(get_object_vars($values)) as $key) {
@@ -541,7 +576,13 @@ function session_merge_hidden_fields(stdClass $stored, stdClass $incoming, int $
         }
         $id = is_string($item->id ?? null) ? $item->id : null;
         $occurrence = $id !== null ? ($seen[$id] = ($seen[$id] ?? -1) + 1) : 0;
-        $restore = $id !== null ? ($storedValues[$id][$occurrence] ?? []) : [];
+        if ($id !== null && isset($storedValues[$id])) {
+            $restore = $storedValues[$id][$occurrence] ?? [];
+        } elseif ($id !== null && $occurrence === 0 && isset($removed[$id])) {
+            $restore = get_object_vars($removed[$id]['v']); // wiederhergestellter Eintrag
+        } else {
+            $restore = [];
+        }
         foreach ($restore as $key => $value) {
             $key = (string) $key;
             $isHiddenField = isset($hidden[$key]);
@@ -561,6 +602,120 @@ function session_merge_hidden_fields(stdClass $stored, stdClass $incoming, int $
     });
 }
 
+// ── Werte entfernter Einträge (sessions.removed_hidden_values) ───────────────
+
+/** Höchstens so viele entfernte Einträge werden gemerkt (die ältesten fallen zuerst weg). */
+const SP_REMOVED_HIDDEN_MAX_ITEMS = 1000;
+
+/**
+ * Liest sessions.removed_hidden_values; Einträge, die älter als die
+ * Karenzzeit der Anhänge sind (SP_ATTACHMENT_GRACE_HOURS), fallen weg.
+ *
+ * @return array<string,array{at: int, v: stdClass}> Eintrags-ID → Zeitpunkt und Werte
+ */
+function removed_hidden_values_decode(?string $json, int $now): array
+{
+    try {
+        $data = json_decode_stored($json);
+    } catch (JsonException) {
+        return [];
+    }
+    if (!$data instanceof stdClass) {
+        return [];
+    }
+    $oldest = $now - sp_attachment_grace_seconds();
+    $entries = [];
+    foreach (get_object_vars($data) as $id => $entry) {
+        if ($entry instanceof stdClass && is_int($entry->at ?? null) && $entry->at >= $oldest
+            && ($entry->v ?? null) instanceof stdClass) {
+            $entries[(string) $id] = ['at' => $entry->at, 'v' => $entry->v];
+        }
+    }
+    return $entries;
+}
+
+/**
+ * Text für sessions.removed_hidden_values (null = keine Einträge), höchstens
+ * SP_REMOVED_HIDDEN_MAX_ITEMS Einträge und SP_SESSION_DATA_MAX Byte; die
+ * ältesten fallen zuerst weg.
+ *
+ * @param array<string,array{at: int, v: stdClass}> $entries
+ */
+function removed_hidden_values_encode(array $entries): ?string
+{
+    uasort($entries, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
+    $entries = array_slice($entries, -SP_REMOVED_HIDDEN_MAX_ITEMS, null, true);
+    while ($entries !== []) {
+        $out = new stdClass();
+        foreach ($entries as $id => $entry) {
+            $out->{(string) $id} = (object) ['at' => $entry['at'], 'v' => $entry['v']];
+        }
+        $json = json_encode_stored($out);
+        if (strlen($json) <= SP_SESSION_DATA_MAX) {
+            return $json;
+        }
+        $entries = array_slice($entries, intdiv(count($entries) + 3, 4), null, true); // ältestes Viertel weg
+    }
+    return null;
+}
+
+/**
+ * Nach einem Speichern (Eigentümer*in oder nicht): Einträge, die $result
+ * (wieder) enthält, braucht niemand mehr; Einträge aus $stored, die in
+ * $result fehlen, werden mit den Werten gemerkt, die nicht alle Lesenden
+ * sehen – Werte eingeschränkter Felder und Werte ohne Feld. Wer den Eintrag
+ * später wiederherstellt (Rückgängig, auch das einer Änderung anderer), hat
+ * diese Werte womöglich nie gesehen; session_merge_hidden_fields() setzt sie
+ * dann wieder ein.
+ *
+ * @param array<string,array{at: int, v: stdClass}> $entries
+ * @return array<string,array{at: int, v: stdClass}>
+ */
+function removed_hidden_values_after_write(array $entries, stdClass $stored, stdClass $result, int $now): array
+{
+    $present = [];
+    field_visibility_walk_items($result, static function (stdClass $item) use (&$present): void {
+        if (is_string($item->id ?? null)) {
+            $present[$item->id] = true;
+        }
+    });
+    $entries = array_diff_key($entries, $present);
+    // Offene Felder: definiert und mit keiner Definition eingeschränkt (doppelte IDs: fail closed).
+    $open = [];
+    $restricted = [];
+    foreach (is_array($stored->fields ?? null) ? $stored->fields : [] as $field) {
+        if ($field instanceof stdClass && is_string($field->id ?? null)) {
+            if (property_exists($field, 'visibleTo')) {
+                $restricted[$field->id] = true;
+            } else {
+                $open[$field->id] = true;
+            }
+        }
+    }
+    $open = array_diff_key($open, $restricted);
+    $seen = [];
+    field_visibility_walk_items($stored, static function (stdClass $item) use (&$entries, &$seen, $present, $open, $now): void {
+        $id = is_string($item->id ?? null) ? $item->id : null;
+        if ($id === null || isset($present[$id]) || isset($seen[$id])) {
+            return;
+        }
+        $seen[$id] = true;
+        if (!($item->fieldValues ?? null) instanceof stdClass) {
+            return;
+        }
+        $kept = new stdClass();
+        foreach (get_object_vars($item->fieldValues) as $key => $value) {
+            if (!isset($open[(string) $key])) {
+                $kept->{(string) $key} = $value;
+            }
+        }
+        if (get_object_vars($kept) !== []) {
+            $entries[$id] = ['at' => $now, 'v' => $kept];
+        }
+    });
+    return $entries;
+}
+
 /**
  * Prüft die Zugriffsregel für Personen, die nicht Eigentümer*in sind, nach
  * dem Zusammenführen. Liefert den Grund oder null, wenn alles erlaubt ist:
@@ -570,9 +725,10 @@ function session_merge_hidden_fields(stdClass $stored, stdClass $incoming, int $
  *   - 'widened': ein eingeschränktes Feld, das vorher und nachher existiert,
  *     wird für ein weiteres Konto lesbar (z. B. eigenes Konto mit einer
  *     genannten Person verknüpft, Person in ein genanntes Team verschoben).
+ *     Das Konto der Eigentümer*in zählt nicht (es liest ohnehin alles).
  * Der Grund nennt keine Feld-IDs (unsichtbare Felder bleiben unsichtbar).
  */
-function session_visibility_violation(stdClass $stored, stdClass $merged): ?string
+function session_visibility_violation(stdClass $stored, stdClass $merged, ?int $ownerId = null): ?string
 {
     $before = field_definitions_by_id($stored->fields ?? null);
     $restricted = [];
@@ -603,7 +759,7 @@ function session_visibility_violation(stdClass $stored, stdClass $merged): ?stri
     $audiencesBefore = field_account_audiences($stored);
     $audiencesAfter = field_account_audiences($merged);
     foreach ($restricted as [$old, $field]) {
-        if (array_diff_key(field_reader_accounts($audiencesAfter, $field), field_reader_accounts($audiencesBefore, $old)) !== []) {
+        if (array_diff_key(field_reader_accounts($audiencesAfter, $field, $ownerId), field_reader_accounts($audiencesBefore, $old, $ownerId)) !== []) {
             return 'widened';
         }
     }
@@ -617,21 +773,30 @@ function session_visibility_violation(stdClass $stored, stdClass $merged): ?stri
  * Liefert false, wenn die Session fehlt oder die Version nicht mehr passt
  * (Konflikt); ersetzt $json durch die zusammengeführten Daten. Wirft
  * ApiError 403 (visibility_owner_only), 422 (zu viele Felder) oder 413.
+ * Bei eingeschränkten Feldern (auch für die Eigentümer*in) aktualisiert er
+ * die gemerkten Werte entfernter Einträge: $removed = neuer Inhalt von
+ * sessions.removed_hidden_values ('' = leeren), null = unverändert.
  * Innerhalb einer Transaktion aufrufen (MySQL: Zeilensperre).
  */
-function session_prepare_write(string $id, int $userId, string &$json, int $baseVersion): bool
+function session_prepare_write(string $id, int $userId, string &$json, int $baseVersion, ?string &$removed = null): bool
 {
-    $row = q_one('SELECT owner_id, version FROM sessions WHERE id = ?' . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$id]);
+    $removed = null;
+    $row = q_one('SELECT owner_id, version, removed_hidden_values FROM sessions WHERE id = ?'
+        . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$id]);
     if ($row === null || (int) $row['version'] !== $baseVersion) {
         return false;
     }
-    if ((int) $row['owner_id'] === $userId) {
-        return true;
-    }
+    $isOwner = (int) $row['owner_id'] === $userId;
     $storedJson = q_val('SELECT data_json FROM sessions WHERE id = ? AND data_json LIKE ?', [$id, '%"visibleTo"%']);
     $restricted = is_string($storedJson) && field_visibility_in_json($storedJson);
-    if (!$restricted && !field_visibility_in_json($json)) {
-        return true;
+    if (!$restricted) {
+        // Nichts ist (mehr) verborgen: Gemerkte Werte braucht niemand.
+        if ($row['removed_hidden_values'] !== null) {
+            $removed = '';
+        }
+        if ($isOwner || !field_visibility_in_json($json)) {
+            return true;
+        }
     }
     $stored = $restricted ? json_decode_stored($storedJson) : null;
     unset($storedJson);
@@ -642,18 +807,41 @@ function session_prepare_write(string $id, int $userId, string &$json, int $base
     if (!$incoming instanceof stdClass) {
         return true; // session_data_json() hat das schon abgelehnt
     }
-    session_merge_hidden_fields($stored, $incoming, $userId);
+    $now = time();
+    $hadRemoved = $row['removed_hidden_values'] !== null;
+    $entries = removed_hidden_values_decode($hadRemoved ? (string) $row['removed_hidden_values'] : null, $now);
+    unset($row['removed_hidden_values']);
+    $removedAfter = static function () use (&$entries, &$stored, &$incoming, $now, $hadRemoved): ?string {
+        $stillRestricted = false;
+        foreach (is_array($incoming->fields ?? null) ? $incoming->fields : [] as $field) {
+            $stillRestricted = $stillRestricted || ($field instanceof stdClass && property_exists($field, 'visibleTo'));
+        }
+        // Ist danach nichts mehr eingeschränkt, braucht niemand die gemerkten Werte.
+        $after = $stillRestricted
+            ? removed_hidden_values_encode(removed_hidden_values_after_write($entries, $stored, $incoming, $now))
+            : null;
+        return $after ?? ($hadRemoved ? '' : null);
+    };
+    if ($isOwner) {
+        // Die Eigentümer*in hat alles; ihre Daten bleiben unverändert.
+        $removed = $removedAfter();
+        return true;
+    }
+    session_merge_hidden_fields($stored, $incoming, $userId, $entries);
     $count = is_array($incoming->fields ?? null) ? count($incoming->fields) : 0;
     $storedCount = is_array($stored->fields ?? null) ? count($stored->fields) : 0;
     if ($count > SP_MAX_PLAN_FIELDS && $count > $storedCount) {
         $message = 'Eine Session kann höchstens ' . SP_MAX_PLAN_FIELDS . ' eigene Felder haben – mitgezählt die, die du nicht sehen kannst.';
         fail(422, 'validation', $message, ['fields' => $message], ['reason' => 'field_limit']);
     }
-    $violation = session_visibility_violation($stored, $incoming);
+    $violation = session_visibility_violation($stored, $incoming, (int) $row['owner_id']);
     if ($violation !== null) {
         fail(403, 'visibility_owner_only', SP_VISIBILITY_OWNER_ONLY_MESSAGE, null, ['reason' => $violation]);
     }
-    unset($stored);
+    if ($restricted) {
+        $removed = $removedAfter();
+    }
+    unset($stored, $entries, $removedAfter);
     $merged = json_encode_input($incoming);
     unset($incoming);
     if (strlen($merged) > SP_SESSION_DATA_MAX) {

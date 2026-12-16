@@ -19,7 +19,8 @@
   "filter": {
     "all": "Alle",
     "mine": "Meine",
-    "shared": "Mit mir geteilt"
+    "shared": "Mit mir geteilt",
+    "archived": "Archiv"
   },
   "sort": {
     "updated": "Zuletzt geändert",
@@ -30,7 +31,12 @@
     "label": "Deine Sessions",
     "loading": "Sessions werden geladen …",
     "resultCount_one": "{{count}} Session gefunden",
-    "resultCount_other": "{{count}} Sessions gefunden"
+    "resultCount_other": "{{count}} Sessions gefunden",
+    "favorites": "Favoriten",
+    "others": "Weitere Sessions",
+    "archivedMatches_one": "{{count}} passende Session im Archiv",
+    "archivedMatches_other": "{{count}} passende Sessions im Archiv",
+    "showArchived": "Im Archiv anzeigen"
   },
   "row": {
     "actions": "Aktionen für „{{title}}“",
@@ -43,7 +49,10 @@
     "changed": "Geändert {{when}}",
     "changedBy": "Geändert {{when}} von {{name}}",
     "changedByYou": "Geändert {{when}} von dir",
-    "duplicating": "Kopie wird angelegt …"
+    "duplicating": "Kopie wird angelegt …",
+    "favorite": "„{{title}}“ als Favorit",
+    "restore": "„{{title}}“ aus dem Archiv holen",
+    "archivedAt": "Archiviert {{when}}"
   },
   "when": {
     "justNow": "gerade eben",
@@ -57,7 +66,8 @@
     "public": "Öffentlicher Link",
     "editLink": "Bearbeiten per Link",
     "people_one": "Mit {{count}} Person geteilt",
-    "people_other": "Mit {{count}} Personen geteilt"
+    "people_other": "Mit {{count}} Personen geteilt",
+    "agendaLink": "Ablauf-Link"
   },
   "actions": {
     "open": "Öffnen",
@@ -69,7 +79,19 @@
     "copyTitle": "{{title}} (Kopie)",
     "duplicated": "„{{title}}“ angelegt",
     "deleted": "„{{title}}“ gelöscht",
-    "left": "„{{title}}“ aus deiner Liste entfernt"
+    "left": "„{{title}}“ aus deiner Liste entfernt",
+    "favorite": "Als Favorit markieren",
+    "unfavorite": "Aus Favoriten entfernen",
+    "favorited": "„{{title}}“ ist jetzt ein Favorit.",
+    "unfavorited": "„{{title}}“ ist kein Favorit mehr.",
+    "archive": "Archivieren",
+    "unarchive": "Aus dem Archiv holen",
+    "archived": "„{{title}}“ archiviert",
+    "unarchived": "„{{title}}“ ist wieder in deiner Übersicht",
+    "undo": "Rückgängig"
+  },
+  "archive": {
+    "hint": "Das Archiv gilt nur für dich: Für alle anderen bleiben die Sessions unverändert, und sie zählen weiter zu deinen Sessions."
   },
   "rename": {
     "title": "Session umbenennen",
@@ -107,6 +129,17 @@
       "title": "Keine passenden Sessions",
       "text": "Für „{{query}}“ wurde nichts gefunden.",
       "reset": "Suche und Filter zurücksetzen"
+    },
+    "noArchived": {
+      "title": "Keine archivierten Sessions",
+      "text": "Archivierst du eine Session, verschwindet sie nur aus deiner Übersicht. Hier kannst du sie jederzeit zurückholen."
+    },
+    "allArchived": {
+      "all": "Alle Sessions sind archiviert",
+      "mine": "Alle deine eigenen Sessions sind archiviert",
+      "shared": "Alle mit dir geteilten Sessions sind archiviert",
+      "text": "Archivierte Sessions findest du im Archiv. Dort kannst du sie jederzeit zurückholen.",
+      "show": "Archiv anzeigen"
     }
   },
   "templates": {
@@ -169,6 +202,9 @@
     "tooLarge": "Der Plan ist zu groß.",
     "limitReached": "Du hast die Höchstzahl an Sessions erreicht. Lösche Sessions, die du nicht mehr brauchst.",
     "rateLimited": "Zu viele Anfragen. Bitte warte einen Moment.",
-    "server": "Auf dem Server ist ein Fehler aufgetreten. Bitte versuche es später noch einmal."
+    "server": "Auf dem Server ist ein Fehler aufgetreten. Bitte versuche es später noch einmal.",
+    "favoriteFailed": "Der Favorit konnte nicht gespeichert werden.",
+    "archiveFailed": "Die Session konnte nicht archiviert werden.",
+    "unarchiveFailed": "Die Session konnte nicht aus dem Archiv geholt werden."
   }
 }

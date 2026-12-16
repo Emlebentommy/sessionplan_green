@@ -5,6 +5,7 @@ import { FieldText, InlineEditableField } from './InlineEditableField';
 import { LinkFieldValue } from './LinkFieldValue';
 import { FileFieldValue } from './FileFieldValue';
 import type { FieldUploads } from './useFieldUploads';
+import { FieldLockBadge } from './FieldLockBadge';
 
 interface CustomFieldValueProps {
   field: PlanField;
@@ -25,9 +26,10 @@ interface CustomFieldValueProps {
 }
 
 /**
- * One filled own field on a card: its name as a small label above the value.
- * Text is edited in place like the notes; links and files as chips. A cell of
- * BlockPreview's field row (`field-cell`, sized by `data-width`).
+ * One filled own field on a card: its name as a small label above the value
+ * (with a lock when the field is restricted to some people). Text is edited
+ * in place like the notes; links and files as chips. A cell of BlockPreview's
+ * field row (`field-cell`, sized by `data-width`).
  */
 export const CustomFieldValue = ({
   field,
@@ -74,8 +76,9 @@ export const CustomFieldValue = ({
 
   return (
     <div data-field-id={field.id} data-width={width} className="field-cell text-sm text-muted-foreground">
-      <span className="block truncate text-xs font-medium text-muted-foreground/90" aria-hidden="true">
-        {field.name}
+      <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-muted-foreground/90">
+        <span className="truncate" aria-hidden="true">{field.name}</span>
+        <FieldLockBadge field={field} />
       </span>
       <div role="group" aria-label={field.name} className="min-w-0">
         {value}

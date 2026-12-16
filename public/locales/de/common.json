@@ -227,8 +227,15 @@
     "sessionDeletedBanner": "Diese Session wurde gelöscht.",
     "sessionDeletedHint": "Du kannst den angezeigten Stand als neue Session speichern.",
     "syncRejectedBanner": "Der Server lehnt diesen Plan ab.",
+    "syncRejectedChangeTitle": "Änderung nicht gespeichert.",
     "syncRejectedHint": "Deine Änderungen wurden nicht gespeichert, zum Beispiel weil der Plan zu groß ist. Lade ihn herunter, um nichts zu verlieren.",
+    "syncRejectedReasonHint": "{{reason}} Mach die Änderung rückgängig oder lade den gespeicherten Stand – dann wird wieder gespeichert. Den Plan kannst du vorher als JSON-Datei sichern.",
+    "syncRejectedVisibility": "Nur die Eigentümer*in kann ändern, wer eingeschränkte Felder sieht.",
     "syncRejectedDownload": "Als JSON herunterladen",
+    "syncRejectedReload": "Gespeicherten Stand laden",
+    "syncRejectedReloadTitle": "Gespeicherten Stand laden?",
+    "syncRejectedReloadText": "Alles, was du seit dem letzten Speichern geändert hast, geht verloren. Sichere den Plan vorher als JSON-Datei, wenn du etwas davon behalten möchtest.",
+    "syncRejectedReloadCancel": "Abbrechen",
     "unsyncedChangesBanner": "Ungespeicherte Änderungen",
     "unsyncedChangesHintBefore": "Speichern war eben nicht möglich und wird gleich erneut versucht. Falls die Verbindung länger gestört ist, kannst du deinen Plan ",
     "unsyncedChangesLink": "als JSON herunterladen",
@@ -264,14 +271,16 @@
       "tooLarge": "Dieser Plan ist zu groß für eine Session."
     },
     "readOnlyView": {
-      "sharedTitle": "Nur ansehen.",
+      "sharedTitle": "Nur lesen.",
       "sharedHint": "{{owner}} hat diese Session mit dir zum Ansehen geteilt.",
       "publicTitle": "Öffentliche Ansicht.",
       "publicHint": "Du siehst immer den aktuellen Stand dieser Session. Bearbeiten ist hier nicht möglich.",
       "snapshotTitle": "Snapshot.",
       "snapshotHint": "Dieser Link enthält einen festen Stand des Plans. Spätere Änderungen sind darin nicht enthalten.",
       "dismiss": "Hinweis ausblenden",
-      "infoTrigger": "{{label}} – Hinweis anzeigen"
+      "infoTrigger": "{{label}} – Hinweis anzeigen",
+      "linkRevokedTitle": "Link deaktiviert.",
+      "linkRevokedHint": "Dieser Link wurde deaktiviert oder ersetzt. Du siehst den zuletzt geladenen Stand."
     }
   },
   "block": {
@@ -365,7 +374,7 @@
     "members": "Mit Zugriff auf diese Session",
     "membersHint": "Auswählen fügt die Person zu den Mitwirkenden hinzu.",
     "memberYou": "{{name}} (du)",
-    "memberViewOnly": "nur lesen",
+    "memberViewOnly": "kann ansehen",
     "membersShowAll": "Alle anzeigen ({{count}})"
   },
   "people": {
@@ -478,15 +487,13 @@
     "dayCount_one": "{{count}} Tag",
     "dayCount_other": "{{count}} Tage",
     "now": "Jetzt",
-    "upNext": "Gleich",
+    "upNext": "Als Nächstes",
     "next": "Danach: {{title}} · {{time}}",
     "expected": "ca. {{time}}",
     "parallel_one": "Parallel",
     "parallel_other": "Parallel in {{count}} Räumen",
     "untitled": "Ohne Titel",
     "empty": "Im Ablauf stehen noch keine Blöcke.",
-    "emptyDay": "An diesem Tag stehen noch keine Blöcke.",
-    "linkRevokedTitle": "Link deaktiviert.",
-    "linkRevokedHint": "Dieser Link wurde deaktiviert oder ersetzt. Du siehst den zuletzt geladenen Stand."
+    "emptyDay": "An diesem Tag stehen noch keine Blöcke."
   }
 }

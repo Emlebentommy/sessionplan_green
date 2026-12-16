@@ -69,15 +69,17 @@ export function CopyLinkField({ label, url, actions }: CopyLinkFieldProps) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className="sr-only">{label}</Label>
-      <div className="flex flex-col gap-2 sm:flex-row">
+      {/* The field keeps a readable width; when the buttons do not fit next to it, they wrap below
+          (always on phones). */}
+      <div className="flex flex-wrap gap-2" data-copy-link-row="">
         <Input
           id={id}
           readOnly
           value={url}
           onFocus={(event) => event.target.select()}
-          className="h-9 min-w-0 font-mono text-xs md:text-xs"
+          className="h-9 min-w-[14rem] flex-1 font-mono text-xs md:text-xs"
         />
-        <div className="flex shrink-0 gap-2">
+        <div className="flex basis-full flex-wrap gap-2 sm:basis-auto sm:shrink-0">
           <Button
             type="button"
             size="sm"

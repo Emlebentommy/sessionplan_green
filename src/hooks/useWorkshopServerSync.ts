@@ -41,6 +41,7 @@ import {
   type LoadErrorKind,
   type ServerSource,
   type SessionInfo,
+  type SyncFailureDetail,
   type SyncFailureReason,
   type WorkshopSource,
 } from '@/lib/workshopServer';
@@ -106,12 +107,22 @@ export interface WorkshopServerSync {
    * loading, or during a single transient failure that is still being retried.
    */
   syncFailureReason: SyncFailureReason | null;
+  /** Code and server message of a `rejected` save (e.g. only the owner may change field visibility). */
+  syncFailureDetail: SyncFailureDetail | null;
   restoredEdits: RestoredEdits | null;
   pollNow: () => Promise<void>;
   /** Replaces the local state with the incoming one (the local one stays reachable by undo). */
   acceptIncomingUpdate: () => void;
   /** Gives up the local unsaved state of this session, e.g. once it was saved as a copy. */
   discardUnsavedChanges: () => void;
+  /**
+   * After a refused save: gives up the local state (and its stash) and shows
+   * the current server state again. Kept in the history, the refused state
+   * is not reached by undo/redo (useWorkshop checks it).
+   */
+  reloadServerState: () => Promise<void>;
+  /** The last state known to be on the server (null after a conflict, before loading). */
+  getLastSyncedData: () => WorkshopData | null;
   markDirty: () => void;
   /** Tell the sync about edits that live in an open form, not yet in the workshop. */
   setHasPendingFormEdits: (hasEdits: boolean) => void;
@@ -144,6 +155,7 @@ export const useWorkshopServerSync = ({
   const [incomingUpdate, setIncomingUpdate] = useState<IncomingUpdate | null>(null);
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
   const [syncFailureReason, setSyncFailureReason] = useState<SyncFailureReason | null>(null);
+  const [syncFailureDetail, setSyncFailureDetail] = useState<SyncFailureDetail | null>(null);
   const [restoredEdits, setRestoredEdits] = useState<RestoredEdits | null>(null);
 
   // The last known person: a 401 clears the login before the planner unmounts.
@@ -215,11 +227,13 @@ export const useWorkshopServerSync = ({
     failedPutAttemptsRef.current = 0;
     syncFailureReasonRef.current = null;
     setSyncFailureReason(null);
+    setSyncFailureDetail(null);
   }, []);
 
-  const showSyncFailure = useCallback((reason: SyncFailureReason) => {
+  const showSyncFailure = useCallback((reason: SyncFailureReason, detail: SyncFailureDetail | null = null) => {
     syncFailureReasonRef.current = reason;
     setSyncFailureReason(reason);
+    setSyncFailureDetail(detail);
   }, []);
 
   const setIncoming = useCallback((incoming: IncomingUpdate | null) => {
@@ -330,8 +344,12 @@ export const useWorkshopServerSync = ({
     }
   }, [sessionId, clearPutTimers, clearSyncFailure, updateUnsyncedState]);
 
-  /** Wrap up a failed PUT: retry transient errors, stop on permanent ones. */
-  const handlePutFailure = useCallback((reason: SyncFailureReason) => {
+  /**
+   * Wrap up a failed PUT: retry transient errors, stop on permanent ones. A
+   * `rejected` save keeps the local state and the write access (e.g. 403
+   * visibility_owner_only); the next edit is tried again.
+   */
+  const handlePutFailure = useCallback((reason: SyncFailureReason, detail: SyncFailureDetail | null = null) => {
     if (reason !== 'server') {
       failedPutAttemptsRef.current = 0;
       if (reason !== 'rejected') clearPutTimers();
@@ -340,7 +358,7 @@ export const useWorkshopServerSync = ({
         permissionRef.current = 'view';
         setSessionInfo((info) => info && { ...info, permission: 'view' });
       }
-      showSyncFailure(reason);
+      showSyncFailure(reason, detail);
       // The app redirects to the login page next; the edits wait in this tab.
       if (reason === 'unauthenticated') stashIfUnsaved();
       // A newer state may pass where the refused one did not.
@@ -425,7 +443,7 @@ export const useWorkshopServerSync = ({
         if (ownPut) confirmSentState(ownPut, result.plan.version);
         else raiseConflict({ data: result.plan.data, version: result.plan.version });
       } else if (result.status === 'failed') {
-        handlePutFailure(result.reason);
+        handlePutFailure(result.reason, result.detail ?? null);
       } else {
         confirmSentState(flight, result.version);
       }
@@ -727,6 +745,28 @@ export const useWorkshopServerSync = ({
     updateUnsyncedState();
   }, [sessionId, clearPutTimers, setIncoming, updateUnsyncedState]);
 
+  const reloadServerState = useCallback(async () => {
+    if (!serverSource) return;
+    discardUnsavedChanges();
+    clearSyncFailure();
+    const generation = generationRef.current;
+    const loaded = await loadPlan(serverSource);
+    if (generationRef.current !== generation || isUnmountedRef.current) return;
+    if (loaded.status === 'error') {
+      // E.g. offline: the regular load shows why and offers a retry.
+      void load();
+      return;
+    }
+    const { plan } = loaded;
+    if (plan.live) liveChannel?.publish(plan.live);
+    permissionRef.current = plan.info.permission;
+    setSessionInfo(plan.info);
+    setWorkshop(() => plan.data);
+    applySyncedVersion(plan.version, plan.data);
+  }, [serverSource, discardUnsavedChanges, clearSyncFailure, load, liveChannel, setWorkshop, applySyncedVersion]);
+
+  const getLastSyncedData = useCallback(() => lastSyncedDataRef.current, []);
+
   const markDirty = useCallback(() => {
     dirtyGenerationRef.current += 1;
     isDirtyRef.current = true;
@@ -753,10 +793,13 @@ export const useWorkshopServerSync = ({
     incomingUpdate,
     hasUnsyncedChanges,
     syncFailureReason,
+    syncFailureDetail,
     restoredEdits,
     pollNow: pollOnce,
     acceptIncomingUpdate,
     discardUnsavedChanges,
+    reloadServerState,
+    getLastSyncedData,
     markDirty,
     setHasPendingFormEdits,
     getHasUnsavedCloseRisk,

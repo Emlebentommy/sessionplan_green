@@ -1,6 +1,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, hkdfSync } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -108,6 +109,149 @@ describe("e-mail: PHP unit tests (MIME, secrets, SMTP client pieces)", () => {
     }
     expect(output).toMatch(/\n(\d+) passed, 0 failed\n/);
     expect(Number(/(\d+) passed/.exec(output)?.[1])).toBeGreaterThanOrEqual(25);
+  });
+});
+
+describe("e-mail: the SMTP client keeps a fixed wall-clock deadline (tests/api/smtp-deadline.php)", () => {
+  type Outcome = { ok: boolean; stage: string | null; reason: string | null; elapsed: number; bytes: number };
+  const sockets = new Set<Socket>();
+  const servers: Array<ReturnType<typeof createServer>> = [];
+  afterAll(async () => {
+    for (const socket of sockets) socket.destroy();
+    await Promise.all(servers.map((srv) => new Promise((resolve) => srv.close(resolve))));
+  });
+
+  /** A TCP server on 127.0.0.1 whose connections `handle` drives. */
+  async function scripted(handle: (socket: Socket) => void): Promise<number> {
+    const srv = createServer((socket) => {
+      sockets.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => sockets.delete(socket));
+      handle(socket);
+    });
+    servers.push(srv);
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    return (srv.address() as { port: number }).port;
+  }
+
+  /** Answers SMTP commands line by line; `onData` takes over after DATA (354). */
+  function smtpReplies(socket: Socket, replies: Record<string, string>, onData?: (socket: Socket, first: Buffer) => void) {
+    let buffer = "";
+    let inData = false;
+    socket.write("220 test\r\n");
+    socket.on("data", (chunk: Buffer) => {
+      if (inData) return;
+      buffer += chunk.toString("latin1");
+      let nl: number;
+      while (!inData && (nl = buffer.indexOf("\r\n")) >= 0) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 2);
+        const verb = line.split(" ")[0].toUpperCase();
+        if (verb === "DATA" && onData) {
+          inData = true;
+          socket.write("354 go\r\n");
+          onData(socket, Buffer.from(buffer, "latin1"));
+          return;
+        }
+        socket.write(replies[verb] ?? "250 ok\r\n");
+      }
+    });
+  }
+
+  /** Runs SmtpClient::send() in a PHP process (without blocking this event loop, which serves the test server). */
+  function send(port: number, encryption: string, totalTimeout: number, readTimeout: number, size = 0): Promise<Outcome> {
+    return new Promise((resolve, reject) => {
+      const child = spawn("php", [join(repoRoot, "tests/api/smtp-deadline.php"), String(port), encryption, String(totalTimeout), String(readTimeout), String(size)]);
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (c) => (stdout += c.toString()));
+      child.stderr.on("data", (c) => (stderr += c.toString()));
+      child.on("close", () => {
+        try {
+          resolve(JSON.parse(stdout) as Outcome);
+        } catch {
+          reject(new Error(`smtp-deadline.php: ${stdout}\n${stderr}`));
+        }
+      });
+    });
+  }
+
+  it("gives up at the deadline when the server drips a reply byte by byte", async () => {
+    // Each byte used to restart the read timeout: a line of 4095 bytes could hold a worker for hours.
+    const port = await scripted((socket) => {
+      socket.write("220");
+      const timer = setInterval(() => !socket.destroyed && socket.write("x"), 150);
+      socket.on("close", () => clearInterval(timer));
+    });
+    const outcome = await send(port, "none", 2, 20);
+    expect(outcome).toMatchObject({ ok: false, stage: "greeting", reason: "timeout" });
+    expect(outcome.elapsed).toBeGreaterThanOrEqual(1.9);
+    expect(outcome.elapsed).toBeLessThan(2.8);
+  });
+
+  it("bounds the STARTTLS handshake by the remaining time", async () => {
+    const port = await scripted((socket) => {
+      // The greeting comes late; after "220" to STARTTLS the server says nothing more.
+      socket.pause();
+      setTimeout(() => {
+        socket.resume();
+        smtpReplies(socket, { EHLO: "250-test\r\n250 STARTTLS\r\n", STARTTLS: "220 go ahead\r\n" });
+      }, 1500);
+    });
+    const outcome = await send(port, "starttls", 3, 20);
+    expect(outcome).toMatchObject({ ok: false, stage: "tls", reason: "timeout" });
+    expect(outcome.elapsed).toBeLessThan(3.8);
+  });
+
+  it("refuses plaintext that follows the STARTTLS reply (no command injection into the TLS session)", async () => {
+    const port = await scripted((socket) => smtpReplies(socket, {
+      EHLO: "250-test\r\n250 STARTTLS\r\n",
+      STARTTLS: "220 go ahead\r\n250 eingeschleust\r\n",
+    }));
+    expect(await send(port, "starttls", 5, 5)).toMatchObject({ ok: false, stage: "starttls", reason: "protocol" });
+  });
+
+  it("gives up at the deadline when the server reads the message very slowly", async () => {
+    const port = await scripted((socket) => smtpReplies(socket, {}, (sock) => {
+      // About one chunk every 200 ms: progress resets a per-write timeout, never the deadline.
+      sock.pause();
+      const timer = setInterval(() => {
+        if (sock.destroyed) return;
+        sock.once("data", () => sock.pause());
+        sock.resume();
+      }, 200);
+      sock.on("close", () => clearInterval(timer));
+    }));
+    const outcome = await send(port, "none", 3, 20, 24 * 1024 * 1024);
+    expect(outcome).toMatchObject({ ok: false, stage: "write", reason: "timeout" });
+    expect(outcome.elapsed).toBeLessThan(4);
+  }, 30_000);
+
+  it("still writes large messages completely (partial non-blocking writes)", async () => {
+    let received = 0;
+    const port = await scripted((socket) => smtpReplies(socket, {}, (sock, first) => {
+      let tail = "";
+      let done = false;
+      const take = (chunk: Buffer) => {
+        if (done) {
+          if (chunk.toString("latin1").startsWith("QUIT")) sock.write("221 bye\r\n");
+          return;
+        }
+        received += chunk.length;
+        tail = (tail + chunk.toString("latin1")).slice(-5);
+        if (tail === "\r\n.\r\n") {
+          done = true;
+          sock.write("250 angenommen\r\n");
+        }
+      };
+      take(first);
+      sock.on("data", take);
+    }));
+    const outcome = await send(port, "none", 20, 20, 3 * 1024 * 1024);
+    expect(outcome, JSON.stringify(outcome)).toMatchObject({ ok: true });
+    expect(outcome.elapsed).toBeLessThan(10);
+    // Body plus the terminating "\r\n.\r\n" minus the leading "\r\n" (no dot-stuffing needed here).
+    expect(received).toBe(outcome.bytes + 3);
   });
 });
 

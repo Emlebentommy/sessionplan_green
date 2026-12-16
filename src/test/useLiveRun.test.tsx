@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLiveDay } from '@/hooks/useLiveDay';
 import { setCsrfToken } from '@/lib/api/client';
 import { createLiveChannel, type LiveChannel } from '@/lib/liveSync';
-import { fetchLive, type WorkshopSource } from '@/lib/workshopServer';
+import { fetchLive, type AgendaSource, type WorkshopSource } from '@/lib/workshopServer';
+import { hashString } from '@/lib/hash';
 import { parseLiveRun } from '@/lib/liveRun';
 import { MINUTE_MS } from '@/lib/liveSchedule';
 import { createEmptyWorkshop, type WorkshopData, type WorkshopItem } from '@/types/workshop';
@@ -222,6 +223,36 @@ describe('a shared run', () => {
     expect(channel.wantsFastPolling()).toBe(false);
     act(() => { vi.advanceTimersByTime(31 * MINUTE_MS); });
     expect(owner.result.current.playMode.isActive).toBe(false);
+  });
+
+  it('is followed through the Ablauf-Link, whose own run is stored under a hash of its token', async () => {
+    api.sessions.get(sessionId)!.agendaToken = 'agenda-token';
+    const source: AgendaSource = { kind: 'agenda', token: 'agenda-token' };
+    const channel = createLiveChannel();
+    channel.publish((await fetchLive(source))!);
+    const visitor = renderHook(() =>
+      useLiveDay(plan(), 'day-1', { soundsEnabled: false, source, canEdit: false, liveChannel: channel }));
+    act(() => visitor.result.current.playMode.activate());
+    expect(visitor.result.current.playMode.isActive).toBe(true);
+    expect(visitor.result.current.playMode.isShared).toBe(false);
+    expect(api.requestsTo('PUT', /\/live$/)).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem(`sp:live:a:${hashString('agenda-token')}`)!).run.runId).toBeTruthy();
+    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? '');
+    expect(keys.some((key) => key.includes('agenda-token'))).toBe(false);
+
+    // The owner starts a shared run: the next poll of /api/agenda/{token}/live brings it.
+    setCsrfToken(api.loginAs(1));
+    const ownerSource: WorkshopSource = { kind: 'session', id: sessionId };
+    const owner = renderLive(ownerSource, await primedChannel(ownerSource), true);
+    act(() => owner.result.current.playMode.activate());
+    await flush();
+    act(() => owner.result.current.playMode.next());
+    await flush();
+    const polled = await fetchLive(source);
+    act(() => channel.publish(polled!));
+    expect(visitor.result.current.playMode.isFollowing).toBe(true);
+    expect(visitor.result.current.playMode.current?.step.id).toBe('b');
+    expect(api.requestsTo('GET', '/agenda/agenda-token/live').length).toBeGreaterThan(0);
   });
 
   it('stays on this device for the public link without a shared run', async () => {

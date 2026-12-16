@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { isApiError } from '@/lib/api/client';
 
 /** Actions of the overview that can fail; each has a `errors.<action>Failed` title. */
-export type SessionAction = 'load' | 'create' | 'rename' | 'duplicate' | 'delete' | 'leave';
+export type SessionAction = 'load' | 'create' | 'rename' | 'duplicate' | 'delete' | 'leave' | 'favorite' | 'archive' | 'unarchive';
 
 /** The reason of a failed request in one sentence, or null if there is nothing specific to say. */
 export const describeSessionError = (error: unknown, action: SessionAction, t: TFunction<'dashboard'>): string | null => {

@@ -134,8 +134,11 @@ logins         token_hash (PK), user_id, csrf_token, created_at, last_seen_at, e
                user_agent, ip
 sessions       id (PK, 12 Zeichen base62), owner_id, title, data_json, version,
                item_count, total_duration, day_count, plan_date, created_at, updated_at,
-               updated_by, public_token (unique, null), edit_token (unique, null), commit_id (null)
+               updated_by, public_token (unique, null), agenda_token (unique, null),
+               edit_token (unique, null), commit_id (null), removed_hidden_values (null)
 session_shares session_id, user_id, permission ('view'|'edit'), created_at, created_by
+               PK (session_id, user_id)
+session_user_prefs session_id, user_id, favorite_at (null), archived_at (null), updated_at
                PK (session_id, user_id)
 user_library   user_id (PK), data_json, updated_at
 invites        id, token_hash (unique), email (null), role, created_by, created_at,
@@ -183,9 +186,17 @@ Tokens am Grant, Grants und Codes am Client; `oauth_codes.grant_id` und `mcp_aud
 werden beim Löschen des Grants `NULL`. Tokens und Codes liegen nur als SHA-256-Hash vor.
 Version 8 ergänzt `users.avatar_sha256` (Verweis auf die Datei des Profilbilds, siehe unten) und
 `users.avatar_mime` (vom Server erkannter Typ `image/png|jpeg|webp`), beide `NULL` ohne Bild.
+Version 9 ergänzt `sessions.agenda_token` (Token des Ablauf-Links, unique, `NULL` = aus; siehe
+„Ablauf-Link“). Version 10 legt `session_user_prefs` an (Favorit und Archiv der Übersicht, pro
+Person und Session, siehe „Favoriten und Archiv“): eine Zeile nur, solange mindestens eine
+Markierung gesetzt ist; sie hängt per `ON DELETE CASCADE` an Session und Person und wird gelöscht,
+wenn die Person den Zugriff verliert (Freigabe entzogen oder selbst entfernt).
 Version 11 legt `mail_log` an (Protokoll des E-Mail-Versands, 90 Tage aufbewahrt, siehe
 „E-Mail-Versand (SMTP)“); `invite_id`, `user_id` und `created_by` werden beim Löschen der
 Einladung bzw. Person `NULL`. Bestehende Tabellen ändert sie nicht.
+Version 12 ergänzt `sessions.removed_hidden_values` (JSON, `NULL` = keine): Werte eingeschränkter
+Felder von Einträgen, die ein Speichern entfernt hat, damit Rückgängig sie nicht verliert (siehe
+„Sichtbarkeit eigener Felder“). Nie ausgeliefert.
 
 Dateien von Anhängen liegen nicht in der Datenbank, sondern inhaltsadressiert unter
 `SP_DATA_DIR/blobs/<erste 2 Hex-Zeichen>/<sha256>` (Verzeichnisse `0700`, Dateien `0600`,
@@ -200,8 +211,8 @@ deshalb neben der Datenbank auch `SP_DATA_DIR/blobs` enthalten.
 
 Details: `sessions.owner_id` hat kein Cascade (beim Löschen einer Person werden ihre Sessions
 vorher übertragen); `updated_by`, `invites.created_by/used_by`, `password_resets.created_by` und
-`session_shares.created_by` werden beim Löschen der Person `NULL`. `public_token` und `edit_token`
-liegen im Klartext (der Owner muss sie wieder abrufen können); Login-, Einladungs- und
+`session_shares.created_by` werden beim Löschen der Person `NULL`. `public_token`, `agenda_token`
+und `edit_token` liegen im Klartext (der Owner muss sie wieder abrufen können); Login-, Einladungs- und
 Reset-Tokens nur als SHA-256. `rate_limits.bucket` enthält nur Hashes von IP/E-Mail.
 `app_settings` nutzt die Schlüssel `registration`, `branding` und `smtp` (SMTP-Einstellungen; nie
 öffentlich, das Passwort nur verschlüsselt, siehe „E-Mail-Versand (SMTP)“). In MySQL/MariaDB sind IDs und
@@ -248,10 +259,16 @@ mit Konten, siehe „Mitglieder einer Session“), Snapshot-Links baut das Front
   "date": "2027-01-20",             // workshop.date der Session oder null
   "itemCount": 12, "totalDuration": 360, "dayCount": 2,   // dayCount null bei einem Tag
   "isPublic": true,                 // öffentlicher Lese-Link aktiv
+  "hasAgendaLink": false,           // Ablauf-Link aktiv
   "hasEditLink": false,             // Bearbeiten-per-Link aktiv
-  "shareCount": 3                   // Anzahl Personen in session_shares
+  "shareCount": 3,                  // Anzahl Personen in session_shares
+  "favorite": false,                // von der aufrufenden Person als Favorit markiert
+  "archivedAt": null                // von ihr archiviert (Zeitpunkt) oder null
 }
 ```
+`favorite` und `archivedAt` gelten nur für die aufrufende Person (siehe „Favoriten und Archiv“)
+und stehen in jeder Antwort mit einer Session (Liste, Detail, Anlegen, Duplizieren, Umbenennen,
+Übertragen, 409).
 
 ### Session (Detail) = SessionSummary plus
 ```json
@@ -259,13 +276,18 @@ mit Konten, siehe „Mitglieder einer Session“), Snapshot-Links baut das Front
   "data": { /* WorkshopData, siehe src/types/workshop.ts */ },
   "commitId": "…",      // commitId des PUT, der diesen Stand erzeugt hat, sonst null
   "publicToken": "…",   // nur für owner, sonst null
+  "agendaToken": "…",   // Ablauf-Link, nur für owner, sonst null
   "editToken": "…",     // nur für owner, sonst null
+  "hiddenFieldCount": 0, // eigene Felder, die diese Person nicht sieht (owner: 0), siehe „Sichtbarkeit eigener Felder“
+  "hiddenFieldAudiences": [], // nur für edit: je unsichtbarem Feld { personIds, teamIds } (nur IDs), sonst []
   "live": LiveEnvelope, // geteilter Live-Zustand, siehe unten
   "serverTime": "2026-12-14T10:00:00.123Z"   // Serveruhr beim Antworten (mit Millisekunden)
 }
 ```
 Gilt für jede Antwort mit einer Session im Detail (GET, Anlegen, Duplizieren, Umbenennen,
-Übertragen, 409 beim Speichern).
+Übertragen, 409 beim Speichern). `data` ist dabei immer der Stand, den die aufrufende Person lesen
+darf: ohne die eigenen Felder, die auf andere eingeschränkt sind (siehe „Sichtbarkeit eigener
+Felder“).
 
 ### LiveEnvelope
 ```json
@@ -881,8 +903,8 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
 | Werkzeug | Scope/Recht | Eingabe | Ergebnis |
 |---|---|---|---|
 | `get_session_format` | read | `{}` | `{ schema, rules[], defaultBlockTypes[], limits: { maxItems: 500, maxDays: 14, maxLanes: 10, maxBytes: 2097152, maxTitleLength: 500 } }` (`schema` = `public/data/sessionplan.schema.json`) |
-| `list_sessions` | read | `{ query?: ≤ 100 Zeichen, limit?: 1–100 (25), cursor? }` | `{ sessions: [{ id, title, date, permission, owner, updatedAt, version, itemCount, totalDuration, url }], nextCursor? }` – eigene und geteilte, neueste zuerst |
-| `get_session` | read, view | `{ session: ID oder Link …/s/<id> }` | `{ id, title, version, permission, owner, updatedAt, updatedBy, url, data }` |
+| `list_sessions` | read | `{ query?: ≤ 100 Zeichen, limit?: 1–100 (25), cursor?, includeArchived?: boolean }` | `{ sessions: [{ id, title, date, permission, favorite, archived, owner, updatedAt, version, itemCount, totalDuration, url }], nextCursor? }` – eigene und geteilte, neueste zuerst; von der Person archivierte nur mit `includeArchived: true` |
+| `get_session` | read, view | `{ session: ID oder Link …/s/<id> }` | `{ id, title, version, permission, owner, updatedAt, updatedBy, url, data, hiddenFieldCount? }` (`data` ohne die Felder, die die Person nicht lesen darf; `hiddenFieldCount` nur, wenn > 0) |
 | `create_session` | write | `{ data }` (Objekt oder JSON-String) | `{ sessionId, url, version: 1, title, itemCount, totalDuration, warnings[] }` |
 | `update_session` | write, edit | `{ sessionId, baseVersion, data }` | `{ sessionId, url, version, updatedAt, title, itemCount, totalDuration, warnings[] }` |
 | `rename_session` | write, edit | `{ sessionId, title: 1–500 }` | `{ sessionId, title, version, url }` |
@@ -896,6 +918,11 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
   setzen `commitId = null`, `updatedBy` = Person des Tokens und berechnen `itemCount`,
   `totalDuration`, `dayCount` selbst (wie das Frontend: oberste Ebene aller Tage). Offene Planer
   sehen die Änderung über das normale Versions-Polling.
+- Feldsichtbarkeit: `update_session` läuft durch denselben Speicherkern wie `PUT` – unsichtbare
+  Felder und Werte bleiben erhalten (Zusammenführen), über 20 Felder inklusive unsichtbarer →
+  Werkzeugfehler „Too many fields …“, Änderungen daran, wer ein eingeschränktes Feld liest, von
+  anderen als der Owner-Person → Werkzeugfehler „Only the owner of this session may change who can
+  see restricted fields …“ (Kategorie `denied`), jeweils ohne Schreiben.
 - Schreibende Werkzeuge: höchstens 30 je Person und Minute (sonst Werkzeugfehler).
 - `url` = `<SP_PUBLIC_URL>/s/<id>`.
 
@@ -909,7 +936,11 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
    Einstellungen von `notes`/`material` entfallen; `color` an Blöcken entfällt; leere Feldwerte
    (`""`, `[]`) entfallen. Fehlt bei `update_session` der Schlüssel `builtinFields`, bleiben die
    gespeicherten Einstellungen erhalten (Hinweis in `warnings`); `builtinFields: null` setzt sie
-   zurück.
+   zurück. Ebenso `fields[].visibleTo`: Fehlt der Schlüssel an einem Feld, dessen gespeicherte
+   Fassung (gleiche ID) eingeschränkt ist, bleibt die Einschränkung (Hinweis in `warnings`) – ein
+   Modell, das den Plan neu aufbaut, macht so kein vertrauliches Feld öffentlich;
+   `visibleTo: null` hebt sie auf (Hinweis in `warnings`; nur die Owner-Person darf, siehe
+   „Sichtbarkeit eigener Felder“).
 2. JSON Schema 2020-12 gegen `public/data/sessionplan.schema.json` (gelesen zur Laufzeit:
    deployt `<Webroot>/data/…`, im Repository `public/data/…`). Unterstützt: `$ref` (lokal),
    `type`, `enum`, `const`, `minLength`, `maxLength`, `pattern`, `format` (`date`,
@@ -920,7 +951,8 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
    nicht still abschwächen.
 3. Semantik: eindeutige IDs (Einträge über alle Tage und Ebenen, Tage, Kategorien, Personen,
    Teams, Felder); höchstens eine Person je Konto (`persons[].userId`, ohne Prüfung, ob das Konto
-   Zugriff hat); `blockTypeId`, `personIds`, `lanePersons`, `teamId` verweisen auf Deklariertes;
+   Zugriff hat); `blockTypeId`, `personIds`, `lanePersons`, `teamId` und
+   `fields[].visibleTo.personIds|teamIds` verweisen auf Deklariertes;
    `laneIndex < lanes` (Standard 2) in Breakouts, bei `sameInAllBreakouts` nur 0; höchstens 500
    Einträge insgesamt; `days[0]` ohne `items`; `fieldValues`-Schlüssel nur für deklarierte Felder,
    Wert passend zum Feldtyp (`text`/`longtext` String, `link` Liste von `{ url, label? }`, `file`
@@ -963,6 +995,7 @@ Modell darauf hin).
 | POST   | `/api/sessions/{id}/duplicate` | view | `{ title? }` → 201 `{ session }` (Kopie gehört der aufrufenden Person) |
 | POST   | `/api/sessions/{id}/transfer` | owner | `{ userId }` – neue Person wird Owner, bisheriger Owner erhält `edit` |
 | GET    | `/api/sessions/{id}/members` | view | `{ members: SessionMember[] }` – Personen mit Zugriff (siehe „Mitglieder einer Session“) |
+| PATCH  | `/api/sessions/{id}/prefs` | view | `{ favorite?, archived? }` → `{ favorite, archivedAt }` – eigene Markierungen (siehe „Favoriten und Archiv“) |
 
 Speichern (`PUT`): `baseVersion` ist die Version, auf der die Änderung beruht. Stimmt sie nicht
 mit der gespeicherten Version überein, antwortet der Server mit
@@ -992,7 +1025,8 @@ sein, maximal 2 MB.
 - `attachmentsFrom` (optional, „Als Kopie speichern“): `{ sessionId }` (mindestens Leserecht)
   oder `{ publicToken }` (öffentlicher Lese-Link). Kopiert werden die Anhänge der Quelle, die
   die neuen `data` erwähnen (gleiche IDs, gleiche Dateien); mit nur Leserecht bzw. über den
-  Link nur solche, die die Quelle gerade verwendet. Unbekannte Quelle, kein Zugriff oder falsche
+  Link nur solche, die die Quelle gerade verwendet, mit `edit` zusätzlich eigene unbenutzte
+  Uploads (die Owner-Person der Quelle bekommt alle). Unbekannte Quelle, kein Zugriff oder falsche
   Form → 422 `fields.attachmentsFrom`; würden die Kopien ein Kontingent überschreiten → 422
   `fields.attachmentsFrom`, und die Session wird nicht angelegt.
 - `DELETE` → `{ ok: true }`; löscht auch die Anhänge (Dateien, auf die nichts mehr verweist,
@@ -1002,7 +1036,7 @@ sein, maximal 2 MB.
   `fields`). Weiche Grenze (parallele Anfragen können sie knapp überschreiten); Übertragungen und
   das Löschen von Personen zählen nicht dagegen.
 - `duplicate`: Standardtitel `„<Titel> (Kopie)“`; die Kopie hat Version 1, keine Freigaben,
-  keine Links und keinen Live-Zustand. Auch Personen mit `view` dürfen duplizieren. Anhänge, die
+  keine Links (auch keinen Ablauf-Link), keine Favoriten-/Archiv-Markierung und keinen Live-Zustand. Auch Personen mit `view` dürfen duplizieren. Anhänge, die
   `data` erwähnt, werden mitkopiert (mit `view` nur verwendete); sie zählen gegen das
   Kontingent der neuen Owner-Person (über dem Kontingent → 422 ohne `fields`).
 - Nach jedem erfolgreichen `PUT` gleicht der Server die Anhänge mit `data` ab (siehe „Anhänge“).
@@ -1011,7 +1045,8 @@ sein, maximal 2 MB.
   andere, aktive Person sein, sonst 422 `fields.userId`. Ebenso 422 `fields.userId`, wenn die
   Zielperson schon `SP_MAX_SESSIONS_PER_USER` eigene Sessions hat oder die mitwandernden Anhänge
   ihre Anhang-Kontingente sprengen würden (siehe „Anhänge“, Kontingente). Eine bestehende
-  Freigabe der neuen Owner-Person wird entfernt; Links bleiben gültig.
+  Freigabe der neuen Owner-Person wird entfernt; Links bleiben gültig. Mit eingeschränkten
+  Feldern erhöht `transfer` die Version (siehe „Sichtbarkeit eigener Felder“), sonst nicht.
 - Die Liste sortiert nach `updatedAt` absteigend (sekundengenau, bei Gleichstand nach `id`).
 
 **Plandaten, die der Server kennt.** `data` ist für REST undurchsichtiges JSON (Form siehe
@@ -1027,6 +1062,126 @@ Bedeutung außerhalb des Frontends:
   den Schlüssel, `GET /api/public/{token}` entfernt ihn; der JSON-Import und Snapshot-Links des
   Frontends lassen ihn weg. Die Feld-Sichtbarkeit leitet daraus ab, welche Konten ein
   eingeschränktes Feld sehen.
+- `fields[].visibleTo` (optional): schränkt ein, wer ein eigenes Feld und seine Werte lesen darf
+  – siehe „Sichtbarkeit eigener Felder“. Der Server setzt das auf allen Lese- und Schreibwegen
+  durch.
+
+#### Sichtbarkeit eigener Felder
+
+Ein eigenes Feld (`data.fields[]`) kann `visibleTo: { personIds?: string[], teamIds?: string[] }`
+tragen (IDs aus `persons` bzw. `teams`; höchstens 500 bzw. 200). Fehlt der Schlüssel, sehen alle
+mit Zugriff das Feld (wie bisher, auch der öffentliche Link und Snapshot-Links). Mit `visibleTo`
+ist das Feld **eingeschränkt** und nur lesbar für
+
+- die **Owner-Person** (immer alles) und
+- Konten, die über `persons[].userId` mit einer genannten Person verknüpft sind oder mit einer
+  Person, deren `teamId` ein genanntes Team ist – egal ob mit `edit` oder `view`, über einen
+  Bearbeiten-Link beigetreten oder per MCP. Mehrere Personen desselben Kontos zählen zusammen.
+
+`{}` bzw. leere Listen = nur die Owner-Person; unbekannte IDs zählen nicht. Fehlerhaftes
+`visibleTo` (kein Objekt, andere Schlüssel, keine Listen von Texten) sieht niemand außer der
+Owner-Person (fail closed). Umgesetzt in `api/_lib/field_visibility.php`; jeder neue Leseweg für
+Session-Daten muss `session_data_for_reader()` bzw. `session_public_data()` verwenden.
+
+**Lesen.** Für alle außer der Owner-Person entfernt der Server die nicht lesbaren Felder:
+ihre Definition in `fields` (wird `fields` leer, fehlt der Schlüssel) und an jedem Eintrag aller
+Tage und Ebenen jeden Wert in `fieldValues`, der nicht zu einem lesbaren Feld gehört (auch Werte
+ohne Feld). Lesbare eingeschränkte Felder behalten `visibleTo` (Schloss im Frontend). Das gilt für
+
+- `GET /api/sessions/{id}` und jede andere Antwort mit Session-Detail (Anlegen, Umbenennen,
+  Übertragen, 409 beim Speichern) – mit `hiddenFieldCount` = Anzahl der Felder, die die Person
+  nicht sieht, und für Personen mit `edit` `hiddenFieldAudiences`: je unsichtbarem
+  eingeschränkten Feld dessen Publikum als `{ personIds, teamIds }` (sortierte IDs der Personen und
+  Teams aus `data`; fehlerhaftes `visibleTo` → leere Listen), ohne Name, Typ, ID oder Werte des
+  Feldes. Damit warnt der Planer vor Änderungen, die die Zugriffsregel unten ablehnen würde
+  (etwa eine verknüpfte Person in ein Team verschieben, das ein unsichtbares Feld liest), und
+  lässt solche Schritte auch über Rückgängig nicht zu. Dieselbe Auskunft gäben abgelehnte
+  Speicherversuche (`reason: "widened"`); Owner-Person und `view` bekommen `[]`;
+- `POST /api/sessions/{id}/duplicate`: Die Kopie enthält nur, was die Person lesen darf (danach
+  gehört sie ihr); Anhänge gehen nur mit, wenn diese Daten sie erwähnen;
+- `POST /api/sessions` mit `attachmentsFrom`: Dateien, die in der Quelle nur nicht lesbare Felder
+  erwähnen, werden nie kopiert (auch wenn die neuen `data` ihre ID nennen);
+- Anhänge: Liste und Download (`view` und `edit`) sowie der öffentliche Download antworten für
+  solche Dateien mit 404 bzw. lassen sie in der Liste weg. Nicht (mehr) erwähnte Anhänge sehen
+  Personen außer der Owner-Person nur, wenn sie sie selbst hochgeladen haben – auch nachdem das
+  letzte eingeschränkte Feld gelöscht ist (dessen Dateien liegen noch die Karenzzeit lang);
+- MCP `get_session` (mit `hiddenFieldCount`, wenn > 0);
+- `GET /api/public/{token}`, der Ablauf-Link (`/api/agenda/{token}`, Allowlist ohne Felder) und
+  Snapshot-Links (vom Frontend gebaut): **nie** eingeschränkte Felder, nie `persons[].userId`.
+
+Listen (`GET /api/sessions`, MCP `list_sessions`), `/version` und der Live-Zustand enthalten keine
+Felder. Ohne `"visibleTo"` im gespeicherten JSON (der Normalfall) gehen die Daten unverändert
+hinaus. Exporte (JSON, CSV, Druck) baut das Frontend aus dem, was die Person hat – sie sind also
+automatisch ebenso eingeschränkt.
+
+**Schreiben.** Wer nicht Owner-Person ist, sieht nur einen Teil der Felder und schickt beim
+Speichern (`PUT`, MCP `update_session`) auch nur diesen Teil. Der gemeinsame Speicherkern führt in
+derselben Transaktion und Versionsprüfung zusammen:
+
+1. Das Publikum der schreibenden Person wird aus den **gespeicherten** Daten bestimmt.
+2. Eingehende Definitionen mit der ID eines für sie unsichtbaren Feldes und eingehende Werte
+   dieser Felder werden verworfen (nichts lässt sich „unterschieben“).
+3. Die unsichtbaren Definitionen kommen an ihre gespeicherten Positionen zurück (begrenzt auf das
+   Listenende).
+4. Jeder eingehende Eintrag (alle Tage, alle Ebenen), dessen ID es gespeichert gibt, erhält seine
+   gespeicherten unsichtbaren Werte zurück (ebenso Werte ohne Feld, sofern die Daten den Schlüssel
+   nicht selbst belegen). Verschobene Einträge behalten sie; gelöschte Einträge verlieren sie –
+   das ist eine Löschung. Kommt ein entfernter Eintrag mit derselben ID zurück (Rückgängig, auch
+   das einer Änderung anderer), erhält er die Werte, die die Person nicht sieht, aus
+   `sessions.removed_hidden_values` zurück: Jedes Speichern (auch der Owner-Person) merkt sich dort
+   für entfernte Einträge die Werte eingeschränkter Felder und Werte ohne Feld, je Eintrag höchstens
+   `SP_ATTACHMENT_GRACE_HOURS` lang (Standard 168 h, wie Anhänge; höchstens 1000 Einträge). Werte
+   von Feldern, die die Person sieht, setzt sie selbst. Ohne eingeschränkte Felder wird nichts
+   gemerkt.
+5. Höchstens 20 eigene Felder, **unsichtbare mitgezählt**: darüber → 422 `validation` mit
+   `fields.fields` („Eine Session kann höchstens 20 eigene Felder haben – mitgezählt die, die du
+   nicht sehen kannst.“) und `reason: "field_limit"`.
+
+Danach prüft der Server die **Zugriffsregel** (nur die Owner-Person bestimmt, wer eingeschränkte
+Felder liest). Abgelehnt mit `403 { "error": "visibility_owner_only", "message": "Nur die
+Eigentümer*in kann ändern, wer eingeschränkte Felder sieht.", "reason": … }`, nichts wird
+gespeichert, wenn
+
+- `visibleTo` eines Feldes hinzukommt, wegfällt oder sich ändert (verglichen nach Normalisierung:
+  sortierte, eindeutige IDs, leere Listen entfallen) oder ein neues Feld eingeschränkt ist
+  (`reason` `changed` bzw. `added`), oder
+- ein eingeschränktes Feld, das vorher und nachher existiert, für ein weiteres Konto lesbar würde
+  – etwa weil jemand das eigene Konto mit einer genannten Person verknüpft, eine verknüpfte Person
+  in ein genanntes Team verschiebt oder eine neue verknüpfte Person darin anlegt (`reason`
+  `widened`; das Konto der Owner-Person zählt nicht).
+
+**Wechsel der Owner-Person** (`transfer`, Löschen einer Person durch Admins): Sessions mit
+eingeschränkten Feldern erhalten dabei eine neue Version (`commitId` null, Daten und `updatedAt`
+unverändert). Offene Planer laden so den Stand ihrer neuen Rolle bzw. bekommen beim Speichern
+409 – sonst könnte die neue Owner-Person ihren gekürzten Stand ohne Zusammenführen speichern.
+
+Erlaubt bleibt: ein eingeschränktes Feld, das man sieht, zu löschen; offene Felder anzulegen;
+Verknüpfungen zu lösen, Personen oder Teams zu entfernen (das verengt nur). Der 403 ist kein
+Rechteverlust: Die Schreibberechtigung bleibt, ein geänderter Stand kann wieder gespeichert werden.
+Das Frontend zeigt die Auswahl „Sichtbar für“ nur der Owner-Person, Schlösser mit dem Publikum für
+alle, die ein eingeschränktes Feld sehen, und warnt vor Team-Wechseln, die abgelehnt würden.
+
+#### Favoriten und Archiv
+
+`PATCH /api/sessions/{id}/prefs` (Login + CSRF, ab Leserecht) setzt die Markierungen der
+**aufrufenden Person** für diese Session: `{ "favorite"?: boolean, "archived"?: boolean }`, mindestens
+einer der Schlüssel. Antwort: `{ "favorite": true, "archivedAt": "2026-12-16T09:00:00Z" | null }`
+(der Stand danach).
+
+- Pro Person: Andere Personen, Links, Live-Modus, Bearbeiten und das Session-Kontingent
+  (`SP_MAX_SESSIONS_PER_USER` zählt archivierte Sessions mit) bleiben unberührt. Die Anfrage ändert
+  weder `version` noch `updatedAt`/`updatedBy`, `commitId` oder den Live-Zustand – also keine
+  Plan-Konflikte und kein neues Sortieren nach „Zuletzt geändert“.
+- Idempotent: Eine schon gesetzte Markierung behält ihren ersten Zeitpunkt. Sind beide aus,
+  wird die Zeile gelöscht.
+- Fehler: kein Schlüssel → 422 `fields.favorite` („Gib favorite und/oder archived an.“), kein
+  Boolean → 422 `fields.favorite` bzw. `fields.archived`; ohne Zugriff 404, ungültige ID 400.
+- Wer den Zugriff verliert (`DELETE …/shares/{userId}`, `DELETE …/shares/me`), verliert auch die
+  Markierungen; nach erneutem Teilen ist die Session nicht archiviert. Übertragen behält sie;
+  Löschen der Session oder der Person entfernt sie (Cascade).
+- `GET /api/sessions` liefert alle Sessions mit `favorite`/`archivedAt`; Filtern und Anheften
+  übernimmt das Frontend. Das MCP-Werkzeug `list_sessions` lässt archivierte Sessions weg (außer mit
+  `includeArchived: true`).
 
 #### Mitglieder einer Session
 
@@ -1087,15 +1242,21 @@ mehr auf sie verweist.
   (Endung bleibt erhalten); leer → `Datei.<endung>`. `%22` (so kodieren Browser `"`) wird zu `"`.
 - **Frische Uploads** gelten als unbenutzt (`referenced: false`), bis ein Speichern sie in
   `data` erwähnt.
-- **Liste:** sortiert nach `createdAt`. Personen mit `view` sehen nur verwendete Anhänge.
+- **Liste:** sortiert nach `createdAt`. Die Owner-Person sieht alle Anhänge der Session, Personen
+  mit `edit` die verwendeten und ihre eigenen unbenutzten Uploads, Personen mit `view` nur
+  verwendete.
   `usage.sessionBytes` = Summe aller Anhänge der Session, `usage.ownerBytes` = Speicher aller
   Sessions der Owner-Person (gleiche Dateien einmal) – nur für die Owner-Person, sonst `null`
   (die deduplizierte Summe verriete anderen, ob eine Datei in einer privaten Session liegt).
   `limits` = `{ attachmentMaxBytes, sessionQuotaBytes, ownerQuotaBytes, maxAttachmentsPerSession,
   maxAttachmentsPerOwner }` (Quoten 0 = unbegrenzt).
-- **Download:** `owner`/`edit` erhalten jeden noch vorhandenen Anhang (auch frisch hochgeladene),
-  `view` und der öffentliche Link nur verwendete. Sonst, bei ungültiger ID oder ungültigem
-  Link → 404. Header:
+- **Download:** `owner` erhält jeden noch vorhandenen Anhang (auch frisch hochgeladene und nicht
+  mehr verwendete), `edit` verwendete und eigene unbenutzte Uploads, `view` und der öffentliche
+  Link nur verwendete. Unbenutzte Anhänge anderer bleiben für `edit` gesperrt, damit Dateien, die
+  die Owner-Person aus dem Plan entfernt hat (etwa mit einem eingeschränkten Feld), in der
+  Karenzzeit nicht an alle Bearbeitenden gehen. Sonst, bei ungültiger ID oder ungültigem
+  Link → 404. Dateien, die nur eingeschränkte Felder erwähnen, die die Person nicht lesen darf,
+  sind für sie 404 und fehlen in ihrer Liste (siehe „Sichtbarkeit eigener Felder“). Header:
 
   ```
   Content-Type: <mime>            (text/plain; charset=utf-8 für Text)
@@ -1151,6 +1312,7 @@ keine Plan-Konflikte und erscheinen nicht in der Liste.
 | GET | `/api/sessions/{id}/live` | view | `{ live: LiveEnvelope, serverTime }` |
 | PUT | `/api/sessions/{id}/live` | edit | `{ state: object \| null, baseVersion }` → `{ live, serverTime }` oder 409 |
 | GET | `/api/public/{token}/live` | – | `{ live: { version, updatedAt, state }, serverTime }` |
+| GET | `/api/agenda/{token}/live` | – | wie `/api/public/{token}/live`, für den Ablauf-Link |
 
 - `state` behandelt der Server als undurchsichtiges JSON-Objekt (oder `null`); er prüft nur die
   Form, die Größe (≤ 8 KB als JSON, sonst 413; Body ≤ 16 KB) und die Verschachtelung (höchstens
@@ -1163,7 +1325,8 @@ keine Plan-Konflikte und erscheinen nicht in der Liste.
   Version.
 - `live` und `serverTime` stehen zusätzlich in `GET /api/sessions/{id}/version`, in jeder
   Session-Detail-Antwort, in `GET /api/public/{token}` (`session.live`, `session.serverTime`)
-  und in `GET /api/public/{token}/version` – ein Poll deckt Plan und Live-Zustand ab.
+  und in `GET /api/public/{token}/version` (ebenso unter `/api/agenda/{token}`) – ein Poll deckt
+  Plan und Live-Zustand ab.
 - `duplicate` übernimmt den Live-Zustand nicht; `transfer` behält ihn; Löschen der Session
   löscht ihn.
 
@@ -1171,11 +1334,12 @@ keine Plan-Konflikte und erscheinen nicht in der Liste.
 
 | Methode | Pfad | Beschreibung |
 |---|---|---|
-| GET    | `/api/sessions/{id}/shares` | `{ shares: [{ user: {id,name,email,avatarUrl}, permission, createdAt }], publicToken, editToken }` |
+| GET    | `/api/sessions/{id}/shares` | `{ shares: [{ user: {id,name,email,avatarUrl}, permission, createdAt }], publicToken, agendaToken, editToken }` |
 | PUT    | `/api/sessions/{id}/shares/{userId}` | `{ permission: "view"\|"edit" }` → `{ shares… }` (wie GET) |
 | DELETE | `/api/sessions/{id}/shares/{userId}` | Freigabe entziehen → wie GET |
 | DELETE | `/api/sessions/{id}/shares/me` | **Jede geteilte Person:** Session aus der eigenen Liste entfernen |
 | POST   | `/api/sessions/{id}/public-link` | `{ enabled }` → `{ publicToken }` (bei `true` immer neues Token, alter Link wird ungültig; bei `false` null) |
+| POST   | `/api/sessions/{id}/agenda-link` | `{ enabled }` → `{ agendaToken }` (gleiche Logik; Ablauf-Link, siehe unten) |
 | POST   | `/api/sessions/{id}/edit-link` | `{ enabled }` → `{ editToken }` (gleiche Logik) |
 
 Freigaben an sich selbst oder an den Owner → 422. Inaktive Personen → 422.
@@ -1185,6 +1349,9 @@ Freigaben an sich selbst oder an den Owner → 422. Inaktive Personen → 422.
 - `PUT` auf eine bestehende Freigabe ändert nur `permission`. `DELETE` einer nicht vorhandenen
   Freigabe ist kein Fehler (Antwort wie GET).
 - `DELETE …/shares/me` → `{ ok: true }`; für den Owner → 422 (löschen oder übertragen).
+- Freigabe entziehen und `DELETE …/shares/me` löschen auch Favorit und Archiv der Person für diese
+  Session (siehe „Favoriten und Archiv“).
+- Die drei Links sind voneinander unabhängig: eigenes Token, eigenes An/Aus und Neu-Erzeugen.
 - Personen mit `view`/`edit` erhalten für Owner-Endpunkte 403, Personen ohne Zugriff 404.
 
 ### Öffentlich & Beitritt
@@ -1195,14 +1362,50 @@ Freigaben an sich selbst oder an den Owner → 422. Inaktive Personen → 422.
 | GET  | `/api/public/{token}/version` | – | `{ version, updatedAt, live, serverTime }` |
 | GET  | `/api/public/{token}/live` | – | `{ live, serverTime }` (siehe „Live-Zustand“) |
 | GET  | `/api/public/{token}/attachments/{attachmentId}` | – | Datei (siehe „Anhänge“) |
+| GET  | `/api/agenda/{token}` | – | Ablauf-Link: `{ session: { title, data, version, updatedAt, live, serverTime } }`, `data` nur der Ablauf (siehe unten) |
+| GET  | `/api/agenda/{token}/version` | – | `{ version, updatedAt, live, serverTime }` |
+| GET  | `/api/agenda/{token}/live` | – | `{ live, serverTime }` |
 | POST | `/api/join/{token}` | Login | Bearbeiten-per-Link einlösen: legt `edit`-Freigabe an (Owner: nichts), → `{ sessionId }` |
 
 Ungültige, deaktivierte oder ersetzte Tokens → 404. Öffentliches `live` enthält kein
-`updatedBy`. Öffentliches `data` enthält kein `persons[].userId` (sonst unverändert). Über den Lese-Link sind auch alle Anhänge abrufbar, die `data` gerade verwendet. Eine bestehende `view`-Freigabe wird beim
+`updatedBy`. Öffentliches `data` enthält kein `persons[].userId` und keine eingeschränkten
+Felder (`fields[].visibleTo`, samt ihren Werten), sonst ist es unverändert. Über den Lese-Link sind auch alle Anhänge abrufbar, die `data` gerade verwendet. Eine bestehende `view`-Freigabe wird beim
 Beitritt zu `edit`. Bereits eingelöste Freigaben bleiben bestehen, wenn der Link später
 deaktiviert oder neu erzeugt wird. Umgekehrt kann eine Person, deren Freigabe entzogen wurde,
 über einen noch aktiven Bearbeiten-Link sofort wieder beitreten – zum dauerhaften Ausschluss den
 Link zusätzlich neu erzeugen oder deaktivieren (das Frontend sollte darauf hinweisen).
+
+#### Ablauf-Link
+
+Ein eigener Lese-Link (`sessions.agenda_token`, an/aus/neu wie der öffentliche Link per
+`POST /api/sessions/{id}/agenda-link`), der ohne Anmeldung **nur den Ablauf** zeigt: Titel der
+Blöcke, Uhrzeit, Dauer und Kategorie. Das Frontend zeigt ihn unter `/a/<agendaToken>` als
+kompakte Liste. Die Antworten haben dieselbe Form wie unter `/api/public/{token}`; `live` ohne
+`updatedBy`. Der Schutz liegt allein beim Server:
+
+- `data` baut `session_agenda_data()` (`api/_lib/agenda.php`) als **Allowlist** neu auf. Übrig
+  bleiben: `version`; `workshop` mit `title`, `date`, `startTime` und `description: ""`;
+  `blockTypes` nur der verwendeten Kategorien (`id`, `name`, `color`, gespeicherte Reihenfolge);
+  `persons: []`; `items` und – bei mehr als einem Tag – `days` (`days[0]`: `id`, `title`;
+  weitere Tage: `id`, `title`, `date`, `startTime`, `items`).
+- Je Eintrag (rekursiv über `children`, höchstens 32 Ebenen): `id`, `type`, `title`,
+  `blockTypeId`, `duration`, `notes: ""`, `material: ""` sowie, wenn vorhanden und vom richtigen
+  Typ, `durationLocked`, `parallel`, `sameInAllBreakouts`, `lanes`, `laneIndex`, `fixedStartTime`
+  und bei Breakouts `laneNames` (Schlüssel 0–99). Gruppen und Breakouts verlieren Titel,
+  Kategorie und Farbe (der Ablauf zeigt sie nicht; ihre Struktur bleibt für die Uhrzeiten).
+- Nie enthalten: Notizen, Material, eigene Felder (`fields`, `fieldValues`, auch Links und
+  Dateien), Mitwirkende und Teams (`persons`, `teams`, `personIds`, `lanePersons`,
+  `persons[].userId`), Beschreibungen, Zielzeiten (`targetDuration`), `lastModified`,
+  `builtinFields` und **jeder andere oder künftige Schlüssel**. Neue Schlüssel kommen nur dazu,
+  wenn sie berechnete Uhrzeiten oder Live-Schritte ändern.
+- Die Ausgabe ist gültig nach `public/data/sessionplan.schema.json`.
+- Das Token öffnet nur `/api/agenda/{token}*`: `/api/public/*` (auch Anhänge),
+  `attachmentsFrom.publicToken` und `/api/join/{token}` antworten darauf mit 404 bzw. 422. Es
+  gibt keinen Anhang-Endpunkt für den Ablauf-Link. Ungültige, deaktivierte oder ersetzte Tokens
+  → 404 „Dieser Link ist ungültig oder wurde deaktiviert.“
+- `duplicate` übernimmt den Link nicht, `transfer` behält ihn, Löschen der Session beendet ihn.
+- Jede Plan-Änderung erhöht `version` – auch eine reine Notiz-Änderung, die im Ablauf nichts
+  ändert; Clients laden dann neu.
 
 ### Administration (nur Rolle `admin`)
 
@@ -1274,7 +1477,7 @@ Domains werden getrimmt, kleingeschrieben, ein führendes `@` entfernt und Dupli
 zusammengefasst; jede Domain braucht mindestens einen Punkt.
 
 Das Frontend baut Links selbst aus `window.location.origin`:
-`/register?invite=<token>`, `/reset/<token>`, `/p/<publicToken>`, `/join/<editToken>`.
+`/register?invite=<token>`, `/reset/<token>`, `/p/<publicToken>`, `/a/<agendaToken>`, `/join/<editToken>`.
 Für E-Mails baut der Server die Links mit denselben Pfaden aus `SP_PUBLIC_URL` (nie aus dem
 `Host`-Header in Produktion); ohne `SP_PUBLIC_URL` lassen sich Einladungen und Passwort-Links
 nicht per E-Mail senden (Testmails schon).
@@ -1381,7 +1584,11 @@ Verbinden gezählt): 30 E-Mails je Admin und 5 je Empfänger*in in 15 Minuten, T
 Admin in 15 Minuten, dazu `SP_MAIL_DAILY_LIMIT` (Standard 200) je 24 Stunden für die Instanz.
 
 **Versand:** synchron im Request, nie in einer DB-Transaktion, Gesamtfrist `SP_SMTP_TIMEOUT`
-(Standard 30 s; das Frontend wartet 45 s). Zertifikate werden immer geprüft (eigene CA über
+(Standard 30 s; das Frontend wartet 45 s). Die Frist ist eine feste Wanduhr-Frist: Der Client liest
+und schreibt nicht blockierend und prüft sie nach jedem empfangenen bzw. gesendeten Stück, auch im
+TLS-Handshake – ein Server, der Byte für Byte tröpfelt, hält einen PHP-Prozess nicht länger fest.
+Daten, die nach der Antwort `220` auf `STARTTLS` noch unverschlüsselt kommen, brechen ab
+(`protocol`). Zertifikate werden immer geprüft (eigene CA über
 `SP_SMTP_CA_FILE`), Anmeldung nur über TLS (außer localhost), AUTH PLAIN oder LOGIN. Nachrichten:
 `multipart/alternative` (Text + HTML, UTF-8, quoted-printable), Betreff und Namen nach RFC 2047,
 `Message-ID` mit dem Host von `SP_PUBLIC_URL`, `Auto-Submitted: auto-generated`; Kopfzeilenwerte
@@ -1431,7 +1638,10 @@ Versand gelöscht. Fehler landen zusätzlich (ohne Zugangsdaten) im PHP-Fehlerpr
 App an der Wurzel der Domain erreichbar ist) setzen, hinter einem TLS-terminierenden Reverse Proxy
 (z. B. Dokploy mit Traefik) außerdem `SP_FORCE_SECURE_COOKIE=1` und
 `SP_TRUSTED_PROXY_HEADER=X-Forwarded-For`. Ohne `SP_PUBLIC_URL` laufen Konten, Sessions und
-Freigaben normal, aber Passkeys und die KI-Verbindung sind aus (`auth/state`: `enabled: false`).
+Freigaben normal, aber Passkeys und die KI-Verbindung sind aus (`auth/state`: `enabled: false`),
+und E-Mails können keine Links enthalten (keine Einladungen und Passwort-Links per E-Mail;
+Testmails gehen). Viele Hosting-Anbieter sperren ausgehende Mail-Ports (25, oft auch 465/587):
+nach dem Deployment `php api/cli.php mail-test --to=…` ausführen (siehe „E-Mail-Versand (SMTP)“).
 
 Nur für Apache (`public/.htaccess`, nicht die API): Die Seite leitet HTTP auf HTTPS um, außer
 bei `localhost`, bei `X-Forwarded-Proto: https` (TLS-terminierender Proxy) oder wenn die

@@ -1,21 +1,28 @@
 /**
  * One session in the overview: title (opens the planner), event date and
- * size, who changed it when, sharing indicators and the action menu.
+ * size, who changed it when, sharing indicators, the favourite star and the
+ * action menu. An archived entry (only in the archive view) shows when it
+ * was archived and a button to restore it instead of the star.
  */
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
+  Archive,
+  ArchiveRestore,
   CalendarDays,
   CalendarRange,
   Copy,
   Eye,
   Globe,
   Link2,
+  ListOrdered,
   Loader2,
   LogOut,
   MoreHorizontal,
   Pencil,
   Share2,
+  Star,
+  StarOff,
   Trash2,
   Users,
   type LucideIcon,
@@ -32,7 +39,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/primitives/dropdown-menu';
-import { formatEventDate, formatTimestamp, formatWhen } from './sessionListModel';
+import { cn } from '@/lib/utils';
+import { formatEventDate, formatTimestamp, formatWhen, isArchived, isFavorite } from './sessionListModel';
 
 export interface SessionRowActions {
   onRename(session: SessionSummary): void;
@@ -42,6 +50,12 @@ export interface SessionRowActions {
   onDelete(session: SessionSummary): void;
   /** Remove from my list (shared session). */
   onLeave(session: SessionSummary): void;
+  /** Marks or unmarks it as my favourite. */
+  onToggleFavorite(session: SessionSummary): void;
+  /** Hides it from my overview (archive). */
+  onArchive(session: SessionSummary): void;
+  /** Brings it back from my archive. */
+  onUnarchive(session: SessionSummary): void;
 }
 
 export interface SessionRowProps extends SessionRowActions {
@@ -78,6 +92,9 @@ export function SessionRow({
   onShare,
   onDelete,
   onLeave,
+  onToggleFavorite,
+  onArchive,
+  onUnarchive,
 }: SessionRowProps) {
   const { t } = useTranslation('dashboard');
   const { t: tCommon } = useTranslation('common');
@@ -92,6 +109,9 @@ export function SessionRow({
     : editor.id === currentUserId
       ? t('row.changedByYou', { when })
       : t('row.changedBy', { when, name: editor.name });
+  const archived = isArchived(session);
+  const favorite = isFavorite(session);
+  const hasAgendaLink = session.hasAgendaLink === true;
 
   return (
     <li className="relative flex items-start gap-3 p-4 transition-colors hover:bg-accent/50 sm:gap-4">
@@ -135,11 +155,20 @@ export function SessionRow({
           <time dateTime={session.updatedAt} title={formatTimestamp(session.updatedAt, dateLocale)}>
             {changed}
           </time>
+          {archived && session.archivedAt && (
+            <>
+              {' · '}
+              <time dateTime={session.archivedAt} title={formatTimestamp(session.archivedAt, dateLocale)}>
+                {t('row.archivedAt', { when: formatWhen(session.archivedAt, now, dateLocale, t) })}
+              </time>
+            </>
+          )}
         </p>
 
-        {(session.isPublic || session.hasEditLink || sharedWithPeople) && (
+        {(session.isPublic || hasAgendaLink || session.hasEditLink || sharedWithPeople) && (
           <p className="flex flex-wrap gap-1.5">
             {session.isPublic && <Indicator icon={Globe}>{t('sharing.public')}</Indicator>}
+            {hasAgendaLink && <Indicator icon={ListOrdered}>{t('sharing.agendaLink')}</Indicator>}
             {session.hasEditLink && <Indicator icon={Link2}>{t('sharing.editLink')}</Indicator>}
             {sharedWithPeople && <Indicator icon={Users}>{t('sharing.people', { count: session.shareCount })}</Indicator>}
           </p>
@@ -153,9 +182,33 @@ export function SessionRow({
             <span className="sr-only">{t('row.duplicating')}</span>
           </span>
         )}
+        {archived ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('row.restore', { title })}
+            title={t('actions.unarchive')}
+            onClick={() => onUnarchive(session)}
+          >
+            <ArchiveRestore aria-hidden="true" />
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('row.favorite', { title })}
+            aria-pressed={favorite}
+            title={t(favorite ? 'actions.unfavorite' : 'actions.favorite')}
+            data-favorite-toggle={session.id}
+            onClick={() => onToggleFavorite(session)}
+            className={cn(favorite ? 'text-warning-text hover:text-warning-text' : 'text-muted-foreground')}
+          >
+            <Star className={cn(favorite && 'fill-current')} aria-hidden="true" />
+          </Button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={t('row.actions', { title })}>
+            <Button variant="ghost" size="icon-sm" aria-label={t('row.actions', { title })} data-session-actions={session.id}>
               <MoreHorizontal aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
@@ -174,6 +227,24 @@ export function SessionRow({
               <Share2 className="h-4 w-4" aria-hidden="true" />
               {t('actions.share')}
             </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {!archived && (
+              <DropdownMenuItem className="gap-2" onSelect={() => onToggleFavorite(session)}>
+                {favorite ? <StarOff className="h-4 w-4" aria-hidden="true" /> : <Star className="h-4 w-4" aria-hidden="true" />}
+                {t(favorite ? 'actions.unfavorite' : 'actions.favorite')}
+              </DropdownMenuItem>
+            )}
+            {archived ? (
+              <DropdownMenuItem className="gap-2" onSelect={() => onUnarchive(session)}>
+                <ArchiveRestore className="h-4 w-4" aria-hidden="true" />
+                {t('actions.unarchive')}
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem className="gap-2" onSelect={() => onArchive(session)}>
+                <Archive className="h-4 w-4" aria-hidden="true" />
+                {t('actions.archive')}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             {isOwner ? (
               <DropdownMenuItem className="gap-2 text-destructive-text focus:text-destructive-text" onSelect={() => onDelete(session)}>

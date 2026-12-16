@@ -105,7 +105,7 @@ export const BlockEditDialog = ({
   const { t: tFields } = useTranslation('fields');
   const teams = usePlanTeams();
   const planMembers = usePlanMembers();
-  const { fields, builtins, addField, maxUploadBytes } = usePlanFields();
+  const { fields, builtins, addField, maxUploadBytes, maxFields = MAX_FIELDS } = usePlanFields();
 
   useEffect(() => {
     onUnsavedChangesChange?.(hasUnsavedChanges);
@@ -542,7 +542,7 @@ export const BlockEditDialog = ({
           }}
           onCancel={() => setShowAddFieldForm(false)}
         />
-      ) : fields.length < MAX_FIELDS && (
+      ) : fields.length < maxFields && (
         <div>
           <Button
             type="button"

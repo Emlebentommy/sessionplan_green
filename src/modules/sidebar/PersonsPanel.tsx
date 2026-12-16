@@ -30,6 +30,12 @@ interface PersonsPanelProps {
    * (`{ name }`) or unlink it (`{ userId: undefined }`). Without it they are not offered.
    */
   onChangePersonAccount?: (id: string, updates: Pick<Partial<Person>, 'name' | 'userId'>) => void;
+  /**
+   * Why a person may not move into this team (it would let another account
+   * read a restricted field; only the session's owner may), or null. The edit
+   * form shows the hint and cannot be saved with that team.
+   */
+  teamChangeWarning?: (person: Person, teamId: string | null) => string | null;
   showNewPersonForm: boolean;
   newPersonColor: string;
   onShowNewPersonForm: () => void;
@@ -61,6 +67,7 @@ export const PersonsPanel = ({
   onUpdatePerson,
   onDeletePerson,
   onChangePersonAccount,
+  teamChangeWarning,
   showNewPersonForm,
   newPersonColor,
   onShowNewPersonForm,
@@ -144,7 +151,10 @@ export const PersonsPanel = ({
           onSave={(name, color, teamId) => onUpdatePerson(person.id, name, color, teamId)}
           onCancel={() => onStartEditPerson(person.id)}
           onDelete={() => onDeletePerson(person.id)}
-          teamSelect={teamSelect?.(findTeam(teams, person.teamId)?.id ?? null)}
+          teamSelect={teamSelect && {
+            ...teamSelect(findTeam(teams, person.teamId)?.id ?? null),
+            ...(teamChangeWarning && { warning: (teamId: string | null) => teamChangeWarning(person, teamId) }),
+          }}
           footer={renderAccountFooter(person)}
         />
       );

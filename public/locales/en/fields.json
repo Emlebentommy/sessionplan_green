@@ -79,7 +79,10 @@
   },
   "share": {
     "publicLinkAttachments": "The link also lets people download the files of this session.",
-    "snapshotWithoutFiles": "The snapshot contains only the names of the files, not the files themselves."
+    "snapshotWithoutFiles": "The snapshot contains only the names of the files, not the files themselves.",
+    "snapshotRestricted": "Fields with restricted visibility are not included in the snapshot.",
+    "publicLinkRestricted": "Fields with restricted visibility do not appear in the public link.",
+    "editLinkRestricted": "People who join via the link only see restricted fields once you link them to their account under Cast and select them."
   },
   "widths": {
     "auto": "Automatic",
@@ -90,5 +93,29 @@
   "material": {
     "libraryHidden": "This building block contains material. Material is hidden in this session.",
     "show": "Show"
+  },
+  "visibility": {
+    "legend": "Visible to",
+    "everyone": "Everyone with access to the session",
+    "selected": "Only you and selected people from the cast",
+    "groupLabel": "Who sees the field",
+    "teams": "Teams",
+    "persons": "Cast",
+    "teamOption": "{{name}} ({{members}})",
+    "noAccount": "no account",
+    "noAccountHint": "{{names}}: sees the field only once the entry is linked to an account.",
+    "onlyOwner": "Nobody selected – only you see the field.",
+    "noPeople": "No cast members or teams yet. Add them under “Cast” – until then only you see the field.",
+    "hint": "Everyone else – editors included – does not see the field or its contents. It never appears in the public link, the agenda link or snapshot links.",
+    "badge": "Restricted: {{names}} and the owner",
+    "badgeOnlyOwner": "Restricted",
+    "badgeOwner": "Visible only to you and {{names}}",
+    "badgeOwnerOnly": "Visible only to you",
+    "teamChangeBlocked": "Only the owner can move this person into this team: another account would then see restricted fields.",
+    "deletedRestricted": "“{{name}}” deleted. Only the owner can create a restricted field again.",
+    "limitHidden_one": "One of them is visible to others only.",
+    "limitHidden_other": "{{count}} of them are visible to others only.",
+    "undoRefused": "This can't be undone: only the owner can change who sees restricted fields.",
+    "redoRefused": "This can't be redone: only the owner can change who sees restricted fields."
   }
 }

@@ -9,10 +9,11 @@
  * be dismissed (see ReadOnlyNotice). Only the tone (info/warning/error) and the
  * layout of message and actions differ.
  */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Info, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
+import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
 
 type BannerTone = 'info' | 'warning' | 'error';
 
@@ -182,20 +183,59 @@ export const SessionDeletedBanner = ({ onSaveCopy, isSavingCopy }: SaveCopyProps
   );
 };
 
-/** SyncRejectedBanner — the server refuses this plan, retrying cannot help. */
+/**
+ * SyncRejectedBanner — the server refuses this plan, retrying the same state
+ * cannot help. With `detail` it names the server's reason (e.g. only the
+ * owner may change who sees restricted fields). The way out is right here:
+ * undo the change, or go back to the saved state (after a confirmation, it
+ * gives up the local changes); the next accepted save clears the banner.
+ */
 interface SyncRejectedBannerProps {
   onDownload: () => void;
+  /** Code and (German) message of the refusal; known codes get a translated text. */
+  detail?: { code: string; message: string } | null;
+  /** Undoes the latest change; absent when there is nothing to undo. */
+  onUndo?: () => void;
+  /** Gives up the local state and shows the saved one again. */
+  onReloadServerState?: () => void;
 }
 
-export const SyncRejectedBanner = ({ onDownload }: SyncRejectedBannerProps) => {
+export const SyncRejectedBanner = ({ onDownload, detail = null, onUndo, onReloadServerState }: SyncRejectedBannerProps) => {
   const { t } = useTranslation('common');
+  const [confirmReload, setConfirmReload] = useState(false);
+  const isVisibility = detail?.code === 'visibility_owner_only';
+  const reason = isVisibility ? t('planner.syncRejectedVisibility') : detail?.message.trim();
+  const hint = reason ? t('planner.syncRejectedReasonHint', { reason }) : t('planner.syncRejectedHint');
 
   return (
-    <BannerShell tone="error" alert className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <BannerMessage tone="error" title={t('planner.syncRejectedBanner')} hint={t('planner.syncRejectedHint')} />
-      <Button type="button" variant="outline" size="sm" onClick={onDownload} className="shrink-0">
-        {t('planner.syncRejectedDownload')}
-      </Button>
+    <BannerShell tone="error" alert className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <BannerMessage tone="error" title={t(isVisibility ? 'planner.syncRejectedChangeTitle' : 'planner.syncRejectedBanner')} hint={hint} />
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {onUndo && (
+          <Button type="button" variant="outline" size="sm" onClick={onUndo}>
+            {t('actions.undo')}
+          </Button>
+        )}
+        {onReloadServerState && (
+          <Button type="button" variant="outline" size="sm" onClick={() => setConfirmReload(true)}>
+            {t('planner.syncRejectedReload')}
+          </Button>
+        )}
+        <Button type="button" variant="outline" size="sm" onClick={onDownload}>
+          {t('planner.syncRejectedDownload')}
+        </Button>
+      </div>
+      {onReloadServerState && (
+        <ConfirmDialog
+          open={confirmReload}
+          onOpenChange={setConfirmReload}
+          title={t('planner.syncRejectedReloadTitle')}
+          description={t('planner.syncRejectedReloadText')}
+          confirmLabel={t('planner.syncRejectedReload')}
+          cancelLabel={t('planner.syncRejectedReloadCancel')}
+          onConfirm={onReloadServerState}
+        />
+      )}
     </BannerShell>
   );
 };
@@ -245,16 +285,20 @@ export const ReadOnlyViewBanner = ({ title, hint, action, onDismiss, dismissLabe
 };
 
 /**
- * LinkRevokedBanner — the link this view was opened with (Ablauf-Link) was
- * turned off or replaced while it was open: what is shown is the last loaded
- * state and no longer updates.
+ * LinkRevokedBanner — the link this view was opened with (public link or
+ * Ablauf-Link) was turned off or replaced while it was open: what is shown is
+ * the last loaded state and no longer updates.
  */
 export const LinkRevokedBanner = () => {
   const { t } = useTranslation('common');
 
   return (
     <BannerShell tone="warning" alert>
-      <BannerMessage tone="warning" title={t('agenda.linkRevokedTitle')} hint={t('agenda.linkRevokedHint')} />
+      <BannerMessage
+        tone="warning"
+        title={t('planner.readOnlyView.linkRevokedTitle')}
+        hint={t('planner.readOnlyView.linkRevokedHint')}
+      />
     </BannerShell>
   );
 };

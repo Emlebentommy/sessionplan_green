@@ -91,6 +91,26 @@ describe('SettingsPage navigation', () => {
     await screen.findByRole('heading', { name: 'planner.title' });
   });
 
+  it('scrolls the tab strip of a narrow screen so that the open tab is visible', async () => {
+    const api = setup([{ name: 'Ada', role: 'admin' }]);
+    // A 390px strip whose last tab (E-Mail-Versand) lies far to the right.
+    const spies = [
+      vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1200),
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390),
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this.tagName === 'NAV') return { left: 0, right: 390, width: 390 } as DOMRect;
+        if (this.getAttribute('aria-current') === 'page') return { left: 1000, right: 1140, width: 140 } as DOMRect;
+        return { left: 0, right: 0, width: 0 } as DOMRect;
+      }),
+    ];
+    renderSettings(api, '/settings/mail');
+    const nav = screen.getByRole('navigation', { name: 'settings.navLabel' });
+    expect(within(nav).getByRole('link', { name: 'settings.tabs.mail' })).toHaveAttribute('aria-current', 'page');
+    // Centred: 1000 - 0 - (390 - 140) / 2.
+    expect(nav.scrollLeft).toBe(875);
+    spies.forEach((spy) => spy.mockRestore());
+  });
+
   it('redirects unknown tabs to the profile', async () => {
     const api = setup([{ name: 'Alex' }]);
     const router = renderSettings(api, '/settings/nonsense');

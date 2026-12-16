@@ -154,6 +154,8 @@ function h_admin_users_delete(Request $request): ApiResponse
         // Sessions gehen an die ausführende Admin-Person; deren evtl. vorhandene
         // Freigabe auf diese Sessions wird überflüssig.
         q('DELETE FROM session_shares WHERE user_id = ? AND session_id IN (SELECT id FROM sessions WHERE owner_id = ?)', [$me, $targetId]);
+        // Eingeschränkte Felder: offene Planer laden den Stand ihrer neuen Rolle (field_visibility.php).
+        session_owner_change_bump('owner_id = ?', [$targetId]);
         $count = q('UPDATE sessions SET owner_id = ? WHERE owner_id = ?', [$me, $targetId])->rowCount();
         invites_revoke_created_by($targetId);
         $avatar = avatar_sha_before_delete($targetId);

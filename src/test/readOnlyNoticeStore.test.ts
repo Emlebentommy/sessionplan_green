@@ -35,8 +35,9 @@ describe('noticeKeyOf', () => {
 
   it('gives a snapshot a key from its plan: the same plan the same key', () => {
     const plan = makeWorkshop({ items: [makeBlock({ id: 'a', title: 'Intro' })] });
-    const same = makeWorkshop({ items: [makeBlock({ id: 'a', title: 'Intro' })] });
-    const other = makeWorkshop({ items: [makeBlock({ id: 'a', title: 'Outro' })] });
+    // A copy, not a second makeWorkshop(): that could get another lastModified millisecond.
+    const same = structuredClone(plan);
+    const other = { ...structuredClone(plan), items: [makeBlock({ id: 'a', title: 'Outro' })] };
     const key = noticeKeyOf({ kind: 'snapshot', data: plan });
 
     expect(key).toMatch(/^snap:/);

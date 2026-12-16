@@ -10,6 +10,12 @@
  * field can have a width on the cards ({@link ownCellWidth},
  * {@link builtinCellWidths}).
  *
+ * A field can be restricted to the owner plus selected persons/teams
+ * (`visibleTo`, {@link isFieldVisibleTo}). The server enforces it on every
+ * read and write path (api/_lib/field_visibility.php); the helpers here
+ * mirror its rules for the UI, the fake API and snapshot links
+ * ({@link redactPlanFields}).
+ *
  * Values are checked against the field type whenever they are read, so a
  * value left behind by a type change or a hand-edited file never breaks a
  * card: text/longtext → string, link → {@link LinkValue}[] (http(s) only),
@@ -29,9 +35,12 @@ import {
   type BuiltinFieldsSettings,
   type FieldType,
   type FieldValue,
+  type FieldVisibility,
   type FieldWidth,
   type LinkValue,
+  type Person,
   type PlanField,
+  type Team,
   type WorkshopData,
   type WorkshopItem,
 } from '@/types/workshop';
@@ -352,19 +361,34 @@ export const formatFileSize = (bytes: number, locale = 'de'): string => {
 
 export const clampFieldName = (name: string): string => name.trim().slice(0, MAX_FIELD_NAME_LENGTH);
 
-/** A new field with its own ID (the name trimmed and clamped; `auto` or an unknown width = automatic). */
+/**
+ * A new field with its own ID (the name trimmed and clamped; `auto` or an
+ * unknown width = automatic; `visibleTo` normalised, absent = everyone).
+ */
 export const createPlanField = (
   name: string,
   type: FieldType,
-  { width }: { width?: FieldWidthChoice | null } = {},
+  { width, visibleTo }: { width?: FieldWidthChoice | null; visibleTo?: FieldVisibility | null } = {},
 ): PlanField => ({
   id: generateId(),
   name: clampFieldName(name),
   type,
   ...(isFieldWidth(width) && { width }),
+  ...(visibleTo != null && { visibleTo: normalizeFieldVisibility(visibleTo) }),
 });
 
-export const canAddField = (data: Pick<WorkshopData, 'fields'>): boolean => getPlanFields(data).length < MAX_FIELDS;
+/** A field to add (ID made on adding): `auto`/null width = automatic, null `visibleTo` = everyone. */
+export type NewPlanField = Omit<PlanField, 'id' | 'width' | 'visibleTo'> & {
+  width?: FieldWidthChoice | null;
+  visibleTo?: FieldVisibility | null;
+};
+
+/**
+ * Whether another field fits. `max` is the limit for this person: fields
+ * hidden from them count too (MAX_FIELDS − hiddenFieldCount, see the planner).
+ */
+export const canAddField = (data: Pick<WorkshopData, 'fields'>, max: number = MAX_FIELDS): boolean =>
+  getPlanFields(data).length < Math.min(max, MAX_FIELDS);
 
 /** Only text ↔ longtext keep their values' shape; links and files keep their type. */
 export const canChangeFieldType = (from: FieldType, to: FieldType): boolean =>
@@ -376,22 +400,36 @@ const withFields = (data: WorkshopData, fields: PlanField[]): WorkshopData => {
   return fields.length > 0 ? { ...rest, fields } : rest;
 };
 
-/** Appends `field`; unchanged at {@link MAX_FIELDS}, with an empty name or a duplicate ID. An unknown width is left out. */
-export const addField = (data: WorkshopData, field: PlanField): WorkshopData => {
+/**
+ * Appends `field`; unchanged at the limit (`max`, see {@link canAddField}),
+ * with an empty name or a duplicate ID. An unknown width is left out,
+ * `visibleTo` is normalised.
+ */
+export const addField = (data: WorkshopData, field: PlanField, max: number = MAX_FIELDS): WorkshopData => {
   const fields = getPlanFields(data);
   const name = clampFieldName(field.name);
-  if (fields.length >= MAX_FIELDS || !name || !isFieldType(field.type) || fields.some((f) => f.id === field.id)) return data;
-  const { width, ...rest } = field;
-  return withFields(data, [...fields, { ...rest, name, ...(isFieldWidth(width) && { width }) }]);
+  if (!canAddField(data, max) || !name || !isFieldType(field.type) || fields.some((f) => f.id === field.id)) return data;
+  const { width, visibleTo, ...rest } = field;
+  return withFields(data, [...fields, {
+    ...rest,
+    name,
+    ...(isFieldWidth(width) && { width }),
+    ...(visibleTo !== undefined && { visibleTo: normalizeFieldVisibility(visibleTo) }),
+  }]);
 };
 
 /**
- * Changes to a field: name, type (only text ↔ longtext) and width (`auto`,
- * null or undefined = automatic). Keys that are not given stay as they are.
+ * Changes to a field: name, type (only text ↔ longtext), width (`auto`,
+ * null or undefined = automatic) and who sees it (`visibleTo`; null or
+ * undefined = everyone; only the owner may change it, the server refuses it
+ * from anyone else). Keys that are not given stay as they are.
  */
-export type PlanFieldUpdates = Partial<Pick<PlanField, 'name' | 'type'>> & { width?: FieldWidthChoice | null };
+export type PlanFieldUpdates = Partial<Pick<PlanField, 'name' | 'type'>> & {
+  width?: FieldWidthChoice | null;
+  visibleTo?: FieldVisibility | null;
+};
 
-/** Renames, changes the type (only text ↔ longtext) and/or the width; an empty name or an unknown width is ignored. */
+/** Renames, changes the type (only text ↔ longtext), the width and/or the visibility; an empty name or an unknown width is ignored. */
 export const updateField = (data: WorkshopData, id: string, updates: PlanFieldUpdates): WorkshopData => {
   const fields = getPlanFields(data);
   if (!fields.some((field) => field.id === id)) return data;
@@ -405,6 +443,11 @@ export const updateField = (data: WorkshopData, id: string, updates: PlanFieldUp
       if ('width' in updates) {
         if (isFieldWidth(updates.width)) next.width = updates.width;
         else if (updates.width === 'auto' || updates.width === null || updates.width === undefined) delete next.width;
+      }
+      if ('visibleTo' in updates) {
+        if (updates.visibleTo == null) delete next.visibleTo;
+        // An unchanged restriction keeps its stored form (no change for the server to look at).
+        else if (!sameFieldVisibility(field, { visibleTo: updates.visibleTo })) next.visibleTo = normalizeFieldVisibility(updates.visibleTo);
       }
       return next;
     }),
@@ -461,6 +504,202 @@ export const removeField = (data: WorkshopData, id: string): WorkshopData => {
     const { [id]: _removed, ...rest } = item.fieldValues;
     return withFieldValues(item, rest);
   });
+};
+
+// ── Visibility (who may read a field) ───────────────────────────────────────
+// Mirrors api/_lib/field_visibility.php: the server enforces these rules; the
+// client uses them for the owner's controls, the lock badges, the hints before
+// an edit the server would refuse, snapshot links and the fake API.
+
+/** Most person / team ids in one `visibleTo` (as the JSON schema allows). */
+export const MAX_VISIBLE_PERSON_IDS = 500;
+export const MAX_VISIBLE_TEAM_IDS = 200;
+
+/** The persons an account stands for in a plan, and their teams. */
+export interface FieldAudience {
+  personIds: ReadonlySet<string>;
+  teamIds: ReadonlySet<string>;
+}
+
+/** Anonymous readers (public link, Ablauf-Link, snapshot links): they see no restricted field. */
+export const PUBLIC_AUDIENCE: FieldAudience = { personIds: new Set(), teamIds: new Set() };
+
+/** A restricted field: it has `visibleTo` (also a malformed one, which nobody but the owner sees). */
+export const isRestrictedField = (field: Pick<PlanField, 'visibleTo'>): boolean =>
+  (field as { visibleTo?: unknown }).visibleTo !== undefined;
+
+/** The plan has at least one restricted field. */
+export const hasRestrictedFields = (data: { fields?: PlanField[] | null }): boolean => getPlanFields(data).some(isRestrictedField);
+
+/** The id lists of `visibleTo`, or null when it is malformed (only `personIds`/`teamIds`, lists of strings). */
+const visibilityLists = (visibleTo: unknown): { personIds: string[]; teamIds: string[] } | null => {
+  if (!isRecord(visibleTo)) return null;
+  const lists = { personIds: [] as string[], teamIds: [] as string[] };
+  for (const [key, ids] of Object.entries(visibleTo)) {
+    if ((key !== 'personIds' && key !== 'teamIds') || !Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return null;
+    lists[key] = ids as string[];
+  }
+  return lists;
+};
+
+/** A unique, non-empty id list, capped. */
+const idList = (ids: string[], max: number): string[] => [...new Set(ids.filter((id) => id.length > 0))].slice(0, max);
+
+/**
+ * `visibleTo` in its stored form: unique non-empty ids, capped, empty lists
+ * left out. A malformed value becomes `{}` (the owner only) – never "everyone".
+ */
+export const normalizeFieldVisibility = (visibleTo: unknown): FieldVisibility => {
+  const lists = visibilityLists(visibleTo);
+  if (!lists) return {};
+  const personIds = idList(lists.personIds, MAX_VISIBLE_PERSON_IDS);
+  const teamIds = idList(lists.teamIds, MAX_VISIBLE_TEAM_IDS);
+  return { ...(personIds.length > 0 && { personIds }), ...(teamIds.length > 0 && { teamIds }) };
+};
+
+/** Comparable form (sorted, unique, empty lists dropped); null = not restricted. Like field_visibility_canonical(). */
+const canonicalVisibility = (field: Pick<PlanField, 'visibleTo'>): string | null => {
+  if (!isRestrictedField(field)) return null;
+  const lists = visibilityLists(field.visibleTo);
+  if (!lists) return `raw:${JSON.stringify(field.visibleTo)}`;
+  const sorted = (ids: string[]) => [...new Set(ids)].sort();
+  return JSON.stringify({
+    ...(lists.personIds.length > 0 && { personIds: sorted(lists.personIds) }),
+    ...(lists.teamIds.length > 0 && { teamIds: sorted(lists.teamIds) }),
+  });
+};
+
+/** Both fields are visible to the same persons and teams (or both unrestricted). */
+export const sameFieldVisibility = (a: Pick<PlanField, 'visibleTo'>, b: Pick<PlanField, 'visibleTo'>): boolean =>
+  canonicalVisibility(a) === canonicalVisibility(b);
+
+const isAccount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 2_147_483_647;
+
+/** What an account stands for in the plan: every person linked to it and their teams (null = anonymous). */
+export const audienceForUser = (data: { persons?: Person[] | null }, userId: number | null): FieldAudience => {
+  if (userId === null) return PUBLIC_AUDIENCE;
+  const personIds = new Set<string>();
+  const teamIds = new Set<string>();
+  for (const person of Array.isArray(data.persons) ? data.persons : []) {
+    if (!isRecord(person) || person.userId !== userId || typeof person.id !== 'string') continue;
+    personIds.add(person.id);
+    if (typeof person.teamId === 'string') teamIds.add(person.teamId);
+  }
+  return { personIds, teamIds };
+};
+
+/**
+ * Whether the audience may read the field (do not ask for the owner: the
+ * owner reads everything). Unrestricted: yes. Malformed: no (fail closed).
+ */
+export const isFieldVisibleTo = (field: Pick<PlanField, 'visibleTo'>, audience: FieldAudience): boolean => {
+  if (!isRestrictedField(field)) return true;
+  const lists = visibilityLists(field.visibleTo);
+  if (!lists) return false;
+  return lists.personIds.some((id) => audience.personIds.has(id)) || lists.teamIds.some((id) => audience.teamIds.has(id));
+};
+
+/**
+ * The plan as this audience may read it, like the server's
+ * session_data_redact(): fields it may not read are removed with their
+ * values on every item of every day (also definitions sharing an id with a
+ * hidden one, and values of unknown fields – fail closed); visible restricted
+ * fields keep `visibleTo`. Unchanged (same object) without restricted fields.
+ */
+export const redactPlanFields = <T extends WorkshopData>(data: T, audience: FieldAudience): T => {
+  const fields = getPlanFields(data);
+  if (!fields.some(isRestrictedField)) return data;
+  const hiddenIds = new Set(fields.filter((field) => !isFieldVisibleTo(field, audience)).map((field) => field.id));
+  const kept = fields.filter((field) => isFieldVisibleTo(field, audience) && !hiddenIds.has(field.id));
+  const visible = new Set(kept.map((field) => field.id));
+  return mapPlanItems(withFields(data, kept), (item) => {
+    if (item.fieldValues === undefined) return item;
+    const values = isRecord(item.fieldValues)
+      ? Object.fromEntries(Object.entries(item.fieldValues).filter(([id]) => visible.has(id)))
+      : {};
+    return withFieldValues(item, values);
+  }) as T;
+};
+
+/** How many fields of the plan this audience cannot read. */
+export const countHiddenFields = (data: { fields?: PlanField[] | null }, audience: FieldAudience): number => {
+  const fields = getPlanFields(data);
+  const hiddenIds = new Set(fields.filter((field) => !isFieldVisibleTo(field, audience)).map((field) => field.id));
+  return fields.filter((field) => hiddenIds.has(field.id)).length;
+};
+
+/** The accounts (other than the owner) that can read a restricted field, through persons[].userId and teams. */
+export const fieldReaderAccounts = (
+  data: { persons?: Person[] | null },
+  field: Pick<PlanField, 'visibleTo'>,
+  ownerId: number | null,
+): Set<number> => {
+  const accounts = new Set<number>();
+  for (const person of Array.isArray(data.persons) ? data.persons : []) {
+    if (isRecord(person) && isAccount(person.userId) && person.userId !== ownerId && !accounts.has(person.userId)
+      && isFieldVisibleTo(field, audienceForUser(data, person.userId))) {
+      accounts.add(person.userId);
+    }
+  }
+  return accounts;
+};
+
+/**
+ * Why the server would refuse `after` from someone who is not the owner, as
+ * far as the fields in `before` (what this person can see) tell; null = fine.
+ * Mirrors session_visibility_violation(): `added`/`changed` = a restriction
+ * appears, disappears or changes; `widened` = a restricted field becomes
+ * readable for another account (e.g. a linked person moves into a listed
+ * team). `hiddenAudiences` (SessionInfo.hiddenFieldAudiences) adds the fields
+ * this person cannot see, which the server checks as well.
+ */
+export const visibilityViolation = (
+  before: Pick<WorkshopData, 'fields' | 'persons'>,
+  after: Pick<WorkshopData, 'fields' | 'persons'>,
+  ownerId: number | null,
+  hiddenAudiences: readonly FieldVisibility[] = [],
+): 'added' | 'changed' | 'widened' | null => {
+  const old = new Map(getPlanFields(before).map((field) => [field.id, field]));
+  const kept: Array<[Pick<PlanField, 'visibleTo'>, Pick<PlanField, 'visibleTo'>]> = [];
+  for (const field of getPlanFields(after)) {
+    const previous = old.get(field.id);
+    if (!previous) {
+      if (isRestrictedField(field)) return 'added';
+      continue;
+    }
+    if (!sameFieldVisibility(previous, field)) return 'changed';
+    if (isRestrictedField(field)) kept.push([previous, field]);
+  }
+  // Hidden fields cannot be edited by this person: each stays as it is, only its readers may change.
+  for (const visibleTo of hiddenAudiences) kept.push([{ visibleTo }, { visibleTo }]);
+  for (const [previous, field] of kept) {
+    const readersBefore = fieldReaderAccounts(before, previous, ownerId);
+    for (const account of fieldReaderAccounts(after, field, ownerId)) {
+      if (!readersBefore.has(account)) return 'widened';
+    }
+  }
+  return null;
+};
+
+/**
+ * Who may read a restricted field, for the lock badge and the owner's list:
+ * the names of the listed teams and persons that still exist (teams first,
+ * plan order). Empty = only the owner.
+ */
+export const fieldAudienceNames = (
+  field: Pick<PlanField, 'visibleTo'>,
+  persons: Pick<Person, 'id' | 'name'>[],
+  teams: Pick<Team, 'id' | 'name'>[],
+): string[] => {
+  const lists = visibilityLists(field.visibleTo);
+  if (!lists) return [];
+  const personIds = new Set(lists.personIds);
+  const teamIds = new Set(lists.teamIds);
+  return [
+    ...teams.filter((team) => teamIds.has(team.id)).map((team) => team.name),
+    ...persons.filter((person) => personIds.has(person.id)).map((person) => person.name),
+  ];
 };
 
 // ── Attachments ───────────────────────────────────────────────────────────────
@@ -549,6 +788,8 @@ export const sanitizePlanFields = (
     name: clampFieldName(field.name) || field.id,
     type: field.type,
     ...(isFieldWidth(field.width) && { width: field.width }),
+    // Fail closed: a malformed restriction becomes "the owner only", never "everyone".
+    ...(isRestrictedField(field) && { visibleTo: normalizeFieldVisibility(field.visibleTo) }),
   }));
   const byId = new Map(fields.map((field) => [field.id, field]));
   const cleaned = withBuiltinFields(withFields(data, fields), sanitizeBuiltinFields(data.builtinFields));

@@ -508,7 +508,8 @@
 .team-pill-name { min-width: 0; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
 .team-pill-avatars { display: flex; }
 .team-pill-avatar { box-shadow: 0 0 0 2px hsl(var(--card)); }
-.team-pill-avatar + .team-pill-avatar { margin-left: -0.375rem; }
+/* Only a slight overlap: with the 2px ring, more would hide the second initial of a 20px avatar. */
+.team-pill-avatar + .team-pill-avatar { margin-left: -0.125rem; }
 .team-pill-avatar:nth-child(n + 5) { display: none; }
 .team-pill-more { display: inline-flex; padding-right: 0.25rem; color: hsl(var(--muted-foreground)); }
 .team-pill-more[data-limit='2'] { display: none; }

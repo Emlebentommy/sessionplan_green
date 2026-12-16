@@ -1,9 +1,12 @@
 /**
- * Search, filter (all / mine / shared with me) and order of the overview.
+ * Search, filter (all / mine / shared with me / archive) and order of the
+ * overview. The archive chip only appears while something is archived (or
+ * the archive is shown), so most people keep the short toolbar; below `sm`
+ * it shows only its icon and count.
  */
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDownUp, Search, X } from 'lucide-react';
+import { Archive, ArrowDownUp, Search, X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Input } from '@/components/primitives/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/primitives/toggle-group';
@@ -84,14 +87,21 @@ export function SessionToolbar({ query, onQueryChange, filter, onFilterChange, c
           aria-label={t('toolbar.filter')}
           className="min-w-0 justify-start gap-0.5 overflow-x-auto rounded-md border bg-muted/50 p-0.5"
         >
-          {SESSION_FILTERS.map((option) => (
+          {SESSION_FILTERS.filter((option) => option !== 'archived' || counts.archived > 0 || filter === 'archived').map((option) => (
             <ToggleGroupItem
               key={option}
               value={option}
               size="sm"
               className="h-8 shrink-0 gap-1.5 whitespace-nowrap px-2.5 text-muted-foreground hover:bg-background/60 hover:text-foreground data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm"
             >
-              {t(`filter.${option}`)}{' '}
+              {option === 'archived' ? (
+                <>
+                  <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="sr-only sm:not-sr-only">{t('filter.archived')}</span>
+                </>
+              ) : (
+                t(`filter.${option}`)
+              )}{' '}
               <span className="tabular-nums text-xs text-muted-foreground">{counts[option]}</span>
             </ToggleGroupItem>
           ))}

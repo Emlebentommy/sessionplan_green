@@ -224,8 +224,15 @@ function session_detail_out(array $s, string $permission, int $userId): array
     $out = session_summary_out($s, $permission);
     // Eingeschränkte Felder nur für die Eigentümer*in und ihr Publikum (field_visibility.php).
     $hiddenFieldCount = 0;
-    $out['data'] = session_data_for_reader((string) $s['data_json'], $permission, $userId, (int) $s['owner_id'], $hiddenFieldCount);
+    $hiddenAudiences = [];
+    $out['data'] = session_data_for_reader((string) $s['data_json'], $permission, $userId, (int) $s['owner_id'],
+        $hiddenFieldCount, $hiddenAudiences);
     $out['hiddenFieldCount'] = $hiddenFieldCount;
+    // Wer bearbeiten darf, bekommt das Publikum der unsichtbaren Felder (nur IDs von Personen und
+    // Teams, die ohnehin in den Daten stehen): So warnt der Planer vor Änderungen, die der Server
+    // mit 403 visibility_owner_only ablehnen würde, und wehrt solches Rückgängig ab. Dasselbe ließe
+    // sich mit abgelehnten Speicherversuchen erfragen; Name, Typ und Werte bleiben verborgen.
+    $out['hiddenFieldAudiences'] = $permission === 'edit' ? $hiddenAudiences : [];
     $out['commitId'] = $s['commit_id'] !== null ? (string) $s['commit_id'] : null;
     $out['publicToken'] = $permission === 'owner' ? $s['public_token'] : null;
     $out['agendaToken'] = $permission === 'owner' ? ($s['agenda_token'] ?? null) : null;

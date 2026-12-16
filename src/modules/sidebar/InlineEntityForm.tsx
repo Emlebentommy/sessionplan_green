@@ -36,8 +36,12 @@ interface InlineEntityFormProps {
   onSave: (name: string, color: string, teamId?: string | null, defaultDuration?: number | null) => void;
   onCancel: () => void;
   onDelete?: () => void;
-  /** Persons: a team selection ("Ohne Team" or one of `teams`), shown only when there are teams. */
-  teamSelect?: { teams: Team[]; initialTeamId: string | null };
+  /**
+   * Persons: a team selection ("Ohne Team" or one of `teams`), shown only when
+   * there are teams. `warning` names why a chosen team cannot be saved (e.g.
+   * field visibility); the form then shows it and cannot be saved.
+   */
+  teamSelect?: { teams: Team[]; initialTeamId: string | null; warning?: (teamId: string | null) => string | null };
   /** Categories: a "Standarddauer" field (minutes; null = none, shown as 15). */
   durationInput?: { initial: number | null };
   /** Extra content below the fields (e.g. the account a person is linked to). */
@@ -104,9 +108,12 @@ export const InlineEntityForm = ({
     color.toLowerCase() !== initialColor.toLowerCase() ||
     (showTeamSelect && teamId !== initialTeamId);
   const isDirty = isDirtyExceptDuration || (!!durationInput && duration !== initialDuration);
+  // Only a changed team can be refused; the team the person already has always stays possible.
+  const teamWarning = showTeamSelect && teamId !== initialTeamId ? teamSelect.warning?.(teamId) ?? null : null;
+  const canSave = isValid && !teamWarning;
 
   const handleSubmit = () => {
-    if (!isValid) return;
+    if (!canSave) return;
     if (durationInput) onSave(trimmedName, color, showTeamSelect ? teamId : undefined, durationRef.current);
     else if (showTeamSelect) onSave(trimmedName, color, teamId);
     else onSave(trimmedName, color);
@@ -139,7 +146,7 @@ export const InlineEntityForm = ({
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-            if (isValid && (isDirty || onDelete === undefined)) {
+            if (canSave && (isDirty || onDelete === undefined)) {
               e.preventDefault();
               handleSubmit();
             } else if (!isDirty) {
@@ -197,7 +204,11 @@ export const InlineEntityForm = ({
         <div className="flex items-center gap-2 px-2">
           <span id={teamLabelId} className="text-xs text-muted-foreground shrink-0">{t('sidebar.team')}</span>
           <Select value={teamId ?? NO_TEAM} onValueChange={(value) => setTeamId(value === NO_TEAM ? null : value)}>
-            <SelectTrigger aria-labelledby={teamLabelId} className="h-7 text-sm">
+            <SelectTrigger
+              aria-labelledby={teamLabelId}
+              aria-describedby={teamWarning ? `${teamLabelId}-warning` : undefined}
+              className="h-7 text-sm"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -208,6 +219,11 @@ export const InlineEntityForm = ({
             </SelectContent>
           </Select>
         </div>
+      )}
+      {teamWarning && (
+        <p id={`${teamLabelId}-warning`} role="status" className="px-2 text-xs text-destructive-text" data-team-warning="">
+          {teamWarning}
+        </p>
       )}
       {footer}
       <div className="flex items-center gap-1">
@@ -229,7 +245,7 @@ export const InlineEntityForm = ({
           type="button"
           size="sm"
           onClick={handleSubmit}
-          disabled={!isValid || (onDelete !== undefined && !isDirty)}
+          disabled={!canSave || (onDelete !== undefined && !isDirty)}
           className="h-7 px-2 ml-auto"
         >
           {submitLabel ?? t('dialog.save')}

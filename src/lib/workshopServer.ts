@@ -15,8 +15,9 @@ import { getAgendaLive, getPublicLive, getSessionLive, putSessionLive } from '@/
 import type { SessionDetail, SessionPermission, SessionStats, UserRef } from '@/lib/api/types';
 import { toLiveSnapshot, type LiveSnapshot } from '@/lib/liveSync';
 import { getPlanStats } from '@/lib/workshop-days';
+import { normalizeFieldVisibility } from '@/lib/plan-fields';
 import { withoutNegativeDurations } from '@/lib/workshopUtils';
-import type { WorkshopData } from '@/types/workshop';
+import type { FieldVisibility, WorkshopData } from '@/types/workshop';
 
 /**
  * What the planner shows:
@@ -62,7 +63,9 @@ export const isRetryableLoadError = (kind: LinkErrorKind): boolean =>
  * Why saving failed:
  * - `forbidden`: the write permission was withdrawn (403), the planner turns read-only
  * - `deleted`: the session no longer exists (404)
- * - `rejected`: the server refuses this plan (400/413/422), retrying the same state cannot help
+ * - `rejected`: the server refuses this plan (400/413/422, or 403
+ *   `visibility_owner_only`: only the owner may change who reads a restricted
+ *   field), retrying the same state cannot help; a changed state may pass
  * - `server`: transient (network, timeout, 429, 5xx, a CSRF token being renewed), retried
  * - `unauthenticated`: the login ended (401); the app redirects to the login page
  */
@@ -82,6 +85,16 @@ export interface SessionInfo {
   hasAgendaLink: boolean;
   hasEditLink: boolean;
   shareCount: number;
+  /**
+   * Own fields hidden from this person (restricted to others): they count
+   * towards the field limit. 0 for the owner, links and older servers.
+   */
+  hiddenFieldCount: number;
+  /**
+   * Who may read each field hidden from this person (ids only; editors
+   * only): with them the planner predicts saves the server would refuse.
+   */
+  hiddenFieldAudiences: FieldVisibility[];
 }
 
 export interface LoadedPlan {
@@ -104,10 +117,16 @@ export type PlanVersionResult =
   /** Transient: try again with the next poll. */
   | { status: 'unavailable' };
 
+/** The server's error code and (German) message of a refused save, for the banner. */
+export interface SyncFailureDetail {
+  code: string;
+  message: string;
+}
+
 export type SavePlanResult =
   | { status: 'saved'; version: number }
   | { status: 'conflict'; plan: LoadedPlan }
-  | { status: 'failed'; reason: SyncFailureReason };
+  | { status: 'failed'; reason: SyncFailureReason; detail?: SyncFailureDetail };
 
 /** Maximum of every stats field the server accepts. */
 const STATS_MAX = 1_000_000;
@@ -129,6 +148,10 @@ const infoOfSession = (session: SessionDetail): SessionInfo => ({
   hasAgendaLink: session.hasAgendaLink ?? false,
   hasEditLink: session.hasEditLink,
   shareCount: session.shareCount,
+  hiddenFieldCount: typeof session.hiddenFieldCount === 'number' && session.hiddenFieldCount > 0 ? session.hiddenFieldCount : 0,
+  hiddenFieldAudiences: Array.isArray(session.hiddenFieldAudiences)
+    ? session.hiddenFieldAudiences.map((audience) => normalizeFieldVisibility(audience))
+    : [],
 });
 
 const planOfSession = (session: SessionDetail, live: LiveSnapshot | null = null): LoadedPlan => ({
@@ -176,6 +199,8 @@ export const loadPlan = async (source: ServerSource): Promise<LoadPlanResult> =>
           hasAgendaLink: isAgenda,
           hasEditLink: false,
           shareCount: 0,
+          hiddenFieldCount: 0,
+          hiddenFieldAudiences: [],
         },
         live,
       },
@@ -209,7 +234,10 @@ export const failureReasonForError = (error: unknown): SyncFailureReason => {
   if (!isApiError(error)) return 'server';
   if (error.status === 401) return 'unauthenticated';
   // A rejected CSRF token is renewed by the AuthProvider: the retry passes.
-  if (error.status === 403) return error.code === 'csrf' ? 'server' : 'forbidden';
+  if (error.status === 403 && error.code === 'csrf') return 'server';
+  // The write access holds: only this change touches who reads a restricted field.
+  if (error.status === 403 && error.code === 'visibility_owner_only') return 'rejected';
+  if (error.status === 403) return 'forbidden';
   if (error.status === 404) return 'deleted';
   if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) return 'rejected';
   return 'server';
@@ -241,7 +269,11 @@ export const savePlan = async (
     if (result.status === 'conflict') return { status: 'conflict', plan: planOfSession(result.session) };
     return { status: 'saved', version: result.version };
   } catch (error) {
-    return { status: 'failed', reason: failureReasonForError(error) };
+    const reason = failureReasonForError(error);
+    // A refused plan: the banner names why (e.g. the field limit, visibility).
+    return reason === 'rejected' && isApiError(error)
+      ? { status: 'failed', reason, detail: { code: error.code, message: error.fields?.fields ?? error.message } }
+      : { status: 'failed', reason };
   }
 };
 

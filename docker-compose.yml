@@ -7,10 +7,14 @@
 # Then open http://localhost:8080 and create the first admin account with the
 # setup token (or: docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php create-admin …).
 # SP_SETUP_TOKEN is mandatory: without it, the first visitor could become admin.
-# SP_PUBLIC_URL is required in production for passkeys and the AI connection
-# (MCP/OAuth); without it both stay off. Dokploy (behind Traefik): set
-# SP_SETUP_TOKEN, SP_PUBLIC_URL=https://<domain>, SP_FORCE_SECURE_COOKIE=1 and
-# SP_TRUSTED_PROXY_HEADER=X-Forwarded-For in the service environment.
+# SP_PUBLIC_URL is required in production for passkeys, the AI connection
+# (MCP/OAuth) and links in e-mails; without it they stay off. Dokploy (behind
+# Traefik): set SP_SETUP_TOKEN, SP_PUBLIC_URL=https://<domain>,
+# SP_FORCE_SECURE_COOKIE=1 and SP_TRUSTED_PROXY_HEADER=X-Forwarded-For in the
+# service environment, and SP_SECRET_KEY when e-mail sending is used.
+# Many hosting/VPS providers block outbound mail ports (25, often 465/587):
+# after deploying, check with
+#   docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php mail-test --to=you@example.org
 
 services:
   sessionplan:

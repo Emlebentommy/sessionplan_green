@@ -108,17 +108,13 @@ function sp_routes(): array
         ['GET', 'agenda/{token}/version', 'h_agenda_version', 'public'],
         ['GET', 'agenda/{token}/live', 'h_agenda_live', 'public'],
         ['PATCH', 'sessions/{id}/prefs', 'h_session_prefs_patch', 'user'],
-        // WAVE4:SES
         // E-Mail-Versand (docs/API.md „E-Mail-Versand (SMTP)“)
         ['GET', 'admin/mail', 'h_admin_mail_get', 'admin'],
         ['PUT', 'admin/mail', 'h_admin_mail_put', 'admin'],
         ['POST', 'admin/mail/test', 'h_admin_mail_test', 'admin'],
         ['POST', 'admin/invites/{id}/send', 'h_admin_invites_send', 'admin'],
-        // WAVE4:MAIL
         // Personen mit Zugriff (docs/API.md „Mitglieder einer Session“)
         ['GET', 'sessions/{id}/members', 'h_session_members', 'user'],
-        // WAVE4:PPL
-        // WAVE4:FLD
     ];
 }
 

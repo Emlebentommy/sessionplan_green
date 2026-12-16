@@ -6,16 +6,18 @@ import { Client, bearer, rawRequest, startServer, type Json, type TestServer } f
  * Schema migrations (api/_lib/migrations.php): a fresh database ends at the
  * latest version, and a database at schema 5 (end of wave 2) is upgraded to
  * 6 (passkeys), 7 (MCP/OAuth), 8 (profile pictures) and the wave 4 versions
- * (9: sessions.agenda_token, 10: session_user_prefs, 11: mail_log) on the first request
+ * (9: sessions.agenda_token, 10: session_user_prefs, 11: mail_log) and 12
+ * (sessions.removed_hidden_values) on the first request
  * without losing data. With SP_DB_DSN=mysql:… this runs against MySQL/MariaDB.
  */
 
 /**
  * Applied schema versions in order. Wave 4: 9 and 10 belong to the sessions
  * package (agenda link, per-person preferences), 11 is mail_log (e-mail
- * sending).
+ * sending), 12 keeps the hidden field values of removed items for undo
+ * (field visibility).
  */
-const VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const LATEST = VERSIONS[VERSIONS.length - 1];
 const WAVE3_TABLES = ["passkeys", "webauthn_challenges", "oauth_clients", "mcp_grants", "mcp_tokens", "oauth_codes", "mcp_audit"];
 const WAVE4_TABLES = ["session_user_prefs", "mail_log"];
@@ -70,7 +72,7 @@ describe("schema migrations", () => {
     for (const table of [...WAVE3_TABLES, ...WAVE4_TABLES]) expect(tableExists(server, table), table).toBe(true);
     // New user columns exist (the query fails otherwise).
     expect(server.sql("SELECT webauthn_user_id, avatar_sha256, avatar_mime FROM users").rows).toEqual([]);
-    expect(server.sql("SELECT agenda_token FROM sessions").rows).toEqual([]);
+    expect(server.sql("SELECT agenda_token, removed_hidden_values FROM sessions").rows).toEqual([]);
     // Re-running is a no-op.
     expect(server.cli("migrate")).toContain(String(LATEST));
     expect(versions(server)).toEqual(VERSIONS);
@@ -129,7 +131,8 @@ describe("schema migrations", () => {
       favorite: false,
       archivedAt: null,
     });
-    expect(server.sql("SELECT agenda_token FROM sessions WHERE id = ?", seed.sessionId).rows).toEqual([{ agenda_token: null }]);
+    expect(server.sql("SELECT agenda_token, removed_hidden_values FROM sessions WHERE id = ?", seed.sessionId).rows)
+      .toEqual([{ agenda_token: null, removed_hidden_values: null }]);
     const marked = await user.patch(`/api/sessions/${seed.sessionId}/prefs`, { favorite: true });
     expect(marked.body).toEqual({ favorite: true, archivedAt: null });
     const detail = await user.get(`/api/sessions/${seed.sessionId}`);
