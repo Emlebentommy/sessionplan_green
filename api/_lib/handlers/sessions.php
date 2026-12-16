@@ -85,18 +85,27 @@ function session_insert_row(string $id, int $userId, array $meta, string $json, 
  * eingeschränkten Feldern merkt es sich außerdem deren Werte entfernter
  * Einträge (sessions.removed_hidden_values), damit Rückgängig sie nicht verliert.
  *
+ * Verlauf (history.php): In derselben Transaktion vergleicht
+ * history_after_write() den gespeicherten mit dem neuen Stand, schreibt das
+ * Aktivitätsprotokoll (wer: $actor, auch über welche App) und legt die
+ * tägliche automatische Version (bzw. mit $options['beforeAi'] die Version
+ * „Vor KI-Änderung“) an. Scheitert das, wird nichts gespeichert.
+ *
  * @param array{title: string, date: ?string}                          $meta
  * @param array{itemCount: int, totalDuration: int, dayCount: ?int}    $stats
+ * @param array{beforeAi?: bool}                                       $options
  */
-function session_store_versioned(string $id, int $userId, ?string &$json, array $meta, array $stats, int $baseVersion,
-    ?string $commitId, string $now): bool
+function session_store_versioned(string $id, SpActor $actor, ?string &$json, array $meta, array $stats, int $baseVersion,
+    ?string $commitId, string $now, array $options = []): bool
 {
-    $write = static function () use (&$json, $meta, $stats, $now, $userId, $commitId, $id, $baseVersion): bool {
+    $userId = $actor->userId;
+    $write = static function () use (&$json, $meta, $stats, $now, $userId, $actor, $commitId, $id, $baseVersion, $options): bool {
         // Wer nicht Eigentümer*in ist: unsichtbare Felder wieder einführen und
         // die Zugriffsregel prüfen, auf dem Stand $baseVersion (field_visibility.php).
         // $removed: gemerkte Werte entfernter Einträge (null = unverändert, '' = leeren).
         $removed = null;
-        if ($json === null || !session_prepare_write($id, $userId, $json, $baseVersion, $removed)) {
+        $stored = null;
+        if ($json === null || !session_prepare_write($id, $userId, $json, $baseVersion, $removed, $stored)) {
             return false;
         }
         $changed = q('UPDATE sessions
@@ -107,8 +116,13 @@ function session_store_versioned(string $id, int $userId, ?string &$json, array 
             $json, $meta['title'], $meta['date'], $stats['itemCount'], $stats['totalDuration'], $stats['dayCount'],
             $now, $userId, $commitId, ...($removed !== null ? [$removed === '' ? null : $removed] : []), $id, $baseVersion,
         ])->rowCount();
+        if ($changed !== 1) {
+            return false;
+        }
+        // Verlauf in derselben Transaktion (alter Stand = gesperrte Zeile vor dem UPDATE).
+        history_after_write($id, $actor, $stored + ['version' => $baseVersion], $json, $now, $options);
         $json = null; // der Abgleich liest die Daten neu
-        return $changed === 1;
+        return true;
     };
     return attachments_exist($id)
         ? blob_locked(static function () use ($write, $id): bool {
@@ -123,13 +137,16 @@ function session_store_versioned(string $id, int $userId, ?string &$json, array 
 
 /**
  * Gemeinsamer Kern für REST (PATCH) und MCP (rename_session): setzt
- * data.workshop.title und title, mit bis zu 5 Versuchen gegen gleichzeitige
- * Änderungen. false = weiterhin Konflikt; 404, wenn die Session fehlt.
+ * data.workshop.title und title in einer Transaktion (Zeile gesperrt) und
+ * schreibt den Verlauf wie ein Speichern (session.title, tägliche Version).
+ * false = Konflikt (kommt unter der Sperre praktisch nicht vor); 404, wenn
+ * die Session fehlt.
  */
-function session_rename(string $id, int $userId, string $title): bool
+function session_rename(string $id, SpActor $actor, string $title): bool
 {
-    for ($attempt = 0; $attempt < 5; $attempt++) {
-        $row = q_one('SELECT data_json, version FROM sessions WHERE id = ?', [$id]);
+    $rename = static function () use ($id, $actor, $title): bool {
+        $row = q_one('SELECT data_json, version, title, item_count, total_duration, day_count, plan_date, updated_at, auto_version_day
+                      FROM sessions WHERE id = ?' . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$id]);
         if ($row === null) {
             fail_not_found('Session nicht gefunden.');
         }
@@ -142,11 +159,19 @@ function session_rename(string $id, int $userId, string $title): bool
         }
         $data->workshop->title = $title;
         $json = json_encode_stored($data);
+        unset($data); // nicht zwei dekodierte Kopien gleichzeitig halten
+        $now = now_iso();
         $changed = q('UPDATE sessions SET data_json = ?, title = ?, version = version + 1, updated_at = ?, updated_by = ?,
                              commit_id = NULL
-                      WHERE id = ? AND version = ?', [$json, $title, now_iso(), $userId, $id, (int) $row['version']])->rowCount();
-        unset($data, $json, $row); // nicht zwei dekodierte Kopien gleichzeitig halten
-        if ($changed === 1) {
+                      WHERE id = ? AND version = ?', [$json, $title, $now, $actor->userId, $id, (int) $row['version']])->rowCount();
+        if ($changed !== 1) {
+            return false;
+        }
+        history_after_write($id, $actor, $row, $json, $now);
+        return true;
+    };
+    for ($attempt = 0; $attempt < 3; $attempt++) {
+        if (db_retry_on_deadlock(static fn (): bool => db_tx($rename))) {
             return true;
         }
     }
@@ -215,6 +240,11 @@ function h_sessions_create(Request $request): ApiResponse
     $json = session_data_json($data, $errors);
     $stats = $data instanceof stdClass ? session_stats(prop($body, 'stats'), $data, $errors) : null;
     $source = attachments_source_from_body(prop($body, 'attachmentsFrom'), $userId, $errors);
+    // Optionaler Hinweis für den Verlauf: neu angelegt, importiert oder kopiert.
+    $origin = prop($body, 'origin');
+    if ($origin !== null && !in_array($origin, ['new', 'import', 'copy'], true)) {
+        $errors['origin'] = 'origin muss "new", "import" oder "copy" sein.';
+    }
     throw_if_errors($errors);
 
     $meta = session_meta_from_data($data);
@@ -225,13 +255,20 @@ function h_sessions_create(Request $request): ApiResponse
         // Nie Dateien eingeschränkter Felder, die die Person nicht sehen darf.
         $attachmentIds = attachment_ids_filtered($source['sessionId'], $attachmentIds, $source['filter']);
     }
-    $insert = static function () use ($id, $userId, $meta, $json, $stats, $now): void {
+    // Verlauf: wie angegeben; ohne Angabe „kopiert“ mit attachmentsFrom, sonst „angelegt“.
+    $origin = match ($origin ?? ($source !== null ? 'copy' : 'new')) {
+        'import' => 'session.imported',
+        'copy' => 'session.copied',
+        default => 'session.created',
+    };
+    $insert = static function () use ($id, $userId, $meta, $json, $stats, $now, $origin): void {
         session_insert_row($id, $userId, $meta, $json, $stats, $now);
+        activity_record($id, SpActor::web($userId), 'session', [['type' => $origin]], $now, false);
     };
     // Dekodierte Daten freigeben, bevor session_detail_for() sie erneut dekodiert.
     unset($body, $data);
     if ($attachmentIds === []) {
-        $insert();
+        db_tx($insert);
     } else {
         // "Als Kopie speichern": nur Anhänge übernehmen, die die neuen Daten erwähnen.
         blob_locked(static function () use ($insert, $source, $id, $attachmentIds, $userId): void {
@@ -300,12 +337,13 @@ function h_session_put(Request $request): ApiResponse
     $id = (string) $session['id'];
     $now = now_iso();
     // Optimistisches Locking in einem Statement: nur wenn die Version noch passt.
-    $saved = session_store_versioned($id, $userId, $json, $meta, $stats, $baseVersion, $commitId, $now);
+    $saved = session_store_versioned($id, SpActor::web($userId), $json, $meta, $stats, $baseVersion, $commitId, $now);
     unset($json);
     if (!$saved) {
         session_conflict($id, $userId);
     }
     attachments_gc_opportunistic();
+    history_cleanup_opportunistic();
     return ok(['version' => $baseVersion + 1, 'updatedAt' => $now]);
 }
 
@@ -324,7 +362,7 @@ function h_session_patch(Request $request): ApiResponse
 
     $userId = $request->userId();
     $id = (string) $session['id'];
-    if (session_rename($id, $userId, $title)) {
+    if (session_rename($id, SpActor::web($userId), $title)) {
         return ok(['session' => session_detail_for($id, $userId)]);
     }
     session_conflict($id, $userId);
@@ -408,9 +446,11 @@ function h_session_duplicate(Request $request): ApiResponse
             $id, $userId, $title, $json, $session['item_count'], $session['total_duration'],
             $session['day_count'], $session['plan_date'], $now, $now, $userId,
         ]);
+        // Der Verlauf der Vorlage geht nicht mit; die Kopie beginnt mit diesem Eintrag.
+        activity_record($id, SpActor::web($userId), 'session', [['type' => 'session.copied']], $now, false);
     };
     if ($attachmentIds === []) {
-        $insert();
+        db_tx($insert);
     } else {
         // Anhänge, die die Daten erwähnen, gehen mit (gleiche IDs und Dateien).
         // Den Live-Zustand übernimmt eine Kopie nicht.
@@ -466,6 +506,8 @@ function h_session_transfer(Request $request): ApiResponse
             'created_at' => now_iso(),
             'created_by' => $targetId,
         ], ['permission']);
+        // Der Verlauf bleibt bei der Session; die neue Eigentümer*in sieht alles.
+        activity_record($id, SpActor::web($me), 'share', [['type' => 'owner.transferred', '_u' => $targetId]], null, false);
     };
     $hasAttachments ? blob_locked($transfer) : db_tx($transfer);
     return ok(['session' => session_detail_for($id, $me)]);

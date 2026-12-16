@@ -790,6 +790,63 @@ describe("tools", () => {
     expect(stored.items[0].material).toBe("Stimmkarten");
   });
 
+  it("stores „Breite Ansicht“ (layout.wide), normalises the default away and refuses other values", async () => {
+    const created = await toolOk(users.owner.pat, "create_session", { data: workshop("Breit", { layout: { wide: true }, items: [item("a", "A")] }) });
+    expect((await users.owner.client.get(`/api/sessions/${created.sessionId}`)).body.session.data.layout).toEqual({ wide: true });
+    expect((await toolOk(users.owner.pat, "get_session", { session: created.sessionId })).data.layout).toEqual({ wide: true });
+
+    // Off is the default: nothing is stored.
+    for (const layout of [{ wide: false }, { wide: null }, {}, null]) {
+      const res = await toolOk(users.owner.pat, "create_session", { data: workshop("Normal", { layout, items: [item("a", "A")] }) });
+      const data = (await users.owner.client.get(`/api/sessions/${res.sessionId}`)).body.session.data;
+      expect(data, JSON.stringify(layout)).not.toHaveProperty("layout");
+    }
+
+    const bad = await toolError(users.owner.pat, "create_session", { data: workshop("Falsch", { layout: { wide: "ja", columns: 3 } }) });
+    expect(bad).toContain("data.layout.wide: must be boolean");
+    expect(bad).toContain("data.layout.columns: unknown property");
+    expect(await toolError(users.owner.pat, "create_session", { data: workshop("Falsch", { layout: true }) })).toContain("data.layout");
+
+    const rules = (await toolOk(users.owner.pat, "get_session_format")).rules.join("\n");
+    expect(rules).toContain("layout.wide");
+  });
+
+  it("update_session keeps a stored „Breite Ansicht“ when layout is omitted; null switches it off", async () => {
+    // Switched on in the planner (REST): update_session still accepts the session as it is.
+    const id = (await users.owner.client.post("/api/sessions", { data: workshop("Planer", { layout: { wide: true }, items: [item("a", "A")] }) })).body.session.id;
+    const current = await toolOk(users.owner.pat, "get_session", { session: id });
+    expect(current.data.layout).toEqual({ wide: true });
+    const same = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: current.version, data: current.data });
+    expect(same.warnings ?? []).toEqual([]);
+
+    // A model that rebuilds the plan without the key does not switch it off.
+    const { layout: _omitted, ...rebuilt } = current.data;
+    const kept = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: same.version, data: rebuilt });
+    expect(kept.warnings.join(" ")).toContain("layout was missing");
+    let stored = (await users.owner.client.get(`/api/sessions/${id}`)).body.session.data;
+    expect(stored.layout).toEqual({ wide: true });
+
+    // null (or wide: false) switches it off, without a warning about layout.
+    const off = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: kept.version, data: { ...current.data, layout: null } });
+    expect((off.warnings ?? []).join(" ")).not.toContain("layout");
+    stored = (await users.owner.client.get(`/api/sessions/${id}`)).body.session.data;
+    expect(stored).not.toHaveProperty("layout");
+
+    // Nothing stored, nothing carried over.
+    const again = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: off.version, data: rebuilt });
+    expect((again.warnings ?? []).join(" ")).not.toContain("layout");
+    expect((await users.owner.client.get(`/api/sessions/${id}`)).body.session.data).not.toHaveProperty("layout");
+  });
+
+  it("carries over only what may be stored: a hand-made layout from REST is dropped, not copied", async () => {
+    const id = (await users.owner.client.post("/api/sessions", { data: workshop("Altlast", { layout: { wide: "ja" }, items: [item("a", "A")] }) })).body.session.id;
+    const current = await toolOk(users.owner.pat, "get_session", { session: id });
+    const { layout: _omitted, ...rebuilt } = current.data;
+    const res = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: current.version, data: rebuilt });
+    expect((res.warnings ?? []).join(" ")).not.toContain("layout");
+    expect((await users.owner.client.get(`/api/sessions/${id}`)).body.session.data).not.toHaveProperty("layout");
+  });
+
   it("explains widths and optional material in the rules", async () => {
     const format = await toolOk(users.owner.pat, "get_session_format");
     const rules = format.rules.join("\n");

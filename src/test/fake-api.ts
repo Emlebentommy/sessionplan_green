@@ -20,8 +20,19 @@
  */
 import { vi } from 'vitest';
 import type {
+  ActivityActor,
+  ActivityChange,
+  ActivityEntry,
+  ActivityKind,
+  ActivityPage,
   AdminUser,
   AuthState,
+  HistoryApp,
+  HistoryVia,
+  LastRestore,
+  SavedVersion,
+  VersionKind,
+  VersionRef,
   Branding,
   Invite,
   MailErrorCode,
@@ -122,6 +133,69 @@ export interface FakeSession {
    * field) of items a save removed, by item id, so that undo gets them back.
    */
   removedHidden: Map<string, Record<string, FieldValue>>;
+  /** Saved versions (`session_versions`), oldest first. */
+  versions: FakeVersion[];
+  /** Activity log (`session_activity`), oldest first. */
+  activity: FakeActivity[];
+  /** `sessions.last_restore`; `SessionDetail.lastRestore` for editors. */
+  lastRestore: { sessionVersion: number; at: string; by: number; versionId: number; commitId: string | null } | null;
+}
+
+/** The AI app of an MCP change as stored (the token name is hidden from others when read). */
+export interface FakeHistoryApp {
+  kind: 'oauth' | 'token';
+  name: string | null;
+}
+
+/** A saved version of a fake session (full, unredacted data). */
+export interface FakeVersion {
+  id: number;
+  kind: VersionKind;
+  name: string | null;
+  data: WorkshopData;
+  createdAt: string;
+  contentAt: string;
+  /** Null for automatic versions. */
+  createdBy: number | null;
+  via: HistoryVia;
+  app: FakeHistoryApp | null;
+  sessionVersion: number;
+  restoredFrom: number | null;
+}
+
+/** A change as stored: `_fieldId`/`_restricted` let reads drop changes of fields the reader cannot see. */
+export type FakeActivityChange = ActivityChange & { _fieldId?: string; _restricted?: boolean };
+
+/** An activity entry of a fake session. */
+export interface FakeActivity {
+  id: number;
+  kind: ActivityKind;
+  /** Null: deleted account. */
+  actorId: number | null;
+  actorKey: string;
+  via: HistoryVia;
+  app: FakeHistoryApp | null;
+  startedAt: string;
+  endedAt: string;
+  changes: FakeActivityChange[];
+  /** Further changes counted but not listed (`changeCount` beyond `changes`). */
+  extraCount?: number;
+}
+
+/** Seed of {@link FakeApi.addActivity}. */
+export interface FakeActivitySeed {
+  /** Default the owner; null = a deleted account. */
+  actorId?: number | null;
+  actorKey?: string;
+  kind?: ActivityKind;
+  via?: HistoryVia;
+  app?: FakeHistoryApp | null;
+  startedAt?: string;
+  endedAt?: string;
+  changes: FakeActivityChange[];
+  extraCount?: number;
+  /** Merge into the newest entry of the same person and kind (like the server's merge window). */
+  coalesce?: boolean;
 }
 
 /** `session_live` of a fake session. */
@@ -309,6 +383,16 @@ export interface FakeApi {
   editSessionAs(id: string, userId: number, data: WorkshopData, commitId?: string | null): FakeSession;
   /** Write the shared live state as another person would (bumps the live version only). */
   setLiveAs(id: string, userId: number | null, state: unknown | null): FakeLive;
+  /** `auth/state.features.history`; the history routes answer 404 when false (older server). Mutable, default true. */
+  historyEnabled: boolean;
+  /** Stores a version of a session (default: a manual one of its current data by the owner). */
+  addVersion(sessionId: string, seed?: Partial<Omit<FakeVersion, 'id'>>): FakeVersion;
+  /** Stores an activity entry (`changes` may carry `_fieldId`/`_restricted` for redaction). */
+  addActivity(sessionId: string, seed: FakeActivitySeed): FakeActivity;
+  /** Restores a version as another person would (same rules as the route); returns the session. */
+  restoreAs(sessionId: string, userId: number, versionId: number, commitId?: string | null): FakeSession;
+  /** The versions of a session, oldest first. */
+  versionsOf(sessionId: string): FakeVersion[];
   /** Server clock minus `Date.now()` in ms, for `serverTime` (default 0). Mutable. */
   serverClockOffsetMs: number;
   /** Queue a fault for matching requests. */
@@ -596,6 +680,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   let nextUserId = 1;
   let nextInviteId = 1;
   let nextSessionNumber = 1;
+  let nextVersionId = 1;
+  let nextActivityId = 1;
   let failedLogins = 0;
   const loginAttemptLimit = options.loginAttemptLimit ?? 10;
   const faults: (FaultSpec & { remaining: number })[] = [];
@@ -625,6 +711,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     oauthClients: new Map<string, FakeOAuthClient>(),
     oauthCodes: [] as FakeOAuthCode[],
     mail: fakeMailState(options.mail ?? 'off'),
+    historyEnabled: true,
   } as FakeApi;
 
   // ── State helpers ──────────────────────────────────────────────────────────
@@ -816,7 +903,24 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     commitId: session.commitId,
     live: liveOf(session),
     serverTime: serverTime(),
+    // Editors only (session_last_restore_out), so that other planners recognise a restore.
+    lastRestore: permission !== 'view' ? lastRestoreOut(session) : null,
   });
+
+  const lastRestoreOut = (session: FakeSession): LastRestore | null => {
+    const restore = session.lastRestore;
+    if (!restore) return null;
+    const version = session.versions.find((v) => v.id === restore.versionId);
+    return {
+      sessionVersion: restore.sessionVersion,
+      at: restore.at,
+      by: ref(restore.by),
+      via: 'web',
+      app: null,
+      version: version ? { id: version.id, name: version.name, kind: version.kind, createdAt: version.createdAt } : null,
+      commitId: restore.commitId,
+    };
+  };
 
   const sharesOf = (session: FakeSession) => ({
     shares: [...session.shares.entries()]
@@ -885,6 +989,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       limits: { attachmentMaxBytes: api.attachmentMaxBytes },
       passkeys: { enabled: api.passkeysEnabled },
       mcp: { enabled: api.mcpEnabled },
+      features: { history: api.historyEnabled },
     };
   };
 
@@ -1443,6 +1548,409 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (!attachment) throw notFound('Anhang nicht gefunden.');
     return fileResponse(attachment);
   });
+
+  // ── Verlauf und Versionen (docs/API.md "Verlauf und Versionen") ────────────
+  // Editors and the owner only (`view` → 403, no access → 404); 404 everywhere when
+  // `historyEnabled` is off (an older server). Saves are not diffed: tests seed the
+  // activity log with `api.addActivity`; version events are recorded like the server.
+
+  const VERSION_NOT_FOUND = 'Version nicht gefunden.';
+  const VERSION_LIMIT_MESSAGE = 'Diese Session hat bereits 50 festgehaltene Versionen. Lösche ältere, um eine neue festzuhalten.';
+  const requireHistory = (id: string): [FakeSession, SessionPermission] => {
+    if (!api.historyEnabled) throw notFound('Nicht gefunden.');
+    return requireSession(id, me(), 'edit');
+  };
+  const queryInt = (req: RecordedRequest, name: string, min: number, max: number): number | null => {
+    const raw = req.query.get(name);
+    if (raw === null || raw === '') return null;
+    const value = /^\d{1,10}$/.test(raw) ? Number(raw) : NaN;
+    if (!Number.isInteger(value) || value < min || value > max) {
+      throw new HttpError(400, 'bad_request', `${name} muss eine ganze Zahl von ${min} bis ${max} sein.`);
+    }
+    return value;
+  };
+  /** Content without `workshop.lastModified`, like history_content_hash(). */
+  const contentKey = (data: WorkshopData): string => {
+    const { lastModified: _lastModified, ...workshop } = (data.workshop ?? {}) as WorkshopData['workshop'] & { lastModified?: string };
+    return JSON.stringify({ ...data, workshop });
+  };
+  const versionRefOf = (version: FakeVersion): VersionRef => ({ id: version.id, name: version.name, kind: version.kind, createdAt: version.createdAt });
+  const historyAppOut = (via: HistoryVia, app: FakeHistoryApp | null, actorId: number | null, viewerId: number): HistoryApp =>
+    via !== 'mcp' || !app ? null : { kind: app.kind, name: app.kind === 'token' && actorId !== viewerId ? null : app.name };
+  const versionOut = (session: FakeSession, version: FakeVersion, viewerId: number): SavedVersion => {
+    const isOwner = session.ownerId === viewerId;
+    const restoredFrom = version.restoredFrom !== null ? session.versions.find((v) => v.id === version.restoredFrom) : undefined;
+    const mayKnowCurrent = isOwner || !hasRestrictedFields(session.data);
+    return {
+      ...versionRefOf(version),
+      contentAt: version.contentAt,
+      createdBy: version.kind === 'auto' ? null : ref(version.createdBy),
+      via: version.via,
+      app: historyAppOut(version.via, version.app, version.createdBy, viewerId),
+      sessionVersion: version.sessionVersion,
+      title: metaOf(version.data).title,
+      date: metaOf(version.data).date,
+      stats: statsOf(version.data),
+      sizeBytes: JSON.stringify(version.data).length,
+      restoredFrom: restoredFrom ? versionRefOf(restoredFrom) : null,
+      ...(mayKnowCurrent ? { isCurrent: contentKey(version.data) === contentKey(session.data) } : {}),
+      can: {
+        restore: true,
+        rename: version.kind === 'manual' && (isOwner || (version.createdBy !== null && version.createdBy === viewerId)),
+        keep: version.kind !== 'manual',
+        delete: isOwner || (version.kind === 'manual' && version.createdBy !== null && version.createdBy === viewerId),
+      },
+    };
+  };
+  /**
+   * A version as `readerId` may read it (version_data_for_reader): without the
+   * fields hidden from them in the version or now, and without restricted
+   * fields of the version that no longer exist.
+   */
+  const versionReadable = (session: FakeSession, data: WorkshopData, readerId: number): { data: WorkshopData; hiddenFieldCount: number; hiddenIds: Set<string> } => {
+    if (readerId === session.ownerId) return { data: structuredClone(data), hiddenFieldCount: 0, hiddenIds: new Set() };
+    const thenAudience = audienceForUser(data, readerId);
+    const nowAudience = audienceForUser(session.data, readerId);
+    const nowFields = new Map(getPlanFields(session.data).map((field) => [field.id, field]));
+    const hiddenIds = new Set<string>();
+    for (const field of getPlanFields(data)) {
+      const current = nowFields.get(field.id);
+      if (!isFieldVisibleTo(field, thenAudience) || (current && !isFieldVisibleTo(current, nowAudience)) || (!current && field.visibleTo !== undefined)) {
+        hiddenIds.add(field.id);
+      }
+    }
+    for (const field of nowFields.values()) if (!isFieldVisibleTo(field, nowAudience)) hiddenIds.add(field.id);
+    const fields = getPlanFields(data);
+    const kept = fields.filter((field) => !hiddenIds.has(field.id));
+    const known = new Set(kept.map((field) => field.id));
+    const { fields: _fields, ...rest } = structuredClone(data);
+    const redacted = mapPlanItems({ ...rest, ...(kept.length > 0 && { fields: kept }) } as WorkshopData, (item) => {
+      if (item.fieldValues === undefined) return item;
+      const values = Object.fromEntries(Object.entries(item.fieldValues).filter(([key]) => known.has(key)));
+      const { fieldValues: _values, ...without } = item;
+      return Object.keys(values).length > 0 ? { ...without, fieldValues: values } : without;
+    });
+    return { data: redacted, hiddenFieldCount: fields.length - kept.length, hiddenIds };
+  };
+  const findVersion = (session: FakeSession, raw: string): FakeVersion => {
+    const version = /^\d+$/.test(raw) ? session.versions.find((v) => v.id === Number(raw)) : undefined;
+    if (!version) throw notFound(VERSION_NOT_FOUND);
+    return version;
+  };
+  const versionName = (value: unknown): string | null => {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string') throw validation({ name: 'name muss ein Text oder null sein.' });
+    const name = value.trim();
+    if (name === '') return null;
+    if ([...name].length > 100) throw validation({ name: 'Der Name darf höchstens 100 Zeichen lang sein.' });
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f]/.test(name)) throw validation({ name: 'Der Name enthält unzulässige Zeichen.' });
+    return name;
+  };
+  /** Version events close all open entries and are their own entries (activity_record(..., false)). */
+  const recordVersionEvent = (session: FakeSession, actorId: number, change: ActivityChange) => {
+    const at = now();
+    session.activity.push({ id: nextActivityId++, kind: 'version', actorId, actorKey: `u:${actorId}`, via: 'web', app: null, startedAt: at, endedAt: at, changes: [change] });
+  };
+  const insertVersion = (session: FakeSession, seed: Partial<Omit<FakeVersion, 'id'>> & { kind: VersionKind }): FakeVersion => {
+    const at = now();
+    const version: FakeVersion = {
+      id: nextVersionId++,
+      kind: seed.kind,
+      name: seed.name ?? null,
+      data: structuredClone(seed.data ?? session.data),
+      createdAt: seed.createdAt ?? at,
+      contentAt: seed.contentAt ?? session.updatedAt,
+      createdBy: seed.createdBy === undefined ? null : seed.createdBy,
+      via: seed.via ?? (seed.kind === 'auto' ? 'system' : 'web'),
+      app: seed.app ?? null,
+      sessionVersion: seed.sessionVersion ?? session.version,
+      restoredFrom: seed.restoredFrom ?? null,
+    };
+    session.versions.push(version);
+    return version;
+  };
+  /** A small compare (current → version): top-level items added, removed or renamed, and the session title. */
+  const compareChanges = (current: WorkshopData, then: WorkshopData): ActivityChange[] => {
+    const changes: ActivityChange[] = [];
+    const titleNow = metaOf(current).title;
+    const titleThen = metaOf(then).title;
+    if (titleNow !== titleThen) changes.push({ type: 'session.title', from: titleNow, to: titleThen });
+    const nowItems = new Map((current.items ?? []).map((item) => [item.id, item]));
+    const thenItems = new Map((then.items ?? []).map((item) => [item.id, item]));
+    for (const [id, item] of nowItems) {
+      if (!thenItems.has(id)) changes.push({ type: 'item.removed', itemId: id, itemType: item.type, title: item.title });
+    }
+    for (const [id, item] of thenItems) {
+      const before = nowItems.get(id);
+      if (!before) changes.push({ type: 'item.added', itemId: id, itemType: item.type, title: item.title });
+      else if (before.title !== item.title) changes.push({ type: 'item.title', itemId: id, from: before.title, to: item.title });
+    }
+    return changes;
+  };
+  /** The incoming data of a restore by `userId` (version_restore_incoming + session_prepare_write's merge-back). */
+  const restoreIncoming = (session: FakeSession, version: FakeVersion, userId: number): WorkshopData => {
+    if (userId === session.ownerId) return structuredClone(version.data);
+    const { data } = versionReadable(session, version.data, userId);
+    // Restricted fields the person may still read keep today's audience (only the owner changes it).
+    const nowFields = new Map(getPlanFields(session.data).map((field) => [field.id, field]));
+    const fields = getPlanFields(data).map((field) => {
+      const current = nowFields.get(field.id);
+      if (!current) return field;
+      const { visibleTo: _visibleTo, ...rest } = field;
+      return current.visibleTo !== undefined ? { ...rest, visibleTo: structuredClone(current.visibleTo) } : rest;
+    });
+    const { fields: _fields, ...rest } = data;
+    const incoming = { ...rest, ...(fields.length > 0 && { fields }) } as WorkshopData;
+    return hasRestrictedFields(session.data) || hasRestrictedFields(incoming)
+      ? mergeHiddenFields(session.data, incoming, userId, session.removedHidden)
+      : incoming;
+  };
+  const restoreAllowed = (session: FakeSession, version: FakeVersion, userId: number): boolean =>
+    userId === session.ownerId || visibilityViolation(session.data, restoreIncoming(session, version, userId), session.ownerId) === null;
+  /** version_restore(): before_restore version, write like a PUT, lastRestore, activity. */
+  const restoreCore = (session: FakeSession, version: FakeVersion, userId: number, commitId: string | null): { unchanged: boolean; before: FakeVersion } => {
+    const incoming = restoreIncoming(session, version, userId);
+    if (userId !== session.ownerId) {
+      const violation = visibilityViolation(session.data, incoming, session.ownerId);
+      if (violation) {
+        throw new HttpError(403, 'visibility_owner_only',
+          'Diese Version kann nur die Eigentümer*in wiederherstellen: Sie würde ändern, wer eingeschränkte Felder sieht.', undefined, { reason: violation });
+      }
+    }
+    if (contentKey(incoming) === contentKey(session.data)) return { unchanged: true, before: version };
+    const latest = session.versions.at(-1);
+    const before = latest && contentKey(latest.data) === contentKey(session.data)
+      ? latest
+      : insertVersion(session, { kind: 'before_restore', createdBy: userId, restoredFrom: version.id });
+    if (hasRestrictedFields(session.data)) rememberRemovedHidden(session, session.data, incoming);
+    session.data = incoming;
+    session.version += 1;
+    session.updatedAt = now();
+    session.updatedBy = userId;
+    session.commitId = commitId;
+    session.lastRestore = { sessionVersion: session.version, at: session.updatedAt, by: userId, versionId: version.id, commitId };
+    recordVersionEvent(session, userId, { type: 'version.restored', version: versionRefOf(version) });
+    return { unchanged: false, before };
+  };
+  /** Field ids a change names (for redaction at read time). */
+  const activityOut = (session: FakeSession, entry: FakeActivity, viewerId: number): ActivityEntry | null => {
+    const isOwner = session.ownerId === viewerId;
+    const audience = audienceForUser(session.data, viewerId);
+    const fields = new Map(getPlanFields(session.data).map((field) => [field.id, field]));
+    const changes = entry.changes.filter((change) => {
+      if (isOwner || change._fieldId === undefined) return true;
+      const field = fields.get(change._fieldId);
+      if (!field) return !change._restricted;
+      return isFieldVisibleTo(field, audience);
+    }).map(({ _fieldId: _f, _restricted: _r, ...change }) => change as ActivityChange);
+    if (changes.length === 0) return null;
+    return {
+      id: entry.id,
+      kind: entry.kind,
+      actor: {
+        key: entry.actorId === null ? 'deleted' : entry.actorKey,
+        user: ref(entry.actorId),
+        via: entry.via,
+        app: historyAppOut(entry.via, entry.app, entry.actorId, viewerId),
+      },
+      startedAt: entry.startedAt,
+      endedAt: entry.endedAt,
+      changes,
+      changeCount: changes.length + (entry.extraCount ?? 0),
+    };
+  };
+
+  route('GET', '/sessions/{id}/activity', 'user', (req, [id]) => {
+    const [session] = requireHistory(id);
+    const limit = queryInt(req, 'limit', 1, 100) ?? 30;
+    const before = queryInt(req, 'before', 1, 2147483647);
+    const actor = req.query.get('actor') || null;
+    if (actor !== null && !/^(?:u:[1-9]\d{0,9}(?::g:[1-9]\d{0,9})?|deleted)$/.test(actor)) {
+      throw new HttpError(400, 'bad_request', 'actor ist ungültig.');
+    }
+    const keyOf = (entry: FakeActivity) => (entry.actorId === null ? 'deleted' : entry.actorKey);
+    const candidates = [...session.activity]
+      .sort((a, b) => b.id - a.id)
+      .filter((entry) => (before === null || entry.id < before) && (actor === null || keyOf(entry) === actor));
+    const entries: ActivityEntry[] = [];
+    let lastScanned: number | null = null;
+    let exhausted = true;
+    for (const entry of candidates) {
+      if (entries.length === limit) {
+        exhausted = false;
+        break;
+      }
+      lastScanned = entry.id;
+      const out = activityOut(session, entry, me());
+      if (out) entries.push(out);
+    }
+    const hasMore = !exhausted;
+    const since = session.activity.reduce<string | null>((oldest, entry) => (oldest === null || entry.startedAt < oldest ? entry.startedAt : oldest), null);
+    const page: ActivityPage = {
+      entries,
+      hasMore,
+      nextBefore: hasMore ? entries.at(-1)?.id ?? lastScanned : null,
+      since,
+    };
+    if (before === null) {
+      const actors = new Map<string, ActivityActor>();
+      for (const entry of [...session.activity].sort((a, b) => b.id - a.id)) {
+        const key = keyOf(entry);
+        if (!actors.has(key)) {
+          actors.set(key, { key, user: ref(entry.actorId), via: entry.via, app: historyAppOut(entry.via, entry.app, entry.actorId, me()) });
+        }
+      }
+      page.actors = [...actors.values()];
+    }
+    return page;
+  });
+  route('GET', '/sessions/{id}/versions', 'user', (req, [id]) => {
+    const [session] = requireHistory(id);
+    const limit = queryInt(req, 'limit', 1, 200) ?? 50;
+    const before = queryInt(req, 'before', 1, 2147483647);
+    const all = [...session.versions].sort((a, b) => b.id - a.id).filter((v) => before === null || v.id < before);
+    return {
+      versions: all.slice(0, limit).map((version) => versionOut(session, version, me())),
+      hasMore: all.length > limit,
+      limits: { maxVersions: 200, maxManual: 50, quotaBytes: 25 * 1024 * 1024 },
+      usage: { versions: session.versions.length, manual: session.versions.filter((v) => v.kind === 'manual').length, storedBytes: 0 },
+    };
+  });
+  route('POST', '/sessions/{id}/versions', 'user', (req, [id]) => {
+    const [session] = requireHistory(id);
+    const b = body(req);
+    const name = versionName(b.name);
+    if (b.baseVersion !== undefined && b.baseVersion !== null && b.baseVersion !== session.version) {
+      throw new HttpError(409, 'conflict', 'Die Session wurde inzwischen geändert. Bitte lade den aktuellen Stand.', undefined, {
+        session: detailOf(session, permissionOf(session, me()) as SessionPermission),
+      });
+    }
+    if (session.versions.filter((v) => v.kind === 'manual').length >= 50) throw new HttpError(409, 'version_limit', VERSION_LIMIT_MESSAGE);
+    const version = insertVersion(session, { kind: 'manual', name, createdBy: me() });
+    recordVersionEvent(session, me(), { type: 'version.created', version: versionRefOf(version) });
+    return { version: versionOut(session, version, me()) };
+  }, 201);
+  route('GET', '/sessions/{id}/versions/{versionId}', 'user', (_req, [id, versionId]) => {
+    const [session] = requireHistory(id);
+    const version = findVersion(session, versionId);
+    const { data, hiddenFieldCount } = versionReadable(session, version.data, me());
+    return { version: versionOut(session, version, me()), data, hiddenFieldCount };
+  });
+  route('GET', '/sessions/{id}/versions/{versionId}/compare', 'user', (_req, [id, versionId]) => {
+    const [session] = requireHistory(id);
+    const version = findVersion(session, versionId);
+    const allowed = restoreAllowed(session, version, me());
+    const changes = compareChanges(readableData(session, me()), versionReadable(session, version.data, me()).data);
+    return { changes, changeCount: changes.length, restore: { allowed, reason: allowed ? null : 'visibility_owner_only' } };
+  });
+  route('PATCH', '/sessions/{id}/versions/{versionId}', 'user', (req, [id, versionId]) => {
+    const [session] = requireHistory(id);
+    const version = findVersion(session, versionId);
+    const b = body(req);
+    const hasName = 'name' in b;
+    if (b.keep !== undefined && b.keep !== true) throw validation({ keep: 'keep muss true sein.' });
+    if (!hasName && b.keep !== true) throw validation({ name: 'Gib name und/oder keep an.' });
+    const name = hasName ? versionName(b.name) : null;
+    const isOwner = session.ownerId === me();
+    if (b.keep === true && version.kind !== 'manual') {
+      if (session.versions.filter((v) => v.kind === 'manual').length >= 50) throw new HttpError(409, 'version_limit', VERSION_LIMIT_MESSAGE);
+      recordVersionEvent(session, me(), { type: 'version.kept', version: versionRefOf({ ...version, kind: 'manual' }) });
+      version.kind = 'manual';
+      version.createdBy ??= me();
+      if (hasName) version.name = name;
+    } else if (hasName) {
+      if (version.kind !== 'manual') {
+        throw validation({ name: 'Nur festgehaltene Versionen haben einen Namen. Behalte die Version dauerhaft, um ihr einen Namen zu geben.' });
+      }
+      if (!isOwner && version.createdBy !== me()) throw forbidden('Umbenennen darf nur, wer die Version festgehalten hat, und die Eigentümer*in.');
+      if (version.name !== name) {
+        recordVersionEvent(session, me(), { type: 'version.renamed', version: versionRefOf(version), from: version.name, to: name });
+        version.name = name;
+      }
+    }
+    return { version: versionOut(session, version, me()) };
+  });
+  route('DELETE', '/sessions/{id}/versions/{versionId}', 'user', (_req, [id, versionId]) => {
+    const [session] = requireHistory(id);
+    const version = findVersion(session, versionId);
+    const isOwner = session.ownerId === me();
+    if (!isOwner && !(version.kind === 'manual' && version.createdBy === me())) {
+      throw forbidden(version.kind === 'manual'
+        ? 'Löschen darf nur, wer die Version festgehalten hat, und die Eigentümer*in.'
+        : 'Automatische Versionen kann nur die Eigentümer*in löschen.');
+    }
+    session.versions = session.versions.filter((v) => v.id !== version.id);
+    recordVersionEvent(session, me(), { type: 'version.deleted', version: versionRefOf(version) });
+    return { ok: true };
+  });
+  route('POST', '/sessions/{id}/versions/{versionId}/restore', 'user', (req, [id, versionId]) => {
+    const [session] = requireHistory(id);
+    const version = findVersion(session, versionId);
+    const commitId = body(req).commitId;
+    if (commitId !== undefined && commitId !== null && (typeof commitId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(commitId))) {
+      throw validation({ commitId: 'commitId muss aus 1 bis 64 Zeichen A–Z, a–z, 0–9, _ oder - bestehen.' });
+    }
+    const { unchanged, before } = restoreCore(session, version, me(), typeof commitId === 'string' ? commitId : null);
+    return {
+      session: detailOf(session, permissionOf(session, me()) as SessionPermission),
+      beforeRestore: versionOut(session, before, me()),
+      restored: versionOut(session, version, me()),
+      unchanged,
+      skippedFields: 0,
+    };
+  });
+  route('GET', '/sessions/{id}/versions/{versionId}/attachments/{attachmentId}', 'user', (_req, [id, versionId, attachmentId]) => {
+    const [session] = requireHistory(id);
+    const version = findVersion(session, versionId);
+    const mentioned = referencedIds(versionReadable(session, version.data, me()).data);
+    const attachment = (api.attachments.get(session.id) ?? []).find((a) => a.attachmentId === attachmentId);
+    if (!attachment || !mentioned.has(attachmentId)) throw notFound('Anhang nicht gefunden.');
+    return fileResponse(attachment);
+  });
+
+  api.addVersion = (sessionId, seed = {}) => {
+    const session = api.sessions.get(sessionId);
+    if (!session) throw new Error(`Unknown session ${sessionId}`);
+    return insertVersion(session, { ...seed, kind: seed.kind ?? 'manual', createdBy: seed.createdBy === undefined ? session.ownerId : seed.createdBy });
+  };
+  api.addActivity = (sessionId, seed) => {
+    const session = api.sessions.get(sessionId);
+    if (!session) throw new Error(`Unknown session ${sessionId}`);
+    const actorId = seed.actorId === undefined ? session.ownerId : seed.actorId;
+    const at = seed.endedAt ?? now();
+    if (seed.coalesce) {
+      const open = [...session.activity].reverse().find((entry) => entry.actorId === actorId && entry.kind === (seed.kind ?? 'edit'));
+      if (open) {
+        open.changes = [...open.changes, ...seed.changes];
+        open.endedAt = at;
+        return open;
+      }
+    }
+    const entry: FakeActivity = {
+      id: nextActivityId++,
+      kind: seed.kind ?? 'edit',
+      actorId,
+      actorKey: seed.actorKey ?? (actorId === null ? 'deleted' : `u:${actorId}`),
+      via: seed.via ?? 'web',
+      app: seed.app ?? null,
+      startedAt: seed.startedAt ?? at,
+      endedAt: at,
+      changes: seed.changes,
+      extraCount: seed.extraCount,
+    };
+    session.activity.push(entry);
+    return entry;
+  };
+  api.restoreAs = (sessionId, userId, versionId, commitId = null) => {
+    const session = api.sessions.get(sessionId);
+    if (!session) throw new Error(`Unknown session ${sessionId}`);
+    const version = session.versions.find((v) => v.id === versionId);
+    if (!version) throw new Error(`Unknown version ${versionId}`);
+    restoreCore(session, version, userId, commitId);
+    return session;
+  };
+  api.versionsOf = (sessionId) => api.sessions.get(sessionId)?.versions ?? [];
 
   const adminTarget = (raw: string) => {
     const user = api.users.get(Number(raw));
@@ -2302,6 +2810,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       ])),
       live: { version: 0, updatedAt: null, updatedBy: null, state: null },
       removedHidden: new Map(),
+      versions: [],
+      activity: [],
+      lastRestore: null,
     };
     api.sessions.set(id, session);
     return session;

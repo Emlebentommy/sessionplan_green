@@ -11,7 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
@@ -421,24 +421,50 @@ describe('persons panel: linked accounts', () => {
     expect(document.querySelector('[data-account-badge]')).toBeNull();
   });
 
-  it('offers "Kontonamen übernehmen" when the names differ, and unlinking', () => {
+  it('offers "Kontonamen übernehmen" when the names differ, and unlinking only without access', () => {
     const { onChangePersonAccount } = renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'sidebar.useAccountNameOf Olga (Moderation) Olga Owner' }));
     expect(onChangePersonAccount).toHaveBeenCalledWith('o', { name: 'Olga Owner' });
+    // Linked to an account WITH access: the link stays, nothing to unlink (Requirement 5).
+    expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Olga (Moderation)' })).toBeNull();
+    // Linked to an account that has no access any more: unlinking cleans up.
     fireEvent.click(screen.getByRole('button', { name: 'sidebar.unlinkAccountOf Ehemals' }));
     expect(onChangePersonAccount).toHaveBeenCalledWith('x', { userId: undefined });
     // Not linked: no account actions.
     expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Cem Dal' })).toBeNull();
   });
 
-  it('shows the account and its actions in the edit form', () => {
+  it('shows the account in the edit form, without „Verknüpfung lösen“ while it has access', () => {
     const { onChangePersonAccount } = renderPanel({ editingPersonId: 'o' });
     const footer = document.querySelector('[data-account-footer]')!;
     expect(footer).toHaveTextContent('sidebar.accountLabel Olga Owner');
     fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: 'sidebar.useAccountName' }));
     expect(onChangePersonAccount).toHaveBeenCalledWith('o', { name: 'Olga Owner' });
+    expect(within(footer as HTMLElement).queryByRole('button', { name: 'sidebar.unlinkAccount' })).toBeNull();
+    expect(onChangePersonAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers „Verknüpfung lösen“ in the edit form of a person whose account has no access any more', () => {
+    const { onChangePersonAccount } = renderPanel({ editingPersonId: 'x' });
+    const footer = document.querySelector('[data-account-footer]')!;
+    expect(footer).toHaveTextContent('sidebar.linkedNoAccess');
+    expect(within(footer as HTMLElement).queryByRole('button', { name: 'sidebar.useAccountName' })).toBeNull();
     fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: 'sidebar.unlinkAccount' }));
-    expect(onChangePersonAccount).toHaveBeenCalledWith('o', { userId: undefined });
+    expect(onChangePersonAccount).toHaveBeenCalledWith('x', { userId: undefined });
+  });
+
+  it('offers no unlinking and no account footer before the members have loaded', () => {
+    renderPanel({ memberList: null });
+    expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Ehemals' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Olga (Moderation)' })).toBeNull();
+    cleanup();
+    renderPanel({ memberList: null, editingPersonId: 'x' });
+    expect(document.querySelector('[data-account-footer]')).toBeNull();
+  });
+
+  it('counts a read-only share as access: no unlinking', () => {
+    renderPanel({ memberList: [...members, { id: 99, name: 'Ehemals Konto', permission: 'view' } as SessionMember] });
+    expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Ehemals' })).toBeNull();
   });
 });
 

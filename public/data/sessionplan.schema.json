@@ -62,6 +62,17 @@
       },
       "description": "Optional settings of the built-in fields notes and material. Material is optional and off by default: it is shown (cards, details, print, CSV, Live mode) only with material.enabled true, also when items already carry material. Items keep notes and material either way (use \"\" when unused); stored material reappears when it is switched on. Omit it for the defaults (material off, automatic widths)."
     },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wide": {
+          "type": "boolean",
+          "description": "\"Breite Ansicht\": true lets the blocks use almost the whole window width on large screens (from 1024 px) for everyone who views the session, including the public link. Omit it (or send false) for the normal width."
+        }
+      },
+      "description": "Optional layout settings of the session in the planner (plan-wide, not per day). Omit it for the defaults (normal width). Has no effect on print, phones, the agenda link or the presenter view."
+    },
     "items": {
       "type": "array",
       "maxItems": 500,

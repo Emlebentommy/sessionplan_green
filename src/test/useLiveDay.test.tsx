@@ -99,6 +99,18 @@ describe('useLiveDay', () => {
     expect(result.current.playMode.current?.step.id).toBe('b');
   });
 
+  it('without Live Mode (a version preview): no implicit run inside the window, and starting does nothing', () => {
+    vi.setSystemTime(new Date(2026, 9, 13, 9, 30));
+    const { result } = renderLive(plan(), 'day-1', { enabled: false });
+
+    expect(result.current.playMode.isActive).toBe(false);
+    expect(result.current.playMode.current).toBeNull();
+    expect(result.current.liveDayId).toBe('day-1');
+    act(() => result.current.playMode.activate());
+    expect(result.current.playMode.isActive).toBe(false);
+    expect(result.current.playMode.jumpTo('b')).toBe(false);
+  });
+
   it('a stop keeps its day off, the next scheduled day starts again', () => {
     vi.setSystemTime(new Date(2026, 9, 12, 9, 30));
     const { result } = renderLive(plan());

@@ -28,11 +28,16 @@ import { BlockTitleInput } from './BlockTitleInput';
 import { ItemHeader } from './atoms/ItemHeader';
 import { LiveCardStatus } from './atoms/LiveCardStatus';
 import { AddChildEdge } from './atoms/AddChildEdge';
+import { useRevealExpand } from '@/lib/itemReveal';
 import { useIsLg } from '@/hooks/use-lg';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { containerColorAttributes } from '@/lib/theme/containerColor';
 import { useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { useCardPersonAssign } from '@/hooks/useCardPersonAssign';
+import { AssignPersonsButton } from './atoms/AssignPersonsButton';
+import { PeopleDropChip } from './atoms/PeopleDropChip';
+import { usePeopleDropTarget } from '@/hooks/usePeopleDropTarget';
 
 interface GroupCardProps extends ChildItemCallbacks {
   item: WorkshopItem;
@@ -80,16 +85,22 @@ export const GroupCard = ({
   ...childCallbacks
 }: GroupCardProps) => {
   const [isExpanded, setIsExpanded] = useState(true);
+  // „Im Plan zeigen“ (activity log) opens the group around a shown block.
+  useRevealExpand(item.id, setIsExpanded);
   const { t } = useTranslation('common');
   const { activeParentId: contextActiveParentId, isDuplicating = false } = useDragDropContext();
   const sortingStrategy = useSortingStrategy();
   const isLg = useIsLg();
   const canHover = useMediaQuery('(hover: hover)');
   const readOnly = usePlannerReadOnly();
+  const assignMode = useCardPersonAssign();
   // Cross-highlight with the time-visualization strip: hovering the group's
   // title card brightens the group's line in the strip (same mechanism as
   // BlockCard/BreakoutCard).
   const hoverHandlers = useHoverHighlightHandlers(item.id);
+  // Persons and teams are dropped on the title card only (never the children area: a miss between
+  // two blocks must not assign them to the whole group).
+  const peopleTarget = usePeopleDropTarget(item, persons);
   
   const { setNodeRef: setDroppableRef, isOver } = useDroppable({
     id: containerId(item.id),
@@ -163,6 +174,8 @@ export const GroupCard = ({
       <div className="px-0">
         {/* Title card */}
         <div
+          ref={peopleTarget.setNodeRef}
+          data-people-drop={peopleTarget.state === 'add' || peopleTarget.state === 'already' ? peopleTarget.state : undefined}
           onClick={onEditDetails}
           {...hoverHandlers}
           // Live Mode scrolls an empty group (a step itself) into view by this.
@@ -269,6 +282,9 @@ export const GroupCard = ({
                   </span>
                 }
                 persons={<PersonAvatarList personIds={item.personIds || []} persons={persons} />}
+                assign={assignMode !== 'off' && (
+                  <AssignPersonsButton item={item} persons={persons} held={assignMode === 'held'} />
+                )}
                 actions={
                   <ItemActionsMenu
                     onEditDetails={onEditDetails}
@@ -288,6 +304,7 @@ export const GroupCard = ({
               <BlockPreview item={item} showFullText={showFullPreviewText} onUpdate={onUpdate} />
             </div>
           </div>
+          <PeopleDropChip drop={peopleTarget.drop} persons={persons} />
         </div>
       </div>
 

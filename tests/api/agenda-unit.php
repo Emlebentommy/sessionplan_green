@@ -111,6 +111,7 @@ $sample = <<<'JSON'
  "fields":[{"id":"f1","name":"Antragstext-Feldname","type":"longtext"},{"id":"f2","name":"Datei-Feldname","type":"file"},
    {"id":"f3","name":"Link-Feldname","type":"link","visibleTo":{"personIds":["p1"]}}],
  "builtinFields":{"material":{"enabled":true,"width":"half"}},
+ "layout":{"wide":true},
  "items":[
   {"id":"b1","type":"block","blockTypeId":"motion","title":"Begrüßung","duration":15,"notes":"GEHEIM-notes",
    "material":"GEHEIM-material","personIds":["p1"],"fixedStartTime":"09:05","secretItem":"GEHEIM-item",
@@ -136,7 +137,7 @@ echo "A) Beispiel\n";
 check('kein Geheimnis-Marker in der Ausgabe', static function () use ($json): void {
     foreach (['GEHEIM', 'Alex', 'Technikteam', 'Feldname', 'abcdefghijklmnop', 'geheim-datei', 'geheim.example', 'Geheimkategorie',
         'Nur-Gruppe-Kategorie', 'targetDuration', 'lastModified', 'userId', 'teamId', 'fieldValues', 'personIds', 'lanePersons',
-        'visibleTo', 'builtinFields', 'defaultDuration', '#7C3AED', '#DB2777', '"teams"', '"fields"', '"color":"#123456"'] as $needle) {
+        'visibleTo', 'builtinFields', '"layout"', 'defaultDuration', '#7C3AED', '#DB2777', '"teams"', '"fields"', '"color":"#123456"'] as $needle) {
         truthy(!str_contains($json, $needle), 'leaks ' . $needle . ': ' . $json);
     }
 });

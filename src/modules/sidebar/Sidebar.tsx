@@ -73,6 +73,9 @@ interface SidebarProps {
   onSetPlayModeSounds?: (value: boolean) => void;
   timeVisualizationStrip?: boolean;
   onSetTimeVisualizationStrip?: (value: boolean) => void;
+  /** „Breite Ansicht“ of the session (for everyone who views it; editors switch it). */
+  wideView?: boolean;
+  onSetWideView?: (value: boolean) => void;
   onExport?: () => void;
   onExportCsv?: () => void;
   onImport?: (file: File) => Promise<void>;
@@ -84,6 +87,8 @@ interface SidebarProps {
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   onOpenKeyboardShortcuts?: () => void;
+  /** Opens „Verlauf und Versionen“ of the stored session (editors; on phones the only entry). */
+  onOpenHistory?: () => void;
 }
 
 export const Sidebar = ({
@@ -122,6 +127,8 @@ export const Sidebar = ({
   onSetPlayModeSounds,
   timeVisualizationStrip,
   onSetTimeVisualizationStrip,
+  wideView,
+  onSetWideView,
   onExport,
   onExportCsv,
   onImport,
@@ -132,6 +139,7 @@ export const Sidebar = ({
   isCollapsed,
   onToggleCollapse,
   onOpenKeyboardShortcuts,
+  onOpenHistory,
 }: SidebarProps) => {
   const {
     blocks: library,
@@ -318,6 +326,8 @@ export const Sidebar = ({
             'relative',
           )}
           data-nosnippet="true"
+          // Person/team drags scroll this list only while the pointer is over it (useDragHandlers).
+          data-sidebar-scroll=""
         >
           {expandedSections.settings && !collapsed && (
             <div className="absolute inset-0 bg-background/60 backdrop-blur-[1px] z-10" />
@@ -380,6 +390,8 @@ export const Sidebar = ({
                   setShowNewPersonForm(false);
                   setNewPersonColor(DEFAULT_PERSON_COLOR);
                 }}
+                // Docked sidebar only: below lg it is a drawer over the plan.
+                dragEnabled={isLg}
               />
 
               {onAddField && onUpdateField && onMoveField && onDeleteField && (
@@ -431,6 +443,8 @@ export const Sidebar = ({
         >
           {expandedSections.settings && !collapsed && (
             <SettingsPanel
+              wideView={wideView}
+              onSetWideView={onSetWideView}
               showFullPreviewText={showFullPreviewText}
               onSetShowFullPreviewText={onSetShowFullPreviewText}
               playModeSounds={playModeSounds}
@@ -442,6 +456,10 @@ export const Sidebar = ({
               onImport={onImport}
               onOpenKeyboardShortcuts={onOpenKeyboardShortcuts}
               onOpenAiConnect={aiSession && mcpEnabled ? () => setShowAiConnect(true) : undefined}
+              onOpenHistory={onOpenHistory ? () => {
+                closeSection('settings');
+                onOpenHistory();
+              } : undefined}
             />
           )}
           <SidebarBottomBar

@@ -1,11 +1,13 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
-import { WorkshopItem, BlockType } from '@/types/workshop';
+import { WorkshopItem, BlockType, type Person, type Team } from '@/types/workshop';
 import { findItemById, getBlockTypeName, getDefaultDuration } from '@/lib/workshopUtils';
 import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, GROUP_OVERLAY_COLOR, BREAKOUT_OVERLAY_COLOR } from '@/lib/workshopDefaults';
 import type { ActiveData } from '@/types/dnd';
 import { containerColorOf } from '@/lib/theme/containerColor';
+import { isPeopleDragData, type PeopleDrop } from '@/lib/peopleDrop';
+import { PeopleDragOverlay } from './PeopleDragOverlay';
 
 interface DragOverlayContentProps {
   activeId: string;
@@ -14,7 +16,14 @@ interface DragOverlayContentProps {
   blockTypes: BlockType[];
   /** Alt/Option is held: the drop copies the item instead of moving it. */
   isDuplicating?: boolean;
+  /** Persons and teams dragged from „Mitwirkende“, and what dropping where the pointer is would do. */
+  persons?: readonly Person[];
+  teams?: readonly Team[];
+  peopleDropPreview?: PeopleDrop | null;
 }
+
+const NO_PERSONS: readonly Person[] = [];
+const NO_TEAMS: readonly Team[] = [];
 
 const OverlayCard = ({
   color,
@@ -56,10 +65,17 @@ export const DragOverlayContent = ({
   items,
   blockTypes,
   isDuplicating = false,
+  persons = NO_PERSONS,
+  teams = NO_TEAMS,
+  peopleDropPreview = null,
 }: DragOverlayContentProps) => {
   const { t } = useTranslation('common');
 
   const overlayContent = useMemo(() => {
+    if (isPeopleDragData(activeData)) {
+      return <PeopleDragOverlay drag={activeData} persons={persons} teams={teams} preview={peopleDropPreview} />;
+    }
+
     if (activeData?.type === 'blocktype') {
       const blockType = activeData.blockType;
       return (
@@ -140,7 +156,7 @@ export const DragOverlayContent = ({
         </div>
       </OverlayCard>
     );
-  }, [activeId, activeData, items, blockTypes, t, isDuplicating]);
+  }, [activeId, activeData, items, blockTypes, t, isDuplicating, persons, teams, peopleDropPreview]);
 
   return <>{overlayContent}</>;
 };

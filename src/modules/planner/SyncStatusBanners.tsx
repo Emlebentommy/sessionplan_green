@@ -11,6 +11,8 @@ interface SyncStatusBannersProps {
   incomingUpdate: boolean;
   /** The local edits of a conflict were restored from an earlier visit. */
   restoredConflict?: boolean;
+  /** The conflicting state comes from a restore of a saved version (its texts). */
+  incomingRestoreText?: { title: string; hint: string; accept: string } | null;
   hasUnsyncedChanges: boolean;
   syncFailureReason: SyncFailureReason | null;
   /** Why a `rejected` save was refused (server code and message). */
@@ -33,6 +35,7 @@ interface SyncStatusBannersProps {
 export const SyncStatusBanners = ({
   incomingUpdate,
   restoredConflict = false,
+  incomingRestoreText = null,
   hasUnsyncedChanges,
   syncFailureReason,
   syncFailureDetail = null,
@@ -50,6 +53,7 @@ export const SyncStatusBanners = ({
         onSaveCopy={onSaveCopy}
         isSavingCopy={isSavingCopy}
         restored={restoredConflict}
+        restoreText={incomingRestoreText}
       />
     );
   }

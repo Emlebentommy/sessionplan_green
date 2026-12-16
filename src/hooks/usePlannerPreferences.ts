@@ -4,7 +4,9 @@
  * The switches (description preview, sounds, time strip) belong to the
  * person: they live in `prefs.planner` (userPrefsStore, saved to the server
  * when logged in). Whether the sidebar is collapsed depends on the screen,
- * so it stays on the device (`workshopLocalStorage`).
+ * so it stays on the device (`workshopLocalStorage`). „Breite Ansicht“ is no
+ * preference: it is a setting of the session for everyone who views it
+ * (`layout.wide`, `src/lib/plan-layout.ts`).
  */
 import { useCallback, useState } from 'react';
 import { setPrefs, useUserPrefs } from '@/lib/userPrefsStore';

@@ -8,11 +8,14 @@
  * only appears where there is a sidebar; next to it, phones get "Tag
  * hinzufügen" for a single-day plan (larger screens have it beside the header).
  * Someone who follows a shared Live Mode run cannot stop it: for them the
- * toggle shows or hides it on this device.
+ * toggle shows or hides it on this device. Editors of a stored session get
+ * „Verlauf und Versionen“ left of sharing (from md up; phones reach it through
+ * Menü → Einstellungen, the bar has no room). The preview of a saved version
+ * has no Live toggle and its close button leads back to the current version.
  */
 import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Braces, CalendarPlus, Download, Eye, EyeOff, FileSpreadsheet, Menu, Play, Printer, Redo2, Share2, Square, Undo2, Users, X } from 'lucide-react';
+import { Braces, CalendarPlus, CopyPlus, Download, Eye, EyeOff, FileSpreadsheet, History, Menu, Play, Printer, Redo2, Share2, Square, Undo2, Users, X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/primitives/popover';
 import { useShortcutLabels } from '@/hooks/useShortcutLabels';
@@ -56,10 +59,19 @@ interface HeaderActionButtonsProps {
   onExportCsv?: () => void;
   /** Leaves the planner for the overview; absent on pages without one. */
   onClose?: () => void;
+  /** Name of the close button (default „Session schließen“), e.g. „Zur aktuellen Fassung“ in a version preview. */
+  closeLabel?: string;
+  /** Opens „Verlauf und Versionen“ (editors of a stored session, from md up). */
+  onOpenHistory?: () => void;
+  isHistoryOpen?: boolean;
+  /** False: no Live Mode toggle (version preview). */
+  showLive?: boolean;
+  /** An extra entry of the export menu, e.g. „Als neue Session speichern“ in a version preview. */
+  exportExtra?: { label: string; onClick: () => void; disabled?: boolean };
 }
 
-/** Print, JSON and CSV for views without the share dialog (public link, snapshot). */
-const ExportMenu = ({ onExportJson, onExportCsv }: Pick<HeaderActionButtonsProps, 'onExportJson' | 'onExportCsv'>) => {
+/** Print, JSON and CSV for views without the share dialog (public link, snapshot, version preview). */
+const ExportMenu = ({ onExportJson, onExportCsv, exportExtra }: Pick<HeaderActionButtonsProps, 'onExportJson' | 'onExportCsv' | 'exportExtra'>) => {
   const { t } = useTranslation('common');
   const { withHint, hintAttrs } = useShortcutLabels();
 
@@ -96,6 +108,12 @@ const ExportMenu = ({ onExportJson, onExportCsv }: Pick<HeaderActionButtonsProps
               {t('planner.exportCsv')}
             </Button>
           )}
+          {exportExtra && (
+            <Button variant="ghost" size="sm" className="justify-start gap-2" onClick={exportExtra.onClick} disabled={exportExtra.disabled}>
+              <CopyPlus className="h-4 w-4" />
+              {exportExtra.label}
+            </Button>
+          )}
         </div>
       </PopoverContent>
     </Popover>
@@ -120,9 +138,15 @@ export const HeaderActionButtons = ({
   onExportJson,
   onExportCsv,
   onClose,
+  closeLabel,
+  onOpenHistory,
+  isHistoryOpen = false,
+  showLive = true,
+  exportExtra,
 }: HeaderActionButtonsProps) => {
   const { t } = useTranslation('common');
   const { t: tLive } = useTranslation('live');
+  const { t: tHistory } = useTranslation('history');
   const { withHint, hintAttrs } = useShortcutLabels();
   const ShareIcon = isShared ? Users : Share2;
   const liveLabel = playMode.isFollowing
@@ -143,6 +167,7 @@ export const HeaderActionButtons = ({
           onClick={onMenuClick}
           className={cn('h-8 w-8 shrink-0 ml-1 md:hidden', !isSidebarCollapsed && 'lg:hidden')}
           aria-label={t('planner.menu')}
+          data-planner-menu=""
         >
           <Menu className="h-5 w-5" />
         </Button>
@@ -190,25 +215,44 @@ export const HeaderActionButtons = ({
             <Redo2 className="h-4 w-4" />
           </Button>
         )}
-        <Button
-          variant={playMode.isActive ? 'default' : 'ghost'}
-          size="sm"
-          onClick={() => {
-            if (playMode.isActive) {
-              playMode.deactivate();
-            } else {
-              playMode.activate();
-            }
-          }}
-          className="gap-2"
-          title={withHint(liveLabel, 'togglePlayMode')}
-          aria-label={liveLabel}
-          aria-pressed={playMode.isActive}
-          data-play-mode-trigger
-          {...hintAttrs('togglePlayMode')}
-        >
-          <LiveIcon className="h-4 w-4" />
-        </Button>
+        {showLive && (
+          <Button
+            variant={playMode.isActive ? 'default' : 'ghost'}
+            size="sm"
+            onClick={() => {
+              if (playMode.isActive) {
+                playMode.deactivate();
+              } else {
+                playMode.activate();
+              }
+            }}
+            className="gap-2"
+            title={withHint(liveLabel, 'togglePlayMode')}
+            aria-label={liveLabel}
+            aria-pressed={playMode.isActive}
+            data-play-mode-trigger
+            {...hintAttrs('togglePlayMode')}
+          >
+            <LiveIcon className="h-4 w-4" />
+          </Button>
+        )}
+
+        {onOpenHistory && !isReadOnly && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onOpenHistory}
+            className="hidden md:inline-flex print:hidden"
+            title={withHint(tHistory('open'), 'openHistory')}
+            aria-label={tHistory('open')}
+            aria-haspopup="dialog"
+            aria-expanded={isHistoryOpen}
+            data-history-trigger
+            {...hintAttrs('openHistory')}
+          >
+            <History className="h-4 w-4" />
+          </Button>
+        )}
 
         {onOpenShare ? (
           <Button
@@ -225,15 +269,15 @@ export const HeaderActionButtons = ({
             <ShareIcon className="h-4 w-4" />
           </Button>
         ) : (
-          <ExportMenu onExportJson={onExportJson} onExportCsv={onExportCsv} />
+          <ExportMenu onExportJson={onExportJson} onExportCsv={onExportCsv} exportExtra={exportExtra} />
         )}
         {onClose && (
           <Button
             variant="ghost"
             size="sm"
             onClick={onClose}
-            title={withHint(t('planner.reset'), 'closeSession')}
-            aria-label={t('planner.reset')}
+            title={withHint(closeLabel ?? t('planner.reset'), 'closeSession')}
+            aria-label={closeLabel ?? t('planner.reset')}
             data-reset-trigger
             {...hintAttrs('closeSession')}
           >

@@ -155,6 +155,20 @@
     .item-header:not(.item-header--stacked) .item-header-extra { margin-top: 0; }
   }
 
+  /* Breakout headers (`extraRow`): from sm to below lg the room controls take
+     their own row, so title, persons, "+" and menu keep their room (the title
+     used to shrink to nothing at ~820 px). Screens only: paper keeps one line. */
+  @media screen and (min-width: 640px) and (max-width: 1023.98px) {
+    .item-header--extra-row:not(.item-header--stacked) {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-areas:
+        "meta  meta    meta"
+        "title persons actions"
+        "extra extra   extra";
+    }
+    .item-header--extra-row:not(.item-header--stacked) .item-header-extra { margin-top: 0.5rem; }
+  }
+
   .sidebar-section {
     @apply mt-3 space-y-1 bg-primary/[0.04] dark:bg-black/15 -mx-4 pl-4 py-2 border-b border-sidebar-border;
   }
@@ -448,6 +462,55 @@
   pointer-events: none;
 }
 
+/* The "+" on cards (AssignPersonsButton) keeps its place and only fades in on
+   hover or focus (always shown on touch screens). Hidden while anything is
+   dragged; on touch an invisible overlay makes it a 44px-tall target without
+   making the header taller (as the start-time badges). */
+[data-dnd-active] .item-person-add {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+@media (pointer: coarse) {
+  .item-person-add::before { content: ''; position: absolute; inset: -0.625rem -0.25rem; }
+}
+
+/* Persons and teams dragged from „Mitwirkende“ (src/lib/peopleDrop.ts): the
+   hovered target says what a drop does. Adds: a solid outline in the primary
+   colour; nothing to add: a dashed muted one. Breakout headers and rooms sit
+   in a card that clips its content: an inset ring instead. A team in the
+   sidebar shows its own colour (refused: dashed red, the reason below its
+   header). The overlay takes no pointer events: the page cursor says
+   "grabbing" (or "not allowed" over a refused target). */
+.block-card[data-people-drop='add'],
+.group-title-area[data-people-drop='add'] {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+  background-color: hsl(var(--primary) / 0.05);
+}
+.block-card[data-people-drop='already'],
+.group-title-area[data-people-drop='already'] {
+  outline: 2px dashed hsl(var(--muted-foreground) / 0.6);
+  outline-offset: 2px;
+}
+[data-people-drop-inset='add'] {
+  box-shadow: inset 0 0 0 2px hsl(var(--primary));
+  background-color: hsl(var(--primary) / 0.05);
+}
+[data-people-drop-inset='already'] {
+  box-shadow: inset 0 0 0 2px hsl(var(--muted-foreground) / 0.5);
+}
+.team-drop-group[data-drop-state='add'] {
+  outline: 2px solid var(--team-drop-color, hsl(var(--primary)));
+  outline-offset: -2px;
+  background-color: color-mix(in srgb, var(--team-drop-color, hsl(var(--primary))) 10%, transparent);
+}
+.team-drop-group[data-drop-state='blocked'] {
+  outline: 2px dashed hsl(var(--destructive-text));
+  outline-offset: -2px;
+}
+:root[data-people-drag] * { cursor: grabbing !important; }
+:root[data-people-drag='blocked'] * { cursor: not-allowed !important; }
+
 /* Field cells on a card (BlockPreview): one wrapping row (gap 1rem) whose
    cells are sized by `data-width`. The field area is the container, so the
    card's own width decides (nested cards, rooms, print), not the viewport:
@@ -472,6 +535,40 @@
 }
 /* Narrow rooms: one column whatever the widths. */
 .field-cells-row.flex-col > .field-cell { flex: none; width: 100%; }
+
+/* Timeline column: the session description, item rows, gaps, drop zones and
+   the footer share one centred column. Normal: 64rem (the former max-w-5xl).
+   „Breite Ansicht“ (`layout.wide` → `data-wide-view` on the timeline content,
+   WorkshopPlanner) on screens from lg (1024 px, the same gate as
+   PlannerWideContext): the content area minus 1.5rem per side, never narrower
+   than normal, at most 150rem for ultra-wide screens. `100%` in the variable
+   resolves where it is used, against the column's containing block. Paper and
+   smaller screens always use the normal column. */
+.timeline-column { max-width: var(--timeline-column-max, 64rem); margin-inline: auto; }
+/* A column inside a column (the footer's drop zone) just fills its parent. */
+.timeline-column .timeline-column { max-width: none; }
+@media screen and (min-width: 1024px) {
+  [data-wide-view] { --timeline-column-max: max(64rem, min(150rem, 100% - 3rem)); }
+  /* Fixed overlays never cover cards: the collapsed sidebar rail (4rem, left; it
+     only reaches the column in wide view) and the time strip (right 1rem, its
+     viewport marker 2rem further left; in every view). The class raises the
+     specificity above the padding utilities on the same element (`md:px-0`;
+     Tailwind emits variants after this file's own rules). */
+  .timeline-content[data-wide-view][data-sidebar-rail] { padding-left: 4.5rem; }
+  .timeline-content[data-time-strip] { padding-right: 3rem; }
+  /* Running text keeps a readable line length on very wide cards. */
+  [data-wide-view] .field-cell[data-width='full'] :is(p, .formatted-field),
+  [data-wide-view] .timeline-description :is(p, button[data-session-description], .formatted-field) { max-width: 120ch; }
+}
+@media print {
+  /* More rooms side by side (wide view) is a screen layout: paper keeps the usual
+     columns, and rooms keep their fields in one column as in normal view. */
+  .breakout-rooms[data-room-cols] {
+    grid-template-columns: repeat(var(--room-cols-print, 2), minmax(0, 1fr)) !important;
+    grid-template-rows: none !important;
+  }
+  [data-wide-room] .field-cells-row > .field-cell { flex: none; width: 100%; }
+}
 @media print {
   /* Paper shows link and file names in full (links with their address) as running text
      instead of chips cut off at the cell's width. */
@@ -724,6 +821,21 @@
   [data-state="closed"]:not(button) {
     display: block !important;
   }
+}
+
+/* „Im Plan zeigen“ from the activity log (lib/itemReveal): a short outline on the
+   revealed card. With reduced motion it simply shows until the class is removed. */
+@keyframes item-reveal {
+  0%, 60% { outline-color: hsl(var(--ring)); }
+  100% { outline-color: transparent; }
+}
+.item-reveal-flash {
+  outline: 3px solid hsl(var(--ring));
+  outline-offset: 3px;
+  animation: item-reveal 2.4s ease-out forwards;
+}
+@media print {
+  .item-reveal-flash { outline: none; }
 }
 
 /* Keep runtime status visible without continuous or spatial motion. */

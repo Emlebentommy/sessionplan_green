@@ -9,8 +9,9 @@
  * Strings are split into namespaces so parallel features do not edit the same
  * file: `common` (planner), `app` (shell, navigation, error pages), `auth`
  * (login, registration, setup, password reset), `dashboard`, `share`,
- * `account` (settings, design, administration), `fields`, `live` and `ai`
- * (AI connection via MCP, consent page). Each lives in
+ * `account` (settings, design, administration), `fields`, `live`, `ai`
+ * (AI connection via MCP, consent page) and `history` (activity log and
+ * saved versions of a session). Each lives in
  * `public/locales/{de,en}/<namespace>.json` with identical keys.
  */
 import i18next from 'i18next';
@@ -26,7 +27,7 @@ export const DEFAULT_LOCALE: Locale = 'de';
 /** Device-local cache of the last UI language. */
 export const LOCALE_STORAGE_KEY = 'sp:lang';
 
-export const NAMESPACES = ['common', 'app', 'auth', 'dashboard', 'share', 'account', 'fields', 'live', 'ai'] as const;
+export const NAMESPACES = ['common', 'app', 'auth', 'dashboard', 'share', 'account', 'fields', 'live', 'ai', 'history'] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 
 export const isLocale = (value: unknown): value is Locale => value === 'de' || value === 'en';

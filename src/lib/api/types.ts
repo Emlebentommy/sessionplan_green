@@ -133,6 +133,12 @@ export interface SessionDetail extends SessionSummary {
   live?: LiveEnvelope;
   /** Server clock when answering, ISO with milliseconds; next to every `live`. */
   serverTime?: string;
+  /**
+   * The latest restore of a saved version (`edit`/`owner` only; null for
+   * `view`, absent on older servers): lets other planners tell a restore
+   * from an ordinary change. See "Verlauf und Versionen" in docs/API.md.
+   */
+  lastRestore?: LastRestore | null;
 }
 
 /** Plan statistics the client may send along with `data` (else the server derives them). */
@@ -439,6 +445,14 @@ export interface AuthState {
   passkeys?: PasskeyAuthState;
   /** AI connection (MCP/OAuth) available on this server; absent on older servers (= off). */
   mcp?: McpAuthState;
+  /** Optional server features; absent on older servers (= none). */
+  features?: ServerFeatures;
+}
+
+/** `AuthState.features`. */
+export interface ServerFeatures {
+  /** Activity log and saved versions per session ("Verlauf und Versionen"). */
+  history?: boolean;
 }
 
 /** `AuthState.limits`. */
@@ -615,4 +629,210 @@ export interface OAuthConsentInput {
   scopes?: McpScope[];
   /** Needed for `allow` when the login is older than 10 minutes ({@link OAuthConsentInfo.reauthRequired}). */
   currentPassword?: string;
+}
+
+// ── Activity log and saved versions ("Verlauf und Versionen") ────────────────
+
+/** How a change was made: in the app, through an AI connection (MCP) or by the server itself. */
+export type HistoryVia = 'web' | 'mcp' | 'system';
+
+/**
+ * The AI app of an MCP change: an OAuth app with its name, or a personal
+ * access token. Only the token's owner sees its name; everyone else gets
+ * `name: null` ("über ein Zugriffstoken").
+ */
+export type HistoryApp = { kind: 'oauth' | 'token'; name: string | null } | null;
+
+/** Who made the changes of an activity entry. */
+export interface ActivityActor {
+  /** Filter key and `?actor=` value: `u:<id>` (app), `u:<id>:g:<n>` (per AI app) or `deleted`. */
+  key: string;
+  /** Null: the account was deleted. */
+  user: UserRef | null;
+  via: HistoryVia;
+  app: HistoryApp;
+}
+
+export type ActivityKind = 'edit' | 'live' | 'share' | 'version' | 'session';
+
+/** Item kinds named by item changes. */
+export type ActivityItemType = 'block' | 'group' | 'breakout';
+
+/** A day named by a change; present only when the plan had several days at the time. */
+export interface ActivityDayRef {
+  id: string;
+  /** 1-based position at the time. */
+  index: number;
+  title: string | null;
+}
+
+/** A version named by a change, a restore or a before-restore version. */
+export interface VersionRef {
+  id: number;
+  name: string | null;
+  kind: VersionKind;
+  createdAt: string;
+}
+
+type ItemChange<Type extends string, Extra = object> = { type: Type; itemId: string; title: string } & Extra;
+
+/**
+ * One change of an activity entry or a compare (docs/API.md, "Änderungen").
+ * The server records structure, never free text and never values of notes,
+ * material, descriptions or own fields; titles and names are clipped snapshots.
+ */
+export type KnownActivityChange =
+  | { type: 'item.added' | 'item.removed'; itemId: string; itemType: ActivityItemType; title: string; parentTitle?: string | null; day?: ActivityDayRef | null }
+  | ItemChange<'item.moved', { fromParentTitle: string | null; toParentTitle: string | null; toDay?: ActivityDayRef | null; toRoom?: number | null }>
+  | ItemChange<'item.reordered'>
+  | { type: 'item.title'; itemId: string; from: string; to: string }
+  | ItemChange<'item.duration' | 'item.rooms', { from: number | null; to: number | null }>
+  | ItemChange<'item.category' | 'item.startTime', { from: string | null; to: string | null }>
+  | ItemChange<'item.notes' | 'item.material' | 'item.color' | 'item.roomNames' | 'item.roomPersons' | 'item.other'>
+  | ItemChange<'item.persons', { added: string[]; removed: string[] }>
+  | ItemChange<'item.sameInAllRooms' | 'item.durationLocked', { to: boolean }>
+  | ItemChange<'item.type', { to: ActivityItemType }>
+  | ItemChange<'item.field', { field: string; change: 'set' | 'changed' | 'cleared' }>
+  | { type: 'session.title'; from: string; to: string }
+  | { type: 'session.description'; day?: ActivityDayRef | null }
+  | { type: 'session.date' | 'session.startTime'; from: string | null; to: string | null; day?: ActivityDayRef | null }
+  | { type: 'session.targetDuration'; from: number | null; to: number | null; day?: ActivityDayRef | null }
+  | { type: 'session.other' | 'session.created' | 'session.imported' | 'session.copied' }
+  | { type: 'day.added' | 'day.removed' | 'day.moved'; day: ActivityDayRef | null }
+  | { type: 'day.renamed'; from: string | null; to: string | null }
+  | { type: 'category.added' | 'category.removed' | 'category.color'; name: string }
+  | { type: 'category.renamed' | 'person.renamed' | 'team.renamed' | 'field.renamed'; from: string; to: string }
+  | { type: 'category.defaultDuration'; name: string; from: number | null; to: number | null }
+  | { type: 'person.added' | 'person.removed' | 'person.color' | 'person.unlinked'; name: string }
+  | { type: 'person.team'; name: string; from: string | null; to: string | null }
+  | { type: 'person.linked'; name: string; account: string | null }
+  | { type: 'team.added' | 'team.removed' | 'team.color'; name: string }
+  | { type: 'field.added' | 'field.removed' | 'field.width' | 'field.visibility' | 'field.moved'; name: string }
+  | { type: 'field.type'; name: string; to: 'text' | 'longtext' | 'link' | 'file' }
+  | { type: 'builtin.material'; to: boolean }
+  | { type: 'builtin.width'; field: 'notes' | 'material' }
+  | { type: 'layout.wide'; to: boolean }
+  | { type: 'edit.bulk'; itemsFrom: number; itemsTo: number }
+  | { type: 'share.added'; name: string | null; permission: SharePermission }
+  | { type: 'share.changed'; name: string | null; from: SharePermission; to: SharePermission }
+  | { type: 'share.removed'; name: string | null }
+  | { type: 'owner.transferred'; name: string | null; reason?: 'user_deleted' }
+  | { type: 'share.joined' | 'share.left' }
+  | { type: 'link.public' | 'link.agenda' | 'link.edit'; action: 'enabled' | 'disabled' | 'renewed' }
+  | { type: 'live.started' | 'live.stopped'; day?: ActivityDayRef | null }
+  | { type: 'live.step'; how: 'jump' | 'next' | 'previous'; itemId: string | null; title: string | null }
+  | { type: 'live.paused' | 'live.resumed' }
+  | { type: 'live.extended'; ms: number }
+  | { type: 'live.autoAdvance'; to: boolean }
+  | { type: 'version.created' | 'version.restored' | 'version.deleted' | 'version.kept'; version: VersionRef }
+  | { type: 'version.renamed'; version: VersionRef; from: string | null; to: string | null };
+
+/** Change types of the vocabulary; clients show any other `type` as "Etwas geändert". */
+export type ActivityChangeType = KnownActivityChange['type'];
+
+/** A change as received: one of the known ones, or one a newer server added. */
+export type ActivityChange = KnownActivityChange | { type: string; [key: string]: unknown };
+
+/** One entry of the activity log: changes of one person (and app) of one kind, merged over a few minutes. */
+export interface ActivityEntry {
+  /** Rising per session; a merged entry keeps its id (and its place in the list). */
+  id: number;
+  kind: ActivityKind;
+  actor: ActivityActor;
+  /** First change of the entry. */
+  startedAt: string;
+  /** Latest change of the entry. */
+  endedAt: string;
+  /** At most 50, only those the reader may see. */
+  changes: ActivityChange[];
+  /** All visible changes (≥ changes.length). */
+  changeCount: number;
+}
+
+/** `GET /api/sessions/{id}/activity`. */
+export interface ActivityPage {
+  /** Newest first (by id). */
+  entries: ActivityEntry[];
+  hasMore: boolean;
+  /** `?before=` for the next page (also skips entries dropped by redaction); null at the end. */
+  nextBefore: number | null;
+  /** The oldest stored entry ("Aufgezeichnet seit …"); null when there is none. */
+  since: string | null;
+  /** Everyone in the log, for the filter (only without `?before=`). */
+  actors?: ActivityActor[];
+}
+
+export type VersionKind = 'manual' | 'auto' | 'before_restore' | 'before_ai';
+
+/** A saved state of a session (`GET /api/sessions/{id}/versions`). */
+export interface SavedVersion extends VersionRef {
+  /** When this state was saved (auto versions are made later, on the next day's first change). */
+  contentAt: string;
+  /** Null for automatic versions and deleted accounts. */
+  createdBy: UserRef | null;
+  via: HistoryVia;
+  app: HistoryApp;
+  /** `Session.version` of this state. */
+  sessionVersion: number;
+  title: string;
+  date: string | null;
+  stats: SessionStats;
+  /** Uncompressed size. */
+  sizeBytes: number;
+  /** `before_restore`: the version whose restore made this one (null when deleted since). */
+  restoredFrom: VersionRef | null;
+  /** The content equals the current state; absent when unknown (not told to non-owners of restricted sessions). */
+  isCurrent?: boolean;
+  /** What the caller may do with it (the server decides). */
+  can: { restore: boolean; rename: boolean; keep: boolean; delete: boolean };
+}
+
+/** `GET /api/sessions/{id}/versions`. */
+export interface VersionList {
+  /** Newest first. */
+  versions: SavedVersion[];
+  hasMore: boolean;
+}
+
+/** `GET /api/sessions/{id}/versions/{vid}`: the version as this person may read it. */
+export interface VersionDetail {
+  version: SavedVersion;
+  data: WorkshopData;
+  /** Field definitions left out for this person (hidden then or now). */
+  hiddenFieldCount: number;
+}
+
+/** `GET /api/sessions/{id}/versions/{vid}/compare`: what restoring would change (current → version). */
+export interface VersionCompare {
+  /** At most 200. */
+  changes: ActivityChange[];
+  changeCount: number;
+  restore: { allowed: boolean; reason: 'visibility_owner_only' | null };
+}
+
+/** `POST /api/sessions/{id}/versions/{vid}/restore`. */
+export interface RestoreResult {
+  /** The session after the restore, as `GET /api/sessions/{id}`. */
+  session: SessionDetail;
+  /** The state before the restore (new, or the newest version when equal); the version itself when unchanged. */
+  beforeRestore: SavedVersion;
+  restored: SavedVersion;
+  /** The content was the same already: nothing was written. */
+  unchanged: boolean;
+  /** Non-owners: restricted fields of the version that no longer exist (left out). */
+  skippedFields: number;
+}
+
+/** `Session.lastRestore`: the latest restore, so that other planners recognise it. */
+export interface LastRestore {
+  /** The session version the restore produced. */
+  sessionVersion: number;
+  at: string;
+  by: UserRef | null;
+  via: HistoryVia;
+  app: HistoryApp;
+  /** Null when the version was deleted since. */
+  version: VersionRef | null;
+  /** The restore's commitId (an own restore whose response got lost). */
+  commitId: string | null;
 }

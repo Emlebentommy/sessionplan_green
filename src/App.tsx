@@ -56,6 +56,8 @@ const router = createBrowserRouter([
         children: [
           // The planner keeps its own full-screen layout.
           { path: "/s/:sessionId", lazy: lazyPage(() => import("./pages/SessionPage")) },
+          // Preview of a saved version: a read-only planner of its own (editors; the API decides).
+          { path: "/s/:sessionId/versions/:versionId", lazy: lazyPage(() => import("./pages/VersionPreviewPage")) },
           {
             element: <AppShell />,
             children: [

@@ -19,7 +19,14 @@ Servers und lassen sich mit anderen teilen.
   der Seitenleiste, im Block-Dialog („Ganzes Team“), bei der Personenauswahl für Räume und
   im CSV-Export. Ist ein ganzes Team zugeordnet, zeigt die Karte eine Team-Blase mit Namen und
   Bildern. Personen mit Zugriff auf die Session (auch „nur lesen“) lassen sich im Block-Dialog
-  direkt als Mitwirkende auswählen und zeigen dann ihr Profilbild.
+  direkt als Mitwirkende auswählen und zeigen dann ihr Profilbild. Beim Überfahren einer Karte
+  (Block, Gruppe, Breakout) erscheint direkt neben der Kategorie ein runder Plus-Knopf: Personen
+  und ganze Teams zuweisen, Personen mit Zugriff übernehmen oder neue Personen per Name anlegen
+  – jede Aktion ein Rückgängig-Schritt (auf Tablets immer sichtbar; nicht auf dem Handy, nicht
+  im Live-Modus). Auf großen Bildschirmen lassen sich Personen und Teams aus der Seitenleiste
+  auf Blöcke, Gruppen, Breakouts und einzelne Räume ziehen, Personen auch in ein anderes Team –
+  ebenfalls mit „Rückgängig“. „Verknüpfung lösen“ gibt es nur noch für Konten, die keinen
+  Zugriff mehr auf die Session haben.
 - **Eigene Felder:** neben Notizen und Material bis zu 20 weitere Spalten für alle Einträge einer
   Session – Text, langer Text, Links oder Dateien (Anhänge, z. B. PDF oder Office-Dokumente, auf
   dem Server gespeichert). Beim Überfahren einer Karte erscheinen leere Felder als Platzhalter,
@@ -31,6 +38,10 @@ Servers und lassen sich mit anderen teilen.
   Feld auf ausgewählte Mitwirkende oder Teams beschränken („Sichtbar für“): Der Server gibt es
   dann nur an sie und an die Eigentümer*in heraus – nicht an andere Bearbeitende, nicht über
   Links, Exporte oder die KI-Verbindung.
+- **Breite Ansicht:** eine Einstellung je Session („Einstellungen“ → „Diese Session“): Auf
+  großen Bildschirmen nutzen die Blöcke fast die ganze Breite, Breakouts zeigen mehr Räume
+  nebeneinander – für alle, die die Session ansehen, auch über den öffentlichen Link. Telefone,
+  Druck und der Ablauf-Link bleiben unverändert.
 - **Mehrtägige Pläne:** bis zu 14 Tage mit eigenem Datum, eigener Startzeit und eigenem Ablauf;
   auf dem Handy fügt „Tag hinzufügen“ in der Aktionsleiste auch einem eintägigen Plan einen Tag
   hinzu.
@@ -43,6 +54,16 @@ Servers und lassen sich mit anderen teilen.
   (`?present=1`), eigene Tastenkürzel. Wer die Session bearbeiten darf, steuert einen gemeinsamen
   Lauf auf dem Server; alle anderen Geräte – auch der öffentliche Lese-Link und der Ablauf-Link –
   folgen ihm.
+- **Verlauf und Versionen:** Ein Aktivitätsprotokoll je Session zeigt, wer was geändert hat
+  (einzelne Änderungen, je Person über einige Minuten zusammengefasst, auch Freigaben, Live-Modus,
+  Versionen und Änderungen über die KI-Verbindung – nie Inhalte von Notizen oder Feldern). Wer
+  bearbeiten darf, kann den aktuellen Stand als Version festhalten und frühere Versionen
+  ansehen, vergleichen und wiederherstellen; vorher sichert der Server den aktuellen Stand
+  („Vor Wiederherstellung“). Dazu legt er täglich automatisch eine Version an, wenn sich etwas
+  geändert hat, und vor der ersten Änderung durch eine KI-App. Eingeschränkte Felder bleiben
+  geschützt. Nur für Bearbeitende und die Eigentümer*in, nie über Links. Im Planer über das
+  Verlaufs-Symbol neben „Teilen“, „Einstellungen“ → „Verlauf und Versionen“ oder Umschalt+V; ein
+  Klick auf eine Änderung zeigt den Block im Plan, „Vorschau“ öffnet eine Version nur lesend.
 - **Sessions-Übersicht:** eigene und geteilte Sessions suchen, filtern und sortieren;
   anlegen (leer, aus Vorlage, aus JSON, mit KI), umbenennen, duplizieren, löschen; Favoriten
   oben anheften und Sessions archivieren (beides nur für die eigene Übersicht, Filter „Archiv“).

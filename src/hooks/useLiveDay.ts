@@ -84,12 +84,18 @@ export interface UseLiveDayOptions {
   /** May change the shared run. */
   canEdit?: boolean;
   liveChannel?: LiveChannel | null;
+  /**
+   * False: no Live Mode at all (the preview of a saved version): no stored,
+   * local or implicit run (a plan scheduled for today would otherwise start
+   * by itself), and starting it does nothing. Default true.
+   */
+  enabled?: boolean;
 }
 
 export function useLiveDay(
   plan: WorkshopData,
   activeDayId: string,
-  { soundsEnabled, source, canEdit = false, liveChannel = null }: UseLiveDayOptions,
+  { soundsEnabled, source, canEdit = false, liveChannel = null, enabled = true }: UseLiveDayOptions,
 ): { playMode: PlayModeState; liveDayId: string } {
   const { t } = useTranslation('live');
   const [initialSource] = useState<LiveRunSource>(() => source ?? { kind: 'snapshot', data: plan });
@@ -107,7 +113,8 @@ export function useLiveDay(
     autoAdvanceDefault,
   });
   const now = localNow + controls.skewMs;
-  const { run, day } = controls;
+  const { day } = controls;
+  const run = enabled ? controls.run : null;
 
   // A hidden (followed) run shows nothing and makes no sound on this device.
   const view = usePlayMode({
@@ -134,12 +141,13 @@ export function useLiveDay(
   }, [nextChangeMs, controls.skewMs]);
 
   // Read by the stable actions below, so consumers (the cards' context) keep their identity.
-  const latest = useRef({ controls, view, plan, day, t });
-  latest.current = { controls, view, plan, day, t };
+  const latest = useRef({ controls, view, plan, day, t, enabled });
+  latest.current = { controls, view, plan, day, t, enabled };
 
   const actions = useMemo(() => {
     const dispatch = (action: LiveAction): boolean => {
       const { controls: current } = latest.current;
+      if (!latest.current.enabled) return false;
       const changed = current.dispatch(action);
       if (changed) {
         lastOwnActionAt.current = current.serverNow();
@@ -154,6 +162,7 @@ export function useLiveDay(
     const undo = () => latest.current.controls.undo();
     return {
       activate: () => {
+        if (!latest.current.enabled) return;
         if (latest.current.controls.isFollowing) latest.current.controls.setHidden(false);
         else dispatch({ type: 'start' });
       },

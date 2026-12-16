@@ -71,6 +71,7 @@ function richPlan(attachment: Json): Json {
       { id: "f3", name: "Link-Feldname", type: "link" },
     ],
     builtinFields: { material: { enabled: true } },
+    layout: { wide: true },
     items: [
       {
         id: "b1", type: "block", blockTypeId: "motion", title: "Begrüßung", duration: 15,
@@ -221,6 +222,8 @@ describe("Ablauf-Link", () => {
     expect(session.title).toBe("Parteitag");
     const data = session.data;
     expect(Object.keys(data)).toEqual(["version", "workshop", "blockTypes", "persons", "items", "days"]);
+    // „Breite Ansicht“ is a planner layout: the Ablauf view has its own and never gets it.
+    expect(data).not.toHaveProperty("layout");
     expect(data.workshop).toEqual({ title: "Parteitag", description: "", date: "2027-03-01", startTime: "09:00" });
     expect(data.persons).toEqual([]);
     expect(data.blockTypes).toEqual([

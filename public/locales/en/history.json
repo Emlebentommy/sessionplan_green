@@ -1,0 +1,357 @@
+{
+  "open": "History and versions",
+  "title": "History",
+  "description": "Who changed what, and saved versions of this session.",
+  "tabs": {
+    "label": "History",
+    "activity": "Activity",
+    "versions": "Versions"
+  },
+  "you": "{{name}} (you)",
+  "deletedAccount": "Deleted account",
+  "system": "Automatic",
+  "via": "via {{app}}",
+  "viaToken": "via an access token",
+  "viaUnknownApp": "via an AI connection",
+  "time": {
+    "justNow": "just now",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "range": "{{from}}–{{to}}",
+    "todayAt": "today, {{time}}",
+    "yesterdayAt": "yesterday, {{time}}"
+  },
+  "activity": {
+    "filterLabel": "Person",
+    "filterAll": "Everyone",
+    "loading": "Loading history …",
+    "loadFailed": "The history could not be loaded.",
+    "retry": "Try again",
+    "empty": "No changes recorded yet.",
+    "emptyFiltered": "No changes by this person.",
+    "loadMore": "Load older entries",
+    "loadingMore": "Loading older entries …",
+    "end": "Recorded since {{date}}.",
+    "endUnknown": "Older changes were not recorded.",
+    "more_one": "+ {{count}} more change",
+    "more_other": "+ {{count}} more changes",
+    "less": "Show less",
+    "notListed_one": "… and {{count}} more change",
+    "notListed_other": "… and {{count}} more changes",
+    "newEntries_one": "{{count}} new entry",
+    "newEntries_other": "{{count}} new entries",
+    "showInPlan": "– show in plan",
+    "showVersion": "– show version",
+    "showDay": "– show day",
+    "arrowSr": "to"
+  },
+  "change": {
+    "untitled": "untitled",
+    "none": "none",
+    "unknown": "Changed something",
+    "deletedAccountName": "(deleted account)",
+    "item": {
+      "added": {
+        "block": "Added block “{{title}}”",
+        "group": "Added group “{{title}}”",
+        "breakout": "Added breakout “{{title}}”"
+      },
+      "addedIn": {
+        "block": "Added block “{{title}}” to “{{parent}}”",
+        "group": "Added group “{{title}}” to “{{parent}}”",
+        "breakout": "Added breakout “{{title}}” to “{{parent}}”"
+      },
+      "removed": {
+        "block": "Deleted block “{{title}}”",
+        "group": "Deleted group “{{title}}”",
+        "breakout": "Deleted breakout “{{title}}”"
+      },
+      "movedInto": "Moved “{{title}}” into “{{parent}}”",
+      "movedOut": "Moved “{{title}}” out of “{{parent}}”",
+      "movedToDay": "Moved “{{title}}” to {{day}}",
+      "movedToRoom": "Moved “{{title}}” to room {{room}}",
+      "reordered": "Moved “{{title}}” to another position",
+      "renamed": "Renamed “{{from}}” to “{{to}}”",
+      "duration": "Duration of “{{title}}”: {{from}} {{arrow}} {{to}} min",
+      "durationLong": "Duration of “{{title}}”: {{from}} {{arrow}} {{to}}",
+      "category": "Category of “{{title}}”: {{from}} {{arrow}} {{to}}",
+      "startTimeSet": "Fixed start time of “{{title}}”: {{to}}",
+      "startTimeChanged": "Fixed start time of “{{title}}”: {{from}} {{arrow}} {{to}}",
+      "startTimeRemoved": "Removed the fixed start time of “{{title}}”",
+      "notes": "Changed the notes of “{{title}}”",
+      "material": "Changed the material of “{{title}}”",
+      "personsAdded": "Assigned {{names}} to “{{title}}”",
+      "personsRemoved": "Removed {{names}} from “{{title}}”",
+      "color": "Changed the colour of “{{title}}”",
+      "rooms": "Rooms of “{{title}}”: {{from}} {{arrow}} {{to}}",
+      "roomNames": "Changed the room names of “{{title}}”",
+      "roomPersons": "Changed the people in the rooms of “{{title}}”",
+      "sameInAllRoomsOn": "“{{title}}”: same running order in all rooms",
+      "sameInAllRoomsOff": "“{{title}}”: own running order per room",
+      "durationLockedOn": "Fixed the duration of “{{title}}”",
+      "durationLockedOff": "The duration of “{{title}}” is automatic again",
+      "type": {
+        "block": "Converted “{{title}}” into a block",
+        "group": "Converted “{{title}}” into a group",
+        "breakout": "Converted “{{title}}” into a breakout"
+      },
+      "fieldSet": "Filled in “{{field}}” on “{{title}}”",
+      "fieldChanged": "Changed “{{field}}” on “{{title}}”",
+      "fieldCleared": "Cleared “{{field}}” on “{{title}}”",
+      "other": "Changed “{{title}}”"
+    },
+    "session": {
+      "title": "Session title: “{{from}}” {{arrow}} “{{to}}”",
+      "description": "Changed the description",
+      "dateSet": "Date: {{to}}",
+      "dateChanged": "Date: {{from}} {{arrow}} {{to}}",
+      "dateRemoved": "Removed the date",
+      "startTimeSet": "Start time: {{to}}",
+      "startTimeChanged": "Start time: {{from}} {{arrow}} {{to}}",
+      "startTimeRemoved": "Removed the start time",
+      "targetSet": "Target duration: {{to}}",
+      "targetChanged": "Target duration: {{from}} {{arrow}} {{to}}",
+      "targetRemoved": "Removed the target duration",
+      "other": "Changed the session settings",
+      "created": "Created the session",
+      "copied": "Created the session as a copy",
+      "imported": "Created the session from a file"
+    },
+    "day": {
+      "added": "Added {{day}}",
+      "removed": "Deleted {{day}}",
+      "renamed": "Renamed day “{{from}}” to “{{to}}”",
+      "moved": "Moved {{day}}"
+    },
+    "category": {
+      "added": "Created category “{{name}}”",
+      "removed": "Deleted category “{{name}}”",
+      "renamed": "Renamed category “{{from}}” to “{{to}}”",
+      "color": "Changed the colour of category “{{name}}”",
+      "defaultDuration": "Default duration of category “{{name}}”: {{from}} {{arrow}} {{to}}"
+    },
+    "person": {
+      "added": "Added person “{{name}}”",
+      "removed": "Removed person “{{name}}”",
+      "renamed": "Renamed person “{{from}}” to “{{to}}”",
+      "color": "Changed the colour of “{{name}}”",
+      "teamJoined": "Moved “{{name}}” to team “{{team}}”",
+      "teamLeft": "Took “{{name}}” out of team “{{team}}”",
+      "linked": "Linked “{{name}}” to the account of {{account}}",
+      "linkedUnknown": "Linked “{{name}}” to an account",
+      "unlinked": "Unlinked “{{name}}”"
+    },
+    "team": {
+      "added": "Created team “{{name}}”",
+      "removed": "Deleted team “{{name}}”",
+      "renamed": "Renamed team “{{from}}” to “{{to}}”",
+      "color": "Changed the colour of team “{{name}}”"
+    },
+    "field": {
+      "added": "Created field “{{name}}”",
+      "removed": "Deleted field “{{name}}”",
+      "renamed": "Renamed field “{{from}}” to “{{to}}”",
+      "type": "Field “{{name}}” is now of type “{{fieldType}}”",
+      "width": "Changed the width of field “{{name}}”",
+      "visibility": "Changed who sees field “{{name}}”",
+      "moved": "Moved field “{{name}}”"
+    },
+    "builtin": {
+      "materialOn": "Showed material",
+      "materialOff": "Hid material",
+      "notesWidth": "Changed the width of notes",
+      "materialWidth": "Changed the width of material"
+    },
+    "layout": {
+      "wideOn": "Turned on wide view",
+      "wideOff": "Turned off wide view"
+    },
+    "edit": {
+      "bulk": "Extensive change: {{from}} {{arrow}} {{to}} items"
+    },
+    "share": {
+      "added": "Shared with {{name}} ({{permission}})",
+      "changed": "Permission of {{name}}: {{from}} {{arrow}} {{to}}",
+      "removed": "Removed access of {{name}}",
+      "left": "Left the session",
+      "joined": "Joined via the edit link",
+      "transferred": "Handed the session over to {{name}}",
+      "transferredDeleted": "Handed the session over to {{name}} because the previous owner's account was deleted",
+      "permission": {
+        "view": "Can view",
+        "edit": "Can edit"
+      }
+    },
+    "link": {
+      "public": {
+        "enabled": "Turned on the public read link",
+        "disabled": "Turned off the public read link",
+        "renewed": "Renewed the public read link"
+      },
+      "agenda": {
+        "enabled": "Turned on the agenda link",
+        "disabled": "Turned off the agenda link",
+        "renewed": "Renewed the agenda link"
+      },
+      "edit": {
+        "enabled": "Turned on the edit link",
+        "disabled": "Turned off the edit link",
+        "renewed": "Renewed the edit link"
+      }
+    },
+    "live": {
+      "started": "Started Live Mode",
+      "stopped": "Stopped Live Mode",
+      "next": "Live Mode: moved on to “{{title}}”",
+      "previous": "Live Mode: went back to “{{title}}”",
+      "jump": "Live Mode: jumped to “{{title}}”",
+      "stepUnknown": "Live Mode: switched to another block",
+      "paused": "Paused Live Mode",
+      "resumed": "Resumed Live Mode",
+      "extended": "Live Mode: extended the current block by {{duration}}",
+      "shortened": "Live Mode: shortened the current block by {{duration}}",
+      "autoAdvanceOn": "Live Mode: turned on moving on automatically",
+      "autoAdvanceOff": "Live Mode: turned off moving on automatically"
+    },
+    "version": {
+      "created": "Saved a version",
+      "createdNamed": "Saved version “{{name}}”",
+      "restored": "Restored {{label}}",
+      "deleted": "Deleted {{label}}",
+      "kept": "Kept {{label}} permanently",
+      "renamed": "Renamed version “{{from}}” to “{{to}}”",
+      "named": "Named {{label}}: “{{to}}”",
+      "nameRemoved": "Removed the name of version “{{from}}”"
+    }
+  },
+  "versions": {
+    "createTitle": "Save the current state",
+    "createHint": "Saves the stored state so that you can go back to it later.",
+    "nameLabel": "Name (optional)",
+    "namePlaceholder": "e.g. Before the vote",
+    "nameTooLong": "At most {{max}} characters.",
+    "create": "Save version",
+    "creating": "Saving …",
+    "createdNamed": "Version “{{name}}” saved.",
+    "created": "Version saved.",
+    "writeState": {
+      "conflict": "There are simultaneous changes. First decide in the notice above which version counts.",
+      "rejected": "Your latest changes were not saved. Versions always refer to the saved state.",
+      "failing": "Saving does not work right now. Try again in a moment.",
+      "offline": "You are offline. Saving and restoring versions works again once you are online.",
+      "readOnly": "You can no longer edit this session.",
+      "busy": "A version is being restored right now. One moment, please."
+    },
+    "listLabel": "Versions",
+    "loading": "Loading versions …",
+    "loadFailed": "The versions could not be loaded.",
+    "empty": "No versions yet. Save the current state to go back to it later.",
+    "loadMore": "Load older versions",
+    "loadingMore": "Loading older versions …",
+    "kind": {
+      "manual": "Manual",
+      "auto": "Automatic",
+      "before_restore": "Before restore",
+      "before_ai": "Before AI change"
+    },
+    "label": {
+      "named": "version “{{name}}”",
+      "manualUnnamed": "Version of {{date}}",
+      "auto": "Automatic version",
+      "before_restore": "State before restoring",
+      "before_ai": "State before an AI change",
+      "unknown": "an earlier version"
+    },
+    "contentAt": "State of {{date}}",
+    "beforeRestoreOf": "Saved before {{label}} was restored",
+    "beforeAiHint": "Saved before an AI connection changed the session",
+    "current": "Current state",
+    "isCurrent": "Same as the current state",
+    "stats": {
+      "items_one": "{{count}} block",
+      "items_other": "{{count}} blocks",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days"
+    },
+    "preview": "Preview",
+    "previewLabel": "Preview of {{label}}",
+    "restore": "Restore",
+    "restoreLabel": "Restore {{label}}",
+    "actions": "More actions for {{label}}",
+    "rename": "Rename",
+    "keep": "Keep permanently …",
+    "delete": "Delete",
+    "renameTitle": "Rename version",
+    "renameHint": "Without a name it is called “Version of …”.",
+    "keepTitle": "Keep version permanently",
+    "keepHint": "Versions kept permanently are not thinned out. They stay until someone deletes them.",
+    "save": "Save",
+    "keepConfirm": "Keep",
+    "cancel": "Cancel",
+    "renamed": "Version renamed.",
+    "kept": "The version is kept permanently.",
+    "deleteTitle": "Delete {{label}}?",
+    "deleteText": "The version is deleted for good and can no longer be restored. The history records the deletion.",
+    "deleteConfirm": "Delete",
+    "deleted": "Version deleted.",
+    "gone": "This version no longer exists.",
+    "thinningNote": "Automatic versions are made once a day when something changed. Those older than 90 days are thinned out to one per week; manual versions stay."
+  },
+  "restore": {
+    "title": "Restore {{label}}?",
+    "text": "The plan is reset to this version. The current state is first saved automatically as a “Before restore” version – so you can always go back.",
+    "othersNote": "Everyone who has the session open will then see the restored version.",
+    "hiddenFieldsNote": "Fields you cannot see, and their values, stay as they are.",
+    "liveNote": "Live Mode is running. Restoring changes the running order for everyone watching.",
+    "rejectedNote": "Your unsaved changes will be lost. Download the plan as JSON first if you want to keep any of them.",
+    "downloadJson": "Download as JSON",
+    "changesTitle": "What changes",
+    "changesLoading": "Finding the differences …",
+    "changesCount_one": "{{count}} change compared with the current state",
+    "changesCount_other": "{{count}} changes compared with the current state",
+    "changesUnavailable": "The differences could not be determined.",
+    "noChanges": "This version is the same as the current state.",
+    "showChanges": "Show all changes",
+    "confirm": "Restore",
+    "restoring": "Restoring …",
+    "cancel": "Cancel",
+    "done": "Restored {{label}}.",
+    "unchanged": "This version is the same as the current state already. Nothing was changed.",
+    "undo": "Undo",
+    "undone": "Restore undone.",
+    "byOther": "{{name}} restored {{label}}.",
+    "byOtherViaApp": "{{name}} restored {{label}} via {{app}}.",
+    "byYou": "You restored {{label}}.",
+    "ownerOnly": "Only {{owner}} can restore this version, because it would change who sees restricted fields.",
+    "ownerOnlyUnknown": "Only the owner can restore this version, because it would change who sees restricted fields.",
+    "failed": "The version could not be restored. Nothing was changed.",
+    "uncertainFailed": "The connection was lost. Nothing was restored; the current state was reloaded.",
+    "busy": "Something changed just now. Please try again.",
+    "conflictTitle": "An earlier version was restored.",
+    "conflictHint": "{{name}} restored {{label}}. Your latest changes are not saved yet.",
+    "conflictHintUnknown": "Someone restored {{label}}. Your latest changes are not saved yet.",
+    "conflictAccept": "Load the restored version"
+  },
+  "preview": {
+    "bannerTitle": "Preview.",
+    "bannerHint": "You are looking at {{label}} ({{date}}). Nothing can be changed here.",
+    "hiddenFields": "Fields you cannot see are left out of the preview.",
+    "restore": "Restore this version",
+    "back": "Back to the current version",
+    "pageTitle": "Preview: {{title}}",
+    "saveAsSession": "Save as new session",
+    "notFoundTitle": "This version does not exist",
+    "notFoundText": "It was deleted or thinned out – or you cannot see the versions of this session.",
+    "forbiddenTitle": "No access to the versions",
+    "toSession": "To the session",
+    "toOverview": "To the overview"
+  },
+  "errors": {
+    "forbidden": "Only people who can edit the session see its history and versions.",
+    "rateLimited": "Too many requests. Please wait a moment.",
+    "offline": "No connection to the server. Please try again in a moment.",
+    "versionLimit": "This session already has 50 saved versions. Delete older ones to save a new one.",
+    "versionQuota": "There is no room for another version of this session. Delete older versions to save a new one.",
+    "generic": "That did not work. Please try again."
+  }
+}

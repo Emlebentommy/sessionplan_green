@@ -61,6 +61,11 @@ services:
       SP_ATTACHMENT_SESSION_QUOTA: "${SP_ATTACHMENT_SESSION_QUOTA:-}"
       SP_ATTACHMENT_USER_QUOTA: "${SP_ATTACHMENT_USER_QUOTA:-}"
       SP_ATTACHMENT_GRACE_HOURS: "${SP_ATTACHMENT_GRACE_HOURS:-}"
+      # History: storage for saved versions per session (default 25M, 0 = no
+      # limit) and days the activity log is kept (default 365, 0 = forever).
+      # Cleanup needs no cron (it runs while people save).
+      SP_VERSIONS_SESSION_QUOTA: "${SP_VERSIONS_SESSION_QUOTA:-}"
+      SP_ACTIVITY_RETENTION_DAYS: "${SP_ACTIVITY_RETENTION_DAYS:-}"
       # E-mail sending (invitations, password links). Usually set up in the admin
       # settings ("E-Mail-Versand"); setting SP_SMTP_HOST instead takes the whole
       # SMTP configuration from here (read-only in the UI). SP_MAIL_ENABLED=0

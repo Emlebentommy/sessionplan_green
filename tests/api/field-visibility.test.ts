@@ -763,4 +763,98 @@ describe("field visibility", () => {
     await save(tina, own);
     expect((await get(olga)).data.persons.find((p: Json) => p.id === "p-tina").userId).toBeUndefined();
   });
+
+  it("lets an editor outside a field's audience switch „Breite Ansicht“; hidden fields stay, the public link shows it", async () => {
+    const plan = workshop("Breit", {
+      persons: [{ id: "p-tina", name: "Tina", color: "#111111", userId: tina.id }],
+      fields: [{ id: "f-secret", name: "Regie", type: "text", visibleTo: { personIds: ["p-tina"] } }],
+      items: [block("w1", { fieldValues: { "f-secret": "GEHEIM-breit" } })],
+    });
+    const created = await olga.client.post("/api/sessions", { data: plan });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.session.id;
+    expect((await olga.client.put(`/api/sessions/${id}/shares/${erik.id}`, { permission: "edit" })).status).toBe(200);
+    expect((await olga.client.put(`/api/sessions/${id}/shares/${vera.id}`, { permission: "view" })).status).toBe(200);
+
+    // Erik (no access to „Regie“) switches it on with a normal save.
+    const mine = await get(erik, id);
+    expect(mine.data).not.toHaveProperty("fields");
+    expect(mine.hiddenFieldCount).toBe(1);
+    const on = await erik.client.put(`/api/sessions/${id}`, { data: { ...mine.data, layout: { wide: true } }, baseVersion: mine.version });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    const full = (await get(olga, id)).data;
+    expect(full.layout).toEqual({ wide: true });
+    expect(full.fields).toEqual(plan.fields);
+    expect(full.items[0].fieldValues).toEqual({ "f-secret": "GEHEIM-breit" });
+    // Viewers get it, but cannot change it.
+    const viewer = await get(vera, id);
+    expect(viewer.data.layout).toEqual({ wide: true });
+    expectError(await vera.client.put(`/api/sessions/${id}`, { data: { ...viewer.data, layout: undefined }, baseVersion: viewer.version }), 403, "forbidden");
+
+    // The public link passes it through unchanged (and still no hidden field).
+    const link = await olga.client.post(`/api/sessions/${id}/public-link`, { enabled: true });
+    expect(link.status).toBe(200);
+    const pub = await new Client(server).get(`/api/public/${link.body.publicToken}`);
+    expect(pub.status).toBe(200);
+    expect(pub.body.session.data.layout).toEqual({ wide: true });
+    expect(JSON.stringify(pub.body)).not.toContain("GEHEIM");
+
+    // The owner switches it off again: the key goes, the hidden values stay.
+    const owner = await get(olga, id);
+    const { layout: _layout, ...off } = owner.data;
+    expect((await olga.client.put(`/api/sessions/${id}`, { data: off, baseVersion: owner.version })).status).toBe(200);
+    const after = (await get(olga, id)).data;
+    expect(after).not.toHaveProperty("layout");
+    expect(after.items[0].fieldValues).toEqual({ "f-secret": "GEHEIM-breit" });
+  });
+
+  it("lets an editor outside the audiences create and link persons without a team and assign them (the „+“ on cards)", async () => {
+    const plan = workshop("Plus", {
+      teams: [{ id: "t-tech", name: "Technik", color: "#0891B2" }],
+      persons: [
+        { id: "p-tina", name: "Tina", color: "#111111", teamId: "t-tech", userId: tina.id },
+        { id: "p-cleo", name: "Cleo", color: "#222222" },
+        { id: "p-erik", name: "Erik", color: "#333333", userId: erik.id },
+      ],
+      fields: [
+        { id: "f-tech", name: "Regie", type: "text", visibleTo: { teamIds: ["t-tech"] } },
+        { id: "f-cleo", name: "Nur Cleo", type: "text", visibleTo: { personIds: ["p-cleo"] } },
+      ],
+      items: [block("p1", { fieldValues: { "f-tech": "GEHEIM-plus-regie", "f-cleo": "GEHEIM-plus-cleo" } })],
+    });
+    const created = await olga.client.post("/api/sessions", { data: plan });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.session.id;
+    for (const [account, permission] of [[erik, "edit"], [uwe, "view"]] as const) {
+      expect((await olga.client.put(`/api/sessions/${id}/shares/${account.id}`, { permission })).status).toBe(200);
+    }
+
+    // Erik (outside both audiences) links Uwe's account, creates „Karl“ by name and assigns both and himself.
+    const mine = await get(erik, id);
+    expect(mine.data).not.toHaveProperty("fields");
+    const data = clone(mine.data);
+    data.persons.push({ id: "p-uwe", name: "Uwe", color: "#444444", userId: uwe.id }, { id: "p-karl", name: "Karl", color: "#555555" });
+    data.items[0].personIds = ["p-uwe", "p-karl", "p-erik"];
+    const saved = await erik.client.put(`/api/sessions/${id}`, { data, baseVersion: mine.version });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+
+    const full = (await get(olga, id)).data;
+    expect(full.fields).toEqual(plan.fields);
+    expect(full.items[0].fieldValues).toEqual({ "f-tech": "GEHEIM-plus-regie", "f-cleo": "GEHEIM-plus-cleo" });
+    expect(full.items[0].personIds).toEqual(["p-uwe", "p-karl", "p-erik"]);
+    expect(full.persons.find((p: Json) => p.id === "p-uwe")).toEqual({ id: "p-uwe", name: "Uwe", color: "#444444", userId: uwe.id });
+    // Uwe still reads neither restricted field.
+    const forUwe = await get(uwe, id);
+    expect(forUwe.data).not.toHaveProperty("fields");
+    expect(JSON.stringify(forUwe.data)).not.toContain("GEHEIM");
+
+    // Control: the same person in the restricted team would let Uwe read „Regie“ – only the owner may.
+    const again = await get(erik, id);
+    const widened = clone(again.data);
+    widened.persons.find((p: Json) => p.id === "p-uwe").teamId = "t-tech";
+    const refused = await erik.client.put(`/api/sessions/${id}`, { data: widened, baseVersion: again.version });
+    expectError(refused, 403, "visibility_owner_only");
+    expect(refused.body.reason).toBe("widened");
+    expect((await get(olga, id)).data.persons.find((p: Json) => p.id === "p-uwe")).not.toHaveProperty("teamId");
+  });
 });

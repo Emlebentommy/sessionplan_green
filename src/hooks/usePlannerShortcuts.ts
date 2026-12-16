@@ -1,7 +1,8 @@
 /**
  * usePlannerShortcuts — Connects the planner's keyboard shortcuts and the Alt
  * overlay to their actions. A read-only plan keeps only the shortcuts that
- * change nothing: Live Mode, switching days, sharing/export, help and closing.
+ * change nothing: Live Mode, switching days, sharing/export, help and closing
+ * („Verlauf und Versionen“ is for editors of a stored session only).
  * The Live Mode keys are passed in while Live Mode runs (already limited to
  * what this person may do with the run).
  */
@@ -45,6 +46,8 @@ interface UsePlannerShortcutsArgs {
   selectDay: (dayId: string) => void;
   closeSession: () => void;
   openStartTime: () => void;
+  /** Opens „Verlauf und Versionen“; absent where it is not offered (read-only, no session, older server). */
+  openHistory?: () => void;
   undo: () => void;
   redo: () => void;
 }
@@ -74,6 +77,7 @@ export const usePlannerShortcuts = ({
   selectDay,
   closeSession,
   openStartTime,
+  openHistory,
   undo,
   redo,
 }: UsePlannerShortcutsArgs): PlannerShortcuts => {
@@ -139,6 +143,7 @@ export const usePlannerShortcuts = ({
     onOpenStartTime: editing(openStartTime),
     onOpenDate: editing(openDatePicker),
     onOpenShare: openSharePopover,
+    onOpenHistory: readOnly ? undefined : openHistory,
     dayIds,
     onSelectDay: selectDay,
     onAddDay: editing(addDayIfPossible),

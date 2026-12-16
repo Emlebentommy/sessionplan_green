@@ -171,6 +171,12 @@ describe('buildSnapshotUrl', () => {
     expect(data.persons[0].userId).toBe(4);
   });
 
+  it('keeps „Breite Ansicht“ (layout.wide), so the snapshot looks like the session', () => {
+    const data = makeWorkshop({ layout: { wide: true } });
+    const decoded = getWorkshopFromHash(new URL(buildSnapshotUrl(data)).hash);
+    expect(decoded?.layout).toEqual({ wide: true });
+  });
+
   it('opens a multi-day plan on the given day, keeping the hash byte for byte', () => {
     const data = makeWorkshop();
     const url = buildSnapshotUrl(data, '2');

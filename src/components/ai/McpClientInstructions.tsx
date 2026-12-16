@@ -5,12 +5,13 @@
  *
  * Used by the "Mit KI verbinden" dialog and the settings tab "KI & MCP".
  */
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Info } from 'lucide-react';
 import { useBranding } from '@/contexts/AuthContext';
 import { Label } from '@/components/primitives/label';
 import { Switch } from '@/components/primitives/switch';
+import { Tabs } from '@/components/primitives/tabs';
 import { CopyField } from '@/components/settings/SettingsParts';
 import { cn } from '@/lib/utils';
 import { AiRichText } from './AiRichText';
@@ -61,24 +62,6 @@ export function McpClientInstructions({ serverUrl, initialClient = 'claude', cla
   const [active, setActive] = useState<McpClientId>(initialClient);
   const [userScope, setUserScope] = useState(false);
   const baseId = useId();
-  const tabRefs = useRef<Partial<Record<McpClientId, HTMLButtonElement | null>>>({});
-  const tabId = (client: McpClientId) => `${baseId}-tab-${client}`;
-  const panelId = (client: McpClientId) => `${baseId}-panel-${client}`;
-
-  // Tabs pattern (WAI-ARIA APG): arrow keys move between tabs and show them.
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const index = MCP_CLIENTS.indexOf(active);
-    let next: number | null = null;
-    if (event.key === 'ArrowRight') next = (index + 1) % MCP_CLIENTS.length;
-    else if (event.key === 'ArrowLeft') next = (index - 1 + MCP_CLIENTS.length) % MCP_CLIENTS.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = MCP_CLIENTS.length - 1;
-    if (next === null) return;
-    event.preventDefault();
-    const client = MCP_CLIENTS[next];
-    setActive(client);
-    tabRefs.current[client]?.focus();
-  };
 
   const tokenPlaceholder = t('clients.claudeCode.tokenPlaceholder');
 
@@ -159,56 +142,23 @@ export function McpClientInstructions({ serverUrl, initialClient = 'claude', cla
 
   return (
     <div className={cn('space-y-4', className)}>
-      <div
-        role="tablist"
-        aria-label={t('clients.label')}
+      <Tabs<McpClientId>
+        items={MCP_CLIENTS.map((client) => ({ value: client, label: t(`clients.${client}.tab`) }))}
+        value={active}
+        onValueChange={setActive}
+        label={t('clients.label')}
+        idBase={baseId}
         // Two rows on narrow screens: a scrolling row cut the last tab off ("Ander…") without a hint.
-        className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1 sm:flex sm:flex-wrap"
-      >
-        {MCP_CLIENTS.map((client) => {
-          const selected = client === active;
-          return (
-            <button
-              key={client}
-              ref={(element) => {
-                tabRefs.current[client] = element;
-              }}
-              type="button"
-              role="tab"
-              id={tabId(client)}
-              aria-selected={selected}
-              aria-controls={panelId(client)}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => setActive(client)}
-              onKeyDown={handleKeyDown}
-              className={cn(
-                'ui-focus min-h-9 rounded-sm px-3 text-sm font-medium transition-colors sm:shrink-0',
-                selected ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {t(`clients.${client}.tab`)}
-            </button>
-          );
-        })}
-      </div>
-      {MCP_CLIENTS.map((client) => (
-        <div
-          key={client}
-          role="tabpanel"
-          id={panelId(client)}
-          aria-labelledby={tabId(client)}
-          hidden={client !== active}
-          tabIndex={0}
-          className="ui-focus space-y-4 rounded-sm"
-        >
-          {client === active && (
-            <>
-              <p className="text-sm font-semibold">{t(`clients.${client}.title`)}</p>
-              {panel(client)}
-            </>
-          )}
-        </div>
-      ))}
+        listClassName="grid grid-cols-2 sm:flex sm:flex-wrap"
+        tabClassName="sm:shrink-0"
+        panelClassName="space-y-4 rounded-sm"
+        renderPanel={(client) => (
+          <>
+            <p className="text-sm font-semibold">{t(`clients.${client}.title`)}</p>
+            {panel(client)}
+          </>
+        )}
+      />
     </div>
   );
 }

@@ -113,6 +113,47 @@ function q(string $sql, array $params = []): PDOStatement
     return $stmt;
 }
 
+/** Binärwert für q_lob(): wird als echter BLOB gebunden (PDO::PARAM_LOB). */
+final class DbLob
+{
+    public function __construct(public readonly string $bytes)
+    {
+    }
+}
+
+/**
+ * Wie q(), bindet aber DbLob-Werte als BLOB. q() bindet alles als Text –
+ * SQLite speicherte Binärdaten dann als TEXT (falsche length(), .dump
+ * unsicher). Für Spalten mit Binärdaten (session_versions.data_blob).
+ *
+ * @param list<mixed> $params
+ */
+function q_lob(string $sql, array $params): PDOStatement
+{
+    $stmt = db()->prepare($sql);
+    foreach (array_values($params) as $index => $value) {
+        if ($value instanceof DbLob) {
+            $stmt->bindValue($index + 1, $value->bytes, PDO::PARAM_LOB);
+        } elseif ($value === null) {
+            $stmt->bindValue($index + 1, null, PDO::PARAM_NULL);
+        } else {
+            $stmt->bindValue($index + 1, (string) $value, PDO::PARAM_STR);
+        }
+    }
+    $stmt->execute();
+    return $stmt;
+}
+
+/** Inhalt einer gelesenen BLOB-Spalte (manche Treiber liefern einen Stream). */
+function db_blob_value(mixed $value): string
+{
+    if (is_resource($value)) {
+        $bytes = stream_get_contents($value);
+        return $bytes === false ? '' : $bytes;
+    }
+    return (string) $value;
+}
+
 /** @return array<string,mixed>|null */
 function q_one(string $sql, array $params = []): ?array
 {

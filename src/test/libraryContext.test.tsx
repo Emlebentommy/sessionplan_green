@@ -152,6 +152,19 @@ describe('LibraryProvider', () => {
     expect(template.items[0].fieldValues).toEqual({ 'f-text': 'Alex' });
   });
 
+  it('a template carries the session settings „Breite Ansicht“ and material', async () => {
+    const { api, hook } = setup(storedLibrary());
+    await waitFor(() => expect(hook.result.current.status).toBe('ready'));
+    await act(() => hook.result.current.saveTemplate('Breit', makeWorkshop({
+      layout: { wide: true },
+      builtinFields: { material: { enabled: true } },
+    })));
+    const template = libraryOf(api).templates.at(-1)!.data;
+    expect(template.layout).toEqual({ wide: true });
+    expect(template.builtinFields).toEqual({ material: { enabled: true } });
+    expect(hook.result.current.templates.at(-1)!.data.layout).toEqual({ wide: true });
+  });
+
   it('reads before writing, so changes from another device are kept', async () => {
     const { api, hook } = setup(storedLibrary());
     await waitFor(() => expect(hook.result.current.status).toBe('ready'));

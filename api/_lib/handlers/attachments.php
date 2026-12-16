@@ -19,7 +19,9 @@ function h_attachments_list(Request $request): ApiResponse
     // andere verriete die Änderung nach einem Upload, ob sie eine bestimmte
     // Datei in einer anderen (privaten) Session hat.
     $rows = q_all('SELECT a.id, a.name, a.mime, a.size, a.created_at, a.created_by, a.unreferenced_since,
-                          u.name AS created_by_name, u.avatar_sha256 AS created_by_avatar
+                          u.name AS created_by_name, u.avatar_sha256 AS created_by_avatar,
+                          EXISTS (SELECT 1 FROM session_version_attachments h
+                                  WHERE h.session_id = a.session_id AND h.attachment_id = a.id) AS in_versions
                    FROM attachments a LEFT JOIN users u ON u.id = a.created_by
                    WHERE a.session_id = ?' . ($viewOnly ? ' AND a.unreferenced_since IS NULL' : '') . '
                    ORDER BY a.created_at, a.id', [$id]);
@@ -123,9 +125,15 @@ function h_attachment_delete(Request $request): ApiResponse
     if ($row['unreferenced_since'] === null) {
         fail(409, 'in_use', $inUse);
     }
+    $inVersion = 'Der Anhang gehört zu einer gespeicherten Version und bleibt erhalten, solange es diese Version gibt.';
+    if (attachments_held_by_versions($sessionId, [$attachmentId]) !== []) {
+        fail(409, 'in_version', $inVersion);
+    }
     $deleted = attachments_delete_unreferenced($sessionId, $attachmentId, $isOwner ? null : $request->userId(), !$isOwner);
     if ($deleted === []) {
-        fail(409, 'in_use', $inUse); // `data` erwähnt ihn doch (Gegenprobe unter dem Lock)
+        // `data` erwähnt ihn doch oder eine Version hält ihn fest (Gegenprobe unter dem Lock).
+        $held = attachments_held_by_versions($sessionId, [$attachmentId]) !== [];
+        fail(409, $held ? 'in_version' : 'in_use', $held ? $inVersion : $inUse);
     }
     return ok(['ok' => true]);
 }

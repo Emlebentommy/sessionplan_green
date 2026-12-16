@@ -533,6 +533,29 @@ function sp_mail_daily_limit(): int
     return ctype_digit($value) && strlen($value) <= 9 ? (int) $value : 200;
 }
 
+/**
+ * Speicher für gespeicherte Versionen je Session, komprimiert
+ * (SP_VERSIONS_SESSION_QUOTA, Standard 25M, 0 = unbegrenzt; history.php).
+ */
+function sp_versions_session_quota(): int
+{
+    return sp_env_bytes('SP_VERSIONS_SESSION_QUOTA', 25 * 1024 * 1024);
+}
+
+/**
+ * Aufbewahrung des Aktivitätsprotokolls in Tagen (SP_ACTIVITY_RETENTION_DAYS,
+ * Standard 365, mindestens 30; 0 = unbegrenzt aufbewahren).
+ */
+function sp_activity_retention_days(): int
+{
+    $value = sp_env('SP_ACTIVITY_RETENTION_DAYS', '365');
+    if (!ctype_digit($value) || strlen($value) > 6) {
+        return 365;
+    }
+    $days = (int) $value;
+    return $days === 0 ? 0 : max(30, $days);
+}
+
 /** Zeitzone für Datumsangaben in E-Mails (SP_TIMEZONE, Standard Europe/Berlin). */
 function sp_timezone(): string
 {

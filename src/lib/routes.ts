@@ -34,6 +34,10 @@ export const ADMIN_SETTINGS_TABS: readonly SettingsTab[] = ['users', 'invites', 
 /** `/s/:sessionId` – the planner. */
 export const sessionPath = (sessionId: string): string => `/s/${encodeURIComponent(sessionId)}`;
 
+/** `/s/:sessionId/versions/:versionId` – read-only preview of a saved version (editors). */
+export const versionPreviewPath = (sessionId: string, versionId: number): string =>
+  `${sessionPath(sessionId)}/versions/${encodeURIComponent(String(versionId))}`;
+
 /** `/settings` or `/settings/:tab`. */
 export const settingsPath = (tab?: SettingsTab): string => (tab ? `${ROUTES.settings}/${tab}` : ROUTES.settings);
 

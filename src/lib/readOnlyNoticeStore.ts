@@ -60,11 +60,13 @@ export const tokenNoticeKey = (prefix: string, token: string): string => `${pref
 
 /**
  * Key of the read-only notice of a planner source: `s:<id>` for a session,
- * `p:<hash of the token>` for the public link, `snap:<hash of the plan>` for a snapshot.
+ * `p:<hash of the token>` for the public link, `snap:<hash of the plan>` for a snapshot,
+ * `v:<id>:<version id>` for the preview of a saved version (its banner replaces the notice).
  * Compute it once per source: a snapshot plan can be large.
  */
 export const noticeKeyOf = (source: WorkshopSource): string => {
   if (source.kind === 'session') return `s:${source.id}`;
   if (source.kind === 'public') return tokenNoticeKey('p', source.token);
+  if (source.kind === 'version') return `v:${source.sessionId}:${source.version.id}`;
   return `snap:${hashString(JSON.stringify(source.data))}`;
 };

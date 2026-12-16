@@ -27,17 +27,25 @@
  *    `liveChannel` for Live Mode. While Live Mode asks for it, polling runs
  *    every few seconds, and when a plan poll is paused (PUT due, conflict)
  *    the live state is fetched on its own.
+ *  - A write that replaces the plan on the server (restoring a saved version)
+ *    first sends pending edits, then runs alone: no PUT and no plan poll until
+ *    its answer is adopted as the synced state. A lost answer is settled by
+ *    reloading and comparing the commitId. Other planners recognise a restore
+ *    by `lastRestore` of the session (see `ExternalUpdate.restore`).
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { WorkshopData } from '@/types/workshop';
-import type { SessionPermission } from '@/lib/api/types';
+import type { LastRestore, SessionDetail, SessionPermission } from '@/lib/api/types';
+import { isApiError } from '@/lib/api/client';
 import { createCommitId } from '@/lib/api/sessions';
 import {
   fetchLive,
   fetchPlanVersion,
   loadPlan,
+  planOfSession,
   savePlan,
   savePlanBodySize,
+  type LoadedPlan,
   type LoadErrorKind,
   type ServerSource,
   type SessionInfo,
@@ -46,11 +54,14 @@ import {
   type WorkshopSource,
 } from '@/lib/workshopServer';
 import { clearUnsavedEdits, readUnsavedEdits, stashUnsavedEdits } from '@/lib/unsavedSessionEdits';
-import { createLiveChannel, type LiveChannel } from '@/lib/liveSync';
+import { createLiveChannel, toLiveSnapshot, type LiveChannel } from '@/lib/liveSync';
 import { POLLING_INTERVALS, POLLING_AGE_THRESHOLDS, DEBOUNCE_TIMES, SERVER_PUT_RETRY_MS, SERVER_PUT_RETRY_MAX_MS } from '@/lib/timing';
 
 /** Body size `fetch(…, { keepalive })` reliably carries (browsers allow 64 KB in total). */
 const KEEPALIVE_BODY_LIMIT = 60_000;
+
+/** How long {@link WorkshopServerSync.flushPendingSave} waits for pending edits to be saved. */
+const FLUSH_TIMEOUT_MS = 15_000;
 
 /** The local state a PUT carried, to tell whether edits followed it. */
 interface SentState {
@@ -60,6 +71,8 @@ interface SentState {
 
 interface InFlightPut extends SentState {
   generation: number;
+  /** Settles when the PUT's answer (or failure) arrived, whatever it was. */
+  done: Promise<void>;
 }
 
 /** A PUT without a confirmed outcome: it may have reached the server. */
@@ -70,7 +83,41 @@ interface UnconfirmedPut extends SentState {
 export interface IncomingUpdate {
   data: WorkshopData;
   version: number;
+  /** A restore of a saved version lies between the local base and this state (editors only). */
+  restore: LastRestore | null;
 }
+
+/** A foreign state is about to replace the local one (an applied poll or an accepted conflict). */
+export interface ExternalUpdate {
+  /** Synced version before. */
+  fromVersion: number;
+  toVersion: number;
+  /** A restore of a saved version lies between the two (editors only): undo must not reach across it. */
+  restore: LastRestore | null;
+  /** That restore was made by this planner (its answer got lost). */
+  ownRestore: boolean;
+}
+
+/**
+ * Outcome of {@link WorkshopServerSync.flushPendingSave}: `clean` = everything
+ * is saved; otherwise why not (`rejected` = the server refuses the local
+ * state, `failing` = saving fails for now, `readOnly` = no write access).
+ */
+export type FlushResult = 'clean' | 'conflict' | 'rejected' | 'offline' | 'failing' | 'readOnly';
+
+/** Outcome of {@link WorkshopServerSync.replacePlanOnServer}. */
+export type ReplaceOutcome =
+  | { status: 'replaced'; plan: LoadedPlan }
+  /** Nothing was sent: pending edits could not be saved first, or another replacement runs. */
+  | { status: 'blocked'; reason: Exclude<FlushResult, 'clean'> | 'busy' }
+  /** The server refused it (nothing changed there). */
+  | { status: 'failed'; error: unknown }
+  /** No answer arrived: the current state was reloaded; `replaced` = it carries this write's commitId. */
+  | { status: 'uncertain'; replaced: boolean };
+
+/** The latest restore when it lies after `fromVersion` and at or before `toVersion`. */
+export const restoreBetween = (restore: LastRestore | null | undefined, fromVersion: number, toVersion: number): LastRestore | null =>
+  restore && restore.sessionVersion > fromVersion && restore.sessionVersion <= toVersion ? restore : null;
 
 /**
  * Unsaved edits from an earlier visit were found: `applied` as local changes
@@ -84,7 +131,7 @@ interface UseWorkshopServerSyncArgs {
   workshop: WorkshopData;
   setWorkshop: (updater: (prev: WorkshopData) => WorkshopData) => void;
   /** A foreign state is about to replace the local one (e.g. to record an undo step). */
-  onExternalUpdate?: (version: number) => void;
+  onExternalUpdate?: (update: ExternalUpdate) => void;
   /** The logged-in person: unsaved edits are only restored for the one who made them. */
   userId: number | null;
 }
@@ -118,9 +165,31 @@ export interface WorkshopServerSync {
   /**
    * After a refused save: gives up the local state (and its stash) and shows
    * the current server state again. Kept in the history, the refused state
-   * is not reached by undo/redo (useWorkshop checks it).
+   * is not reached by undo/redo (useWorkshop checks it). Resolves with the
+   * state it applied, or null (it could not be loaded; the load error shows).
    */
-  reloadServerState: () => Promise<void>;
+  reloadServerState: () => Promise<LoadedPlan | null>;
+  /**
+   * Sends pending edits now and waits until no PUT is due or running (at most
+   * 15 s); resolves `clean` when the server has the local state.
+   */
+  flushPendingSave: () => Promise<FlushResult>;
+  /**
+   * Runs a server write that replaces the plan (restoring a version): saves
+   * pending edits first (a refused local state is given up instead), pauses
+   * PUTs and plan polls while it runs, and adopts the answer as the synced
+   * state. `write` gets a fresh commitId and resolves with the session.
+   */
+  replacePlanOnServer: (write: (commitId: string) => Promise<SessionDetail>) => Promise<ReplaceOutcome>;
+  /** A replacing write runs (restore): edits must wait. */
+  isReplacing: boolean;
+  /** The same, read at call time (for mutations created before it started). */
+  isReplacingNow: () => boolean;
+  /**
+   * Called whenever the synced version rises (own save, applied change,
+   * restore). Returns the unsubscribe function. Causes no renders.
+   */
+  subscribeServerVersion: (listener: (version: number) => void) => () => void;
   /** The last state known to be on the server (null after a conflict, before loading). */
   getLastSyncedData: () => WorkshopData | null;
   markDirty: () => void;
@@ -145,8 +214,9 @@ export const useWorkshopServerSync = ({
   userId,
 }: UseWorkshopServerSyncArgs): WorkshopServerSync => {
   const [initialSource] = useState(source);
-  const serverSource: ServerSource | null = initialSource.kind === 'snapshot' ? null : initialSource;
-  const [liveChannel] = useState<LiveChannel | null>(() => (initialSource.kind === 'snapshot' ? null : createLiveChannel()));
+  // Snapshots and version previews carry their plan: no server, no polling, no Live Mode channel.
+  const serverSource: ServerSource | null = initialSource.kind === 'snapshot' || initialSource.kind === 'version' ? null : initialSource;
+  const [liveChannel] = useState<LiveChannel | null>(() => (serverSource === null ? null : createLiveChannel()));
   const sessionId = initialSource.kind === 'session' ? initialSource.id : null;
 
   const [isLoading, setIsLoading] = useState(serverSource !== null);
@@ -157,6 +227,7 @@ export const useWorkshopServerSync = ({
   const [syncFailureReason, setSyncFailureReason] = useState<SyncFailureReason | null>(null);
   const [syncFailureDetail, setSyncFailureDetail] = useState<SyncFailureDetail | null>(null);
   const [restoredEdits, setRestoredEdits] = useState<RestoredEdits | null>(null);
+  const [isReplacing, setIsReplacing] = useState(false);
 
   // The last known person: a 401 clears the login before the planner unmounts.
   const userIdRef = useRef(userId);
@@ -194,6 +265,23 @@ export const useWorkshopServerSync = ({
   const hasPendingFormEditsRef = useRef(false);
   const isUnmountedRef = useRef(false);
   const sendPutRef = useRef<((options?: { keepalive?: boolean }) => void) | null>(null);
+  // A write that replaces the plan (restore) runs: no PUT, no plan poll.
+  const writeInFlightRef = useRef(false);
+  // commitIds of replacing writes of this planner (a lost answer, then seen by a poll).
+  const ownReplaceCommitIdsRef = useRef(new Set<string>());
+  const versionListenersRef = useRef(new Set<(version: number) => void>());
+
+  /** Tells the subscribers when the synced version rose. */
+  const notifyVersion = useCallback((previous: number, version: number) => {
+    if (version <= previous) return;
+    for (const listener of [...versionListenersRef.current]) {
+      try {
+        listener(version);
+      } catch (error) {
+        console.error('Version listener failed:', error);
+      }
+    }
+  }, []);
 
   /** Edits are allowed and saved: read at call time, so timers never act on a stale permission. */
   const canEditNow = useCallback(
@@ -207,11 +295,13 @@ export const useWorkshopServerSync = ({
 
   /** The local state now equals this server state: nothing is left to sync. */
   const applySyncedVersion = useCallback((version: number, data: WorkshopData) => {
+    const previous = serverVersionRef.current;
     serverVersionRef.current = version;
     lastSyncedDataRef.current = data;
     isDirtyRef.current = false;
     updateUnsyncedState();
-  }, [updateUnsyncedState]);
+    notifyVersion(previous, version);
+  }, [updateUnsyncedState, notifyVersion]);
 
   const clearPutTimers = useCallback(() => {
     if (putDebounceTimerRef.current) clearTimeout(putDebounceTimerRef.current);
@@ -305,7 +395,7 @@ export const useWorkshopServerSync = ({
       } else {
         serverVersionRef.current = stash.baseVersion;
         lastSyncedDataRef.current = null;
-        raiseConflict({ data: plan.data, version: plan.version });
+        raiseConflict({ data: plan.data, version: plan.version, restore: restoreBetween(plan.lastRestore, stash.baseVersion, plan.version) });
         setRestoredEdits('conflict');
       }
     } else {
@@ -328,6 +418,7 @@ export const useWorkshopServerSync = ({
 
   /** Sync bookkeeping once `sent` is known to be the server state at `version`. */
   const confirmSentState = useCallback((sent: SentState, version: number) => {
+    const previous = serverVersionRef.current;
     serverVersionRef.current = version;
     lastSyncedDataRef.current = sent.data;
     unconfirmedPutsRef.current = [];
@@ -342,7 +433,8 @@ export const useWorkshopServerSync = ({
     } else if (putDueRef.current || !putDebounceTimerRef.current) {
       sendPutRef.current?.();
     }
-  }, [sessionId, clearPutTimers, clearSyncFailure, updateUnsyncedState]);
+    notifyVersion(previous, version);
+  }, [sessionId, clearPutTimers, clearSyncFailure, updateUnsyncedState, notifyVersion]);
 
   /**
    * Wrap up a failed PUT: retry transient errors, stop on permanent ones. A
@@ -394,7 +486,7 @@ export const useWorkshopServerSync = ({
    * request survives it, but only for small plans, the rest stays stashed.
    */
   const sendPut = useCallback(({ keepalive = false }: { keepalive?: boolean } = {}) => {
-    if (!sessionId || !canEditNow() || inFlightPutRef.current || isConflictedRef.current) return;
+    if (!sessionId || !canEditNow() || inFlightPutRef.current || isConflictedRef.current || writeInFlightRef.current) return;
     const failure = syncFailureReasonRef.current;
     if (failure === 'deleted' || failure === 'unauthenticated') return;
     if (!isDirtyRef.current) {
@@ -430,18 +522,28 @@ export const useWorkshopServerSync = ({
     if (keepalive && savePlanBodySize(data, baseVersion, commitId) > KEEPALIVE_BODY_LIMIT) return;
     clearPutTimers();
     const generation = generationRef.current;
-    const flight: InFlightPut = { data, dirtyGeneration, generation };
+    let settle: () => void = () => {};
+    const done = new Promise<void>((resolve) => { settle = resolve; });
+    const flight: InFlightPut = { data, dirtyGeneration, generation, done };
     inFlightPutRef.current = flight;
     // Registered before sending: the request may reach the server even if its response does not.
     unconfirmedPutsRef.current.push({ commitId, data, dirtyGeneration });
     if (leaving) stashIfUnsaved();
     void savePlan(sessionId, data, baseVersion, commitId, { keepalive }).then((result) => {
+      // Waiters (flushPendingSave) continue once this handler is done.
+      settle();
       if (generationRef.current !== generation) return;
       inFlightPutRef.current = null;
       if (result.status === 'conflict') {
         const ownPut = unconfirmedPutsRef.current.find((put) => put.commitId === result.plan.commitId);
         if (ownPut) confirmSentState(ownPut, result.plan.version);
-        else raiseConflict({ data: result.plan.data, version: result.plan.version });
+        else {
+          raiseConflict({
+            data: result.plan.data,
+            version: result.plan.version,
+            restore: restoreBetween(result.plan.lastRestore, serverVersionRef.current, result.plan.version),
+          });
+        }
       } else if (result.status === 'failed') {
         handlePutFailure(result.reason, result.detail ?? null);
       } else {
@@ -557,7 +659,7 @@ export const useWorkshopServerSync = ({
     if (failure === 'deleted' || failure === 'unauthenticated' || navigator.onLine === false) return;
     // A dirty writer has a PUT due, which runs the same check on the server.
     const putDue = isDirtyRef.current && canEditNow() && (failure === null || failure === 'server');
-    if (isConflictedRef.current || inFlightPutRef.current || putDue) {
+    if (isConflictedRef.current || inFlightPutRef.current || putDue || writeInFlightRef.current) {
       await pollLiveOnly();
       return;
     }
@@ -579,8 +681,8 @@ export const useWorkshopServerSync = ({
         return;
       }
       if (version.status !== 'ok') return;
-      // A PUT started meanwhile: its response decides, and this version may be its own.
-      if (inFlightPutRef.current || version.version <= serverVersionRef.current) return;
+      // A PUT (or a restore) started meanwhile: its response decides, and this version may be its own.
+      if (inFlightPutRef.current || writeInFlightRef.current || version.version <= serverVersionRef.current) return;
       if (isConflictedRef.current) {
         if (version.version <= (incomingUpdateRef.current?.version ?? 0)) return;
       } else {
@@ -603,22 +705,31 @@ export const useWorkshopServerSync = ({
       }
       const { plan } = loaded;
       if (plan.live) liveChannel?.publish(plan.live);
+      if (writeInFlightRef.current) return;
       permissionRef.current = plan.info.permission;
       setSessionInfo(plan.info);
       if (inFlightPutRef.current || plan.version <= serverVersionRef.current) return;
 
+      const restore = restoreBetween(plan.lastRestore, serverVersionRef.current, plan.version);
       if (isConflictedRef.current) {
         const current = incomingUpdateRef.current;
-        if (!current || plan.version > current.version) setIncoming({ data: plan.data, version: plan.version });
+        if (!current || plan.version > current.version) {
+          setIncoming({ data: plan.data, version: plan.version, restore: restore ?? current?.restore ?? null });
+        }
         return;
       }
       const ownPut = unconfirmedPutsRef.current.find((put) => put.commitId === plan.commitId);
       if (ownPut) {
         confirmSentState(ownPut, plan.version);
       } else if (isDirtyRef.current || hasPendingFormEditsRef.current) {
-        raiseConflict({ data: plan.data, version: plan.version });
+        raiseConflict({ data: plan.data, version: plan.version, restore });
       } else {
-        onExternalUpdate?.(plan.version);
+        onExternalUpdate?.({
+          fromVersion: serverVersionRef.current,
+          toVersion: plan.version,
+          restore,
+          ownRestore: !!restore?.commitId && ownReplaceCommitIdsRef.current.has(restore.commitId),
+        });
         setWorkshop(() => plan.data);
         applySyncedVersion(plan.version, plan.data);
       }
@@ -719,7 +830,12 @@ export const useWorkshopServerSync = ({
     const current = incomingUpdateRef.current;
     if (!current) return;
     setIncoming(null);
-    onExternalUpdate?.(current.version);
+    onExternalUpdate?.({
+      fromVersion: serverVersionRef.current,
+      toVersion: current.version,
+      restore: current.restore,
+      ownRestore: !!current.restore?.commitId && ownReplaceCommitIdsRef.current.has(current.restore.commitId),
+    });
     setWorkshop(() => current.data);
     applySyncedVersion(current.version, current.data);
     // Accepting discards all local unsynced changes, so any pending
@@ -745,17 +861,17 @@ export const useWorkshopServerSync = ({
     updateUnsyncedState();
   }, [sessionId, clearPutTimers, setIncoming, updateUnsyncedState]);
 
-  const reloadServerState = useCallback(async () => {
-    if (!serverSource) return;
+  const reloadServerState = useCallback(async (): Promise<LoadedPlan | null> => {
+    if (!serverSource) return null;
     discardUnsavedChanges();
     clearSyncFailure();
     const generation = generationRef.current;
     const loaded = await loadPlan(serverSource);
-    if (generationRef.current !== generation || isUnmountedRef.current) return;
+    if (generationRef.current !== generation || isUnmountedRef.current) return null;
     if (loaded.status === 'error') {
       // E.g. offline: the regular load shows why and offers a retry.
       void load();
-      return;
+      return null;
     }
     const { plan } = loaded;
     if (plan.live) liveChannel?.publish(plan.live);
@@ -763,7 +879,106 @@ export const useWorkshopServerSync = ({
     setSessionInfo(plan.info);
     setWorkshop(() => plan.data);
     applySyncedVersion(plan.version, plan.data);
+    return plan;
   }, [serverSource, discardUnsavedChanges, clearSyncFailure, load, liveChannel, setWorkshop, applySyncedVersion]);
+
+  const flushPendingSave = useCallback(async (): Promise<FlushResult> => {
+    if (!sessionId) return 'readOnly';
+    const deadline = Date.now() + FLUSH_TIMEOUT_MS;
+    // Edits made while a PUT runs share a follow-up PUT: a few rounds settle them.
+    for (let round = 0; round < 10; round += 1) {
+      if (isConflictedRef.current) return 'conflict';
+      if (!canEditNow()) return 'readOnly';
+      const failure = syncFailureReasonRef.current;
+      if (failure === 'rejected') return 'rejected';
+      if (failure === 'deleted' || failure === 'unauthenticated') return 'failing';
+      const flight = inFlightPutRef.current;
+      if (flight) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([flight.done, new Promise<void>((resolve) => { timer = setTimeout(resolve, Math.max(0, deadline - Date.now())); })]);
+        clearTimeout(timer);
+        if (Date.now() >= deadline) break;
+        // A failed PUT is retried later; for now the state is not saved.
+        if (failedPutAttemptsRef.current > 0 && isDirtyRef.current) return navigator.onLine === false ? 'offline' : 'failing';
+        continue;
+      }
+      if (!isDirtyRef.current) return 'clean';
+      if (navigator.onLine === false) return 'offline';
+      // Send now instead of after the debounce (or the retry delay).
+      if (putDebounceTimerRef.current) clearTimeout(putDebounceTimerRef.current);
+      if (putRetryTimerRef.current) clearTimeout(putRetryTimerRef.current);
+      putDebounceTimerRef.current = null;
+      putRetryTimerRef.current = null;
+      sendPutRef.current?.();
+      // Nothing went out (e.g. undo back to the saved state, confirmed with the next render).
+      if (!inFlightPutRef.current) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    if (isConflictedRef.current) return 'conflict';
+    return isDirtyRef.current ? 'failing' : 'clean';
+  }, [sessionId, canEditNow]);
+
+  /**
+   * Takes a server state as the synced one (a restore's answer): local edits,
+   * timers, a conflict and a refused state are given up, the permission and
+   * field info follow the state. Ignored when the synced version is newer.
+   */
+  const adoptServerState = useCallback((plan: LoadedPlan): boolean => {
+    if (plan.version < serverVersionRef.current) return false;
+    discardUnsavedChanges();
+    clearSyncFailure();
+    if (plan.live) liveChannel?.publish(plan.live);
+    permissionRef.current = plan.info.permission;
+    setSessionInfo(plan.info);
+    setWorkshop(() => plan.data);
+    applySyncedVersion(plan.version, plan.data);
+    return true;
+  }, [discardUnsavedChanges, clearSyncFailure, liveChannel, setWorkshop, applySyncedVersion]);
+
+  const replacePlanOnServer = useCallback(async (
+    write: (commitId: string) => Promise<SessionDetail>,
+  ): Promise<ReplaceOutcome> => {
+    if (!sessionId || !serverSource) return { status: 'blocked', reason: 'readOnly' };
+    if (writeInFlightRef.current) return { status: 'blocked', reason: 'busy' };
+    const flushed = await flushPendingSave();
+    // A refused local state cannot be saved: restoring is a way out of it (it is given up).
+    if (flushed !== 'clean' && flushed !== 'rejected') return { status: 'blocked', reason: flushed };
+    if (navigator.onLine === false) return { status: 'blocked', reason: 'offline' };
+    if (writeInFlightRef.current) return { status: 'blocked', reason: 'busy' };
+
+    writeInFlightRef.current = true;
+    setIsReplacing(true);
+    clearPutTimers();
+    const commitId = createCommitId();
+    ownReplaceCommitIdsRef.current.add(commitId);
+    const startedAt = Date.now();
+    try {
+      const session = await write(commitId);
+      writeInFlightRef.current = false;
+      const plan = planOfSession(session, toLiveSnapshot(session, startedAt, Date.now()));
+      if (!isUnmountedRef.current) adoptServerState(plan);
+      return { status: 'replaced', plan };
+    } catch (error) {
+      writeInFlightRef.current = false;
+      if (isApiError(error) && error.isNetworkError) {
+        // It may have reached the server: the current state tells, by its commitId.
+        const plan = isUnmountedRef.current ? null : await reloadServerState();
+        return { status: 'uncertain', replaced: plan !== null && plan.commitId === commitId };
+      }
+      return { status: 'failed', error };
+    } finally {
+      writeInFlightRef.current = false;
+      if (!isUnmountedRef.current) setIsReplacing(false);
+    }
+  }, [sessionId, serverSource, flushPendingSave, clearPutTimers, adoptServerState, reloadServerState]);
+
+  const isReplacingNow = useCallback(() => writeInFlightRef.current, []);
+
+  const subscribeServerVersion = useCallback((listener: (version: number) => void) => {
+    versionListenersRef.current.add(listener);
+    return () => {
+      versionListenersRef.current.delete(listener);
+    };
+  }, []);
 
   const getLastSyncedData = useCallback(() => lastSyncedDataRef.current, []);
 
@@ -799,6 +1014,11 @@ export const useWorkshopServerSync = ({
     acceptIncomingUpdate,
     discardUnsavedChanges,
     reloadServerState,
+    flushPendingSave,
+    replacePlanOnServer,
+    isReplacing,
+    isReplacingNow,
+    subscribeServerVersion,
     getLastSyncedData,
     markDirty,
     setHasPendingFormEdits,

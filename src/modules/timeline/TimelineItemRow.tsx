@@ -77,7 +77,7 @@ export const TimelineItemRow = ({
   return (
     <>
       {gapMinutes !== null && gapMinutes !== 0 && (
-        <div className="max-w-5xl mx-auto px-0 md:px-6 print:hidden">
+        <div className="timeline-column px-0 md:px-6 print:hidden">
           <div className="flex gap-4">
             <div className="hidden sm:block w-20 shrink-0" />
             <div className="flex-1">
@@ -86,7 +86,7 @@ export const TimelineItemRow = ({
           </div>
         </div>
       )}
-      <div className="relative max-w-5xl mx-auto px-0 md:px-6">
+      <div className="relative timeline-column px-0 md:px-6">
         {dropIndicator?.overId === item.id && dropIndicator.position === 'before' && (
           <div className="absolute -top-1.5 left-0 right-0 h-0.5 bg-primary z-10 rounded-full">
             <div className="absolute left-0 top-1/2 -translate-y-1/2 w-2 h-2 bg-primary rounded-full" />

@@ -501,3 +501,27 @@ describe('widths and built-in fields in imported plans', () => {
     expect(parseWorkshopJson(plan({ builtinFields: 'an' }))).not.toHaveProperty('builtinFields');
   });
 });
+
+describe('„Breite Ansicht“ (layout) in imported plans', () => {
+  const plan = (overrides: Record<string, unknown> = {}) => JSON.stringify({ ...makeWorkshop(), ...overrides });
+
+  it('keeps layout.wide = true', () => {
+    expect(parseWorkshopJson(plan({ layout: { wide: true } })).layout).toEqual({ wide: true });
+  });
+
+  it('keeps only what may be stored and drops everything else', () => {
+    for (const layout of [null, { wide: false }, { wide: 'ja' }, { extra: 1 }, {}, 'breit', [true]]) {
+      expect(parseWorkshopJson(plan({ layout }))).not.toHaveProperty('layout');
+    }
+    expect(parseWorkshopJson(plan({ layout: { wide: true, extra: 1 } })).layout).toEqual({ wide: true });
+  });
+
+  it('keeps a root layout in a multi-day plan', () => {
+    const parsed = parseWorkshopJson(plan({
+      layout: { wide: true },
+      days: [{ id: 'd1', title: 'Tag 1' }, { id: 'd2', title: 'Tag 2', items: [] }],
+    }));
+    expect(parsed.layout).toEqual({ wide: true });
+    expect(parsed.days).toHaveLength(2);
+  });
+});

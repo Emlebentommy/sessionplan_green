@@ -73,6 +73,7 @@ sessionplan/
 | `/snapshot#data=…` | öffentlich | Snapshot mit eingebettetem Plan, nur lesend, „In meine Sessions übernehmen“ |
 | `/` | angemeldet | Sessions-Übersicht (Favoriten oben, Filter „Archiv“) |
 | `/s/:sessionId` | angemeldet | Planer (Vollbild mit Seitenleiste) |
+| `/s/:sessionId/versions/:versionId` | angemeldet (Bearbeitungsrecht, sonst 403/404 der API) | Vorschau einer gespeicherten Version: Planer nur lesend mit Hinweis „Vorschau.“, ohne Live-Modus |
 | `/settings/:tab?` | angemeldet | Einstellungen: `profile` (inkl. Profilbild und Passkeys), `design`, `planner`, `library`, `ai` (nur wenn MCP an ist); für Admins `users`, `invites`, `registration`, `branding`, `mail` (E-Mail-Versand) |
 | `/join/:token` | angemeldet | Bearbeiten-per-Link einlösen, weiter zu `/s/:id` |
 | `/oauth/authorize?…` | angemeldet | Freigabeseite der KI-Verbindung (OAuth-`authorization_endpoint`), ohne AppShell |
@@ -154,6 +155,11 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 - **Live-Zustand** (`session_live`): ein `LiveRunState` je Session mit eigener `version`, getrennt
   vom Plan – Live-Aktionen ändern weder `data` noch dessen `version`. Der Server behandelt den
   Zustand als undurchsichtiges JSON (höchstens 8 KB).
+- **Verlauf** (Migration 13): `session_versions` (gespeicherte Stände als komprimierter BLOB:
+  festgehalten, täglich automatisch, vor einer Wiederherstellung, vor KI-Änderungen),
+  `session_version_attachments` (Anhänge, die eine Version vor dem Aufräumen schützt) und
+  `session_activity` (strukturiertes Aktivitätsprotokoll, nie Feldwerte); siehe „Verlauf:
+  Aktivität und Versionen“.
 - **Administration**: Einladungen, Reset-Links, `app_settings` mit `registration` und `branding`
   (inkl. Standardschrift `fontFamily`) sowie `smtp` (E-Mail-Versand; Passwort nur verschlüsselt
   über `api/_lib/secrets.php`, nie öffentlich). Einladungen und Reset-Links lassen sich per
@@ -161,9 +167,10 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 - **Migrationen** (`api/_lib/migrations.php`): 1–5 Grundschema bis Live-Zustand, 6 Passkeys,
   7 MCP/OAuth, 8 Profilbilder, 9 Ablauf-Link (`sessions.agenda_token`), 10 Favoriten und Archiv
   (`session_user_prefs`), 11 E-Mail-Protokoll (`mail_log`), 12 Werte eingeschränkter Felder
-  entfernter Einträge für Rückgängig (`sessions.removed_hidden_values`); sie laufen beim ersten Request
+  entfernter Einträge für Rückgängig (`sessions.removed_hidden_values`), 13 Verlauf (Versionen,
+  Aktivität, `sessions.auto_version_day`, `sessions.last_restore`); sie laufen beim ersten Request
   nach einem Update von selbst (`tests/api/migrations.test.ts` prüft das Upgrade einer
-  Datenbank auf Stand 5).
+  Datenbank auf Stand 5 und auf Stand 12).
 
 ### Der Plan (`WorkshopData`)
 
@@ -194,6 +201,12 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   (`personDisplay` in `src/lib/people.ts`, Tooltip „Name (Konto: …)“), sonst Initialen. Der
   öffentliche Link (Server), Snapshot-Links (`withoutAccountLinks` in `buildSnapshotUrl`) und
   der JSON-Import enthalten `userId` nie. Die Feld-Sichtbarkeit baut auf dieser Verknüpfung auf.
+  „Verknüpfung lösen“ (Zeilenmenü und Personenformular in „Mitwirkende“) gibt es nur, solange
+  das Konto **keinen** Zugriff (mehr) hat – dann räumt es auf; mit Zugriff (auch „nur lesen“)
+  bleibt die Verknüpfung, „Kontonamen übernehmen“ bleibt möglich. Vor dem Laden der Mitglieder
+  wird nichts angeboten (`canUnlink = linked && members.loaded && !member` in
+  `PersonsPanel`). Das ist eine Regel der Oberfläche: Mutation, Server und MCP lassen das
+  Lösen weiter zu (es schränkt nur ein).
 - **Ganzes Team als Team-Pill**: Sind alle Mitglieder eines Teams mit mindestens zwei
   Mitgliedern zugeordnet, zeigen Karten eine Blase in der Teamfarbe mit Namen und Bildern
   (`segmentAssignedPersons`, `TeamPill`); abgeleitet, nicht gespeichert. Wie viele Bilder zu
@@ -202,6 +215,71 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   Button mit Mitgliederliste (Popover); Dialog (umrandete Teamzeile) und Präsentation
   („Technik (Anna, Ben)“) zeigen dasselbe. Jeder `ItemHeader` muss seine Breite von außen
   bekommen (`flex-1 min-w-0`), sonst bricht `container-type: inline-size` das Layout.
+- **Plus-Knopf auf Karten** (`AssignPersonsButton` + `AssignPersonsPopover` in
+  `src/modules/timeline/`): ein runder „+“ im `assign`-Slot von `ItemHeader` – fest je
+  Kopfvariante: im Personen-Slot vor den Avataren, also direkt rechts der Kategorie (Blöcke,
+  verschachtelte Blöcke, Gruppen-Titelkarte, Breakout-Kopf; in „Alle Räume gleich“ rechts vom
+  Titel), in schmalen Raum-Karten (`stacked`) in der Zeitzeile vor dem Menü. Der Platz bleibt
+  reserviert, der Knopf blendet nur bei Hover/Fokus der Karte (`group/item`) ein; auf
+  Touch-Geräten (`hover: none`) immer sichtbar, mit 44-px-Trefferfläche über `::before`.
+  `useCardPersonAssign` (`src/hooks/useCardPersonAssign.ts`): nicht gerendert im
+  Nur-Lesen-Modus, unter 768 px (Telefone nutzen den Detail-Drawer) und ohne Aktionen; im
+  Live-Modus `invisible` (Platz bleibt, nicht fokussierbar); Druck und Ziehen
+  (`[data-dnd-active]`) blenden ihn aus. Breakout-Köpfe legen ihre Raum-Steuerung zwischen `sm`
+  und `lg` in eine eigene Zeile (`extraRow`), sonst bliebe für den Titel kein Platz. Das Popover
+  (modal, an der rechten Kante des Kartenkopfs verankert, damit es beim Zuweisen nicht
+  springt) ist eine Combobox über einer Mehrfachauswahl-Listbox: je Team „Ganzes Team“ und
+  Mitglieder, „Ohne Team“, „Mit Zugriff auf diese Session“ (nicht verknüpfte Konten, erst wenn
+  geladen) und „„Name“ neu anlegen“ (nicht bei gleichem Namen, Groß-/Kleinschreibung und
+  Akzente egal); Modell rein in `personPickerModel` (`src/lib/people.ts`). Schreiben nur über
+  die gemeinsamen Mutationen aus `useWorkshop`, bereitgestellt als
+  `PlanPeopleActionsContext` (`src/modules/planner/planPeople.ts`, leer im Nur-Lesen-Modus):
+  `assignPersons(itemId, personIds, laneIndex?)`, `unassignPersons(…)`, `assignTeam(itemId,
+  teamId, laneIndex?)` und `createPersonOnItem(itemId, { name, color, userId? }, laneIndex?)`
+  – jede ein eigener Undo-Schritt mit eindeutigem Schlüssel (`assign:`, `unassign:`,
+  `assign-team:`, `assign-new:`; Rückgabe der Schlüssel, `null` wenn sich nichts ändert),
+  geprüft am aktuellen Plan und angewendet auf den neuesten Stand. Anlegen + Zuweisen ist ein
+  Schritt; ein Konto bekommt höchstens eine Person. Entfernen von einem Breakout nimmt die
+  Person auch aus seinen Räumen. **Keine Feld-Sichtbarkeitsprüfung nötig**: Zuweisen ändert
+  nur `personIds`/`lanePersons`, neue Personen bekommen nie ein Team und eine frische ID, die
+  kein `visibleTo` nennt – so kann kein weiteres Konto ein eingeschränktes Feld lesen
+  (`visibilityViolation` bleibt `null`, Server-403 bleibt die Absicherung). Wer Personen in
+  Teams verschiebt (Drag-and-drop), muss dagegen wie das Personenformular prüfen.
+- **Mitwirkende ziehen** (`src/lib/peopleDrop.ts`): Aus „Mitwirkende“ lassen sich Personen und
+  Teams auf Blöcke (jede Tiefe), die Titelkarte einer Gruppe, den Kopf eines Breakouts und
+  dessen Räume ziehen, Personen außerdem auf ein Team oder „Ohne Team“ (fehlt die Gruppe, steht
+  während des Ziehens eine gestrichelte Zeile „Hierher ziehen: ohne Team“ da). Kein neues
+  Datenmodell: Zuordnungen bleiben `personIds` (+ `lanePersons` für Räume); ein Team schreibt
+  seine **aktuellen** Mitglieder (wie „Ganzes Team“). Eine `DndContext` für alles: eigene
+  Drag-Daten (`{type:'person'|'team'}`, nur IDs), eigene Droppables (`people-target` auf
+  `.block-card`/`.group-title-area`/Breakout-Kopf über `usePeopleDropTarget`, `team-target` in
+  `TeamDropGroup`, Räume nutzen ihr vorhandenes `breakout-lane`), die nur während eines
+  Personen-/Team-Drags aktiv sind; eigener Zweig zuerst in `collisionDetection.ts`
+  (nur was wirklich unter dem Zeiger liegt – `document.elementsFromPoint`, also nichts unter
+  dem klebenden Kopf, Toasts oder außerhalb der Seitenleisten-Liste; Team vor innerster Karte
+  vor Raum; Lücken, Kinderbereich einer Gruppe, Drop-Zonen: kein Ziel) und in
+  `useDragHandlers` (`isPeopleDragData` vor allen Block-Pfaden; Block-, Gruppen-, Breakout- und
+  Raum-Drags bleiben unverändert, die alten Zweige filtern Personenziele zusätzlich heraus).
+  Was ein Drop tut, entscheidet `resolvePeopleDrop` – beim Überfahren (Umriss und Chip
+  „+ Anna Berg“/„Schon eingetragen“ an der Karte, Badge am Overlay, Teamfarbe in der
+  Seitenleiste) und beim Ablegen gleich. Jeder Drop ist **ein** Undo-Schritt mit Toast
+  „Rückgängig“ über die Mutationen des Plus-Knopfs (`assignPersons`, `assignTeam`) bzw.
+  `setPersonTeam` (`person-team:`); schon zugeordnet / leeres Team: nur ein Hinweis-Toast, kein
+  Schritt. **Feld-Sichtbarkeit**: Person → Team prüft dieselbe Funktion wie das Personenformular
+  (`personTeamWarning` → `personTeamViolation` in `plan-fields.ts`, inkl.
+  `hiddenFieldAudiences`) beim Überfahren (rot gestrichelt, Grund unter dem Teamkopf) und beim
+  Ablegen; `setPersonTeam` prüft noch einmal gegen den zuletzt gespeicherten Stand (wie Undo),
+  Server-403 bleibt die Absicherung. Ziehbar nur der Namensteil einer Zeile (`PeopleDragRow`,
+  ohne Rolle/Tabstopp/Tastatur-Ziehen – die Tastatur nutzt Plus-Knopf, Dialog und
+  Personenformular) und nur bei angedockter Seitenleiste ab `lg`; darunter (Drawer über dem
+  Plan), im Nur-Lesen-Modus, für Betrachtende und Links nichts. Touch: `PlannerPointerSensor`
+  (`src/lib/plannerSensors.ts`) startet eine Personen-/Team-Zeile erst bei einer seitlichen
+  Wischbewegung, senkrecht scrollt die Liste (`touch-action: pan-y`); Blöcke unverändert. Das
+  Overlay fliegt nicht zurück (`dropAnimation: null`) und nimmt keine Zeigerereignisse an (der
+  Cursor kommt von `data-people-drag` am `<html>`); automatisches Scrollen bewegt die
+  Seitenleisten-Liste nur, solange der Zeiger darüber ist; Screenreader hören deutsche
+  Ansagen mit Namen (`peopleAnnouncements`, andere Drags behalten die von dnd-kit). Namen
+  gehen über `safePeopleT` in Texte (i18next liest sie nie).
 - **Eigene Felder** (`fields`, höchstens 20, planweit): zusätzliche Spalten neben Notizen und
   Material für alle Einträge aller Tage – Text, langer Text, Links oder Dateien; Werte stehen in
   `item.fieldValues[<feldId>]`. Dateien liegen als Anhänge an der Session auf dem Server
@@ -222,6 +300,24 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   es nur mit `builtinFields.material.enabled === true` (`isMaterialEnabled`). Die Werte bleiben
   in `item.material` und erscheinen beim Einschalten wieder; Import, Vorlagen und Bibliothek
   behalten sie. Notizen sind immer da. Umschalten und Breiten im Seitenbereich „Felder“.
+- **Breite Ansicht** (`layout: { wide: true }`, planweit, nicht je Tag; aus = kein `layout`):
+  eine Einstellung der Session für alle, die sie ansehen – Bearbeitende, Lesende, öffentlicher
+  Link, Snapshot-Links; jede bearbeitende Person schaltet sie in „Einstellungen“ → „Diese
+  Session“ (`setWideView`, ein Undo-Schritt). Logik in `src/lib/plan-layout.ts` (`isWideView`
+  zählt nur `wide === true`; JSON-Import und Snapshot-Import behalten nur `{ wide: true }`).
+  Alle Zeilen der Zeitleiste (Beschreibung, Einträge, Lücken, Ablagezonen, Fuß) teilen die
+  Spalte `.timeline-column` (`src/index.css`): normal 64rem; mit `data-wide-view` auf dem
+  Zeitleisten-Inhalt ab 1024 px Bildschirmbreite der Inhaltsbereich minus 1,5rem je Seite,
+  höchstens 150rem. Die eingeklappte Seitenleisten-Schiene (nur breite Ansicht) und die
+  Zeitleiste rechts (immer) bekommen Platz reserviert (`data-sidebar-rail`, `data-time-strip`),
+  damit sie keine Karten verdecken. Fließtext in ganzer Breite bleibt bei höchstens 120ch.
+  Karten nutzen die Breite über die vorhandenen Container-Queries (Titel, Feldhälften und
+  -drittel); Breakouts stellen in der breiten Ansicht so viele Räume nebeneinander, wie mit
+  mindestens 18rem passen, in ausgeglichenen Reihen (`roomColumns`, gemessen mit
+  `useElementWidth`, gesteuert über `PlannerWideContext` = Einstellung an und ≥ lg); Räume ab
+  26rem zeigen Felder nebeneinander. Druck, Telefone/Tablets unter 1024 px, der Ablauf-Link
+  (Allowlist auf dem Server) und die Präsentation bleiben unverändert. MCP: Schema, Normalisieren
+  und Übernehmen beim Weglassen in `update_session` wie bei `builtinFields`.
 - **Sichtbarkeit eigener Felder** (`fields[].visibleTo = { personIds?, teamIds? }`): echter
   Schutz auf dem Server (`api/_lib/field_visibility.php`). Ein eingeschränktes Feld lesen nur
   die Owner-Person und Konten, die über `persons[].userId` mit einer genannten Person oder einer
@@ -254,8 +350,10 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 ## Planer und Synchronisation
 
 - `WorkshopPlanner({ source })` mit `source = {kind:'session', id} | {kind:'public', token} |
-  {kind:'snapshot', data}`; die Seiten `SessionPage`, `PublicSessionPage` und `SnapshotPage`
-  wählen die Quelle.
+  {kind:'snapshot', data} | {kind:'version', sessionId, version, data, hiddenFieldCount}`; die
+  Seiten `SessionPage`, `PublicSessionPage`, `SnapshotPage` und `VersionPreviewPage` wählen die
+  Quelle. `version` hat keinen Server-Abgleich (kein Polling, kein PUT) und keinen Live-Modus
+  (`useLiveDay({ enabled: false })`, auch kein automatischer Lauf im Zeitfenster).
 - **Ablauf-Link** (`/a/:token`, `AgendaSessionPage`): kein Planer, sondern die eigene, kompakte
   `AgendaView` (`src/modules/agenda/`) mit der Quelle `{kind:'agenda', token}` (`AgendaSource`,
   bewusst kein `WorkshopSource`). Der Server liefert nur den Ablauf (Allowlist
@@ -296,6 +394,16 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
 - Import (Datei, Drop), Vorlage und „Als Kopie speichern“ legen immer eine neue Session
   an (`useCreateSessionFromPlan`) und öffnen sie. Änderungen einer KI über MCP kommen wie die
   anderer Personen per Versions-Polling an.
+- **Wiederherstellen einer Version** (`replacePlanOnServer`): erst werden offene Änderungen
+  gespeichert (`flushPendingSave`; ein abgelehnter Stand wird dabei aufgegeben), dann läuft der
+  Schreibvorgang allein – kein PUT, kein Plan-Polling, keine Änderung im Planer – und seine
+  Antwort wird direkt als synchroner Stand übernommen (`adoptServerState`, kein Konflikt-Banner).
+  Bleibt die Antwort aus, entscheidet nach dem Neuladen die `commitId`. Rückgängig/Wiederholen
+  reichen nie über eine Wiederherstellung: Der Planer, der wiederherstellt, leert seine Stapel;
+  andere Planer erkennen sie an `Session.lastRestore` (liegt zwischen altem und neuem Stand) und
+  leeren ihre ebenfalls, mit dem Hinweis „Olga hat Version „X“ wiederhergestellt.“ – oder, mit
+  ungespeicherten Änderungen, mit dem Konflikt-Banner in eigener Fassung. Der Weg zurück ist
+  „Rückgängig“ im Toast (stellt „Vor Wiederherstellung“ wieder her) oder die Versionsliste.
 
 ## KI-Verbindung (MCP)
 
@@ -382,6 +490,55 @@ keine Dateien. Exporte: JSON (für
 den Re-Import), CSV (`src/lib/workshop-csv.ts`, UTF-8 mit BOM; Spalte „Teams“ und eine Spalte
 je eigenem Feld, sofern vorhanden) und PDF über die Druckansicht.
 
+## Verlauf: Aktivität und Versionen
+
+Nur für Personen mit Bearbeitungsrecht und die Eigentümer\*in; Lesende, öffentliche, Ablauf- und
+Snapshot-Links sehen nichts davon (API: `docs/API.md` „Verlauf und Versionen“).
+
+- **Alles auf dem Server, in der Schreib-Transaktion.** Der gemeinsame Speicherkern
+  (`session_store_versioned()`, `session_rename()` in `api/_lib/handlers/sessions.php`) ruft nach
+  dem `UPDATE` `history_after_write()` (`api/_lib/history.php`) auf: Vergleich alter ↔ neuer
+  Stand (`history_diff()` in `api/_lib/history_diff.php`, rein, mit Zeit-/Speicherbudget),
+  Zusammenfassen in den offenen Eintrag der Person (je Person und App, ≤ 10 min Pause, ≤ 60 min),
+  tägliche automatische Version und – bei MCP – „Vor KI-Änderung“. So sind REST-`PUT`, `PATCH`,
+  der Bearbeiten-Link und MCP gleich abgedeckt, ohne dass Clients etwas mitschicken. Freigaben,
+  Links, Übertragen, Live-Modus und Versionen schreiben ihre Einträge in ihren Handlern.
+- **Wer:** `SpActor` (Person, `web`/`mcp`/`system`, App-Art und -Name als Momentaufnahme). Namen
+  von Personen kommen beim Lesen aus `users` (gelöschte Person → anonym); Namen persönlicher
+  Zugriffstoken sieht nur die Person selbst.
+- **Versionen** sind vollständige Stände (`gzdeflate`, BLOB über `q_lob()`), mit Metadaten und
+  Inhalts-Hash (ohne `workshop.lastModified`). Grenzen: 200 je Session, 50 festgehaltene,
+  `SP_VERSIONS_SESSION_QUOTA`; automatische werden zuerst verdrängt und nach 90 Tagen auf eine je
+  Woche ausgedünnt. Anhänge, die eine Version erwähnt, stehen in `session_version_attachments`;
+  `attachments_gc()` und das sofortige Löschen lassen sie liegen.
+- **Feldsichtbarkeit** gilt überall: Wer nicht Eigentümer\*in ist, sieht in Vorschau, Vergleich
+  und Protokoll kein Feld, das er/sie damals oder heute nicht sehen kann
+  (`history_hidden_field_ids()`); Wiederherstellen läuft durch `session_prepare_write()` mit
+  diesen Feldern als „unsichtbar“, damit nichts Verborgenes verloren geht oder auftaucht, und
+  lehnt Ausweitungen mit 403 ab.
+- **Wiederherstellen** ohne `baseVersion`: In einer Transaktion wird der aktuelle Stand als „Vor
+  Wiederherstellung“ gesichert und die Version wie ein `PUT` geschrieben (neue `version`,
+  `commitId`); `Session.lastRestore` sagt anderen Planern, dass eine Wiederherstellung dazwischen
+  lag.
+- **Aufräumen ohne Cron**: nebenbei bei etwa jedem 50. Schreibzugriff (wie bei Anhängen) und
+  `php api/cli.php history-cleanup`; Aufbewahrung des Protokolls `SP_ACTIVITY_RETENTION_DAYS`
+  (365 Tage), höchstens 5000 Einträge je Session.
+- **Im Planer** (`src/modules/history/`): „Verlauf und Versionen“ (Symbol links von „Teilen“ ab
+  md, Zeile in „Einstellungen“ auch auf Phones, Kürzel Umschalt+V) nur mit Bearbeitungsrecht und
+  wenn `auth/state.features.history` gesetzt ist (`usePlannerHistory`). Ein seitliches Sheet
+  (Phones: Schublade von unten, `HistorySheet`, bei Bedarf nachgeladen) mit den Reitern
+  „Aktivität“ und „Versionen“ (gemeinsame `Tabs`-Komponente, ohne neue Abhängigkeit).
+  `useSessionHistory` hält die Seiten außerhalb des Sheet-Inhalts, führt neue Seiten nach `id`
+  zusammen und lädt nach, solange es offen ist (nach jeder neuen Version höchstens alle 3 s, alle
+  30 s, beim Zurückkehren in den Tab). Die Sätze baut `activityText` aus dem geschlossenen
+  Vokabular des Servers; Titel und Namen gehen nur als Text hinein (`safeT` maskiert sie vor
+  i18next, nie `<Trans>`), unbekannte Typen lauten „Etwas geändert“. „Im Plan zeigen“
+  (`lib/itemReveal`) wechselt den Tag, klappt Gruppen und Breakouts auf, scrollt hin, hebt den
+  Block kurz hervor und setzt den Fokus in seinen Titel. Wiederherstellen fragt mit einer
+  Zusammenfassung („Was sich ändert“, `…/compare`) und den passenden Hinweisen (eigene
+  unsichtbare Felder bleiben, Live-Modus läuft, nicht gespeicherte Änderungen); die Vorschau
+  (`VersionPreviewPage`) stellt direkt über die API wieder her und kehrt dann zur Session zurück.
+
 ## Einstellungen, Design und Sprache
 
 - `src/lib/userPrefsStore.ts` hält die persönlichen Einstellungen (`UserPrefs`: Sprache,
@@ -443,7 +600,8 @@ einmalig in das Konto zu übernehmen (Hinweis in der Übersicht bzw. im Biblioth
 Tooltips und `aria-keyshortcuts` lesen daraus, die Tastenverarbeitung liegt in
 `useKeyboardShortcuts`. Ein Test löst jeden Eintrag an diesem Hook aus. Zeichentasten lassen sich
 in den Einstellungen abschalten. Die Gruppe `live` ist nur im Live-Modus aktiv; Einträge können
-Zweittasten haben (`altKeys`, z. B. Bild ab neben →).
+Zweittasten haben (`altKeys`, z. B. Bild ab neben →). Umschalt+V („Verlauf und Versionen“) gibt es
+nur, wo der Verlauf angeboten wird (nicht nur lesend).
 
 ## PWA
 

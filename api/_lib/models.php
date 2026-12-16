@@ -105,7 +105,7 @@ function session_select_sql(bool $withData, string $extraColumns = ''): string
 {
     return 'SELECT s.id, s.owner_id, s.title, s.version, s.item_count, s.total_duration, s.day_count,
                    s.plan_date, s.created_at, s.updated_at, s.updated_by, s.public_token, s.agenda_token, s.edit_token, s.commit_id,'
-        . ($withData ? ' s.data_json,' : '') . ($extraColumns !== '' ? ' ' . $extraColumns . ',' : '') . '
+        . ($withData ? ' s.data_json, s.last_restore,' : '') . ($extraColumns !== '' ? ' ' . $extraColumns . ',' : '') . '
                    o.name AS owner_name, ub.name AS updated_by_name,
                    o.avatar_sha256 AS owner_avatar, ub.avatar_sha256 AS updated_by_avatar,
                    (SELECT COUNT(*) FROM session_shares c WHERE c.session_id = s.id) AS share_count
@@ -238,6 +238,11 @@ function session_detail_out(array $s, string $permission, int $userId): array
     $out['agendaToken'] = $permission === 'owner' ? ($s['agenda_token'] ?? null) : null;
     $out['editToken'] = $permission === 'owner' ? $s['edit_token'] : null;
     $out['live'] = live_envelope((string) $s['id']);
+    // Letzte Wiederherstellung einer Version (history.php): nur für edit/owner,
+    // damit offene Planer sie erkennen; Lesende bekommen null.
+    $out['lastRestore'] = $permission === 'edit' || $permission === 'owner'
+        ? session_last_restore_out(isset($s['last_restore']) ? (string) $s['last_restore'] : null, (string) $s['id'], $userId)
+        : null;
     $out['serverTime'] = now_iso_ms();
     return $out;
 }

@@ -1,5 +1,5 @@
 import { useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
+import { CSS, useCombinedRefs } from '@dnd-kit/utilities';
 import { WorkshopItem, BlockType, Person, type ItemUpdate } from '@/types/workshop';
 import { useTranslation } from 'react-i18next';
 import { DurationInput } from './atoms/DurationInput';
@@ -18,6 +18,10 @@ import { PlayState } from '@/lib/playModeUtils';
 import { useIsStripHighlighted, useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
 import { useIsDuplicatingDrag } from '@/hooks/useDragDropContext';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { useCardPersonAssign } from '@/hooks/useCardPersonAssign';
+import { AssignPersonsButton } from './atoms/AssignPersonsButton';
+import { PeopleDropChip } from './atoms/PeopleDropChip';
+import { usePeopleDropTarget } from '@/hooks/usePeopleDropTarget';
 
 interface BlockCardProps {
   item: WorkshopItem;
@@ -74,6 +78,7 @@ export const BlockCard = ({
   const hoverHandlers = useHoverHighlightHandlers(item.id);
   const isDuplicating = useIsDuplicatingDrag();
   const readOnly = usePlannerReadOnly();
+  const assignMode = useCardPersonAssign();
   const {
     attributes,
     listeners,
@@ -90,6 +95,11 @@ export const BlockCard = ({
   });
   // A copying (Alt) drag leaves the original in place, so it stays visible.
   const isDragging = isDragSource && !isDuplicating;
+  // Persons and teams dragged from „Mitwirkende“ are dropped on the card itself (both layouts).
+  const peopleTarget = usePeopleDropTarget(item, persons);
+  const setCardRef = useCombinedRefs(setNodeRef, peopleTarget.setNodeRef);
+  const peopleDropAttribute = peopleTarget.state === 'add' || peopleTarget.state === 'already' ? peopleTarget.state : undefined;
+  const peopleDropChip = <PeopleDropChip drop={peopleTarget.drop} persons={persons} />;
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -182,6 +192,10 @@ export const BlockCard = ({
       )}
       persons={<PersonAvatarList personIds={item.personIds || []} persons={persons} />}
       actions={actionsMenu}
+      // Right of the category selector (in rooms without one: right of the title; narrow rooms: in the time row).
+      assign={assignMode !== 'off' && (
+        <AssignPersonsButton item={item} persons={persons} held={assignMode === 'held'} />
+      )}
       classNames={{
         // Where a side time column takes over: nested blocks from xl, top-level blocks from sm.
         meta: stackTimeAboveTitle ? undefined : isNested ? 'xl:hidden print:block' : 'sm:hidden',
@@ -209,6 +223,8 @@ export const BlockCard = ({
         )}
       >
         <div
+          ref={peopleTarget.setNodeRef}
+          data-people-drop={peopleDropAttribute}
           onClick={(e) => {
             e.stopPropagation();
             onEditDetails();
@@ -271,6 +287,7 @@ export const BlockCard = ({
             {preview}
           </div>
         </div>
+        {peopleDropChip}
         </div>
       </div>
     );
@@ -317,7 +334,8 @@ export const BlockCard = ({
 
       {/* Block card - right side */}
       <div
-        ref={setNodeRef}
+        ref={setCardRef}
+        data-people-drop={peopleDropAttribute}
         style={style}
         onClick={onEditDetails}
           className={cn(
@@ -340,6 +358,7 @@ export const BlockCard = ({
             {preview}
           </div>
         </div>
+        {peopleDropChip}
       </div>
     </div>
   );

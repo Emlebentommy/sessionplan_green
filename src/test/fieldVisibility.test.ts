@@ -285,6 +285,23 @@ describe('the access rule (only the owner changes who reads a restricted field)'
     expect(visibilityViolation(base, joined, OWNER, [{}])).toBeNull();
   });
 
+  it('never refuses what the "+" on cards writes: new persons (by name or for an account, without a team) and assignments', () => {
+    const hidden = [{ teamIds: ['t-tech'] }, { personIds: ['p-ben'] }];
+    // A person for another member's account, as AssignPersonsPopover creates it: fresh id, no team.
+    const linked = after((d) => {
+      d.persons.push({ id: 'p-new', name: 'Carl', color: '#000000', userId: CARL });
+      d.items[0].personIds = ['p-new', 'p-anna', 'p-cleo'];
+    });
+    expect(visibilityViolation(sample(), linked, OWNER)).toBeNull();
+    expect(visibilityViolation(sample(), linked, OWNER, hidden)).toBeNull();
+    // A person created by typing a name: no account at all.
+    const typed = after((d) => { d.persons.push({ id: 'p-karl', name: 'Karl', color: '#000000' }); });
+    expect(visibilityViolation(sample(), typed, OWNER, hidden)).toBeNull();
+    // Keeps the guard honest: the same account in the restricted team would widen it.
+    const inTeam = after((d) => { d.persons.push({ id: 'p-new', name: 'Carl', color: '#000000', userId: CARL, teamId: 't-tech' }); });
+    expect(visibilityViolation(sample(), inTeam, OWNER)).toBe('widened');
+  });
+
   it('names the audience of a restricted field (teams first, existing entries only)', () => {
     const data = sample();
     const persons = data.persons;

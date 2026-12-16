@@ -77,4 +77,21 @@ describe('conflict banner', () => {
     expect(screen.getByRole('button', { name: 'planner.saveMyVersionAsCopy' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'planner.incomingUpdateAccept' })).toBeDisabled();
   });
+
+  it('names a restore of a saved version when the incoming state comes from one', () => {
+    const onAccept = vi.fn();
+    render(
+      <IncomingUpdateBanner
+        onAccept={onAccept}
+        onSaveCopy={vi.fn()}
+        isSavingCopy={false}
+        restoreText={{ title: 'Eine frühere Version wurde wiederhergestellt.', hint: 'Olga hat Version „A“ wiederhergestellt.', accept: 'Wiederhergestellte Fassung laden' }}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Eine frühere Version wurde wiederhergestellt. Olga hat Version „A“ wiederhergestellt.');
+    fireEvent.click(screen.getByRole('button', { name: 'Wiederhergestellte Fassung laden' }));
+    expect(onAccept).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'planner.saveMyVersionAsCopy' })).toBeInTheDocument();
+  });
 });
+

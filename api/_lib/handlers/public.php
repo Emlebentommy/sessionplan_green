@@ -64,13 +64,21 @@ function h_join(Request $request): ApiResponse
     $sessionId = (string) $row['id'];
     $userId = $request->userId();
     if ((int) $row['owner_id'] !== $userId) {
-        db_upsert('session_shares', ['session_id', 'user_id'], [
-            'session_id' => $sessionId,
-            'user_id' => $userId,
-            'permission' => 'edit',
-            'created_at' => now_iso(),
-            'created_by' => (int) $row['owner_id'],
-        ], ['permission']);
+        db_tx(static function () use ($sessionId, $userId, $row): void {
+            $previous = q_val('SELECT permission FROM session_shares WHERE session_id = ? AND user_id = ?'
+                . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$sessionId, $userId]);
+            db_upsert('session_shares', ['session_id', 'user_id'], [
+                'session_id' => $sessionId,
+                'user_id' => $userId,
+                'permission' => 'edit',
+                'created_at' => now_iso(),
+                'created_by' => (int) $row['owner_id'],
+            ], ['permission']);
+            // Verlauf: nur, wenn der Link wirklich Zugriff gegeben oder erweitert hat.
+            if ($previous !== 'edit') {
+                activity_record($sessionId, SpActor::web($userId), 'share', [['type' => 'share.joined']], null, false);
+            }
+        });
     }
     return ok(['sessionId' => $sessionId]);
 }

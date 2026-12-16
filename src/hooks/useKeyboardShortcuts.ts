@@ -5,7 +5,7 @@
  *       (add block / group / breakout, Enter appends a block and opens its
  *       title, block types 1-9, play mode,
  *       session close, focus session title/description, open date/start-time/
- *       share popovers, switch to day 1-9, add a day). Skips when focus is inside an editable element
+ *       share popovers, history and versions, switch to day 1-9, add a day). Skips when focus is inside an editable element
  *       (input, textarea, contenteditable) so text editing is never
  *       hijacked. Esc additionally blurs the current input (so the user
  *       can leave a field) and is skipped when any Radix dialog or popover
@@ -49,6 +49,8 @@ export interface KeyboardShortcutsOptions {
   onOpenStartTime: () => void;
   onOpenDate: () => void;
   onOpenShare: () => void;
+  /** Shift+V: „Verlauf und Versionen“ (absent: the key does nothing). */
+  onOpenHistory?: () => void;
   /** Day IDs of the plan in display order; Shift+1-9 selects by position. */
   dayIds: string[];
   onSelectDay: (dayId: string) => void;
@@ -92,6 +94,7 @@ export const useKeyboardShortcuts = ({
   onOpenStartTime,
   onOpenDate,
   onOpenShare,
+  onOpenHistory,
   dayIds,
   onSelectDay,
   onAddDay,
@@ -200,6 +203,12 @@ export const useKeyboardShortcuts = ({
           onOpenShare();
           return;
         }
+        if (key === 'v') {
+          if (!onOpenHistory) return;
+          event.preventDefault();
+          onOpenHistory();
+          return;
+        }
         if (key === 't') {
           event.preventDefault();
           onAddDay();
@@ -298,6 +307,7 @@ export const useKeyboardShortcuts = ({
     onOpenStartTime,
     onOpenDate,
     onOpenShare,
+    onOpenHistory,
     dayIds,
     onSelectDay,
     onAddDay,

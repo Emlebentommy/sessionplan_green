@@ -11,6 +11,8 @@ interface ParallelLanesViewProps extends ChildItemCallbacks {
   timeDisplay: string | null;
   onAddChild?: (type: 'block' | 'group' | 'breakout', laneIndex?: number) => void;
   childPlayStates?: Map<string, PlayState>;
+  /** „Breite Ansicht“: the rooms are wide enough to show fields side by side. */
+  wideRooms?: boolean;
 }
 
 export const ParallelLanesView = ({
@@ -21,6 +23,7 @@ export const ParallelLanesView = ({
   timeDisplay,
   onAddChild,
   childPlayStates,
+  wideRooms = false,
   ...childCallbacks
 }: ParallelLanesViewProps) => {
   return (
@@ -44,6 +47,7 @@ export const ParallelLanesView = ({
             parentTimeDisplay={timeDisplay}
             onAddChild={onAddChild}
             childPlayStates={childPlayStates}
+            wideRoom={wideRooms}
           />
         );
       })}

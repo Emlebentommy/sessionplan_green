@@ -6,6 +6,9 @@
  *   - the sidebar-specific drop handler (handleSidebarDrag)
  *   - Alt/Option-drag of a timeline item, which drops a copy and keeps the original
  *   - the memoised custom collision detection
+ *   - person/team drags from „Mitwirkende“ (src/lib/peopleDrop.ts): resolved
+ *     against the plan while hovering (`peopleDropPreview`) and on drop
+ *     (`onPeopleDrop`); they never reach the block-drag code paths
  *
  */
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -15,12 +18,15 @@ import {
   DragEndEvent,
   DragOverEvent,
   DragStartEvent,
+  type AutoScrollOptions,
 } from '@dnd-kit/core';
 import { arrayMove } from '@dnd-kit/sortable';
 import {
   WorkshopItem,
   generateId,
   type PlanField,
+  type Person,
+  type Team,
 } from '@/types/workshop';
 import {
   createBlockOfType,
@@ -36,7 +42,14 @@ import {
   moveItemInTree,
   updateItemInTree,
 } from '@/lib/workshopUtils';
-import { createCustomCollisionDetection } from '@/lib/collisionDetection';
+import { createCustomCollisionDetection, PEOPLE_DRAG_OVERLAY_CLASS } from '@/lib/collisionDetection';
+import {
+  isPeopleDragData,
+  peopleDropTargetOf,
+  resolvePeopleDrop,
+  type PeopleDrop,
+  type PeopleDragData,
+} from '@/lib/peopleDrop';
 import {
   DROP_ZONE_BOTTOM,
   DROP_ZONE_TOP,
@@ -63,6 +76,24 @@ interface UseDragHandlersArgs {
   planFields?: PlanField[];
   /** A library entry was dropped into the plan (as the item it became). */
   onLibraryItemAdded?: (item: Omit<WorkshopItem, 'id'>) => void;
+  /** The plan's persons and teams: what person/team drags resolve against. */
+  persons?: readonly Person[];
+  teams?: readonly Team[];
+  /**
+   * Why a person may not move into this team (field visibility, the person
+   * form's check), or null; absent for the owner.
+   */
+  personTeamWarning?: (person: Person, teamId: string | null) => string | null;
+  /** A person or team was dropped on a target: what it does, resolved against the current plan. */
+  onPeopleDrop?: (drop: PeopleDrop) => void;
+}
+
+/** How the drag overlay behaves for the current (or last) drag. */
+export interface DragOverlaySettings {
+  /** null: no drop animation (a person/team overlay must not fly back into the sidebar); undefined: the default. */
+  dropAnimation: null | undefined;
+  /** A person/team overlay is never hit by the pointer (targets are found under it). */
+  className: string | undefined;
 }
 
 export interface DragHandlers {
@@ -72,6 +103,12 @@ export interface DragHandlers {
   dropIndicator: DropIndicator | null;
   /** A timeline item is being dragged with Alt/Option held: dropping copies it. */
   isDuplicating: boolean;
+  /** What dropping the dragged person or team here would do (null: not over a target, or another drag). */
+  peopleDropPreview: PeopleDrop | null;
+  /** Kept after the drop: the overlay reads it while it goes away. */
+  overlay: DragOverlaySettings;
+  /** For the DndContext: person/team drags scroll the sidebar's list only while the pointer is over it. */
+  autoScroll: AutoScrollOptions;
   customCollisionDetection: ReturnType<typeof createCustomCollisionDetection>;
   handleDragStart: (event: DragStartEvent) => void;
   handleDragOver: (event: DragOverEvent) => void;
@@ -79,9 +116,15 @@ export interface DragHandlers {
   handleDragCancel: (event: DragCancelEvent) => void;
 }
 
-type SidebarDragData = Exclude<ActiveData, { type: 'breakout-lane' }>;
+type SidebarDragData = Extract<ActiveData, { type: 'blocktype' | 'library' | 'new-block' | 'new-group' | 'new-breakout' }>;
 
 const NO_FIELDS: PlanField[] = [];
+const NO_PERSONS: readonly Person[] = [];
+const NO_TEAMS: readonly Team[] = [];
+const DEFAULT_OVERLAY: DragOverlaySettings = { dropAnimation: undefined, className: undefined };
+const PEOPLE_OVERLAY: DragOverlaySettings = { dropAnimation: null, className: PEOPLE_DRAG_OVERLAY_CLASS };
+/** The sidebar's scrolling list (Sidebar.tsx). */
+const SIDEBAR_SCROLL_ATTRIBUTE = 'data-sidebar-scroll';
 
 const buildNewItem = (data: SidebarDragData, t: TFunction, planFields: PlanField[]): Omit<WorkshopItem, 'id'> => {
   switch (data.type) {
@@ -252,7 +295,8 @@ const trackItemDuplicated = (type: WorkshopItem['type']) => {
 
 /**
  * Whether Alt/Option is held during a drag: read from the pointer that started
- * it, then kept current by key and pointer events until the drag ends.
+ * it, then kept current by key and pointer events until the drag ends. Escape
+ * during a drag only cancels it (marked handled, so it never closes the session).
  */
 const useAltDuringDrag = (dragging: boolean) => {
   const [altHeld, setAltHeld] = useState(false);
@@ -266,6 +310,12 @@ const useAltDuringDrag = (dragging: boolean) => {
   useEffect(() => {
     if (!dragging) return;
     const onKey = (event: KeyboardEvent) => {
+      // Escape cancels the drag (dnd-kit's sensors); it must not also reach the planner's own
+      // Escape (close the session), which skips handled keys.
+      if (event.key === 'Escape') {
+        if (event.type === 'keydown') event.preventDefault();
+        return;
+      }
       if (event.key !== 'Alt') return;
       // Keeps Windows from focusing the browser menu on release.
       event.preventDefault();
@@ -287,6 +337,73 @@ const useAltDuringDrag = (dragging: boolean) => {
   return { altHeld, altRef, setAlt };
 };
 
+type Point = { x: number; y: number };
+
+const isInside = (point: Point, rect: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>) =>
+  point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom;
+
+/** Over the sidebar's list (it scrolls itself through dnd-kit). */
+const isOverSidebarList = (point: Point) => {
+  const list = document.querySelector(`[${SIDEBAR_SCROLL_ATTRIBUTE}]`);
+  return !!list && isInside(point, list.getBoundingClientRect());
+};
+
+/** The page scrolls while the pointer is this close to the top or bottom of the window (px; at most 18% of its height). */
+const PAGE_SCROLL_EDGE_PX = 140;
+/** Pixels per frame at the very edge (from 2 at the zone's inner end). */
+const PAGE_SCROLL_MAX_STEP_PX = 20;
+
+/** How far to scroll the page this frame for a pointer at `y` (negative: up), 0 outside the edge zones. */
+export const pageScrollStep = (y: number, viewportHeight: number): number => {
+  const edge = Math.min(PAGE_SCROLL_EDGE_PX, viewportHeight * 0.18);
+  const depth = y > viewportHeight - edge ? y - (viewportHeight - edge) : y < edge ? -(edge - y) : 0;
+  if (depth === 0) return 0;
+  const ratio = Math.min(1, Math.abs(depth) / edge);
+  return Math.sign(depth) * Math.round(2 + (PAGE_SCROLL_MAX_STEP_PX - 2) * ratio);
+};
+
+/**
+ * While a person or team is dragged: the last pointer position (for the
+ * autoscroll check); the page scrolls near the top and bottom of the window
+ * wherever the pointer is over the plan (dnd-kit's own autoscroll follows the
+ * droppable under the pointer, and person/team drags have none over gaps,
+ * bars or headers); for touch, no page scrolling by the browser once the drag
+ * has started (the row lets vertical swipes scroll the list until then).
+ */
+const usePeopleDragPointer = (active: boolean) => {
+  const pointerRef = useRef<Point | null>(null);
+  useEffect(() => {
+    if (!active) {
+      pointerRef.current = null;
+      return;
+    }
+    const onPointer = (event: PointerEvent) => {
+      pointerRef.current = { x: event.clientX, y: event.clientY };
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault();
+    };
+    let frame = 0;
+    const scrollPage = () => {
+      const pointer = pointerRef.current;
+      if (pointer && !isOverSidebarList(pointer)) {
+        const step = pageScrollStep(pointer.y, window.innerHeight);
+        if (step !== 0) window.scrollBy(0, step);
+      }
+      frame = window.requestAnimationFrame(scrollPage);
+    };
+    window.addEventListener('pointermove', onPointer, true);
+    window.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
+    frame = window.requestAnimationFrame(scrollPage);
+    return () => {
+      window.removeEventListener('pointermove', onPointer, true);
+      window.removeEventListener('touchmove', onTouchMove, true);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [active]);
+  return pointerRef;
+};
+
 export const useDragHandlers = ({
   workshopItems,
   addItem,
@@ -296,12 +413,48 @@ export const useDragHandlers = ({
   t,
   planFields = NO_FIELDS,
   onLibraryItemAdded,
+  persons = NO_PERSONS,
+  teams = NO_TEAMS,
+  personTeamWarning,
+  onPeopleDrop,
 }: UseDragHandlersArgs): DragHandlers => {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeData, setActiveData] = useState<ActiveData | undefined>(undefined);
   const [activeParentId, setActiveParentId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
+  const [peopleDropPreview, setPeopleDropPreview] = useState<PeopleDrop | null>(null);
+  // Set when a drag starts and kept after it ends (the overlay reads it while it goes away).
+  const [overlay, setOverlay] = useState<DragOverlaySettings>(DEFAULT_OVERLAY);
   const { altHeld, altRef, setAlt } = useAltDuringDrag(activeId !== null);
+  const peopleDragActive = activeId !== null && isPeopleDragData(activeData);
+  const pointerRef = usePeopleDragPointer(peopleDragActive);
+  const peopleDragRef = useRef(false);
+  peopleDragRef.current = peopleDragActive;
+
+  // dnd-kit scrolls the dragged node's scroll containers closest first and only checks the
+  // distance to their top/bottom edges: dragging a person over the plan's bottom would scroll
+  // the sidebar's list. Person/team drags scroll it only while the pointer is over it, and the
+  // page only by usePeopleDragPointer (never both). Every other drag: unchanged.
+  const canScroll = useCallback((element: Element) => {
+    if (!peopleDragRef.current) return true;
+    if (element === document.scrollingElement || element === document.documentElement || element === document.body) return false;
+    if (!element.hasAttribute(SIDEBAR_SCROLL_ATTRIBUTE)) return true;
+    const pointer = pointerRef.current;
+    return !!pointer && isInside(pointer, element.getBoundingClientRect());
+  }, [pointerRef]);
+  const autoScroll = useMemo<AutoScrollOptions>(() => ({ canScroll }), [canScroll]);
+
+  /** What dropping `data` on `over` does in the current plan. */
+  const resolvePeople = useCallback(
+    (data: PeopleDragData, over: DragOverEvent['over']): PeopleDrop | null =>
+      resolvePeopleDrop(data, peopleDropTargetOf(over), {
+        items: workshopItems,
+        persons,
+        teams,
+        teamWarning: personTeamWarning,
+      }),
+    [workshopItems, persons, teams, personTeamWarning],
+  );
 
   const customCollisionDetection = useMemo(
     () => createCustomCollisionDetection(workshopItems, activeParentId),
@@ -317,7 +470,10 @@ export const useDragHandlers = ({
       setActiveData(event.active.data.current as ActiveData | undefined);
 
       const data = event.active.data.current as ActiveData | undefined;
-      const parentId = data?.type === 'breakout-lane' ? data.parentId : findParentId(workshopItems, id);
+      const peopleDrag = isPeopleDragData(data);
+      setOverlay(peopleDrag ? PEOPLE_OVERLAY : DEFAULT_OVERLAY);
+      setPeopleDropPreview(null);
+      const parentId = peopleDrag ? null : data?.type === 'breakout-lane' ? data.parentId : findParentId(workshopItems, id);
       setActiveParentId(parentId ?? null);
     },
     [workshopItems, setAlt],
@@ -326,6 +482,14 @@ export const useDragHandlers = ({
   const handleDragOver = useCallback(
     (event: DragOverEvent) => {
       const { over } = event;
+
+      // Persons and teams: no insertion line, but what the drop would do.
+      const data = event.active.data.current;
+      if (isPeopleDragData(data)) {
+        setDropIndicator(null);
+        setPeopleDropPreview(over ? resolvePeople(data, over) : null);
+        return;
+      }
 
       if (!over || !activeId) {
         setDropIndicator(null);
@@ -361,7 +525,7 @@ export const useDragHandlers = ({
         setDropIndicator(null);
       }
     },
-    [activeId, activeData, activeParentId, workshopItems],
+    [activeId, activeData, activeParentId, workshopItems, resolvePeople],
   );
 
   /** Puts an item from the sidebar where it was dropped; false when it cannot go there. */
@@ -430,6 +594,7 @@ export const useDragHandlers = ({
     setActiveData(undefined);
     setActiveParentId(null);
     setDropIndicator(null);
+    setPeopleDropPreview(null);
     setAlt(false);
   }, [setAlt]);
 
@@ -445,6 +610,12 @@ export const useDragHandlers = ({
       if (!over) return;
 
       const activeDataCurrent = active.data.current as ActiveData | undefined;
+      // A person or team never reaches the block paths below (it is no timeline item).
+      if (isPeopleDragData(activeDataCurrent)) {
+        const drop = resolvePeople(activeDataCurrent, over);
+        if (drop) onPeopleDrop?.(drop);
+        return;
+      }
       if (isSidebarDrag(activeDataCurrent)) {
         handleSidebarDrag(event, activeDataCurrent);
         return;
@@ -477,7 +648,7 @@ export const useDragHandlers = ({
         }
       }
     },
-    [altRef, resetDrag, handleSidebarDrag, moveItem, reorderItems, updateItem, workshopItems, t],
+    [altRef, resetDrag, handleSidebarDrag, moveItem, reorderItems, updateItem, workshopItems, t, resolvePeople, onPeopleDrop],
   );
 
   return {
@@ -485,7 +656,10 @@ export const useDragHandlers = ({
     activeData,
     activeParentId,
     dropIndicator,
-    isDuplicating: altHeld && activeId !== null && !isSidebarDrag(activeData),
+    isDuplicating: altHeld && activeId !== null && !isSidebarDrag(activeData) && !isPeopleDragData(activeData),
+    peopleDropPreview,
+    overlay,
+    autoScroll,
     customCollisionDetection,
     handleDragStart,
     handleDragOver,

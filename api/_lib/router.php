@@ -115,6 +115,17 @@ function sp_routes(): array
         ['POST', 'admin/invites/{id}/send', 'h_admin_invites_send', 'admin'],
         // Personen mit Zugriff (docs/API.md „Mitglieder einer Session“)
         ['GET', 'sessions/{id}/members', 'h_session_members', 'user'],
+        // Verlauf: Aktivität und Versionen (docs/API.md „Verlauf und Versionen“); nur edit/owner.
+        // Nicht verwechseln: sessions/{id}/version (Einzahl) ist die Abfrage des Stands.
+        ['GET', 'sessions/{id}/activity', 'h_activity_list', 'user'],
+        ['GET', 'sessions/{id}/versions', 'h_versions_list', 'user'],
+        ['POST', 'sessions/{id}/versions', 'h_version_create', 'user'],
+        ['GET', 'sessions/{id}/versions/{versionId}', 'h_version_get', 'user'],
+        ['PATCH', 'sessions/{id}/versions/{versionId}', 'h_version_patch', 'user'],
+        ['DELETE', 'sessions/{id}/versions/{versionId}', 'h_version_delete', 'user'],
+        ['GET', 'sessions/{id}/versions/{versionId}/compare', 'h_version_compare', 'user'],
+        ['POST', 'sessions/{id}/versions/{versionId}/restore', 'h_version_restore', 'user'],
+        ['GET', 'sessions/{id}/versions/{versionId}/attachments/{attachmentId}', 'h_version_attachment_get', 'user'],
     ];
 }
 

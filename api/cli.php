@@ -6,6 +6,7 @@
  *   php api/cli.php reset-password --email=… [--password=…]
  *   php api/cli.php migrate
  *   php api/cli.php gc-attachments [--full]
+ *   php api/cli.php history-cleanup
  *   php api/cli.php mcp-revoke --email=…
  *   php api/cli.php mcp-cleanup
  *   php api/cli.php mail-test --to=…
@@ -170,6 +171,13 @@ function cli_main(array $argv): int
             }
             return 0;
 
+        case 'history-cleanup':
+            sp_run_migrations();
+            $counts = history_cleanup(true);
+            cli_out('Verlauf aufgeräumt: ' . $counts['activity'] . ' Aktivitätseinträge, '
+                . $counts['versions'] . ' automatische Versionen ausgedünnt.');
+            return 0;
+
         case 'mcp-revoke':
             sp_run_migrations();
             $email = normalize_email($options['email'] ?? '');
@@ -232,6 +240,7 @@ function cli_main(array $argv): int
                 . "  php api/cli.php reset-password --email=… [--password=…]\n"
                 . "  php api/cli.php migrate\n"
                 . "  php api/cli.php gc-attachments [--full]   Abgelaufene Anhänge löschen (--full: auch Dateien ohne Verweis)\n"
+                . "  php api/cli.php history-cleanup           Verlauf aufräumen (alte Aktivität, automatische Versionen ausdünnen)\n"
                 . "  php api/cli.php mcp-revoke --email=…      Alle KI-Verbindungen und Zugriffstoken einer Person widerrufen\n"
                 . "  php api/cli.php mcp-cleanup               Abgelaufene OAuth-Codes, Tokens und ungenutzte Verbindungen löschen\n"
                 . "  php api/cli.php mail-test --to=…          Testmail mit der wirksamen SMTP-Konfiguration senden (mit Protokoll)\n");

@@ -7,20 +7,22 @@ import { Client, bearer, rawRequest, startServer, type Json, type TestServer } f
  * latest version, and a database at schema 5 (end of wave 2) is upgraded to
  * 6 (passkeys), 7 (MCP/OAuth), 8 (profile pictures) and the wave 4 versions
  * (9: sessions.agenda_token, 10: session_user_prefs, 11: mail_log) and 12
- * (sessions.removed_hidden_values) on the first request
- * without losing data. With SP_DB_DSN=mysql:… this runs against MySQL/MariaDB.
+ * (sessions.removed_hidden_values) and the wave 5 version 13 (history: session_versions,
+ * session_version_attachments, session_activity, sessions.auto_version_day/last_restore) on the
+ * first request without losing data. With SP_DB_DSN=mysql:… this runs against MySQL/MariaDB.
  */
 
 /**
  * Applied schema versions in order. Wave 4: 9 and 10 belong to the sessions
  * package (agenda link, per-person preferences), 11 is mail_log (e-mail
  * sending), 12 keeps the hidden field values of removed items for undo
- * (field visibility).
+ * (field visibility). Wave 5: 13 is the activity log and saved versions (history).
  */
-const VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 const LATEST = VERSIONS[VERSIONS.length - 1];
 const WAVE3_TABLES = ["passkeys", "webauthn_challenges", "oauth_clients", "mcp_grants", "mcp_tokens", "oauth_codes", "mcp_audit"];
 const WAVE4_TABLES = ["session_user_prefs", "mail_log"];
+const WAVE5_TABLES = ["session_versions", "session_version_attachments", "session_activity"];
 const isMysql = (process.env.SP_DB_DSN ?? "").startsWith("mysql:");
 
 const servers: TestServer[] = [];
@@ -69,13 +71,58 @@ describe("schema migrations", () => {
     const server = await startServer();
     servers.push(server);
     expect(versions(server)).toEqual(VERSIONS);
-    for (const table of [...WAVE3_TABLES, ...WAVE4_TABLES]) expect(tableExists(server, table), table).toBe(true);
+    for (const table of [...WAVE3_TABLES, ...WAVE4_TABLES, ...WAVE5_TABLES]) expect(tableExists(server, table), table).toBe(true);
     // New user columns exist (the query fails otherwise).
     expect(server.sql("SELECT webauthn_user_id, avatar_sha256, avatar_mime FROM users").rows).toEqual([]);
-    expect(server.sql("SELECT agenda_token, removed_hidden_values FROM sessions").rows).toEqual([]);
+    expect(server.sql("SELECT agenda_token, removed_hidden_values, auto_version_day, last_restore FROM sessions").rows).toEqual([]);
     // Re-running is a no-op.
     expect(server.cli("migrate")).toContain(String(LATEST));
     expect(versions(server)).toEqual(VERSIONS);
+  });
+
+  it("upgrade a wave 4 database (schema 12) to 13 and start the history lazily", async () => {
+    let seed: Json = null;
+    const server = await startServer(
+      { SP_TRUSTED_PROXY_HEADER: "X-Forwarded-For" },
+      {
+        prepare: (php) => {
+          seed = JSON.parse(php("tests/api/migrate-to.php", "12", "--seed"));
+        },
+      },
+    );
+    servers.push(server);
+    expect(seed).toMatchObject({ version: 12 });
+    expect(versions(server)).toEqual(VERSIONS);
+    for (const table of WAVE5_TABLES) expect(tableExists(server, table), table).toBe(true);
+    expect(server.sql("SELECT auto_version_day, last_restore FROM sessions WHERE id = ?", seed.sessionId).rows)
+      .toEqual([{ auto_version_day: null, last_restore: null }]);
+
+    // No backfill: an existing session starts with an empty history …
+    const user = new Client(server);
+    expect((await user.login("user@example.org", "upgrade-pass-1234")).status).toBe(200);
+    const activity = await user.get(`/api/sessions/${seed.sessionId}/activity`);
+    expect(activity.status, JSON.stringify(activity.body)).toBe(200);
+    expect(activity.body).toMatchObject({ entries: [], hasMore: false, since: null, actors: [] });
+    expect((await user.get(`/api/sessions/${seed.sessionId}/versions`)).body.versions).toEqual([]);
+    const detail = (await user.get(`/api/sessions/${seed.sessionId}`)).body.session;
+    expect(detail.lastRestore).toBeNull();
+
+    // … and the first change keeps the state before it as an automatic version.
+    detail.data.items[0].duration = 20;
+    const saved = await user.put(`/api/sessions/${seed.sessionId}`, { data: detail.data, baseVersion: detail.version });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const list = (await user.get(`/api/sessions/${seed.sessionId}/versions`)).body.versions;
+    expect(list).toEqual([expect.objectContaining({ kind: "auto", sessionVersion: 3, title: "Vor dem Upgrade" })]);
+    const restored = (await user.get(`/api/sessions/${seed.sessionId}/versions/${list[0].id}`)).body.data;
+    expect(restored.items[0]).toMatchObject({ title: "Begrüßung", duration: 15 });
+    const after = (await user.get(`/api/sessions/${seed.sessionId}/activity`)).body;
+    expect(after.entries[0].changes).toEqual([{ type: "item.duration", itemId: "b1", title: "Begrüßung", from: 15, to: 20 }]);
+    if (isMysql) {
+      // Re-running 13 after an interrupted MySQL run is tolerated (1060 / IF NOT EXISTS).
+      server.sql("DELETE FROM schema_migrations WHERE version = 13");
+      expect(server.cli("migrate")).toContain("13");
+      expect(versions(server)).toEqual(VERSIONS);
+    }
   });
 
   it("upgrade a wave 2 database (schema 5) to the latest version and keep its data", async () => {

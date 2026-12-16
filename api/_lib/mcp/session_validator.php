@@ -501,10 +501,11 @@ function mcp_format_valid(string $format, string $value): bool
  * Füllt, was der Server sicher ergänzen kann (wie der Frontend-Import):
  * version, workshop.description/date/startTime, blockTypes (Standard),
  * persons, je Eintrag id, blockTypeId, notes, material. Setzt
- * workshop.lastModified. Entfernt teams/fields/builtinFields = null, Breiten
+ * workshop.lastModified. Entfernt teams/fields/builtinFields/layout = null, Breiten
  * „auto“/null (fields[].width, builtinFields.*.width), fields[].visibleTo =
  * null (mit Warnung: Einschränkung aufgehoben), leere Einstellungen von
- * notes/material, Farben an Blöcken und leere Feldwerte; schreibt das Schema
+ * notes/material, layout.wide = false/null (gespeichert wird nur
+ * `{ "wide": true }`), Farben an Blöcken und leere Feldwerte; schreibt das Schema
  * von Link-URLs klein. Falsche Typen bleiben stehen (meldet die
  * Schema-Prüfung).
  *
@@ -535,7 +536,7 @@ function mcp_session_normalize(stdClass $data, array &$warnings): stdClass
     if (!property_exists($data, 'persons')) {
         $data->persons = [];
     }
-    foreach (['teams', 'fields', 'builtinFields', 'days'] as $optional) {
+    foreach (['teams', 'fields', 'builtinFields', 'layout', 'days'] as $optional) {
         if (property_exists($data, $optional) && $data->{$optional} === null) {
             unset($data->{$optional});
         }
@@ -572,6 +573,15 @@ function mcp_session_normalize(stdClass $data, array &$warnings): stdClass
         }
         if (get_object_vars($data->builtinFields) === []) {
             unset($data->builtinFields);
+        }
+    }
+    // „Breite Ansicht“: nur `wide: true` wird gespeichert; aus heißt kein Schlüssel.
+    if (($data->layout ?? null) instanceof stdClass) {
+        if (property_exists($data->layout, 'wide') && ($data->layout->wide === null || $data->layout->wide === false)) {
+            unset($data->layout->wide);
+        }
+        if (get_object_vars($data->layout) === []) {
+            unset($data->layout);
         }
     }
     $ids = [];
@@ -958,6 +968,14 @@ function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $sto
     if ($stored !== null && !property_exists($data, 'builtinFields') && ($stored->builtinFields ?? null) instanceof stdClass) {
         $data->builtinFields = json_decode(json_encode($stored->builtinFields, JSON_THROW_ON_ERROR), false, 512, JSON_THROW_ON_ERROR);
         $warnings[] = 'builtinFields was missing: the stored settings of notes and material were kept (send builtinFields: null to reset them).';
+    }
+    // Ebenso „Breite Ansicht“ (layout.wide). Übernommen wird nur, was
+    // gespeichert sein darf (`{ "wide": true }`): Ein über REST
+    // gespeicherter Rest (z. B. "wide": "ja", heißt aus) fällt weg.
+    if ($stored !== null && !property_exists($data, 'layout') && ($stored->layout ?? null) instanceof stdClass
+        && ($stored->layout->wide ?? null) === true) {
+        $data->layout = (object) ['wide' => true];
+        $warnings[] = 'layout was missing: the stored layout settings ("Breite Ansicht") were kept (send layout: null to reset them).';
     }
     // Eingeschränkte Felder (fields[].visibleTo) bleiben eingeschränkt, wenn
     // ein Modell den Plan neu aufbaut und den Schlüssel weglässt; null hebt

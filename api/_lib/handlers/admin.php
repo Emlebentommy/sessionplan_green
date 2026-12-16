@@ -156,6 +156,19 @@ function h_admin_users_delete(Request $request): ApiResponse
         q('DELETE FROM session_shares WHERE user_id = ? AND session_id IN (SELECT id FROM sessions WHERE owner_id = ?)', [$me, $targetId]);
         // Eingeschränkte Felder: offene Planer laden den Stand ihrer neuen Rolle (field_visibility.php).
         session_owner_change_bump('owner_id = ?', [$targetId]);
+        // Verlauf (history.php): je übertragener Session ein Eintrag „an <Admin> übertragen“
+        // (ausgeführt von der Admin-Person, über das System); Einträge der gelöschten Person
+        // werden anonym (Konto-Verweise werden per Fremdschlüssel NULL, Token-Namen gelöscht).
+        $now = now_iso();
+        q("INSERT INTO session_activity (session_id, kind, actor_id, actor_key, via, app_kind, app_name, changes_json,
+                                         change_count, mergeable, created_at, updated_at)
+           SELECT id, 'share', ?, ?, 'system', NULL, NULL, ?, 1, 0, ?, ? FROM sessions WHERE owner_id = ?", [
+            $me, SpActor::system($me)->key(),
+            activity_encode([['type' => 'owner.transferred', 'reason' => 'user_deleted', '_u' => $me]], []), $now, $now, $targetId,
+        ]);
+        q("UPDATE session_activity SET actor_key = 'deleted', app_name = CASE WHEN app_kind = 'pat' THEN NULL ELSE app_name END
+           WHERE actor_id = ?", [$targetId]);
+        q("UPDATE session_versions SET app_name = NULL WHERE created_by = ? AND app_kind = 'pat'", [$targetId]);
         $count = q('UPDATE sessions SET owner_id = ? WHERE owner_id = ?', [$me, $targetId])->rowCount();
         invites_revoke_created_by($targetId);
         $avatar = avatar_sha_before_delete($targetId);

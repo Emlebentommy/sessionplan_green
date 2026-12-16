@@ -141,7 +141,7 @@ export const Timeline = ({
       data-dnd-active={isDragActive ? '' : undefined}
     >
       {description !== undefined && (
-        <div className="max-w-5xl mx-auto px-0 md:px-6 mb-3 print:block sm:pl-[6rem] md:pl-[8rem]">
+        <div className="timeline-description timeline-column px-0 md:px-6 mb-3 print:block sm:pl-[6rem] md:pl-[8rem]">
           <WorkshopDescription
             description={description}
             date={date}

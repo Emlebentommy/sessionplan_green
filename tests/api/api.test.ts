@@ -66,6 +66,7 @@ describe("bootstrap and setup", () => {
       limits: { attachmentMaxBytes: 10 * 1024 * 1024 },
       passkeys: { enabled: false },
       mcp: { enabled: true },
+      features: { history: true },
     });
   });
 

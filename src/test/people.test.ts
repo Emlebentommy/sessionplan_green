@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import {
+  assignPersonsUpdate,
   findPersonByUserId,
   findTeam,
   getInitials,
@@ -10,14 +11,24 @@ import {
   isAccountId,
   isWholeTeamSelected,
   linkedMember,
+  MAX_PERSON_NAME_INPUT,
   MIN_TEAM_PILL_SIZE,
+  normalizePersonName,
+  normalizePersonSearch,
   personDisplay,
   personForMember,
   personLabel,
+  personPickerModel,
   segmentAssignedPersons,
   teamColor,
+  togglePersonId,
   toggleTeamMembers,
+  unassignPersonsUpdate,
   withoutAccountLinks,
+  withoutPersonIds,
+  withPersonAssigned,
+  withPersonsAssigned,
+  type PersonPickerInput,
 } from '@/lib/people';
 import type { SessionMember } from '@/lib/api/types';
 import { avatarColor } from '@/lib/userAvatar';
@@ -239,5 +250,153 @@ describe('teamColor', () => {
     expect(teamColor({ color: '#abc' })).toBe('#aabbcc');
     expect(teamColor({ color: 'red; background: url(x)' })).toBe(DEFAULT_TEAM_COLOR);
     expect(teamColor({ color: '' })).toBe(DEFAULT_TEAM_COLOR);
+  });
+});
+
+describe('assignment helpers', () => {
+  it('appends missing ids in their order, never twice, and keeps the others (unknown ones too)', () => {
+    expect(withPersonAssigned(['x', 'a'], 'b')).toEqual(['x', 'a', 'b']);
+    expect(withPersonAssigned(['x', 'a'], 'a')).toEqual(['x', 'a']);
+    expect(withPersonAssigned(undefined, 'a')).toEqual(['a']);
+    expect(withPersonsAssigned(['b'], ['a', 'b', 'c', 'a'])).toEqual(['b', 'a', 'c']);
+  });
+
+  it('removes ids and keeps the order of the others', () => {
+    expect(withoutPersonIds(['a', 'x', 'b', 'c'], ['b', 'a'])).toEqual(['x', 'c']);
+    expect(withoutPersonIds(undefined, ['a'])).toEqual([]);
+  });
+
+  it('toggles one id', () => {
+    expect(togglePersonId(['a', 'b', 'c'], 'b')).toEqual(['a', 'c']);
+    expect(togglePersonId(['a', 'c'], 'b')).toEqual(['a', 'c', 'b']);
+    expect(togglePersonId(undefined, 'b')).toEqual(['b']);
+  });
+
+  it('normalizes typed names and search text', () => {
+    expect(normalizePersonName('  Karl   Otto \t ')).toBe('Karl Otto');
+    expect(normalizePersonName('x'.repeat(150))).toHaveLength(MAX_PERSON_NAME_INPUT);
+    expect(normalizePersonName('   ')).toBe('');
+    expect(normalizePersonSearch('José')).toBe('jose');
+    expect(normalizePersonSearch('  ÄRGER  Über ')).toBe('arger uber');
+    expect(normalizePersonSearch('jose')).toBe(normalizePersonSearch('JOSÉ'));
+  });
+});
+
+describe('assignPersonsUpdate / unassignPersonsUpdate', () => {
+  it('assigns the missing persons of an item, null when all are there', () => {
+    expect(assignPersonsUpdate({ personIds: ['a'] }, ['b', 'a'])).toEqual({ personIds: ['a', 'b'] });
+    expect(assignPersonsUpdate({}, ['a'])).toEqual({ personIds: ['a'] });
+    expect(assignPersonsUpdate({ personIds: ['a', 'b'] }, ['b', 'a'])).toBeNull();
+    expect(assignPersonsUpdate({ personIds: ['a'] }, [])).toBeNull();
+  });
+
+  it('assigns to a room: the breakout and that room, keeping the other rooms', () => {
+    const breakout = { personIds: ['a'], lanePersons: { 0: ['a'], 1: [] } };
+    expect(assignPersonsUpdate(breakout, ['b'], 1)).toEqual({ personIds: ['a', 'b'], lanePersons: { 0: ['a'], 1: ['b'] } });
+    expect(assignPersonsUpdate(breakout, ['a'], 1)).toEqual({ personIds: ['a'], lanePersons: { 0: ['a'], 1: ['a'] } });
+    expect(assignPersonsUpdate({ personIds: ['a'] }, ['a'], 2)).toEqual({ personIds: ['a'], lanePersons: { 2: ['a'] } });
+    expect(assignPersonsUpdate(breakout, ['a'], 0)).toBeNull();
+  });
+
+  it('takes persons off an item and off all rooms of a breakout', () => {
+    expect(unassignPersonsUpdate({ personIds: ['a', 'b', 'c'] }, ['b'])).toEqual({ personIds: ['a', 'c'] });
+    expect(unassignPersonsUpdate({ personIds: ['a'] }, ['b'])).toBeNull();
+    expect(unassignPersonsUpdate({}, ['b'])).toBeNull();
+    const breakout = { personIds: ['a', 'b'], lanePersons: { 0: ['a', 'b'], 1: ['b'] } };
+    expect(unassignPersonsUpdate(breakout, ['b'])).toEqual({ personIds: ['a'], lanePersons: { 0: ['a'], 1: [] } });
+    // Left in a room only (an older plan): still removed from there.
+    expect(unassignPersonsUpdate({ personIds: [], lanePersons: { 0: ['z'] } }, ['z'])).toEqual({ personIds: [], lanePersons: { 0: [] } });
+  });
+
+  it('takes persons off one room only, keeping them on the breakout', () => {
+    const breakout = { personIds: ['a', 'b'], lanePersons: { 0: ['a', 'b'], 1: ['b'] } };
+    expect(unassignPersonsUpdate(breakout, ['b'], 0)).toEqual({ personIds: ['a', 'b'], lanePersons: { 0: ['a'], 1: ['b'] } });
+    expect(unassignPersonsUpdate(breakout, ['a'], 1)).toBeNull();
+  });
+});
+
+describe('personPickerModel', () => {
+  const members: SessionMember[] = [
+    { id: 1, name: 'Olga Owner', permission: 'owner' },
+    { id: 4, name: 'Alex', permission: 'edit' },
+    { id: 7, name: 'Bea Berg', permission: 'view' },
+  ];
+  const planPersons: Person[] = [
+    { id: 'a', name: 'Anna Berg', color: '#ff0000', teamId: 'mod' },
+    { id: 'b', name: 'Ben Cho', color: '#00ff00', teamId: 'tech' },
+    { id: 'c', name: 'Cem Dal', color: '#0000ff' },
+    { id: 'd', name: 'Dana Eck', color: '#000000', teamId: 'tech' },
+    { id: 'x', name: 'Alex Linked', color: '#000000', userId: 4 },
+  ];
+  const base: PersonPickerInput = {
+    persons: planPersons,
+    teams,
+    members,
+    currentUserId: 1,
+    selectedIds: [],
+    query: '',
+    canCreate: true,
+  };
+  const keys = (input: Partial<PersonPickerInput>) => personPickerModel({ ...base, ...input }).options.map((option) => option.key);
+
+  it('lists teams in plan order with their „Ganzes Team“ entry first, then „Ohne Team“, then the unlinked accounts', () => {
+    const model = personPickerModel(base);
+    expect(model.sections.map((section) => section.key)).toEqual(['team-section:tech', 'team-section:mod', 'no-team', 'members']);
+    expect(model.options.map((option) => option.key)).toEqual([
+      'team:tech', 'person:b', 'person:d',
+      'team:mod', 'person:a',
+      'person:c', 'person:x',
+      'member:1', 'member:7',
+    ]);
+    expect(model.createName).toBeNull();
+    expect(model.empty).toBe(false);
+  });
+
+  it('is one flat list without teams', () => {
+    const model = personPickerModel({ ...base, teams: [], members: null });
+    expect(model.sections).toHaveLength(1);
+    expect(model.sections[0].kind).toBe('flat');
+    expect(model.options.map((option) => option.key)).toEqual(['person:a', 'person:b', 'person:c', 'person:d', 'person:x']);
+  });
+
+  it('marks accounts: you and view-only; leaves them out when they are not offered', () => {
+    const memberOptions = personPickerModel(base).options.filter((option) => option.kind === 'member');
+    expect(memberOptions).toEqual([
+      expect.objectContaining({ key: 'member:1', isYou: true, viewOnly: false }),
+      expect.objectContaining({ key: 'member:7', isYou: false, viewOnly: true }),
+    ]);
+    expect(keys({ members: null }).some((key) => key.startsWith('member:'))).toBe(false);
+  });
+
+  it('shows the whole team for a team-name match and the person under its team for a name match', () => {
+    expect(keys({ query: 'techn' })).toEqual(['team:tech', 'person:b', 'person:d', 'create']);
+    expect(keys({ query: 'dana' })).toEqual(['person:d', 'create']);
+    expect(personPickerModel({ ...base, query: 'dana' }).sections[0]).toMatchObject({ kind: 'team', team: { id: 'tech' } });
+    expect(keys({ query: 'BERG' })).toEqual(['person:a', 'member:7', 'create']);
+  });
+
+  it('offers no create entry for an existing name (case and accents ignored) or without the permission', () => {
+    expect(keys({ query: 'anna berg' })).toEqual(['person:a']);
+    expect(keys({ query: 'ánna  BERG ' })).toEqual(['person:a']);
+    expect(keys({ query: 'bea berg' })).toEqual(['member:7']);
+    expect(personPickerModel({ ...base, query: 'Karl' }).createName).toBe('Karl');
+    expect(keys({ query: 'Karl' })).toEqual(['create']);
+    expect(personPickerModel({ ...base, query: 'Karl', canCreate: false }).createName).toBeNull();
+    expect(personPickerModel({ ...base, query: '   ' }).createName).toBeNull();
+    expect(personPickerModel({ ...base, query: '  Karl   Otto ' }).createName).toBe('Karl Otto');
+  });
+
+  it('marks selected persons and whole teams', () => {
+    const model = personPickerModel({ ...base, selectedIds: ['b', 'd', 'a', 'ghost'] });
+    const selected = model.options.filter((option) => 'selected' in option && option.selected).map((option) => option.key);
+    expect(selected).toEqual(['team:tech', 'person:b', 'person:d', 'team:mod', 'person:a']);
+    const partial = personPickerModel({ ...base, selectedIds: ['b'] });
+    expect(partial.options.find((option) => option.key === 'team:tech')).toMatchObject({ selected: false, memberIds: ['b', 'd'] });
+  });
+
+  it('is empty without persons and accounts to pick', () => {
+    expect(personPickerModel({ ...base, persons: [], members: [] }).empty).toBe(true);
+    expect(personPickerModel({ ...base, persons: [], members: null }).empty).toBe(true);
+    expect(personPickerModel({ ...base, persons: [] }).empty).toBe(false);
   });
 });

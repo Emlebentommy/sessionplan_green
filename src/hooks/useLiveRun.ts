@@ -116,6 +116,8 @@ const storageKeyOf = (source: LiveRunSource): string => {
   if (source.kind === 'public') return `${STORAGE_PREFIX}p:${source.token}`;
   // The Ablauf-Link's token is never stored as is.
   if (source.kind === 'agenda') return `${STORAGE_PREFIX}a:${hashString(source.token)}`;
+  // A version preview never runs Live Mode (useLiveDay `enabled: false`); its key just stays apart.
+  if (source.kind === 'version') return `${STORAGE_PREFIX}v:${source.sessionId}:${source.version.id}`;
   return `${STORAGE_PREFIX}snap:${hashString(JSON.stringify(source.data))}`;
 };
 

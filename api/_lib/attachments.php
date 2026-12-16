@@ -287,6 +287,8 @@ function attachment_info_out(array $row): array
             ? user_ref_out((int) $row['created_by'], (string) $row['created_by_name'], $row['created_by_avatar'] ?? null)
             : null,
         'referenced' => $row['unreferenced_since'] === null,
+        // Eine gespeicherte Version hält den Anhang fest (history.php); er bleibt, solange es sie gibt.
+        'inVersions' => (bool) (int) ($row['in_versions'] ?? 0),
     ];
 }
 
@@ -591,7 +593,9 @@ function attachments_delete_unreferenced(
 
 /**
  * Löscht die übergebenen Zeilen (je Session), außer `data` erwähnt sie noch –
- * die werden wieder als verwendet markiert. Nur unter blob_locked() aufrufen.
+ * die werden wieder als verwendet markiert – oder eine gespeicherte Version
+ * hält sie fest (session_version_attachments, history.php): die bleiben, bis
+ * es keine solche Version mehr gibt. Nur unter blob_locked() aufrufen.
  *
  * @param array<string, list<array<string,mixed>>> $rowsBySession
  * @return list<array<string,mixed>> gelöschte Zeilen (mit blob_sha256)
@@ -604,7 +608,11 @@ function attachments_delete_rows_checked(array $rowsBySession): array
         $json = q_val('SELECT data_json FROM sessions WHERE id = ?', [$sessionId]);
         $referenced = is_string($json) ? array_flip(attachment_ids_in_json($json)) : [];
         unset($json);
+        $held = attachments_held_by_versions($sessionId, array_map(static fn (array $row): string => (string) $row['id'], $rows));
         foreach ($rows as $row) {
+            if (isset($held[(string) $row['id']])) {
+                continue;
+            }
             if (isset($referenced[(string) $row['id']])) {
                 q('UPDATE attachments SET unreferenced_since = NULL, ever_referenced = 1 WHERE session_id = ? AND id = ?',
                     [$sessionId, $row['id']]);
@@ -633,11 +641,14 @@ function attachments_gc(int $limit = SP_ATTACHMENT_GC_BATCH): array
     $cutoff = now_iso(time() - sp_attachment_grace_seconds());
     $uploadCutoff = now_iso(time() - attachment_upload_grace_seconds());
     [$deleted, $candidates] = blob_locked(static function () use ($cutoff, $uploadCutoff, $limit): array {
-        // Die erste Bedingung (spätere der beiden Grenzen) erlaubt den Index.
+        // Die erste Bedingung (spätere der beiden Grenzen) erlaubt den Index. Anhänge, die eine
+        // gespeicherte Version festhält, sind keine Kandidaten (sonst blockierten sie den Anfang der Liste).
         $rows = q_all('SELECT session_id, id, blob_sha256 FROM attachments
                        WHERE unreferenced_since < ?
                          AND ((ever_referenced = 1 AND unreferenced_since < ?)
                            OR (ever_referenced = 0 AND unreferenced_since < ?))
+                         AND NOT EXISTS (SELECT 1 FROM session_version_attachments h
+                                         WHERE h.session_id = attachments.session_id AND h.attachment_id = attachments.id)
                        ORDER BY unreferenced_since LIMIT ' . $limit, [max($cutoff, $uploadCutoff), $cutoff, $uploadCutoff]);
         $bySession = [];
         foreach ($rows as $row) {

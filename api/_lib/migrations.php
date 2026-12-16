@@ -697,6 +697,139 @@ function sp_migrations(): array
                 'ALTER TABLE sessions ADD COLUMN removed_hidden_values MEDIUMTEXT NULL',
             ],
         ],
+        // 13: Verlauf je Session (history.php): gespeicherte Versionen (volle
+        //     Stände, gzdeflate in einem BLOB), die Anhänge, die eine Version
+        //     festhält (GC lässt sie liegen, solange es die Version gibt), und
+        //     das Aktivitätsprotokoll (strukturierte Einträge, nie Feldwerte).
+        //     sessions.auto_version_day = Kalendertag (SP_TIMEZONE), an dem die
+        //     tägliche automatische Version entschieden wurde; sessions.last_restore
+        //     = letzte Wiederherstellung (JSON, für SessionDetail.lastRestore).
+        //     Alles hängt per ON DELETE CASCADE an der Session; Personen-Verweise
+        //     werden beim Löschen der Person NULL.
+        13 => [
+            'sqlite' => [
+                'ALTER TABLE sessions ADD COLUMN auto_version_day VARCHAR(10) NULL',
+                'ALTER TABLE sessions ADD COLUMN last_restore TEXT NULL',
+                "CREATE TABLE IF NOT EXISTS session_versions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id VARCHAR(12) NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                    kind VARCHAR(16) NOT NULL CHECK (kind IN ('manual', 'auto', 'before_restore', 'before_ai')),
+                    name VARCHAR(100) NULL,
+                    session_version INTEGER NOT NULL,
+                    title VARCHAR(500) NOT NULL,
+                    item_count INTEGER NOT NULL DEFAULT 0,
+                    total_duration INTEGER NOT NULL DEFAULT 0,
+                    day_count INTEGER NULL,
+                    plan_date VARCHAR(10) NULL,
+                    data_encoding VARCHAR(10) NOT NULL DEFAULT 'deflate' CHECK (data_encoding IN ('deflate', 'json')),
+                    data_blob BLOB NOT NULL,
+                    data_hash CHAR(64) NOT NULL,
+                    data_bytes INTEGER NOT NULL,
+                    stored_bytes INTEGER NOT NULL,
+                    has_restrictions INTEGER NOT NULL DEFAULT 0,
+                    content_at VARCHAR(20) NOT NULL,
+                    created_at VARCHAR(20) NOT NULL,
+                    created_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+                    via VARCHAR(10) NOT NULL DEFAULT 'web' CHECK (via IN ('web', 'mcp', 'system')),
+                    app_kind VARCHAR(10) NULL,
+                    app_name VARCHAR(100) NULL,
+                    restored_from INTEGER NULL
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_session_versions_session ON session_versions (session_id, created_at)',
+                "CREATE TABLE IF NOT EXISTS session_version_attachments (
+                    version_id INTEGER NOT NULL REFERENCES session_versions(id) ON DELETE CASCADE,
+                    session_id VARCHAR(12) NOT NULL,
+                    attachment_id VARCHAR(16) NOT NULL,
+                    PRIMARY KEY (version_id, attachment_id)
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_session_version_attachments_att ON session_version_attachments (session_id, attachment_id)',
+                "CREATE TABLE IF NOT EXISTS session_activity (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id VARCHAR(12) NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                    kind VARCHAR(10) NOT NULL CHECK (kind IN ('edit', 'live', 'share', 'version', 'session')),
+                    actor_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+                    actor_key VARCHAR(40) NOT NULL,
+                    via VARCHAR(10) NOT NULL CHECK (via IN ('web', 'mcp', 'system')),
+                    app_kind VARCHAR(10) NULL,
+                    app_name VARCHAR(100) NULL,
+                    changes_json TEXT NOT NULL,
+                    change_count INTEGER NOT NULL DEFAULT 0,
+                    mergeable INTEGER NOT NULL DEFAULT 1,
+                    created_at VARCHAR(20) NOT NULL,
+                    updated_at VARCHAR(20) NOT NULL
+                )",
+                'CREATE INDEX IF NOT EXISTS idx_session_activity_session ON session_activity (session_id, id)',
+                'CREATE INDEX IF NOT EXISTS idx_session_activity_actor ON session_activity (session_id, actor_key, id)',
+                'CREATE INDEX IF NOT EXISTS idx_session_activity_updated ON session_activity (updated_at)',
+            ],
+            'mysql' => [
+                "ALTER TABLE sessions ADD COLUMN auto_version_day VARCHAR(10) $ascii NULL",
+                'ALTER TABLE sessions ADD COLUMN last_restore TEXT NULL',
+                "CREATE TABLE IF NOT EXISTS session_versions (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    session_id VARCHAR(12) $ascii NOT NULL,
+                    kind VARCHAR(16) $ascii NOT NULL,
+                    name VARCHAR(100) NULL,
+                    session_version INT UNSIGNED NOT NULL,
+                    title VARCHAR(500) NOT NULL,
+                    item_count INT UNSIGNED NOT NULL DEFAULT 0,
+                    total_duration INT UNSIGNED NOT NULL DEFAULT 0,
+                    day_count INT UNSIGNED NULL,
+                    plan_date VARCHAR(10) $ascii NULL,
+                    data_encoding VARCHAR(10) $ascii NOT NULL DEFAULT 'deflate',
+                    data_blob MEDIUMBLOB NOT NULL,
+                    data_hash CHAR(64) $ascii NOT NULL,
+                    data_bytes INT UNSIGNED NOT NULL,
+                    stored_bytes INT UNSIGNED NOT NULL,
+                    has_restrictions TINYINT(1) NOT NULL DEFAULT 0,
+                    content_at VARCHAR(20) $ascii NOT NULL,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    created_by INT UNSIGNED NULL,
+                    via VARCHAR(10) $ascii NOT NULL DEFAULT 'web',
+                    app_kind VARCHAR(10) $ascii NULL,
+                    app_name VARCHAR(100) NULL,
+                    restored_from INT UNSIGNED NULL,
+                    PRIMARY KEY (id),
+                    KEY idx_session_versions_session (session_id, created_at),
+                    CONSTRAINT chk_session_versions_kind CHECK (kind IN ('manual', 'auto', 'before_restore', 'before_ai')),
+                    CONSTRAINT chk_session_versions_encoding CHECK (data_encoding IN ('deflate', 'json')),
+                    CONSTRAINT chk_session_versions_via CHECK (via IN ('web', 'mcp', 'system')),
+                    CONSTRAINT fk_session_versions_session FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_session_versions_created_by FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+                )$mysqlTable",
+                "CREATE TABLE IF NOT EXISTS session_version_attachments (
+                    version_id INT UNSIGNED NOT NULL,
+                    session_id VARCHAR(12) $ascii NOT NULL,
+                    attachment_id VARCHAR(16) $ascii NOT NULL,
+                    PRIMARY KEY (version_id, attachment_id),
+                    KEY idx_session_version_attachments_att (session_id, attachment_id),
+                    CONSTRAINT fk_sva_version FOREIGN KEY (version_id) REFERENCES session_versions (id) ON DELETE CASCADE
+                )$mysqlTable",
+                "CREATE TABLE IF NOT EXISTS session_activity (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    session_id VARCHAR(12) $ascii NOT NULL,
+                    kind VARCHAR(10) $ascii NOT NULL,
+                    actor_id INT UNSIGNED NULL,
+                    actor_key VARCHAR(40) $ascii NOT NULL,
+                    via VARCHAR(10) $ascii NOT NULL,
+                    app_kind VARCHAR(10) $ascii NULL,
+                    app_name VARCHAR(100) NULL,
+                    changes_json MEDIUMTEXT NOT NULL,
+                    change_count INT UNSIGNED NOT NULL DEFAULT 0,
+                    mergeable TINYINT(1) NOT NULL DEFAULT 1,
+                    created_at VARCHAR(20) $ascii NOT NULL,
+                    updated_at VARCHAR(20) $ascii NOT NULL,
+                    PRIMARY KEY (id),
+                    KEY idx_session_activity_session (session_id, id),
+                    KEY idx_session_activity_actor (session_id, actor_key, id),
+                    KEY idx_session_activity_updated (updated_at),
+                    CONSTRAINT chk_session_activity_kind CHECK (kind IN ('edit', 'live', 'share', 'version', 'session')),
+                    CONSTRAINT chk_session_activity_via CHECK (via IN ('web', 'mcp', 'system')),
+                    CONSTRAINT fk_session_activity_session FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE,
+                    CONSTRAINT fk_session_activity_actor FOREIGN KEY (actor_id) REFERENCES users (id) ON DELETE SET NULL
+                )$mysqlTable",
+            ],
+        ],
     ];
 }
 

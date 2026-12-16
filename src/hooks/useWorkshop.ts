@@ -7,11 +7,17 @@
  *       loading, saving and following changes made elsewhere.
  *
  * Read-only: without edit permission (a `view` share, a withdrawn write
- *       permission, the public link, a snapshot) every mutation is a no-op;
- *       the planner additionally renders its read-only UI.
+ *       permission, the public link, a snapshot, a version preview) every
+ *       mutation is a no-op; the planner additionally renders its read-only UI.
+ * Versions: restoring a saved version replaces the plan on the server (the
+ *       sync's replacePlanOnServer). Undo and redo never reach across a
+ *       restore: the stacks are cleared here, and on other planners when a
+ *       poll brings a state that a restore produced (`lastRestore`).
  * Used by: WorkshopPlanner
  */
 import { useState, useCallback, useRef, useMemo } from 'react';
+import { restoreSessionVersion } from '@/lib/api/history';
+import type { LastRestore, RestoreResult } from '@/lib/api/types';
 import i18next from 'i18next';
 import { toast } from 'sonner';
 import {
@@ -28,6 +34,7 @@ import {
   generateId,
 } from '@/types/workshop';
 import { applyItemConversion, type ItemConversionKind } from '@/lib/item-conversions';
+import { withWideView } from '@/lib/plan-layout';
 import {
   addDay as addDayToPlan,
   duplicateDay as duplicateDayInPlan,
@@ -53,7 +60,19 @@ import {
   removeBreakoutLane,
   isValidDefaultDuration,
 } from '@/lib/workshopUtils';
-import { findPersonByUserId, getTeams, isAccountId } from '@/lib/people';
+import {
+  assignPersonsUpdate,
+  findPersonByUserId,
+  findTeam,
+  getTeamMemberIds,
+  getTeams,
+  isAccountId,
+  normalizePersonName,
+  unassignPersonsUpdate,
+  type AssignmentUpdate,
+} from '@/lib/people';
+import { withPersonTeam } from '@/lib/peopleDrop';
+import { DEFAULT_LANES } from '@/lib/workshopDefaults';
 import {
   addField as addFieldToPlan,
   canAddField,
@@ -70,7 +89,7 @@ import {
 } from '@/lib/plan-fields';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { useOptionalAuth } from '@/contexts/AuthContext';
-import { useWorkshopServerSync } from './useWorkshopServerSync';
+import { useWorkshopServerSync, type ExternalUpdate, type ReplaceOutcome } from './useWorkshopServerSync';
 import { useActiveDay } from './useActiveDay';
 
 const UNDO_LIMIT = 20;
@@ -83,12 +102,45 @@ interface UndoEntry {
 }
 
 /**
+ * The item (any day, nested ones included) whose persons may be changed, with
+ * its day. With `laneIndex` the item must be a breakout with separate rooms
+ * that has this room. Null otherwise.
+ */
+const findAssignableItem = (
+  data: WorkshopData,
+  itemId: string,
+  laneIndex: number | undefined,
+): { dayId: string; item: WorkshopItem } | null => {
+  const dayId = findDayIdOfItem(data, itemId);
+  const item = dayId ? findItemById(getDay(data, dayId).items, itemId) : null;
+  if (!dayId || !item) return null;
+  if (laneIndex === undefined) return { dayId, item };
+  const isRoom = item.type === 'breakout'
+    && !item.sameInAllBreakouts
+    && Number.isInteger(laneIndex)
+    && laneIndex >= 0
+    && laneIndex < (item.lanes || DEFAULT_LANES);
+  return isRoom ? { dayId, item } : null;
+};
+
+/** Outcome of {@link useWorkshop}'s `restoreVersion`. */
+export type RestoreOutcome =
+  /** Restored (`result` null when the answer got lost but the reloaded state shows it). */
+  | { status: 'restored'; result: RestoreResult | null }
+  /** Nothing was sent (pending edits could not be saved first, read-only, offline, busy). */
+  | { status: 'blocked'; reason: Extract<ReplaceOutcome, { status: 'blocked' }>['reason'] }
+  /** The server refused it; nothing changed. */
+  | { status: 'failed'; error: unknown }
+  /** The connection broke and the reloaded state shows no restore: nothing was restored. */
+  | { status: 'notRestored' };
+
+/**
  * Opens `source` in the planner. The source is read on mount: render the
  * planner with a `key` per source to switch to another one.
  */
 export const useWorkshop = (source: WorkshopSource) => {
   const [workshop, setWorkshopState] = useState<WorkshopData>(() =>
-    source.kind === 'snapshot' ? source.data : createEmptyWorkshop(),
+    source.kind === 'snapshot' || source.kind === 'version' ? source.data : createEmptyWorkshop(),
   );
 
   // Lets the server sync replace the plan (load, accepted or applied updates).
@@ -104,18 +156,22 @@ export const useWorkshop = (source: WorkshopSource) => {
   const undoStepSeqRef = useRef(0);
   const redoStackRef = useRef<WorkshopData[]>([]);
   const lastUndoRecordRef = useRef<{ key: string; at: number } | null>(null);
-  const recordExternalUpdateRef = useRef<(version: number) => void>(() => {});
-  const onExternalUpdate = useCallback((version: number) => {
-    recordExternalUpdateRef.current(version);
+  const recordExternalUpdateRef = useRef<(update: ExternalUpdate) => void>(() => {});
+  const onExternalUpdate = useCallback((update: ExternalUpdate) => {
+    recordExternalUpdateRef.current(update);
   }, []);
+  // Someone else restored a version (shown once as a notice by the planner).
+  const [restoreNotice, setRestoreNotice] = useState<LastRestore | null>(null);
 
   const userId = useOptionalAuth()?.user?.id ?? null;
   const sync = useWorkshopServerSync({ source, workshop, setWorkshop, onExternalUpdate, userId });
 
   // Read inside mutations, which may run from callbacks created before the
   // permission was known or changed.
+  // While a restore replaces the plan on the server, nothing may be edited.
   const canEditRef = useRef(sync.canEdit);
-  canEditRef.current = sync.canEdit;
+  canEditRef.current = sync.canEdit && !sync.isReplacing;
+  const isReplacingNow = sync.isReplacingNow;
   // Own fields this person may add: fields hidden from them (visibleTo) count towards the limit.
   const fieldLimit = MAX_FIELDS - Math.min(MAX_FIELDS, sync.sessionInfo?.hiddenFieldCount ?? 0);
   const fieldLimitRef = useRef(fieldLimit);
@@ -128,11 +184,11 @@ export const useWorkshop = (source: WorkshopSource) => {
 
   const markDirty = sync.markDirty;
 
-  /** Applies a change of the plan; does nothing without edit permission. */
+  /** Applies a change of the plan; does nothing without edit permission or while a restore runs. */
   const mutate = useCallback((updater: (prev: WorkshopData) => WorkshopData) => {
-    if (!canEditRef.current) return;
+    if (!canEditRef.current || isReplacingNow()) return;
     setWorkshopState(updater);
-  }, []);
+  }, [isReplacingNow]);
 
   const recordUndoState = useCallback((previous: WorkshopData, key = 'mutation') => {
     const now = Date.now();
@@ -151,10 +207,24 @@ export const useWorkshop = (source: WorkshopSource) => {
   /** A history key no other change shares: the change stays its own undo step, and Undo can address it. */
   const nextUndoStepKey = useCallback((action: string) => `${action}:${++undoStepSeqRef.current}`, []);
 
+  /** Forgets undo and redo (after a restore: undo never reaches across it). */
+  const clearHistory = useCallback(() => {
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    lastUndoRecordRef.current = null;
+  }, []);
+
   // A change from elsewhere becomes an undo step for those who can edit:
-  // undoing it is a regular edit, saved on top of that version.
-  recordExternalUpdateRef.current = (version: number) => {
-    if (canEditRef.current) recordUndoState(workshopRef.current, `external:${version}`);
+  // undoing it is a regular edit, saved on top of that version. A restore of
+  // a version is not undone this way: it clears the history (the way back is
+  // the „Vor Wiederherstellung“ version), and someone else's restore is told.
+  recordExternalUpdateRef.current = ({ toVersion, restore, ownRestore }: ExternalUpdate) => {
+    if (restore) {
+      clearHistory();
+      if (!ownRestore) setRestoreNotice(restore);
+      return;
+    }
+    if (canEditRef.current) recordUndoState(workshopRef.current, `external:${toVersion}`);
   };
 
   const withLastModified = useCallback(
@@ -497,6 +567,122 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified, nextUndoStepKey],
   );
 
+  // ── Assigning persons to items (the "+" on cards; drag and drop reuses these) ──
+  // Each call is one undo step of its own (a unique history key, never merged
+  // with neighbouring edits), so an Undo toast can address exactly it. Checked
+  // against the current plan first (so the key can be returned), then applied
+  // to the latest state (a change from elsewhere in between is kept).
+
+  /** Applies `build`'s change to an item (or one room of a breakout); see the mutations below. */
+  const changeAssignments = useCallback(
+    (
+      itemId: string,
+      laneIndex: number | undefined,
+      action: string,
+      build: (item: WorkshopItem, data: WorkshopData) => AssignmentUpdate | null,
+    ): string | null => {
+      if (!canEditRef.current) return null;
+      const current = workshopRef.current;
+      const found = findAssignableItem(current, itemId, laneIndex);
+      if (!found || !build(found.item, current)) return null;
+      const stepKey = nextUndoStepKey(`${action}:${itemId}`);
+      mutate((prev) => {
+        const target = findAssignableItem(prev, itemId, laneIndex);
+        const update = target && build(target.item, prev);
+        if (!target || !update) return prev;
+        return withLastModified(updateDayItems(prev, target.dayId, (items) => updateItemInTree(items, itemId, update)), stepKey);
+      });
+      return stepKey;
+    },
+    [mutate, withLastModified, nextUndoStepKey],
+  );
+
+  /**
+   * Assigns persons of the plan to an item (any day; nested items included).
+   * With `laneIndex` also to that room of a breakout (`lanePersons`). Only
+   * missing IDs are appended, in their order; unknown persons are skipped.
+   * Returns the history key, or null when nothing changes (read-only, unknown
+   * item or room, everybody assigned already).
+   */
+  const assignPersons = useCallback(
+    (itemId: string, personIds: readonly string[], laneIndex?: number): string | null =>
+      changeAssignments(itemId, laneIndex, 'assign', (item, data) => {
+        const known = personIds.filter((id) => (data.persons || []).some((person) => person.id === id));
+        return assignPersonsUpdate(item, known, laneIndex);
+      }),
+    [changeAssignments],
+  );
+
+  /**
+   * Takes persons off an item. With `laneIndex` only off that room of a
+   * breakout; without it off the item and off all rooms of a breakout. Returns
+   * the history key, or null when none of them is assigned.
+   */
+  const unassignPersons = useCallback(
+    (itemId: string, personIds: readonly string[], laneIndex?: number): string | null =>
+      changeAssignments(itemId, laneIndex, 'unassign', (item) => unassignPersonsUpdate(item, personIds, laneIndex)),
+    [changeAssignments],
+  );
+
+  /**
+   * Assigns the current members of a team (plan order; „Ganzes Team“) to an
+   * item or a room, the missing ones only. Later members are not added: the
+   * item keeps persons, not the team. Returns the history key, or null when
+   * nothing changes (unknown team, no members, all assigned already).
+   */
+  const assignTeam = useCallback(
+    (itemId: string, teamId: string, laneIndex?: number): string | null =>
+      changeAssignments(itemId, laneIndex, 'assign-team', (item, data) =>
+        findTeam(getTeams(data), teamId)
+          ? assignPersonsUpdate(item, getTeamMemberIds(data.persons || [], teamId), laneIndex)
+          : null),
+    [changeAssignments],
+  );
+
+  /**
+   * Creates a person and assigns it to an item (or a room) as ONE undo step:
+   * Undo removes both. The name is normalized (whitespace, at most 100
+   * characters). A person for an account (`userId`) is created only once: when
+   * a person already stands for that account, that one is assigned instead.
+   * Never puts the person into a team, so it cannot change who reads a
+   * restricted field. Returns the person's ID and the history key (null when
+   * the existing person was assigned already), or null (read-only, unknown
+   * item or room, empty name).
+   */
+  const createPersonOnItem = useCallback(
+    (
+      itemId: string,
+      person: Pick<Person, 'name' | 'color' | 'userId'>,
+      laneIndex?: number,
+    ): { personId: string; stepKey: string | null } | null => {
+      const name = normalizePersonName(person.name);
+      const current = workshopRef.current;
+      if (!canEditRef.current || !name || !findAssignableItem(current, itemId, laneIndex)) return null;
+      const accountId = isAccountId(person.userId) ? person.userId : null;
+      const linked = accountId !== null ? findPersonByUserId(current.persons || [], accountId) : null;
+      if (linked) {
+        return { personId: linked.id, stepKey: assignPersons(itemId, [linked.id], laneIndex) };
+      }
+      const created: Person = { id: generateId(), name, color: person.color, ...(accountId !== null && { userId: accountId }) };
+      const stepKey = nextUndoStepKey(`assign-new:${itemId}`);
+      mutate((prev) => {
+        const target = findAssignableItem(prev, itemId, laneIndex);
+        if (!target) return prev;
+        const persons = prev.persons || [];
+        // Linked meanwhile (a change from elsewhere): assign that person, one per account.
+        const existing = accountId !== null ? findPersonByUserId(persons, accountId) : null;
+        const personId = existing?.id ?? created.id;
+        const update = assignPersonsUpdate(target.item, [personId], laneIndex);
+        if (existing && !update) return prev;
+        const withPerson = existing ? prev : { ...prev, persons: [...persons, created] };
+        const next = update ? updateDayItems(withPerson, target.dayId, (items) => updateItemInTree(items, itemId, update)) : withPerson;
+        return withLastModified(next, stepKey);
+      });
+      return { personId: created.id, stepKey };
+    },
+    [mutate, withLastModified, nextUndoStepKey, assignPersons],
+  );
+
   const addTeam = useCallback(
     (team: Omit<Team, 'id'>): string => {
       const newTeam: Team = { ...team, id: generateId() };
@@ -584,6 +770,21 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified, nextUndoStepKey],
   );
 
+  /**
+   * Switches „Breite Ansicht“ on or off: a setting of the session (`layout.wide`),
+   * the same for everyone who views it. Its own undo step.
+   */
+  const setWideView = useCallback(
+    (wide: boolean) => {
+      const stepKey = nextUndoStepKey('layout:wide');
+      mutate((prev) => {
+        const next = withWideView(prev, wide);
+        return next === prev ? prev : withLastModified(next, stepKey);
+      });
+    },
+    [mutate, withLastModified, nextUndoStepKey],
+  );
+
   const moveField = useCallback(
     (id: string, toIndex: number) => {
       mutate((prev) => withLastModified(moveFieldInPlan(prev, id, toIndex), `field-move:${id}`));
@@ -662,6 +863,26 @@ export const useWorkshop = (source: WorkshopSource) => {
     return visibilityViolation(base, candidate, info.owner?.id ?? null, info.hiddenFieldAudiences) !== null;
   }, [getLastSyncedData]);
 
+  /**
+   * Moves a person into a team (`null`: out of its team) as one undo step of
+   * its own (dropping a person onto a team in „Mitwirkende“). Someone who is
+   * not the owner cannot make a move the server would refuse (it would let
+   * another account read a restricted field; checked against the last saved
+   * state like Undo). Returns the history key, or null (read-only, unknown
+   * person or team, unchanged, refused).
+   */
+  const setPersonTeam = useCallback((personId: string, teamId: string | null): string | null => {
+    if (!canEditRef.current) return null;
+    const candidate = withPersonTeam(workshopRef.current, personId, teamId);
+    if (!candidate || isRefusedHistoryState(candidate)) return null;
+    const stepKey = nextUndoStepKey(`person-team:${personId}`);
+    mutate((prev) => {
+      const next = withPersonTeam(prev, personId, teamId);
+      return next ? withLastModified(next, stepKey) : prev;
+    });
+    return stepKey;
+  }, [mutate, withLastModified, nextUndoStepKey, isRefusedHistoryState]);
+
   const refuseHistoryStep = useCallback((step: 'undo' | 'redo') => {
     lastUndoRecordRef.current = null;
     toast(i18next.t(step === 'undo' ? 'fields:visibility.undoRefused' : 'fields:visibility.redoRefused'));
@@ -713,6 +934,33 @@ export const useWorkshop = (source: WorkshopSource) => {
     return true;
   }, [markDirty, showChangedDay, isRefusedHistoryState, refuseHistoryStep]);
 
+  const sessionId = source.kind === 'session' ? source.id : null;
+  const replacePlanOnServer = sync.replacePlanOnServer;
+  /**
+   * Restores a saved version: pending edits are saved first, the server keeps
+   * the current state as „Vor Wiederherstellung“ and writes the version; the
+   * answer becomes the synced state and undo/redo start afresh.
+   */
+  const restoreVersion = useCallback(async (versionId: number): Promise<RestoreOutcome> => {
+    if (!sessionId) return { status: 'blocked', reason: 'readOnly' };
+    let result: RestoreResult | null = null;
+    const outcome = await replacePlanOnServer(async (commitId) => {
+      result = await restoreSessionVersion(sessionId, versionId, commitId);
+      return result.session;
+    });
+    if (outcome.status === 'replaced' || (outcome.status === 'uncertain' && outcome.replaced)) {
+      // Nothing was written when the content was the same already: the history stays.
+      const restored = result as RestoreResult | null;
+      if (!restored?.unchanged) clearHistory();
+      return { status: 'restored', result: restored };
+    }
+    if (outcome.status === 'uncertain') return { status: 'notRestored' };
+    if (outcome.status === 'blocked') return { status: 'blocked', reason: outcome.reason };
+    return { status: 'failed', error: outcome.error };
+  }, [sessionId, replacePlanOnServer, clearHistory]);
+
+  const clearRestoreNotice = useCallback(() => setRestoreNotice(null), []);
+
   const days = useMemo(() => getDays(workshop), [workshop]);
   const dayWorkshop = useMemo(() => projectDay(workshop, activeDayId), [workshop, activeDayId]);
 
@@ -744,12 +992,18 @@ export const useWorkshop = (source: WorkshopSource) => {
     addPerson,
     updatePerson,
     deletePerson,
+    assignPersons,
+    unassignPersons,
+    assignTeam,
+    createPersonOnItem,
+    setPersonTeam,
     addTeam,
     updateTeam,
     deleteTeam,
     addField,
     updateField,
     updateBuiltinField,
+    setWideView,
     moveField,
     deleteField,
     undo,
@@ -775,6 +1029,7 @@ export const useWorkshop = (source: WorkshopSource) => {
     /** Most own fields this person may have in the plan (20 minus the fields hidden from them). */
     fieldLimit,
     restoredEdits: sync.restoredEdits,
+    /** Takes the incoming state of a conflict (after a restore: undo/redo start afresh). */
     acceptIncomingUpdate: sync.acceptIncomingUpdate,
     discardUnsavedChanges: sync.discardUnsavedChanges,
     /** After a refused save: back to the server state (the refused one is given up). */
@@ -783,5 +1038,16 @@ export const useWorkshop = (source: WorkshopSource) => {
     getHasUnsavedCloseRisk: sync.getHasUnsavedCloseRisk,
     /** Shared Live Mode state of a server source (null for snapshots). */
     liveChannel: sync.liveChannel,
+    /** Saves pending edits now and resolves once the server has them (or why not). */
+    flushPendingSave: sync.flushPendingSave,
+    /** Restores a saved version of this session (see {@link RestoreOutcome}). */
+    restoreVersion,
+    /** A restore runs: the history sheet shows it busy, edits wait. */
+    isReplacing: sync.isReplacing,
+    /** Calls back whenever the synced version rises (no renders); returns the unsubscribe function. */
+    subscribeServerVersion: sync.subscribeServerVersion,
+    /** Someone else (or this person elsewhere) restored a version; shown once by the planner. */
+    restoreNotice,
+    clearRestoreNotice,
   };
 };

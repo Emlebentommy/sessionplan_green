@@ -128,4 +128,6 @@ export {
   DialogFooter,
   DialogTitle,
   DialogDescription,
+  // The localised "×" for other dialog-based surfaces (the side sheet).
+  DialogCloseX as DialogCloseButton,
 };

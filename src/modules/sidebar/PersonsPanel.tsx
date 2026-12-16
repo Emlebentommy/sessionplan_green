@@ -11,6 +11,10 @@ import { DEFAULT_PERSON_COLOR, DEFAULT_TEAM_COLOR } from '@/lib/workshopDefaults
 import { findTeam, groupPersonsByTeam, isAccountId, personDisplay, teamColor } from '@/lib/people';
 import { normalizeHexColor } from '@/lib/theme/deriveAccent';
 import { usePlanMembers } from '@/modules/planner/planMembers';
+import { usePeopleDrag } from '@/hooks/useDragDropContext';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { PeopleDragRow } from './PeopleDragRow';
+import { TeamDropGroup } from './TeamDropGroup';
 
 interface PersonsPanelProps {
   persons: Person[];
@@ -27,7 +31,9 @@ interface PersonsPanelProps {
   onDeletePerson: (id: string) => void;
   /**
    * Account actions of a linked person: take over the account's name
-   * (`{ name }`) or unlink it (`{ userId: undefined }`). Without it they are not offered.
+   * (`{ name }`, while the account has access) or unlink it
+   * (`{ userId: undefined }`, offered only once the account has no access to
+   * the session any more: it cleans up). Without it they are not offered.
    */
   onChangePersonAccount?: (id: string, updates: Pick<Partial<Person>, 'name' | 'userId'>) => void;
   /**
@@ -44,6 +50,12 @@ interface PersonsPanelProps {
   onAddTeam?: (name: string, color: string) => void;
   onUpdateTeam?: (id: string, name: string, color: string) => void;
   onDeleteTeam?: (id: string) => void;
+  /**
+   * Persons and teams can be dragged onto blocks, persons onto teams (needs
+   * the planner's DndContext). Only while the sidebar is docked (lg): below,
+   * it is a drawer over the plan.
+   */
+  dragEnabled?: boolean;
 }
 
 /** A person's colour for styles and forms: the colour as stored when it is a valid hex colour, else the fallback. */
@@ -54,7 +66,9 @@ const safeColor = (color: string, fallback: string) => (normalizeHexColor(color)
  * Without teams it is a flat list; with teams the persons are grouped under
  * their team (in plan order), followed by "Ohne Team". Teams are created,
  * renamed, recoloured and deleted here (deleting keeps the members, without a
- * team; the planner offers Undo). A person changes team in its edit form.
+ * team; the planner offers Undo). A person changes team in its edit form or
+ * by being dragged onto another team (`dragEnabled`); persons and teams are
+ * dragged onto blocks to assign them (src/lib/peopleDrop.ts).
  */
 export const PersonsPanel = ({
   persons,
@@ -75,9 +89,13 @@ export const PersonsPanel = ({
   onAddTeam,
   onUpdateTeam,
   onDeleteTeam,
+  dragEnabled = false,
 }: PersonsPanelProps) => {
   const { t } = useTranslation('common');
   const members = usePlanMembers();
+  const peopleDrag = usePeopleDrag();
+  // The hint only where a mouse drags (touch: a sideways swipe, not worth a line).
+  const finePointer = useMediaQuery('(pointer: fine)');
   const idPrefix = useId();
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [showNewTeamForm, setShowNewTeamForm] = useState(false);
@@ -91,12 +109,16 @@ export const PersonsPanel = ({
   const accountActions = (person: Person) => {
     const member = personDisplay(person, teams, members.byId, t).member;
     const linked = isAccountId(person.userId);
+    // Access is only known once the members have loaded.
+    const noAccess = linked && members.loaded && !member;
     return {
       member,
       linked,
       // Only while the account has access and is named differently.
       canUseAccountName: !!onChangePersonAccount && !!member && member.name !== person.name,
-      canUnlink: !!onChangePersonAccount && linked,
+      // Only a link to an account without access (any more) can be removed: it cleans up.
+      // With access the link stays (its picture and name come from the account).
+      canUnlink: !!onChangePersonAccount && noAccess,
     };
   };
 
@@ -116,7 +138,8 @@ export const PersonsPanel = ({
 
   const renderAccountFooter = (person: Person) => {
     const { member, linked, canUseAccountName, canUnlink } = accountActions(person);
-    if (!linked || !onChangePersonAccount) return null;
+    // Nothing is claimed about access before the members have loaded.
+    if (!linked || !onChangePersonAccount || !members.loaded) return null;
     return (
       <div className="space-y-1 px-2 text-xs text-muted-foreground" data-account-footer="">
         <p className="truncate">{member ? t('sidebar.accountLabel', { name: member.name }) : t('sidebar.linkedNoAccess')}</p>
@@ -163,42 +186,52 @@ export const PersonsPanel = ({
     const shown = personDisplay(person, [], members.byId, t);
     const { member, canUseAccountName, canUnlink } = accountActions(person);
     return (
-      <div key={person.id} className="sidebar-item sidebar-item-static group/row relative">
-        <PersonAvatar name={person.name} color={person.color} imageUrl={shown.imageUrl} size="sm" title={shown.title} />
-        <span className="min-w-0 flex-1 truncate" title={shown.title}>{person.name}</span>
-        {renderAccountBadge(person)}
-        <SidebarRowActions
-          menuLabel={t('sidebar.rowActions', { name: person.name })}
-          actions={[
-            {
-              key: 'edit',
-              label: t('sidebar.editPersonNamed', { name: person.name }),
-              icon: <Pencil className="h-3 w-3 text-muted-foreground" />,
-              onSelect: () => onStartEditPerson(person.id),
-            },
-            ...(canUseAccountName && member ? [{
-              key: 'account-name',
-              label: t('sidebar.useAccountNameOf', { name: person.name, account: member.name }),
-              icon: <UserCheck className="h-3 w-3 text-muted-foreground" />,
-              onSelect: () => onChangePersonAccount?.(person.id, { name: member.name }),
-            }] : []),
-            ...(canUnlink ? [{
-              key: 'unlink',
-              label: t('sidebar.unlinkAccountOf', { name: person.name }),
-              icon: <Unlink className="h-3 w-3 text-muted-foreground" />,
-              onSelect: () => onChangePersonAccount?.(person.id, { userId: undefined }),
-            }] : []),
-            // Deleting needs no confirmation: Undo restores the person with its assignments.
-            {
-              key: 'delete',
-              label: t('sidebar.deletePersonNamed', { name: person.name }),
-              icon: <Trash2 className="h-3 w-3 text-destructive-text" />,
-              destructive: true,
-              onSelect: () => onDeletePerson(person.id),
-            },
-          ]}
-        />
-      </div>
+      <PeopleDragRow
+        key={person.id}
+        data={{ type: 'person', personId: person.id }}
+        enabled={dragEnabled}
+        className="sidebar-item sidebar-item-static group/row relative"
+        handle={(
+          <>
+            <PersonAvatar name={person.name} color={person.color} imageUrl={shown.imageUrl} size="sm" title={shown.title} />
+            <span className="min-w-0 flex-1 truncate" title={shown.title}>{person.name}</span>
+            {renderAccountBadge(person)}
+          </>
+        )}
+        actions={(
+          <SidebarRowActions
+            menuLabel={t('sidebar.rowActions', { name: person.name })}
+            actions={[
+              {
+                key: 'edit',
+                label: t('sidebar.editPersonNamed', { name: person.name }),
+                icon: <Pencil className="h-3 w-3 text-muted-foreground" />,
+                onSelect: () => onStartEditPerson(person.id),
+              },
+              ...(canUseAccountName && member ? [{
+                key: 'account-name',
+                label: t('sidebar.useAccountNameOf', { name: person.name, account: member.name }),
+                icon: <UserCheck className="h-3 w-3 text-muted-foreground" />,
+                onSelect: () => onChangePersonAccount?.(person.id, { name: member.name }),
+              }] : []),
+              ...(canUnlink ? [{
+                key: 'unlink',
+                label: t('sidebar.unlinkAccountOf', { name: person.name }),
+                icon: <Unlink className="h-3 w-3 text-muted-foreground" />,
+                onSelect: () => onChangePersonAccount?.(person.id, { userId: undefined }),
+              }] : []),
+              // Deleting needs no confirmation: Undo restores the person with its assignments.
+              {
+                key: 'delete',
+                label: t('sidebar.deletePersonNamed', { name: person.name }),
+                icon: <Trash2 className="h-3 w-3 text-destructive-text" />,
+                destructive: true,
+                onSelect: () => onDeletePerson(person.id),
+              },
+            ]}
+          />
+        )}
+      />
     );
   };
 
@@ -221,47 +254,64 @@ export const PersonsPanel = ({
         })}
       />
     ) : (
-      <div className="sidebar-item sidebar-item-static group/row relative" data-team-id={team.id}>
-        <span
-          aria-hidden
-          className="h-3 w-3 shrink-0 rounded-full"
-          style={{ backgroundColor: teamColor(team) }}
-        />
-        <span id={headingId} className="min-w-0 flex-1 truncate font-medium" title={team.name}>{team.name}</span>
-        <span className="text-xs text-muted-foreground">
-          <span aria-hidden>{memberCount}</span>
-          <span className="sr-only">{t('sidebar.teamMembers', { count: memberCount })}</span>
-        </span>
-        <SidebarRowActions
-          menuLabel={t('sidebar.rowActions', { name: team.name })}
-          actions={[
-            {
-              key: 'add',
-              label: t('sidebar.addPersonToTeam', { team: team.name }),
-              icon: <Plus className="h-3 w-3 text-muted-foreground" />,
-              onSelect: () => {
-                setAddingToTeamId(team.id);
-                onHideNewPersonForm();
+      <PeopleDragRow
+        data={{ type: 'team', teamId: team.id }}
+        // A team without members has nothing to assign.
+        enabled={dragEnabled && memberCount > 0}
+        className="sidebar-item sidebar-item-static group/row relative"
+        rowAttributes={{ 'data-team-id': team.id }}
+        handle={(
+          <>
+            <span
+              aria-hidden
+              className="h-3 w-3 shrink-0 rounded-full"
+              style={{ backgroundColor: teamColor(team) }}
+            />
+            <span id={headingId} className="min-w-0 flex-1 truncate font-medium" title={team.name}>{team.name}</span>
+            <span className="text-xs text-muted-foreground">
+              <span aria-hidden>{memberCount}</span>
+              <span className="sr-only">{t('sidebar.teamMembers', { count: memberCount })}</span>
+            </span>
+          </>
+        )}
+        actions={(
+          <SidebarRowActions
+            menuLabel={t('sidebar.rowActions', { name: team.name })}
+            actions={[
+              {
+                key: 'add',
+                label: t('sidebar.addPersonToTeam', { team: team.name }),
+                icon: <Plus className="h-3 w-3 text-muted-foreground" />,
+                onSelect: () => {
+                  setAddingToTeamId(team.id);
+                  onHideNewPersonForm();
+                },
               },
-            },
-            ...(onUpdateTeam ? [{
-              key: 'edit',
-              label: t('sidebar.editTeamNamed', { name: team.name }),
-              icon: <Pencil className="h-3 w-3 text-muted-foreground" />,
-              onSelect: () => setEditingTeamId(team.id),
-            }] : []),
-            // No confirmation: the members stay, and Undo brings the team back.
-            ...(onDeleteTeam ? [{
-              key: 'delete',
-              label: t('sidebar.deleteTeamNamed', { name: team.name }),
-              icon: <Trash2 className="h-3 w-3 text-destructive-text" />,
-              destructive: true,
-              onSelect: () => onDeleteTeam(team.id),
-            }] : []),
-          ]}
-        />
-      </div>
+              ...(onUpdateTeam ? [{
+                key: 'edit',
+                label: t('sidebar.editTeamNamed', { name: team.name }),
+                icon: <Pencil className="h-3 w-3 text-muted-foreground" />,
+                onSelect: () => setEditingTeamId(team.id),
+              }] : []),
+              // No confirmation: the members stay, and Undo brings the team back.
+              ...(onDeleteTeam ? [{
+                key: 'delete',
+                label: t('sidebar.deleteTeamNamed', { name: team.name }),
+                icon: <Trash2 className="h-3 w-3 text-destructive-text" />,
+                destructive: true,
+                onSelect: () => onDeleteTeam(team.id),
+              }] : []),
+            ]}
+          />
+        )}
+      />
     );
+
+  const groups = hasTeams ? groupPersonsByTeam(persons, teams, { includeEmpty: true }) : [];
+  // A dragged person with a team can always be dropped on „Ohne Team“: while nobody is without
+  // a team, a row stands in for the group.
+  const draggedPerson = peopleDrag?.type === 'person' ? persons.find((person) => person.id === peopleDrag.personId) : undefined;
+  const showNoTeamTarget = hasTeams && !groups.some((group) => !group.team) && !!findTeam(teams, draggedPerson?.teamId);
 
   return (
     <div className="sidebar-panel">
@@ -284,21 +334,38 @@ export const PersonsPanel = ({
       {isOpen && (
         <div className="sidebar-section">
           {hasTeams
-            ? groupPersonsByTeam(persons, teams, { includeEmpty: true }).map(({ team, persons: members }) => {
+            ? groups.map(({ team, persons: members }) => {
                 const headingId = `${idPrefix}-${team?.id ?? 'none'}`;
                 if (!team) {
                   return (
-                    <div key="none" role="group" aria-labelledby={headingId}>
-                      <div id={headingId} className="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">
-                        {t('sidebar.noTeam')}
-                      </div>
+                    <TeamDropGroup
+                      key="none"
+                      teamId={null}
+                      persons={persons}
+                      teams={teams}
+                      teamWarning={teamChangeWarning}
+                      labelledBy={headingId}
+                      header={(
+                        <div id={headingId} className="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+                          {t('sidebar.noTeam')}
+                        </div>
+                      )}
+                    >
                       {members.map(renderPerson)}
-                    </div>
+                    </TeamDropGroup>
                   );
                 }
                 return (
-                  <div key={team.id} role="group" aria-labelledby={headingId}>
-                    {renderTeamHeader(team, members.length, headingId)}
+                  <TeamDropGroup
+                    key={team.id}
+                    teamId={team.id}
+                    color={teamColor(team)}
+                    persons={persons}
+                    teams={teams}
+                    teamWarning={teamChangeWarning}
+                    labelledBy={headingId}
+                    header={renderTeamHeader(team, members.length, headingId)}
+                  >
                     <div
                       className="ml-5 border-l-2 pl-1"
                       style={{ borderColor: teamColor(team) }}
@@ -324,10 +391,25 @@ export const PersonsPanel = ({
                         />
                       )}
                     </div>
-                  </div>
+                  </TeamDropGroup>
                 );
               })
             : persons.map(renderPerson)}
+
+          {showNoTeamTarget && (
+            <TeamDropGroup
+              teamId={null}
+              persons={persons}
+              teams={teams}
+              teamWarning={teamChangeWarning}
+              labelledBy={`${idPrefix}-none`}
+              className="mx-2 my-1 border border-dashed border-muted-foreground/40"
+            >
+              <div id={`${idPrefix}-none`} className="px-3 py-2 text-xs font-medium text-muted-foreground">
+                {t('people.drop.noTeamTarget')}
+              </div>
+            </TeamDropGroup>
+          )}
 
           {showNewPersonForm ? (
             <InlineEntityForm
@@ -377,6 +459,12 @@ export const PersonsPanel = ({
               <span>{t('sidebar.addTeam')}</span>
             </Button>
           ))}
+
+          {dragEnabled && finePointer && persons.length > 0 && (
+            <p className="px-3 pt-1 pb-2 text-xs text-muted-foreground" data-people-drag-hint="">
+              {t(hasTeams ? 'people.drop.hint' : 'people.drop.hintNoTeams')}
+            </p>
+          )}
         </div>
       )}
     </div>

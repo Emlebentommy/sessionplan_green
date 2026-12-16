@@ -12,7 +12,7 @@ import { isApiError } from '@/lib/api/client';
 import { getSession, getSessionVersion, saveSession } from '@/lib/api/sessions';
 import { getAgendaSession, getAgendaSessionVersion, getPublicSession, getPublicSessionVersion } from '@/lib/api/publicLinks';
 import { getAgendaLive, getPublicLive, getSessionLive, putSessionLive } from '@/lib/api/live';
-import type { SessionDetail, SessionPermission, SessionStats, UserRef } from '@/lib/api/types';
+import type { LastRestore, SavedVersion, SessionDetail, SessionPermission, SessionStats, UserRef } from '@/lib/api/types';
 import { toLiveSnapshot, type LiveSnapshot } from '@/lib/liveSync';
 import { getPlanStats } from '@/lib/workshop-days';
 import { normalizeFieldVisibility } from '@/lib/plan-fields';
@@ -24,11 +24,24 @@ import type { FieldVisibility, WorkshopData } from '@/types/workshop';
  * - `session`: a stored session (`/s/:id`), editable with `owner`/`edit` permission
  * - `public`: the public read link (`/p/:token`), read-only, follows changes
  * - `snapshot`: a plan carried in a snapshot link (`/snapshot#data=…`), read-only, no server
+ * - `version`: the preview of a saved version (`/s/:id/versions/:vid`), read-only, loaded
+ *   once by its page (as this person may read it), no polling and no Live Mode
  */
 export type WorkshopSource =
   | { kind: 'session'; id: string }
   | { kind: 'public'; token: string }
-  | { kind: 'snapshot'; data: WorkshopData };
+  | { kind: 'snapshot'; data: WorkshopData }
+  | VersionSource;
+
+/** A saved version shown read-only (its preview page loaded it). */
+export interface VersionSource {
+  kind: 'version';
+  sessionId: string;
+  version: SavedVersion;
+  data: WorkshopData;
+  /** Field definitions left out for this person (hidden then or now). */
+  hiddenFieldCount: number;
+}
 
 /**
  * The Ablauf-Link (`/a/:token`): only the agenda of a session, read-only,
@@ -41,7 +54,7 @@ export interface AgendaSource {
 }
 
 /** The sources that live on the server. */
-export type ServerSource = Exclude<WorkshopSource, { kind: 'snapshot' }> | AgendaSource;
+export type ServerSource = Exclude<WorkshopSource, { kind: 'snapshot' | 'version' }> | AgendaSource;
 
 /**
  * Why a plan could not be opened at all:
@@ -105,6 +118,8 @@ export interface LoadedPlan {
   info: SessionInfo;
   /** Shared Live Mode state that came with it (null from servers without it). */
   live: LiveSnapshot | null;
+  /** The latest restore of a saved version (editors only; null otherwise and from older servers). */
+  lastRestore: LastRestore | null;
 }
 
 export type LoadPlanResult = { status: 'ok'; plan: LoadedPlan } | { status: 'error'; kind: LoadErrorKind };
@@ -154,12 +169,14 @@ const infoOfSession = (session: SessionDetail): SessionInfo => ({
     : [],
 });
 
-const planOfSession = (session: SessionDetail, live: LiveSnapshot | null = null): LoadedPlan => ({
+/** The planner's view of a session detail (load, poll, conflict, restore answer). */
+export const planOfSession = (session: SessionDetail, live: LiveSnapshot | null = null): LoadedPlan => ({
   data: withoutNegativeDurations(session.data),
   version: session.version,
   commitId: session.commitId,
   info: infoOfSession(session),
   live,
+  lastRestore: session.lastRestore ?? null,
 });
 
 const loadErrorKind = (error: unknown, source: ServerSource): LoadErrorKind => {
@@ -203,6 +220,7 @@ export const loadPlan = async (source: ServerSource): Promise<LoadPlanResult> =>
           hiddenFieldAudiences: [],
         },
         live,
+        lastRestore: null,
       },
     };
   } catch (error) {

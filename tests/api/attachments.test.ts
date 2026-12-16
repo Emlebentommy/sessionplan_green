@@ -257,6 +257,7 @@ describe("attachments", () => {
       createdAt: expect.stringMatching(/Z$/),
       createdBy: { id: owner.id, name: "Olga", avatarUrl: null },
       referenced: false,
+      inVersions: false,
     });
     expect(list.attachments.find((a: Json) => a.attachmentId === txtRef.attachmentId).createdBy).toEqual({ id: editor.id, name: "Emil", avatarUrl: null });
     const total = list.attachments.reduce((sum: number, a: Json) => sum + a.size, 0);

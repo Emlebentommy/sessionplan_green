@@ -12,7 +12,7 @@ import { AddChildEdge } from './atoms/AddChildEdge';
 import { GapIndicator } from './atoms/GapIndicator';
 import { LanePersonPicker } from './atoms/LanePersonPicker';
 import { PersonAvatarList } from './atoms/PersonAvatarList';
-import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
+import { useDragDropContext, usePeopleDrag, useSortingStrategy } from '@/hooks/useDragDropContext';
 import { useIsLg } from '@/hooks/use-lg';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { buildLaneId } from '@/lib/dndConstants';
@@ -23,6 +23,8 @@ import { DEFAULT_LANES, MAX_ROOM_NAME_LENGTH, MIN_LANES } from '@/lib/workshopDe
 import { cn } from '@/lib/utils';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 import { usePlanTeams } from '@/modules/planner/planTeams';
+import { peopleDropStateOf, resolvePeopleDrop } from '@/lib/peopleDrop';
+import { PeopleDropChip } from './atoms/PeopleDropChip';
 
 interface BreakoutLaneProps extends ChildItemCallbacks {
   parentItem: WorkshopItem;
@@ -34,6 +36,12 @@ interface BreakoutLaneProps extends ChildItemCallbacks {
   parentTimeDisplay?: string | null;
   onAddChild?: (type: 'block' | 'group' | 'breakout', laneIndex?: number) => void;
   childPlayStates?: Map<string, PlayState>;
+  /**
+   * „Breite Ansicht“ with a wide room (≥ 26rem): its blocks show fields side by
+   * side and empty fields with their names, like regular cards. Otherwise one
+   * column and icon-only empty fields.
+   */
+  wideRoom?: boolean;
 }
 
 export const BreakoutLane = ({
@@ -46,6 +54,7 @@ export const BreakoutLane = ({
   parentTimeDisplay,
   onAddChild: onAddChildProp,
   childPlayStates,
+  wideRoom = false,
   ...childCallbacks
 }: BreakoutLaneProps) => {
   const readOnly = usePlannerReadOnly();
@@ -84,6 +93,13 @@ export const BreakoutLane = ({
     },
   });
 
+  // A person or team dropped on the room goes into it (and into the breakout's own persons).
+  const peopleDrag = usePeopleDrag();
+  const peopleDrop = isOver && peopleDrag && !readOnly
+    ? resolvePeopleDrop(peopleDrag, { kind: 'room', breakoutId: parentItem.id, laneIndex }, { items: [parentItem], persons, teams })
+    : null;
+  const peopleDropState = peopleDropStateOf(peopleDrop);
+
   const laneChildrenDurationSum = laneChildren
     .filter((child) => child)
     .reduce((sum, child) => sum + child.duration, 0);
@@ -117,10 +133,13 @@ export const BreakoutLane = ({
   return (
     <div
       ref={setNodeRef}
+      data-wide-room={wideRoom ? '' : undefined}
+      data-people-drop-inset={peopleDropState === 'add' || peopleDropState === 'already' ? peopleDropState : undefined}
       onClick={addOnRoomClick ? () => onAddChild('block', laneIndex) : undefined}
       className={cn(
         'group/lane relative min-w-0 space-y-2 px-1 md:px-2 py-2 rounded border-2 border-dashed flex flex-col',
-        isOver ? 'border-none bg-block-breakout/10' : 'border-transparent',
+        // Block drags; a person or team shows its own state (data-people-drop-inset).
+        isOver && !peopleDrag ? 'border-none bg-block-breakout/10' : 'border-transparent',
         addOnRoomClick && 'group/room cursor-pointer',
       )}
     >
@@ -236,7 +255,7 @@ export const BreakoutLane = ({
                       blockTypes={blockTypes}
                       persons={persons}
                       showFullPreviewText={showFullPreviewText}
-                      stackPreviewFields={true}
+                      stackPreviewFields={!wideRoom}
                       stackTimeAboveTitle={true}
                       timeDisplay={onCalculateChildTime?.(parentItem, actualChildIndex) || null}
                       parentId={parentItem.id}
@@ -291,6 +310,7 @@ export const BreakoutLane = ({
           onAdd={() => onAddChild('block', laneIndex)}
         />
       )}
+      <PeopleDropChip drop={peopleDrop} persons={persons} />
     </div>
   );
 };

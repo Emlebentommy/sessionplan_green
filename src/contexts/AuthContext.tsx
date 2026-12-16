@@ -13,7 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as authApi from '@/lib/api/auth';
 import * as passkeysApi from '@/lib/api/passkeys';
 import { ApiError, setCsrfRejectedHandler, setCsrfToken, setUnauthenticatedHandler } from '@/lib/api/client';
-import type { AuthSession, AuthState, Branding, McpAuthState, PasskeyAuthState, Registration, ServerLimits, User } from '@/lib/api/types';
+import type { AuthSession, AuthState, Branding, McpAuthState, PasskeyAuthState, Registration, ServerFeatures, ServerLimits, User } from '@/lib/api/types';
 import type { AuthenticationResponseJSON } from '@/lib/webauthn';
 import { flushPrefs, hydratePrefs, resetPrefs } from '@/lib/userPrefsStore';
 import { setAppName } from '@/lib/metaConfig';
@@ -42,6 +42,9 @@ export const DEFAULT_PASSKEYS: PasskeyAuthState = { enabled: false };
 /** AI connection (MCP) until the server says otherwise (older servers: off). */
 export const DEFAULT_MCP: McpAuthState = { enabled: false };
 
+/** Optional server features until the server names them (older servers: none). */
+export const DEFAULT_FEATURES: ServerFeatures = {};
+
 export interface AuthContextValue {
   /** `loading` until the first `/api/auth/state` answer; `error` if that failed (see {@link refresh}). */
   status: AuthStatus;
@@ -60,6 +63,8 @@ export interface AuthContextValue {
   passkeys: PasskeyAuthState;
   /** The AI connection (MCP, OAuth, personal tokens) is available on this server. */
   mcp: McpAuthState;
+  /** Optional features of this server (e.g. `history`: activity log and saved versions). */
+  features: ServerFeatures;
   /** `expired` after a 401 (login ended elsewhere or timed out), `logout` after {@link logout}. */
   signOutReason: SignOutReason;
   /** Logs in and loads the person's state. Rejects with the ApiError (401 wrong data, 429 …). */
@@ -95,6 +100,7 @@ interface AuthData {
   limits: ServerLimits;
   passkeys: PasskeyAuthState;
   mcp: McpAuthState;
+  features: ServerFeatures;
   signOutReason: SignOutReason;
 }
 
@@ -109,6 +115,7 @@ const LOADING: AuthData = {
   limits: DEFAULT_LIMITS,
   passkeys: DEFAULT_PASSKEYS,
   mcp: DEFAULT_MCP,
+  features: DEFAULT_FEATURES,
   signOutReason: null,
 };
 
@@ -132,6 +139,7 @@ const toData = (state: AuthState, signOutReason: SignOutReason): AuthData => ({
   limits: state.limits ?? DEFAULT_LIMITS,
   passkeys: state.passkeys ?? DEFAULT_PASSKEYS,
   mcp: state.mcp ?? DEFAULT_MCP,
+  features: state.features ?? DEFAULT_FEATURES,
   signOutReason,
 });
 

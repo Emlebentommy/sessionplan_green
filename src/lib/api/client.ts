@@ -44,6 +44,12 @@ export type ApiErrorCode =
    * field (`fields[].visibleTo`, or persons/teams that would widen it).
    */
   | 'visibility_owner_only'
+  /** 409 on capturing or keeping a version: 50 manual versions already exist. */
+  | 'version_limit'
+  /** 409 on capturing: the version does not fit into the session's version storage. */
+  | 'version_quota'
+  /** 409 on deleting an attachment that a saved version still holds. */
+  | 'in_version'
   | 'network'
   | 'timeout'
   | 'offline'
@@ -167,6 +173,7 @@ const KNOWN_CODES = new Set<string>([
   'bad_request', 'unauthenticated', 'forbidden', 'csrf', 'not_found', 'method_not_allowed', 'conflict',
   'setup_done', 'payload_too_large', 'validation', 'rate_limited', 'server_error',
   'mail_unavailable', 'mail_locked', 'mail_secret_unavailable', 'visibility_owner_only',
+  'version_limit', 'version_quota', 'in_version',
 ]);
 
 const codeFor = (status: number, body: ErrorBody | null): ApiErrorCode => {

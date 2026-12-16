@@ -339,8 +339,10 @@ function mcp_tool_get_session_format(stdClass $args): array
             'fields[].width (full, half or third) only changes how wide a field is on the cards (half and third stand side by side on wide cards); omit it for automatic.',
             'fields[].visibleTo ({ personIds?, teamIds? }) restricts a field: only the session owner and the accounts linked to the listed persons (persons[].userId) or to persons of the listed teams see the field and its values; everyone else, the public link and the agenda link never get it. get_session only returns the fields the user may see (hiddenFieldCount says how many are hidden; they count towards the limit of 20 fields and are kept on update_session). Only the owner may add, change or remove visibleTo, or change persons/teams so that more accounts can read a restricted field; update_session keeps the stored visibleTo when you omit it, null removes the restriction. Never change it unless the owner asks.',
             'Material is optional and off by default: it is shown only with builtinFields.material.enabled = true. Keep notes and material on every item anyway ("" when unused); material entered while it is off stays stored but is not shown. builtinFields.notes.width and builtinFields.material.width set their widths. update_session keeps the stored builtinFields when you omit the key; send null to reset them.',
+            'layout.wide = true shows the session in "Breite Ansicht" (wide view: blocks almost as wide as the screen on large screens, for everyone who views it, including the public link). Only set or change it when the user asks; update_session keeps the stored layout when you omit the key; send null to reset it.',
             'Multi-day plans: days[0] has only id and title; the first day\'s items stay in items, every further day carries its own items.',
             'update_session replaces the whole session: send everything, based on get_session, with its version as baseVersion.',
+            'Every change you make is recorded in the session\'s activity log under the user\'s name and this app; before your first update_session within an hour Sessionplan keeps the previous state as a version, so editors can restore it in Sessionplan.',
             'Write titles and notes in the user\'s language.',
         ],
         'defaultBlockTypes' => SP_DEFAULT_BLOCK_TYPES,
@@ -504,7 +506,11 @@ function mcp_tool_create_session(array $auth, stdClass $args, ?string &$sessionI
     $prepared = mcp_prepare_session_data($data, [], null, null);
     unset($data);
     $id = new_session_id();
-    session_insert_row($id, $userId, $prepared['meta'], $prepared['json'], $prepared['stats'], now_iso());
+    db_tx(static function () use ($id, $userId, $prepared, $auth): void {
+        $now = now_iso();
+        session_insert_row($id, $userId, $prepared['meta'], $prepared['json'], $prepared['stats'], $now);
+        activity_record($id, SpActor::mcp($auth), 'session', [['type' => 'session.created']], $now, false);
+    });
     $sessionId = $id;
     return [
         'sessionId' => $id,
@@ -558,7 +564,9 @@ function mcp_tool_update_session(array $auth, stdClass $args, ?string &$sessionI
     unset($prepared['json'], $prepared['data']);
     $now = now_iso();
     try {
-        $saved = session_store_versioned($id, (int) $auth['user']['id'], $json, $prepared['meta'], $prepared['stats'], $baseVersion, null, $now);
+        // Verlauf: „Person über App“; vor der ersten Änderung einer App je Stunde die Version „Vor KI-Änderung“.
+        $saved = session_store_versioned($id, SpActor::mcp($auth), $json, $prepared['meta'], $prepared['stats'], $baseVersion, null, $now,
+            ['beforeAi' => true]);
     } catch (ApiError $e) {
         // Feldsichtbarkeit (field_visibility.php): verständlich für das Modell.
         if ($e->errorCode === 'visibility_owner_only') {
@@ -573,6 +581,7 @@ function mcp_tool_update_session(array $auth, stdClass $args, ?string &$sessionI
         mcp_tool_fail(mcp_conflict_message($id), 'conflict', $id);
     }
     attachments_gc_opportunistic();
+    history_cleanup_opportunistic();
     return [
         'sessionId' => $id,
         'url' => mcp_session_url($id),
@@ -602,7 +611,7 @@ function mcp_tool_rename_session(array $auth, stdClass $args, ?string &$sessionI
     if (mb_strlen($title) > SP_SESSION_TITLE_MAX) {
         mcp_tool_fail('title must have at most ' . SP_SESSION_TITLE_MAX . ' characters.', 'tool_error', $id);
     }
-    if (!session_rename($id, (int) $auth['user']['id'], $title)) {
+    if (!session_rename($id, SpActor::mcp($auth), $title)) {
         mcp_tool_fail('The session is being changed right now; try again in a moment.', 'conflict', $id);
     }
     $current = session_find($id);

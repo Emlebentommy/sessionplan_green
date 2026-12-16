@@ -129,3 +129,47 @@ describe('redo', () => {
     expect(screen.queryByRole('button', { name: 'planner.redo' })).toBeNull();
   });
 });
+
+describe('„Verlauf und Versionen“ and the version preview', () => {
+  it('editors get the history button (md up) left of sharing; it opens the sheet', () => {
+    const onOpenHistory = vi.fn();
+    render(<HeaderActionButtons {...headerProps()} onOpenShare={vi.fn()} onOpenHistory={onOpenHistory} isHistoryOpen={false} />);
+    const button = screen.getByRole('button', { name: 'open' });
+    expect(button).toHaveAttribute('data-history-trigger');
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button.className.split(' ')).toEqual(expect.arrayContaining(['hidden', 'md:inline-flex']));
+    expect(button.nextElementSibling).toBe(screen.getByRole('button', { name: 'planner.share' }));
+    fireEvent.click(button);
+    expect(onOpenHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not shown read-only or without the callback', () => {
+    const { rerender } = render(<HeaderActionButtons {...headerProps()} isReadOnly onOpenHistory={vi.fn()} />);
+    expect(document.querySelector('[data-history-trigger]')).toBeNull();
+    rerender(<HeaderActionButtons {...headerProps()} />);
+    expect(document.querySelector('[data-history-trigger]')).toBeNull();
+  });
+
+  it('a preview: no Live toggle, the close button named as the way back, the copy in the export menu', async () => {
+    const onClose = vi.fn();
+    const onSaveCopy = vi.fn();
+    render(
+      <HeaderActionButtons
+        {...headerProps()}
+        isReadOnly
+        showLive={false}
+        onClose={onClose}
+        closeLabel="Zur aktuellen Fassung"
+        onExportJson={vi.fn()}
+        exportExtra={{ label: 'Als neue Session speichern', onClick: onSaveCopy }}
+      />,
+    );
+    expect(document.querySelector('[data-play-mode-trigger]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Zur aktuellen Fassung' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'planner.exportMenu' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Als neue Session speichern/ }));
+    expect(onSaveCopy).toHaveBeenCalledTimes(1);
+  });
+});

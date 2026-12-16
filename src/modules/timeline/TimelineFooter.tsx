@@ -33,7 +33,7 @@ export const TimelineFooter = ({
 
   return (
     <>
-      <div className="max-w-5xl mx-auto px-0 md:px-6">
+      <div className="timeline-column px-0 md:px-6">
         {items.length === 0 && (
           <p className="mt-12 rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground sm:ml-24">
             {t(readOnly ? 'days.emptyDayReadOnly' : 'days.emptyDay')}

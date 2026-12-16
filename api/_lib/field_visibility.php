@@ -507,13 +507,26 @@ function field_definitions_by_id(mixed $fields): array
  *      kommen die Werte von dort – so verliert Rückgängig nach dem Löschen
  *      nichts, was die Person nicht sehen konnte.
  * Bei mehrfach vorkommenden Eintrags-IDs gilt die Reihenfolge des Vorkommens.
+ * $extraHidden: weitere Feld-IDs, die wie unsichtbare behandelt werden
+ * (Wiederherstellen einer Version: Felder, die die Person damals nicht sehen
+ * konnte, behalten ihre heutige Definition und ihre heutigen Werte; history.php).
  *
  * @param array<string,array{at: int, v: stdClass}> $removed
+ * @param array<string,true> $extraHidden
  */
-function session_merge_hidden_fields(stdClass $stored, stdClass $incoming, int $userId, array $removed = []): void
+function session_merge_hidden_fields(stdClass $stored, stdClass $incoming, int $userId, array $removed = [], array $extraHidden = []): void
 {
     $storedFields = is_array($stored->fields ?? null) ? array_values($stored->fields) : [];
     $hiddenInfo = field_hidden_entries($storedFields, field_audience($stored, $userId));
+    if ($extraHidden !== []) {
+        foreach ($storedFields as $index => $field) {
+            if ($field instanceof stdClass && is_string($field->id ?? null) && isset($extraHidden[$field->id])) {
+                $hiddenInfo['indexes'][$index] = true;
+                $hiddenInfo['ids'][$field->id] = true;
+            }
+        }
+        ksort($hiddenInfo['indexes']);
+    }
     $hidden = $hiddenInfo['ids'];
     $hiddenEntries = [];   // gespeicherte Position → Eintrag
     $storedFieldIds = [];
@@ -776,29 +789,40 @@ function session_visibility_violation(stdClass $stored, stdClass $merged, ?int $
  * Bei eingeschränkten Feldern (auch für die Eigentümer*in) aktualisiert er
  * die gemerkten Werte entfernter Einträge: $removed = neuer Inhalt von
  * sessions.removed_hidden_values ('' = leeren), null = unverändert.
+ * $storedRow = die gesperrte, gespeicherte Zeile vor dem Schreiben (data_json,
+ * Titel, Statistik, updated_at, auto_version_day) für den Verlauf
+ * (history_after_write()); $extraHidden siehe session_merge_hidden_fields().
  * Innerhalb einer Transaktion aufrufen (MySQL: Zeilensperre).
+ *
+ * @param array<string,mixed>|null $storedRow
+ * @param array<string,true> $extraHidden
  */
-function session_prepare_write(string $id, int $userId, string &$json, int $baseVersion, ?string &$removed = null): bool
+function session_prepare_write(string $id, int $userId, string &$json, int $baseVersion, ?string &$removed = null,
+    ?array &$storedRow = null, array $extraHidden = []): bool
 {
     $removed = null;
-    $row = q_one('SELECT owner_id, version, removed_hidden_values FROM sessions WHERE id = ?'
-        . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$id]);
+    $storedRow = null;
+    $row = q_one('SELECT owner_id, version, removed_hidden_values, data_json, title, item_count, total_duration, day_count,
+                         plan_date, updated_at, auto_version_day
+                  FROM sessions WHERE id = ?' . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$id]);
     if ($row === null || (int) $row['version'] !== $baseVersion) {
         return false;
     }
+    $storedRow = $row;
     $isOwner = (int) $row['owner_id'] === $userId;
-    $storedJson = q_val('SELECT data_json FROM sessions WHERE id = ? AND data_json LIKE ?', [$id, '%"visibleTo"%']);
-    $restricted = is_string($storedJson) && field_visibility_in_json($storedJson);
+    $storedJson = (string) $row['data_json'];
+    unset($row['data_json']);
+    $restricted = field_visibility_in_json($storedJson);
     if (!$restricted) {
         // Nichts ist (mehr) verborgen: Gemerkte Werte braucht niemand.
         if ($row['removed_hidden_values'] !== null) {
             $removed = '';
         }
-        if ($isOwner || !field_visibility_in_json($json)) {
+        if ($isOwner || ($extraHidden === [] && !field_visibility_in_json($json))) {
             return true;
         }
     }
-    $stored = $restricted ? json_decode_stored($storedJson) : null;
+    $stored = $restricted || $extraHidden !== [] ? json_decode_stored($storedJson) : null;
     unset($storedJson);
     if (!$stored instanceof stdClass) {
         $stored = new stdClass();
@@ -827,7 +851,7 @@ function session_prepare_write(string $id, int $userId, string &$json, int $base
         $removed = $removedAfter();
         return true;
     }
-    session_merge_hidden_fields($stored, $incoming, $userId, $entries);
+    session_merge_hidden_fields($stored, $incoming, $userId, $entries, $extraHidden);
     $count = is_array($incoming->fields ?? null) ? count($incoming->fields) : 0;
     $storedCount = is_array($stored->fields ?? null) ? count($stored->fields) : 0;
     if ($count > SP_MAX_PLAN_FIELDS && $count > $storedCount) {

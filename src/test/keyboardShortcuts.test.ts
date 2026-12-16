@@ -9,7 +9,7 @@ const options = () => ({
   onAddBlock: vi.fn(), onAppendBlock: vi.fn(), onAddGroup: vi.fn(), onAddBreakout: vi.fn(),
   onAddBlockOfType: vi.fn(), onTogglePlayMode: vi.fn(), onCloseSession: vi.fn(),
   onFocusSessionTitle: vi.fn(), onFocusSessionDescription: vi.fn(),
-  onOpenStartTime: vi.fn(), onOpenDate: vi.fn(), onOpenShare: vi.fn(),
+  onOpenStartTime: vi.fn(), onOpenDate: vi.fn(), onOpenShare: vi.fn(), onOpenHistory: vi.fn(),
   dayIds: ['d1', 'd2'], onSelectDay: vi.fn(), onAddDay: vi.fn(),
   onUndo: vi.fn(), onRedo: vi.fn(), onShowHelp: vi.fn(),
 });
@@ -37,6 +37,7 @@ const REGISTRY_CASES: Record<Exclude<ShortcutId, 'showHints'>, [KeyboardEventIni
   openDate: [{ key: 'D', code: 'KeyD', shiftKey: true }, 'onOpenDate'],
   openStartTime: [{ key: 'S', code: 'KeyS', shiftKey: true }, 'onOpenStartTime'],
   openShare: [{ key: 'C', code: 'KeyC', shiftKey: true }, 'onOpenShare'],
+  openHistory: [{ key: 'V', code: 'KeyV', shiftKey: true }, 'onOpenHistory'],
   togglePlayMode: [{ key: ' ', code: 'Space' }, 'onTogglePlayMode'],
   closeSession: [{ key: 'Escape', code: 'Escape' }, 'onCloseSession'],
   selectDay: [{ key: '!', code: 'Digit1', shiftKey: true }, 'onSelectDay'],

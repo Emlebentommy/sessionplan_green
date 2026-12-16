@@ -81,13 +81,25 @@ function h_share_put(Request $request): ApiResponse
     }
     throw_if_errors($errors);
 
-    db_upsert('session_shares', ['session_id', 'user_id'], [
-        'session_id' => $session['id'],
-        'user_id' => $targetId,
-        'permission' => $permission,
-        'created_at' => now_iso(),
-        'created_by' => $request->userId(),
-    ], ['permission']);
+    $sessionId = (string) $session['id'];
+    $actor = SpActor::web($request->userId());
+    db_tx(static function () use ($sessionId, $targetId, $permission, $request, $actor): void {
+        $previous = q_val('SELECT permission FROM session_shares WHERE session_id = ? AND user_id = ?'
+            . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$sessionId, $targetId]);
+        db_upsert('session_shares', ['session_id', 'user_id'], [
+            'session_id' => $sessionId,
+            'user_id' => $targetId,
+            'permission' => $permission,
+            'created_at' => now_iso(),
+            'created_by' => $request->userId(),
+        ], ['permission']);
+        // Verlauf: neue Freigabe oder geänderte Stufe (history.php).
+        if ($previous === null) {
+            activity_record($sessionId, $actor, 'share', [['type' => 'share.added', 'permission' => $permission, '_u' => $targetId]]);
+        } elseif ($previous !== $permission) {
+            activity_record($sessionId, $actor, 'share', [['type' => 'share.changed', 'from' => (string) $previous, 'to' => $permission, '_u' => $targetId]]);
+        }
+    });
     if ($permission === 'view') {
         share_revoked_edit((string) $session['id'], $targetId);
     }
@@ -98,7 +110,15 @@ function h_share_delete(Request $request): ApiResponse
 {
     [$session] = session_require($request, 'owner');
     $targetId = share_target_user_id($request);
-    q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$session['id'], $targetId]);
+    $sessionId = (string) $session['id'];
+    $actor = SpActor::web($request->userId());
+    db_tx(static function () use ($sessionId, $targetId, $actor): void {
+        $previous = q_val('SELECT permission FROM session_shares WHERE session_id = ? AND user_id = ?', [$sessionId, $targetId]);
+        q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$sessionId, $targetId]);
+        if ($previous !== null) {
+            activity_record($sessionId, $actor, 'share', [['type' => 'share.removed', '_u' => $targetId, '_p' => (string) $previous]]);
+        }
+    });
     session_user_prefs_forget((string) $session['id'], $targetId);
     share_revoked_edit((string) $session['id'], $targetId);
     return ok(shares_out((string) $session['id']));
@@ -110,7 +130,13 @@ function h_share_delete_me(Request $request): ApiResponse
     if ($permission === 'owner') {
         fail_validation([], 'Die Session gehört dir. Du kannst sie löschen oder übertragen.');
     }
-    q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$session['id'], $request->userId()]);
+    $sessionId = (string) $session['id'];
+    $actor = SpActor::web($request->userId());
+    db_tx(static function () use ($sessionId, $actor): void {
+        if (q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$sessionId, $actor->userId])->rowCount() > 0) {
+            activity_record($sessionId, $actor, 'share', [['type' => 'share.left']], null, false);
+        }
+    });
     session_user_prefs_forget((string) $session['id'], $request->userId());
     share_revoked_edit((string) $session['id'], $request->userId());
     return ok(['ok' => true]);
@@ -125,7 +151,20 @@ function session_link_toggle(Request $request, string $column): ?string
         fail_validation(['enabled' => 'enabled muss true oder false sein.']);
     }
     $token = $enabled ? random_token() : null;
-    q('UPDATE sessions SET ' . $column . ' = ? WHERE id = ?', [$token, $session['id']]);
+    $sessionId = (string) $session['id'];
+    $actor = SpActor::web($request->userId());
+    db_tx(static function () use ($column, $token, $sessionId, $actor): void {
+        $previous = q_val('SELECT ' . $column . ' FROM sessions WHERE id = ?' . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$sessionId]);
+        q('UPDATE sessions SET ' . $column . ' = ? WHERE id = ?', [$token, $sessionId]);
+        // Verlauf: ein-/ausgeschaltet oder erneuert (nur kurze Hashes der Tokens, nie die Tokens).
+        $hash = static fn (mixed $t): ?string => is_string($t) ? substr(hash('sha256', $t), 0, 12) : null;
+        if ($previous !== null || $token !== null) {
+            $before = $hash($previous);
+            $after = $hash($token);
+            $type = ['public_token' => 'link.public', 'agenda_token' => 'link.agenda', 'edit_token' => 'link.edit'][$column];
+            activity_record($sessionId, $actor, 'share', [['type' => $type, 'action' => history_link_action($before, $after), '_h' => [$before, $after]]]);
+        }
+    });
     return $token;
 }
 

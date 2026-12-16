@@ -12,6 +12,7 @@
 import { MAX_DAYS, MAX_FIELDS, WorkshopData, WorkshopDay, WorkshopItem } from '@/types/workshop';
 import { isValidDefaultDuration, withoutNegativeDurations } from '@/lib/workshopUtils';
 import { isFieldType, sanitizePlanFields } from '@/lib/plan-fields';
+import { sanitizeLayout } from '@/lib/plan-layout';
 
 // ── Storage keys ──────────────────────────────────────────────────────────────
 
@@ -254,12 +255,15 @@ export const normalizeImportedWorkshop = (value: unknown): unknown => {
     : value.workshop;
 
   // `teams: null` / `fields: null` mean none: the key goes, as in plans that never had any.
-  const { teams, fields, ...rest } = value;
+  // `layout` keeps only what may be stored (`{ wide: true }`); anything else means the default.
+  const { teams, fields, layout: rawLayout, ...rest } = value;
+  const layout = sanitizeLayout(rawLayout);
 
   return {
     ...rest,
     ...(teams !== null && teams !== undefined && { teams }),
     ...(fields !== null && fields !== undefined && { fields }),
+    ...(layout && { layout }),
     workshop,
     blockTypes: Array.isArray(value.blockTypes) ? value.blockTypes.map(normalizeImportedBlockType) : value.blockTypes,
     persons: Array.isArray(value.persons) ? value.persons.map(normalizeImportedPerson) : value.persons,

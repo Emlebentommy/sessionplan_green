@@ -36,7 +36,7 @@ const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 /** A channel primed like the planner's sync does after loading. */
 const primedChannel = async (source: WorkshopSource): Promise<LiveChannel> => {
   const channel = createLiveChannel();
-  const snapshot = await fetchLive(source as Exclude<WorkshopSource, { kind: 'snapshot' }>);
+  const snapshot = await fetchLive(source as Exclude<WorkshopSource, { kind: 'snapshot' | 'version' }>);
   if (snapshot) channel.publish(snapshot);
   return channel;
 };
@@ -138,7 +138,7 @@ describe('a shared run', () => {
       v: 1, runId: 'shared1', dayId: 'day-1', origin: now - 15 * MINUTE_MS, anchor: null, extendMs: {},
       pausedAt: null, autoAdvance: true, endedAt: null, ops: [],
     });
-    const polled = await fetchLive(source as Exclude<WorkshopSource, { kind: 'snapshot' }>);
+    const polled = await fetchLive(source as Exclude<WorkshopSource, { kind: 'snapshot' | 'version' }>);
     act(() => channel.publish(polled!));
     expect(viewer.result.current.playMode.isFollowing).toBe(true);
     expect(viewer.result.current.playMode.current?.step.id).toBe('b');
@@ -158,7 +158,7 @@ describe('a shared run', () => {
     const channel = createLiveChannel();
     const viewer = renderLive(source, channel, false);
     expect(viewer.result.current.playMode.isFollowing).toBe(false);
-    const polled = await fetchLive(source as Exclude<WorkshopSource, { kind: 'snapshot' }>);
+    const polled = await fetchLive(source as Exclude<WorkshopSource, { kind: 'snapshot' | 'version' }>);
     act(() => channel.publish(polled!));
     expect(viewer.result.current.playMode.isFollowing).toBe(true);
     expect(toast.info).not.toHaveBeenCalled();

@@ -97,27 +97,64 @@ interface IncomingUpdateBannerProps extends SaveCopyProps {
   onAccept: () => void;
   /** The local edits were restored from an earlier visit. */
   restored?: boolean;
+  /**
+   * The incoming state comes from a restore of a saved version: its own title,
+   * hint („Anna hat Version „X“ wiederhergestellt …“) and accept label.
+   */
+  restoreText?: { title: string; hint: string; accept: string } | null;
 }
 
-export const IncomingUpdateBanner = ({ onAccept, onSaveCopy, isSavingCopy, restored = false }: IncomingUpdateBannerProps) => {
+export const IncomingUpdateBanner = ({ onAccept, onSaveCopy, isSavingCopy, restored = false, restoreText = null }: IncomingUpdateBannerProps) => {
   const { t } = useTranslation('common');
 
   return (
     <BannerShell tone="info" alert className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <BannerMessage
         tone="info"
-        title={t('planner.incomingUpdateBanner')}
-        hint={t(restored ? 'planner.incomingUpdateRestoredHint' : 'planner.incomingUpdateHint')}
+        title={restoreText?.title ?? t('planner.incomingUpdateBanner')}
+        hint={restoreText?.hint ?? t(restored ? 'planner.incomingUpdateRestoredHint' : 'planner.incomingUpdateHint')}
       />
       <div className="flex flex-wrap items-center gap-2">
         <SaveCopyButton label={t('planner.saveMyVersionAsCopy')} onClick={onSaveCopy} busy={isSavingCopy} />
         <Button type="button" variant="default" size="sm" onClick={onAccept} disabled={isSavingCopy}>
-          {t('planner.incomingUpdateAccept')}
+          {restoreText?.accept ?? t('planner.incomingUpdateAccept')}
         </Button>
       </div>
     </BannerShell>
   );
 };
+
+/**
+ * VersionPreviewBanner — the preview of a saved version: what is shown and
+ * that nothing can be changed here; restore it or go back to the current
+ * version. Not dismissible (it is the reason the plan is read-only).
+ */
+interface VersionPreviewBannerProps {
+  title: string;
+  hint: string;
+  /** Fields hidden from this person are left out of the preview. */
+  hiddenFieldsHint?: string | null;
+  /** „Diese Version wiederherstellen“ (only when this person may). */
+  restoreLabel?: string;
+  onRestore?: () => void;
+  backLabel: string;
+  onBack: () => void;
+}
+
+export const VersionPreviewBanner = ({ title, hint, hiddenFieldsHint, restoreLabel, onRestore, backLabel, onBack }: VersionPreviewBannerProps) => (
+  <BannerShell tone="info" className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-1" data-version-preview-banner="">
+      <BannerMessage tone="info" title={title} hint={hint} />
+      {hiddenFieldsHint && <p className="pl-6 text-sm">{hiddenFieldsHint}</p>}
+    </div>
+    <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <Button type="button" variant="outline" size="sm" onClick={onBack}>{backLabel}</Button>
+      {onRestore && restoreLabel && (
+        <Button type="button" variant="default" size="sm" onClick={onRestore} data-preview-restore="">{restoreLabel}</Button>
+      )}
+    </div>
+  </BannerShell>
+);
 
 /**
  * UnsyncedChangesBanner — saving fails for a while (network or server). The

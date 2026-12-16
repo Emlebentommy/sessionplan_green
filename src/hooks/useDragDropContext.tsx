@@ -4,12 +4,14 @@
  * Role: Passes drag state (activeId, activeData, activeParentId, dropIndicator,
  *       isDuplicating) down the WorkshopPlanner tree without prop-drilling. Memoized to avoid
  *       unnecessary re-renders in deep timeline children.
- * Used by: WorkshopPlanner (provider), BlockCard, GroupCard, BreakoutCard (consumers)
+ * Used by: WorkshopPlanner (provider), BlockCard, GroupCard, BreakoutCard (consumers),
+ *          PersonsPanel and the people drop targets (usePeopleDrag)
  */
 import { createContext, useContext, useMemo, ReactNode } from 'react';
 import { verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { duplicateSortingStrategy } from '@/lib/duplicate-sorting-strategy';
 import type { ActiveData, DropIndicator } from '@/types/dnd';
+import { isPeopleDragData, type PeopleDragData } from '@/lib/peopleDrop';
 
 export interface DragDropContextValue {
   activeId: string | null;
@@ -36,6 +38,16 @@ export const useDragDropContext = () => {
  */
 export const useIsDuplicatingDrag = (): boolean =>
   useContext(DragDropContext)?.isDuplicating ?? false;
+
+/**
+ * The person or team being dragged from „Mitwirkende“, or null (no drag,
+ * another drag, or outside a DragDropProvider: panels and cards also render
+ * without one).
+ */
+export const usePeopleDrag = (): PeopleDragData | null => {
+  const activeData = useContext(DragDropContext)?.activeData;
+  return isPeopleDragData(activeData) ? activeData : null;
+};
 
 /** The sorting strategy for a vertical list of timeline items. */
 export const useSortingStrategy = () =>

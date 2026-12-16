@@ -3,16 +3,21 @@
  *
  * Role: Shows one plan from its source (a stored session, the public read
  *       link or a snapshot link) and orchestrates the planning UI: owns the
- *       DndContext (drag handling, reordering, imports from the sidebar),
+ *       DndContext (drag handling, reordering, imports from the sidebar, persons
+ *       and teams dragged from „Mitwirkende“ onto cards, rooms and teams),
  *       renders header, timeline, sidebar, share dialog and banners, and wires
  *       useWorkshop + Live Mode together (bar, presenter view, the cards' live
  *       context, follow/auto-scroll, its keys). Without edit permission it renders
  *       a read-only planner: no sidebar, drag and drop, inline editing or
  *       editing shortcuts; Live Mode, day switching, print and export stay.
- * Used by: SessionPage, PublicSessionPage, SnapshotPage — keyed by their source.
+ *       Editors of a stored session get „Verlauf und Versionen“ (activity log
+ *       and saved versions, usePlannerHistory). A saved version is previewed
+ *       read-only through the `version` source (VersionPreviewPage): its banner,
+ *       no Live Mode, the close button leads back to the current version.
+ * Used by: SessionPage, PublicSessionPage, SnapshotPage, VersionPreviewPage — keyed by their source.
  */
 import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useFirstBlockAdded } from '@/hooks/useFirstBlockAdded';
 import { useMobileHeaderHidden } from '@/hooks/useMobileHeaderHidden';
 import { useTranslation } from 'react-i18next';
@@ -26,13 +31,14 @@ import { useIsLg } from '@/hooks/use-lg';
 import { useIsMobile } from '@/hooks/use-mobile';
 import {
   DndContext,
-  PointerSensor,
   TouchSensor,
   KeyboardSensor,
   useSensor,
   useSensors,
   DragOverlay,
+  defaultAnnouncements,
 } from '@dnd-kit/core';
+import { PlannerPointerSensor } from '@/lib/plannerSensors';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useWorkshop } from '@/hooks/useWorkshop';
 import { DragDropProvider } from '@/hooks/useDragDropContext';
@@ -78,8 +84,11 @@ import type { ReadOnlyNoticeContent } from '@/modules/planner/readOnlyNotice';
 import { useReadOnlyNotice } from '@/hooks/useReadOnlyNotice';
 import { noticeKeyOf } from '@/lib/readOnlyNoticeStore';
 import { PlannerReadOnlyContext } from '@/modules/planner/plannerReadOnly';
+import { PlannerWideContext } from '@/modules/planner/plannerLayout';
+import { isWideView } from '@/lib/plan-layout';
 import { PlanTeamsContext } from '@/modules/planner/planTeams';
 import { NO_MEMBERS, PlanMembersContext, planMembersOf } from '@/modules/planner/planMembers';
+import { PlanPeopleActionsContext, type PlanPeopleActions } from '@/modules/planner/planPeople';
 import { useSessionMembers } from '@/hooks/useSessionMembers';
 import { PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
 import {
@@ -91,9 +100,14 @@ import {
   isMaterialEnabled,
   isRestrictedField,
   itemHasMaterial,
-  visibilityViolation,
+  personTeamViolation,
 } from '@/lib/plan-fields';
+import type { PeopleDrop } from '@/lib/peopleDrop';
+import { peopleAnnouncements, peopleDropMessage, safePeopleT, type PeopleNames } from '@/modules/planner/peopleDropText';
 import { publicAttachmentUrl, sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
+import { versionAttachmentUrl } from '@/lib/api/history';
+import { usePlannerHistory } from '@/modules/history/usePlannerHistory';
+import { safeT, versionSentenceLabel, type HistoryT } from '@/modules/history/historyFormat';
 import { getTeams } from '@/lib/people';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { encodeWorkshopToUrl } from '@/lib/workshopUrl';
@@ -146,9 +160,15 @@ interface SharingState {
 export interface WorkshopPlannerProps {
   /** The plan to show. Read on mount: render the planner with a `key` per source. */
   source: WorkshopSource;
+  /** Version preview: its banner („Vorschau.“), in the sticky chrome where sync banners go. */
+  previewBanner?: ReactNode;
+  /** Version preview: the close button (and Esc) lead back to the current version. */
+  onBackToCurrent?: () => void;
+  /** Name of that close button („Zur aktuellen Fassung“). */
+  backLabel?: string;
 }
 
-export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
+export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent, backLabel }: WorkshopPlannerProps) => {
   const { t } = useTranslation('common');
   const { dateLocale } = useLocale();
   const navigate = useNavigate();
@@ -185,12 +205,18 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     addPerson,
     updatePerson,
     deletePerson,
+    assignPersons,
+    unassignPersons,
+    assignTeam,
+    createPersonOnItem,
+    setPersonTeam,
     addTeam,
     updateTeam,
     deleteTeam,
     addField,
     updateField,
     updateBuiltinField,
+    setWideView,
     moveField,
     deleteField,
     canEdit,
@@ -217,10 +243,18 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     canUndo,
     canRedo,
     latestUndoKey,
+    flushPendingSave,
+    restoreVersion,
+    isReplacing,
+    subscribeServerVersion,
+    restoreNotice,
+    clearRestoreNotice,
   } = useWorkshop(source);
   const showUndoToast = useUndoToast(latestUndoKey, undoStep);
   const readOnly = !canEdit;
   const sessionId = source.kind === 'session' ? source.id : null;
+  // A saved version's preview: read-only, no Live Mode, its own banner and way back.
+  const isVersionPreview = source.kind === 'version';
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [startTimePopoverOpen, setStartTimePopoverOpen] = useState(false);
@@ -249,12 +283,21 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   const isMobile = useIsMobile();
 
   const totalDuration = calculateEffectiveDuration(activeDay.items, activeDay.workshop.startTime);
+  // „Breite Ansicht“: a setting of the session (plan root, not per day), for everyone who views it.
+  // The CSS applies it from lg on (`.timeline-column`); the context tells components that adapt beyond CSS.
+  const wideView = isWideView(plan);
   const planHasItems = hasAnyItems(plan);
   const multiDay = days.length > 1;
   const displayTitle = getWorkshopTitle(plan.workshop.title, t);
   // An error page names its error; it is a child, so its own title would be overwritten.
   usePageTitle(
-    isLoading ? null : loadError ? t(`errors.link.${loadError}.title`) : displayTitle || t('planner.titlePlaceholder'),
+    isLoading
+      ? null
+      : loadError
+        ? t(`errors.link.${loadError}.title`)
+        : isVersionPreview
+          ? t('history:preview.pageTitle', { title: displayTitle || t('planner.titlePlaceholder') })
+          : displayTitle || t('planner.titlePlaceholder'),
   );
 
   // Ref + observed height of the sticky planner chrome. The TimeVisualizationStrip
@@ -298,6 +341,8 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     source,
     canEdit,
     liveChannel,
+    // A preview of today's plan would otherwise start its scheduled run by itself.
+    enabled: !isVersionPreview,
   });
   const liveDayLabel = multiDay && playMode.isActive
     ? getDayLabel(days, liveDayId, t)
@@ -390,7 +435,8 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   // to start (and it renders no drag handles for the keyboard). The sensors
   // themselves stay, DndContext expects the same ones on every render.
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    // A PointerSensor (also for touch) that asks a sideways swipe of person/team rows on touch.
+    useSensor(PlannerPointerSensor, {
       activationConstraint: { distance: readOnly ? Infinity : POINTER_DRAG_ACTIVATION_DISTANCE_PX },
     }),
     useSensor(TouchSensor, {
@@ -417,28 +463,6 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     return true;
   }, [materialEnabled, tFields, updateBuiltinField]);
 
-  const {
-    activeId,
-    activeData,
-    activeParentId,
-    dropIndicator,
-    isDuplicating,
-    customCollisionDetection,
-    handleDragStart,
-    handleDragOver,
-    handleDragEnd,
-    handleDragCancel,
-  } = useDragHandlers({
-    workshopItems: activeDay.items,
-    addItem,
-    updateItem,
-    moveItem,
-    reorderItems,
-    t,
-    planFields: activeDay.fields,
-    onLibraryItemAdded: handleLibraryItemAdded,
-  });
-
   const dataActions = usePlannerDataActions({ plan });
   // Dropping an exported JSON anywhere on the planner imports it as a new session.
   const { isDraggingJson } = useJsonFileDrop({
@@ -459,6 +483,15 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
         return;
       }
       void createSessionFromPlan(checked, { successMessage: t('planner.snapshotTakenOver') });
+      return;
+    }
+    if (source.kind === 'version') {
+      // The preview holds what this person may read; files come from the session (the server checks access).
+      void createSessionFromPlan(plan, {
+        title: t('planner.copyTitle', { title: displayTitle }),
+        successMessage: t('planner.copySaved'),
+        ...(collectAttachmentIds(plan).length > 0 && { attachmentsFrom: { sessionId: source.sessionId } }),
+      });
       return;
     }
     void createSessionFromPlan(plan, {
@@ -561,15 +594,16 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   const teams = useMemo(() => getTeams({ teams: planTeams }), [planTeams]);
 
   // Accounts with access (pictures of linked persons, the dialog's person picker). Stored
-  // sessions only: public and snapshot links never request or show account data.
-  const sessionMembers = useSessionMembers(sessionId, {
+  // sessions (and their version previews) only: public and snapshot links never request or show account data.
+  const membersSessionId = sessionId ?? (source.kind === 'version' ? source.sessionId : null);
+  const sessionMembers = useSessionMembers(membersSessionId, {
     enabled: !isLoading && !loadError,
     refreshKey: `${sharing ? `${sharing.isPublic}|${sharing.hasEditLink}|${sharing.shareCount}` : ''}|${shareDialogCloses}`,
   });
   const currentUserId = auth?.user?.id ?? null;
   const planMembers = useMemo(
-    () => (sessionId ? planMembersOf(sessionMembers, currentUserId) : NO_MEMBERS),
-    [sessionId, sessionMembers, currentUserId],
+    () => (membersSessionId ? planMembersOf(sessionMembers, currentUserId) : NO_MEMBERS),
+    [membersSessionId, sessionMembers, currentUserId],
   );
 
   // Field visibility (fields[].visibleTo): only the owner restricts fields or changes who reads them.
@@ -612,32 +646,24 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     return names ? tFields('visibility.badge', { names }) : tFields('visibility.badgeOnlyOwner');
   }, [planPersonList, teams, isOwner, tFields]);
   // Everyone but the owner: moving a person into a team that would let another account read a
-  // restricted field is refused by the server, so the person form says so before saving.
+  // restricted field is refused by the server, so the person form (and dropping a person onto a
+  // team) says so before saving. Fields hidden from this person count too: the server refuses those as well.
   const personTeamWarning = useCallback((person: Person, teamId: string | null): string | null => {
-    const persons = planPersonList ?? [];
-    const after = persons.map((candidate) => {
-      if (candidate.id !== person.id) return candidate;
-      const { teamId: _teamId, ...rest } = candidate;
-      return teamId ? { ...rest, teamId } : rest;
-    });
-    // Fields hidden from this person count too: the server refuses the move for them as well.
-    const violation = visibilityViolation(
-      { fields: planFieldList, persons },
-      { fields: planFieldList, persons: after },
-      ownerId,
-      hiddenFieldAudiences,
-    );
+    const violation = personTeamViolation({ fields: planFieldList, persons: planPersonList }, person.id, teamId, ownerId, hiddenFieldAudiences);
     return violation ? tFields('visibility.teamChangeBlocked') : null;
   }, [planPersonList, planFieldList, ownerId, hiddenFieldAudiences, tFields]);
   const planFieldsValue = useMemo<PlanFieldsContextValue>(() => ({
     fields: planFields,
     builtins,
-    // Snapshot links carry no files: their chips show the names only.
+    // Snapshot links carry no files: their chips show the names only. A version preview
+    // asks for the files that version mentions (they stay while a version holds them).
     attachmentHref: source.kind === 'session'
       ? (ref) => sessionAttachmentUrl(source.id, ref.attachmentId)
       : source.kind === 'public'
         ? (ref) => publicAttachmentUrl(source.token, ref.attachmentId)
-        : () => null,
+        : source.kind === 'version'
+          ? (ref) => versionAttachmentUrl(source.sessionId, source.version.id, ref.attachmentId)
+          : () => null,
     upload: canEdit && source.kind === 'session' && attachmentMaxBytes > 0
       ? (file, options) => uploadAttachment(source.id, file, options)
       : undefined,
@@ -647,10 +673,114 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     fieldAudience,
     hasHiddenFields,
   }), [planFields, builtins, source, canEdit, attachmentMaxBytes, addField, fieldLimit, fieldAudience, hasHiddenFields]);
+  // The "+" on cards (and drag and drop) assign persons through these; none while read-only.
+  // Assigning never changes a team, so it needs no field-visibility check (see ARCHITECTURE.md).
+  const planPeopleActions = useMemo<PlanPeopleActions>(
+    () => (canEdit ? { assignPersons, unassignPersons, assignTeam, createPersonOnItem } : {}),
+    [canEdit, assignPersons, unassignPersons, assignTeam, createPersonOnItem],
+  );
 
   const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
   const dayIds = useMemo(() => days.map((day) => day.id), [days]);
   const ignoreClose = useCallback(() => {}, []);
+
+  // „Verlauf und Versionen“: editors of a stored session, on a server that has it.
+  const plannerHistory = usePlannerHistory({
+    sessionId,
+    canEdit,
+    enabled: auth?.features?.history === true,
+    isLoading,
+    plan,
+    dayIds,
+    activeDayId,
+    selectDay,
+    ownerName: sessionInfo?.owner?.name ?? null,
+    currentUserId,
+    hiddenFieldCount: hasHiddenFields ? sessionInfo?.hiddenFieldCount ?? 0 : 0,
+    liveRunning: playMode.isActive,
+    incomingUpdate,
+    syncFailureReason,
+    hasUnsyncedChanges,
+    isReplacing,
+    flushPendingSave,
+    restoreVersion,
+    subscribeServerVersion,
+    pollNow,
+    restoreNotice,
+    clearRestoreNotice,
+    latestUndoKey,
+    onDownloadJson: dataActions.handleExport,
+  });
+  const { openHistory } = plannerHistory;
+  const openHistoryFromKey = useCallback(() => openHistory(), [openHistory]);
+
+  // Persons and teams dragged from „Mitwirkende“: each drop is one undo step with an undo toast;
+  // nothing to add, an empty team or a refused team change only say so.
+  const tPeople = useMemo(() => safePeopleT(((key: string, options?: Record<string, unknown>) => t(key, options)) as (key: string, options?: Record<string, unknown>) => string), [t]);
+  const peopleNames: PeopleNames = { items: activeDay.items, persons: planPersonList ?? [], teams };
+  const peopleNamesRef = useRef(peopleNames);
+  peopleNamesRef.current = peopleNames;
+  const handlePeopleDrop = useCallback((drop: PeopleDrop) => {
+    if (readOnly) return;
+    const names = peopleNamesRef.current;
+    let stepKey: string | null = null;
+    if (drop.kind === 'assign') {
+      stepKey = drop.personId
+        ? assignPersons(drop.itemId, [drop.personId], drop.laneIndex)
+        : drop.teamId ? assignTeam(drop.itemId, drop.teamId, drop.laneIndex) : null;
+      // Gone or assigned meanwhile (a change from elsewhere): nothing happened, nothing to say.
+      if (!stepKey) return;
+    } else if (drop.kind === 'move') {
+      stepKey = setPersonTeam(drop.personId, drop.teamId);
+      if (!stepKey) {
+        // Refused by the field-visibility check against the last saved state (someone who is
+        // not the owner, person and team still there); else gone meanwhile: nothing to say.
+        const refused = !!sessionId && !isOwner
+          && names.persons.some((person) => person.id === drop.personId)
+          && (drop.teamId === null || names.teams.some((team) => team.id === drop.teamId));
+        if (refused) toast(tFields('visibility.teamChangeBlocked'));
+        return;
+      }
+    }
+    const message = peopleDropMessage(drop, names, tPeople);
+    if (!message) return;
+    if (stepKey) showUndoToast(message, stepKey);
+    else toast(message);
+  }, [readOnly, sessionId, isOwner, assignPersons, assignTeam, setPersonTeam, showUndoToast, tPeople, tFields]);
+  // Screen readers hear person/team drags in German, by name (other drags keep dnd-kit's own).
+  const dndAccessibility = useMemo(
+    () => ({ announcements: peopleAnnouncements(() => peopleNamesRef.current, tPeople, defaultAnnouncements) }),
+    [tPeople],
+  );
+
+  const {
+    activeId,
+    activeData,
+    activeParentId,
+    dropIndicator,
+    isDuplicating,
+    peopleDropPreview,
+    overlay: dragOverlay,
+    autoScroll: dndAutoScroll,
+    customCollisionDetection,
+    handleDragStart,
+    handleDragOver,
+    handleDragEnd,
+    handleDragCancel,
+  } = useDragHandlers({
+    workshopItems: activeDay.items,
+    addItem,
+    updateItem,
+    moveItem,
+    reorderItems,
+    t,
+    planFields: activeDay.fields,
+    onLibraryItemAdded: handleLibraryItemAdded,
+    persons: planPersonList,
+    teams,
+    personTeamWarning: sessionId && !isOwner ? personTeamWarning : undefined,
+    onPeopleDrop: handlePeopleDrop,
+  });
 
   const shortcuts = usePlannerShortcuts({
     blockTypes: activeDay.blockTypes,
@@ -668,8 +798,9 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     addBlockOfType: handleAddBlock,
     addDay,
     selectDay,
-    closeSession: sessionId ? closeFlow.handleClose : ignoreClose,
+    closeSession: sessionId ? closeFlow.handleClose : onBackToCurrent ?? ignoreClose,
     openStartTime: handleOpenStartTime,
+    openHistory: plannerHistory.available ? openHistoryFromKey : undefined,
     undo,
     redo,
   });
@@ -699,9 +830,23 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
   const isShared = !!currentSharing
     && (currentSharing.isPublic || !!currentSharing.hasAgendaLink || currentSharing.hasEditLink || currentSharing.shareCount > 0);
 
-  const syncBanner = sessionId ? (
+  // The conflict comes from someone's restore of a saved version: say so (editors only get `restore`).
+  const incomingRestore = incomingUpdate?.restore ?? null;
+  // Names and version labels go in as plain text (safeT), never read by i18next.
+  const tHistory = safeT(((key: string, options?: Record<string, unknown>) => t(`history:${key}`, options)) as HistoryT);
+  const incomingRestoreLabel = incomingRestore ? versionSentenceLabel(incomingRestore.version, dateLocale, tHistory) : '';
+  const incomingRestoreText = incomingRestore ? {
+    title: tHistory('restore.conflictTitle'),
+    hint: incomingRestore.by
+      ? tHistory('restore.conflictHint', { name: incomingRestore.by.name, label: incomingRestoreLabel })
+      : tHistory('restore.conflictHintUnknown', { label: incomingRestoreLabel }),
+    accept: tHistory('restore.conflictAccept'),
+  } : null;
+
+  const syncBanner = isVersionPreview ? previewBanner : sessionId ? (
     <SyncStatusBanners
       incomingUpdate={!!incomingUpdate}
+      incomingRestoreText={incomingRestoreText}
       restoredConflict={restoredEdits === 'conflict'}
       hasUnsyncedChanges={hasUnsyncedChanges}
       syncFailureReason={syncFailureReason}
@@ -730,7 +875,8 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
     </Button>
   );
   // One descriptor for the note and the badge's (i), so its text and action outlast the note.
-  const readOnlyNotice: ReadOnlyNoticeContent | null = readOnly && !hasSyncBanner ? (
+  // A version preview has its own banner instead.
+  const readOnlyNotice: ReadOnlyNoticeContent | null = readOnly && !hasSyncBanner && !isVersionPreview ? (
     source.kind === 'snapshot'
       ? { title: t('planner.readOnlyView.snapshotTitle'), hint: t('planner.readOnlyView.snapshotHint'), action: copyAction }
       : source.kind === 'public'
@@ -744,12 +890,16 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
 
   return (
     <PlannerReadOnlyContext.Provider value={readOnly}>
+    <PlannerWideContext.Provider value={wideView && isLg}>
     <PlanTeamsContext.Provider value={teams}>
     <PlanMembersContext.Provider value={planMembers}>
     <PlanFieldsContext.Provider value={planFieldsValue}>
+    <PlanPeopleActionsContext.Provider value={planPeopleActions}>
     <DndContext
       sensors={sensors}
       collisionDetection={customCollisionDetection}
+      autoScroll={dndAutoScroll}
+      accessibility={dndAccessibility}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
@@ -810,7 +960,14 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
               isShared={isShared}
               onExportJson={dataActions.handleExport}
               onExportCsv={dataActions.handleExportCsv}
-              onClose={sessionId ? closeFlow.handleClose : undefined}
+              onClose={sessionId ? closeFlow.handleClose : onBackToCurrent}
+              closeLabel={isVersionPreview ? backLabel : undefined}
+              showLive={!isVersionPreview}
+              exportExtra={isVersionPreview && isLoggedIn
+                ? { label: t('history:preview.saveAsSession'), onClick: handleSaveCopy, disabled: isSavingCopy }
+                : undefined}
+              onOpenHistory={plannerHistory.available ? openHistoryFromKey : undefined}
+              isHistoryOpen={plannerHistory.isOpen}
             />
           </div>
           {playMode.isActive && PlayModeBar && (
@@ -873,6 +1030,8 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
                 onSetPlayModeSounds={preferences.setPlayModeSounds}
                 timeVisualizationStrip={timeVisualizationStrip}
                 onSetTimeVisualizationStrip={preferences.setTimeVisualizationStrip}
+                wideView={wideView}
+                onSetWideView={setWideView}
                 onExport={dataActions.handleExport}
                 onExportCsv={dataActions.handleExportCsv}
                 onImport={dataActions.handleImport}
@@ -883,6 +1042,10 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
                 isCollapsed={sidebarCollapsed}
                 onToggleCollapse={() => preferences.setSidebarCollapsed(!sidebarCollapsed)}
                 onOpenKeyboardShortcuts={shortcuts.showShortcutsHelpFromSettings}
+                onOpenHistory={plannerHistory.available ? () => {
+                  setSidebarOpen(false);
+                  openHistory(undefined, { fromSidebar: true });
+                } : undefined}
               />
             </>
           )}
@@ -895,7 +1058,12 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
             <div
               ref={timelineContentRef}
               data-testid="timeline-content"
-              className="mx-auto px-4 sm:px-6 md:px-0 overflow-x-clip lg:overflow-x-visible"
+              // Layout hooks for `src/index.css` (screens from lg): „Breite Ansicht“ widens the timeline column;
+              // the collapsed sidebar rail (wide view) and the time strip (always) get room reserved so they never cover cards.
+              data-wide-view={wideView ? '' : undefined}
+              data-sidebar-rail={!readOnly && sidebarCollapsed && isLg ? '' : undefined}
+              data-time-strip={timeVisualizationStrip && isLg ? '' : undefined}
+              className="timeline-content mx-auto px-4 sm:px-6 md:px-0 overflow-x-clip lg:overflow-x-visible"
             >
               <PlannerLiveContext.Provider value={plannerLive}>
               <Timeline
@@ -937,7 +1105,8 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       </DragDropProvider>
 
       {/* Drag Overlay */}
-      <DragOverlay>
+      {/* Persons and teams: no drop animation (it would fly back into the sidebar), never hit by the pointer. */}
+      <DragOverlay dropAnimation={dragOverlay.dropAnimation} className={dragOverlay.className}>
         {activeId && (
           <DragOverlayContent
             activeId={activeId}
@@ -945,6 +1114,9 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
             items={activeDay.items}
             blockTypes={activeDay.blockTypes}
             isDuplicating={isDuplicating}
+            persons={planPersonList}
+            teams={teams}
+            peopleDropPreview={peopleDropPreview}
           />
         )}
       </DragOverlay>
@@ -989,6 +1161,7 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
           onSharingChanged={setSharing}
         />
       )}
+      {plannerHistory.sheet}
 
       {/* Slim time-distribution visualization anchored to the bottom of the
           sticky planner chrome. Opt-in (settings toggle, default OFF) AND
@@ -1010,9 +1183,11 @@ export const WorkshopPlanner = ({ source }: WorkshopPlannerProps) => {
       )}
     </DndContext>
     {isDraggingJson && <FileDropOverlay label={t('planner.dropJsonToImport')} />}
+    </PlanPeopleActionsContext.Provider>
     </PlanFieldsContext.Provider>
     </PlanMembersContext.Provider>
     </PlanTeamsContext.Provider>
+    </PlannerWideContext.Provider>
     </PlannerReadOnlyContext.Provider>
   );
 };

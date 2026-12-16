@@ -161,6 +161,18 @@ export type FieldValue = string | LinkValue[] | AttachmentRef[];
 /** Most own fields per plan. */
 export const MAX_FIELDS = 20;
 
+/**
+ * Layout of the session in the planner (`WorkshopData.layout`), the same for
+ * everyone who views it. Only non-defaults are stored; absent = defaults.
+ */
+export interface PlanLayout {
+  /**
+   * „Breite Ansicht“: blocks use almost the whole window width on large
+   * screens (from 1024 px). Stored only when on.
+   */
+  wide?: true;
+}
+
 export interface WorkshopMetadata {
   title: string;
   description: string;
@@ -211,6 +223,12 @@ export interface WorkshopData {
    * `src/lib/plan-fields.ts` (`isMaterialEnabled`, `getBuiltinFieldWidth`).
    */
   builtinFields?: BuiltinFieldsSettings;
+  /**
+   * Optional layout settings of the session (plan-wide, not per day), e.g.
+   * `{ wide: true }` for „Breite Ansicht“. Absent = normal layout. Read it
+   * with `isWideView()` from `src/lib/plan-layout.ts`.
+   */
+  layout?: PlanLayout;
   items: WorkshopItem[];
   /** Optional; absent or a single entry means a regular single-day plan. */
   days?: WorkshopDay[];

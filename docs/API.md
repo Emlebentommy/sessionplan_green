@@ -135,7 +135,8 @@ logins         token_hash (PK), user_id, csrf_token, created_at, last_seen_at, e
 sessions       id (PK, 12 Zeichen base62), owner_id, title, data_json, version,
                item_count, total_duration, day_count, plan_date, created_at, updated_at,
                updated_by, public_token (unique, null), agenda_token (unique, null),
-               edit_token (unique, null), commit_id (null), removed_hidden_values (null)
+               edit_token (unique, null), commit_id (null), removed_hidden_values (null),
+               auto_version_day (null), last_restore (null)
 session_shares session_id, user_id, permission ('view'|'edit'), created_at, created_by
                PK (session_id, user_id)
 session_user_prefs session_id, user_id, favorite_at (null), archived_at (null), updated_at
@@ -170,6 +171,15 @@ mcp_audit      id, user_id, grant_id (null), client_name, tool, session_id (null
 mail_log       id, kind ('invite'|'reset'|'test'), recipient, invite_id (null), user_id (null),
                created_by (null), status ('sent'|'failed'), error_code (null), error_stage (null),
                error_message (null), smtp_reply (null), message_id (null), created_at
+session_versions id, session_id, kind ('manual'|'auto'|'before_restore'|'before_ai'), name (null),
+               session_version, title, item_count, total_duration, day_count (null), plan_date (null),
+               data_encoding ('deflate'|'json'), data_blob (BLOB, gzdeflate des JSON), data_hash,
+               data_bytes, stored_bytes, has_restrictions, content_at, created_at, created_by (null),
+               via ('web'|'mcp'|'system'), app_kind (null), app_name (null), restored_from (null)
+session_version_attachments version_id, session_id, attachment_id   PK (version_id, attachment_id)
+session_activity id, session_id, kind ('edit'|'live'|'share'|'version'|'session'), actor_id (null),
+               actor_key, via ('web'|'mcp'|'system'), app_kind (null), app_name (null), changes_json,
+               change_count, mergeable, created_at, updated_at
 schema_migrations version (PK), applied_at
 ```
 
@@ -197,6 +207,17 @@ Einladung bzw. Person `NULL`. Bestehende Tabellen ändert sie nicht.
 Version 12 ergänzt `sessions.removed_hidden_values` (JSON, `NULL` = keine): Werte eingeschränkter
 Felder von Einträgen, die ein Speichern entfernt hat, damit Rückgängig sie nicht verliert (siehe
 „Sichtbarkeit eigener Felder“). Nie ausgeliefert.
+Version 13 legt den Verlauf an (siehe „Verlauf und Versionen“): `session_versions` (gespeicherte
+Stände, je Zeile vollständig, mit `gzdeflate` komprimiert als BLOB), `session_version_attachments`
+(Anhänge, die eine Version festhält; das Aufräumen lässt sie liegen, solange es die Version gibt)
+und `session_activity` (Aktivitätsprotokoll); dazu `sessions.auto_version_day` (Kalendertag in
+`SP_TIMEZONE`, an dem über die tägliche automatische Version entschieden wurde) und
+`sessions.last_restore` (letzte Wiederherstellung als JSON, für `Session.lastRestore`). Versionen,
+ihre Anhang-Verweise und das Protokoll hängen per `ON DELETE CASCADE` an der Session;
+`created_by` und `actor_id` werden beim Löschen der Person `NULL`. Keine Rückfüllung: Bestehende
+Sessions beginnen mit einem leeren Verlauf. **Kein Zurückgehen auf eine ältere App-Version über
+die Karenzzeit der Anhänge hinaus:** deren Aufräumen kennt `session_version_attachments` nicht und
+löschte Dateien, die nur noch Versionen erwähnen.
 
 Dateien von Anhängen liegen nicht in der Datenbank, sondern inhaltsadressiert unter
 `SP_DATA_DIR/blobs/<erste 2 Hex-Zeichen>/<sha256>` (Verzeichnisse `0700`, Dateien `0600`,
@@ -280,6 +301,7 @@ und stehen in jeder Antwort mit einer Session (Liste, Detail, Anlegen, Duplizier
   "editToken": "…",     // nur für owner, sonst null
   "hiddenFieldCount": 0, // eigene Felder, die diese Person nicht sieht (owner: 0), siehe „Sichtbarkeit eigener Felder“
   "hiddenFieldAudiences": [], // nur für edit: je unsichtbarem Feld { personIds, teamIds } (nur IDs), sonst []
+  "lastRestore": null,  // nur für edit/owner: letzte Wiederherstellung (LastRestore, siehe „Verlauf und Versionen“), sonst null
   "live": LiveEnvelope, // geteilter Live-Zustand, siehe unten
   "serverTime": "2026-12-14T10:00:00.123Z"   // Serveruhr beim Antworten (mit Millisekunden)
 }
@@ -309,8 +331,9 @@ Server-Millisekunden).
 ```
 `AttachmentRef` ist genau die Form, die der Client als Wert eines Datei-Feldes in `data`
 speichert (`WorkshopItem.fieldValues[<feldId>]: AttachmentRef[]`). `AttachmentInfo` (Liste) =
-`AttachmentRef` plus `createdAt`, `createdBy` (UserRef oder null) und `referenced`
-(Boolean: `data` erwähnt den Anhang gerade).
+`AttachmentRef` plus `createdAt`, `createdBy` (UserRef oder null), `referenced`
+(Boolean: `data` erwähnt den Anhang gerade) und `inVersions` (Boolean: eine gespeicherte Version
+hält ihn fest, siehe „Verlauf und Versionen“).
 
 ## Endpunkte
 
@@ -340,7 +363,8 @@ speichert (`WorkshopItem.fieldValues[<feldId>]: AttachmentRef[]`). `AttachmentIn
   "prefs": null,                    // oder gespeicherte prefs der Person (Objekt)
   "limits": { "attachmentMaxBytes": 10485760 },  // größte erlaubte Datei, 0 = Uploads aus
   "passkeys": { "enabled": true },                // Passkey-Anmeldung möglich (SP_PUBLIC_URL)
-  "mcp": { "enabled": true }                      // KI-Verbindung (MCP/OAuth) möglich (SP_PUBLIC_URL)
+  "mcp": { "enabled": true },                     // KI-Verbindung (MCP/OAuth) möglich (SP_PUBLIC_URL)
+  "features": { "history": true }                 // Server kann Verlauf und Versionen (siehe dort)
 }
 ```
 
@@ -923,6 +947,12 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
   Werkzeugfehler „Too many fields …“, Änderungen daran, wer ein eingeschränktes Feld liest, von
   anderen als der Owner-Person → Werkzeugfehler „Only the owner of this session may change who can
   see restricted fields …“ (Kategorie `denied`), jeweils ohne Schreiben.
+- Verlauf (siehe „Verlauf und Versionen“): `create_session`, `update_session` und `rename_session`
+  stehen im Aktivitätsprotokoll unter der Person „über“ die App (OAuth-App mit Namen, ein
+  Zugriffstoken ohne Namen für andere). Vor der ersten `update_session` einer App an einer Session
+  innerhalb von 60 Minuten speichert der Server den Stand als Version `before_ai` (wenn er von der
+  neuesten Version abweicht). Es gibt keine Werkzeuge für Versionen; Wiederherstellen bleibt eine
+  Aktion in Sessionplan.
 - Schreibende Werkzeuge: höchstens 30 je Person und Minute (sonst Werkzeugfehler).
 - `url` = `<SP_PUBLIC_URL>/s/<id>`.
 
@@ -931,12 +961,15 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
    `workshop.description` (`""`), `workshop.date`/`startTime` (`null`), `blockTypes`
    (Standardkategorien, mit Hinweis in `warnings`), `persons` (`[]`), je Eintrag `id`
    (`mcp-<8 base62>`, Hinweis in `warnings`), `blockTypeId` (`null`), `notes`, `material` (`""`);
-   `workshop.lastModified` = jetzt; `teams`/`fields`/`builtinFields`/`days: null` entfallen;
-   Breiten `"auto"`/`null` (`fields[].width`, `builtinFields.notes|material.width`) und leere
-   Einstellungen von `notes`/`material` entfallen; `color` an Blöcken entfällt; leere Feldwerte
-   (`""`, `[]`) entfallen. Fehlt bei `update_session` der Schlüssel `builtinFields`, bleiben die
-   gespeicherten Einstellungen erhalten (Hinweis in `warnings`); `builtinFields: null` setzt sie
-   zurück. Ebenso `fields[].visibleTo`: Fehlt der Schlüssel an einem Feld, dessen gespeicherte
+   `workshop.lastModified` = jetzt; `teams`/`fields`/`builtinFields`/`layout`/`days: null`
+   entfallen; Breiten `"auto"`/`null` (`fields[].width`, `builtinFields.notes|material.width`) und
+   leere Einstellungen von `notes`/`material` entfallen; `layout.wide: false`/`null` entfällt
+   (gespeichert wird nur `layout: { "wide": true }`, sonst kein `layout`); `color` an Blöcken
+   entfällt; leere Feldwerte (`""`, `[]`) entfallen. Fehlt bei `update_session` der Schlüssel
+   `builtinFields`, bleiben die gespeicherten Einstellungen erhalten (Hinweis in `warnings`);
+   `builtinFields: null` setzt sie zurück. Ebenso `layout` („Breite Ansicht“): Fehlt der
+   Schlüssel, bleibt ein gespeichertes `layout: { "wide": true }` (Hinweis in `warnings`);
+   `layout: null` schaltet sie aus. Ebenso `fields[].visibleTo`: Fehlt der Schlüssel an einem Feld, dessen gespeicherte
    Fassung (gleiche ID) eingeschränkt ist, bleibt die Einschränkung (Hinweis in `warnings`) – ein
    Modell, das den Plan neu aufbaut, macht so kein vertrauliches Feld öffentlich;
    `visibleTo: null` hebt sie auf (Hinweis in `warnings`; nur die Owner-Person darf, siehe
@@ -986,7 +1019,7 @@ Modell darauf hin).
 | Methode | Pfad | Recht | Beschreibung |
 |---|---|---|---|
 | GET    | `/api/sessions` | Login | `{ sessions: SessionSummary[] }` – eigene und geteilte, neueste zuerst |
-| POST   | `/api/sessions` | Login | `{ data?, stats?, attachmentsFrom? }` → 201 `{ session }` (leere Session, wenn `data` fehlt) |
+| POST   | `/api/sessions` | Login | `{ data?, stats?, attachmentsFrom?, origin? }` → 201 `{ session }` (leere Session, wenn `data` fehlt) |
 | GET    | `/api/sessions/{id}` | view | `{ session }` |
 | GET    | `/api/sessions/{id}/version` | view | `{ version, updatedAt, updatedBy, commitId, live, serverTime }` (günstiges Polling) |
 | PUT    | `/api/sessions/{id}` | edit | `{ data, baseVersion, stats?, commitId? }` → `{ version, updatedAt }` oder 409 |
@@ -1029,8 +1062,12 @@ sein, maximal 2 MB.
   Uploads (die Owner-Person der Quelle bekommt alle). Unbekannte Quelle, kein Zugriff oder falsche
   Form → 422 `fields.attachmentsFrom`; würden die Kopien ein Kontingent überschreiten → 422
   `fields.attachmentsFrom`, und die Session wird nicht angelegt.
+- `origin` (optional, `"new"` | `"import"` | `"copy"`, sonst 422 `fields.origin`) sagt nur dem
+  Aktivitätsprotokoll, wie die Session entstand (`session.created`, `session.imported`,
+  `session.copied`); ohne Angabe gilt `copy` mit `attachmentsFrom`, sonst `new`. `duplicate`
+  protokolliert immer `session.copied`, MCP `create_session` `session.created` (über die App).
 - `DELETE` → `{ ok: true }`; löscht auch die Anhänge (Dateien, auf die nichts mehr verweist,
-  werden entfernt) und den Live-Zustand.
+  werden entfernt), den Live-Zustand, alle Versionen und das Aktivitätsprotokoll.
 - Höchstens `SP_MAX_SESSIONS_PER_USER` (Standard 1000, `0` = unbegrenzt) eigene Sessions je
   Person: `POST /api/sessions` und `duplicate` antworten darüber mit 422 `validation` (ohne
   `fields`). Weiche Grenze (parallele Anfragen können sie knapp überschreiten); Übertragungen und
@@ -1041,6 +1078,10 @@ sein, maximal 2 MB.
   Kontingent der neuen Owner-Person (über dem Kontingent → 422 ohne `fields`).
 - Nach jedem erfolgreichen `PUT` gleicht der Server die Anhänge mit `data` ab (siehe „Anhänge“).
   `PUT` und `PATCH` ändern den Live-Zustand nicht und umgekehrt.
+- Jeder erfolgreiche `PUT` und `PATCH` (auch über den Bearbeiten-Link und MCP) schreibt in
+  derselben Transaktion den Verlauf: die Änderungen ins Aktivitätsprotokoll und, beim ersten
+  Speichern eines Kalendertags, die automatische Version (siehe „Verlauf und Versionen“).
+  Scheitert das, wird nichts gespeichert.
 - `transfer` → `{ session }` aus Sicht der aufrufenden Person (danach `edit`). Ziel muss eine
   andere, aktive Person sein, sonst 422 `fields.userId`. Ebenso 422 `fields.userId`, wenn die
   Zielperson schon `SP_MAX_SESSIONS_PER_USER` eigene Sessions hat oder die mitwandernden Anhänge
@@ -1065,6 +1106,11 @@ Bedeutung außerhalb des Frontends:
 - `fields[].visibleTo` (optional): schränkt ein, wer ein eigenes Feld und seine Werte lesen darf
   – siehe „Sichtbarkeit eigener Felder“. Der Server setzt das auf allen Lese- und Schreibwegen
   durch.
+
+Weitere Schlüssel sind reine Darstellung und für REST ohne Bedeutung, z. B. `layout`
+(„Breite Ansicht“, `{ "wide": true }` oder fehlt): eine Einstellung der Session für alle, die
+sie ansehen. Ändern darf sie, wer schreiben darf (`PUT` mit `edit`); `GET /api/public/{token}`
+liefert sie unverändert mit, der Ablauf-Link nie. MCP prüft und normalisiert sie (siehe oben).
 
 #### Sichtbarkeit eigener Felder
 
@@ -1204,6 +1250,258 @@ einer der Schlüssel. Antwort: `{ "favorite": true, "archivedAt": "2026-12-16T09
 - Nicht Teil des Session-Details: `get_session` (MCP), die 409-Antwort und `/version` bleiben
   unverändert, Profilbilder erreichen MCP nie.
 
+### Verlauf und Versionen
+
+Je Session ein **Aktivitätsprotokoll** (wer hat was geändert) und **gespeicherte Versionen**
+(Stände, die sich wiederherstellen lassen). Nur für Personen mit `edit` und die Owner-Person:
+`view` → 403 `forbidden`, kein Zugriff → 404, ohne Login 401. Öffentliche Links, Ablauf-Links,
+Snapshot-Links und MCP haben keinen Zugang (es gibt keine Routen dafür). Ob ein Server das kann,
+steht in `auth/state.features.history`. Implementierung: `api/_lib/history.php`,
+`api/_lib/history_diff.php`, `api/_lib/handlers/history.php`.
+
+| Methode | Pfad | Recht | Beschreibung |
+|---|---|---|---|
+| GET    | `/api/sessions/{id}/activity` | edit | `?limit=30&before=<entryId>&actor=<key>` → `ActivityPage` |
+| GET    | `/api/sessions/{id}/versions` | edit | `?limit=50&before=<versionId>` → `{ versions: SavedVersion[], hasMore, limits, usage }` |
+| POST   | `/api/sessions/{id}/versions` | edit | `{ name?, baseVersion? }` → 201 `{ version: SavedVersion }` („Version festhalten“) |
+| GET    | `/api/sessions/{id}/versions/{vid}` | edit | `{ version: SavedVersion, data, hiddenFieldCount }` (Vorschau) |
+| GET    | `/api/sessions/{id}/versions/{vid}/compare` | edit | `VersionCompare` – was eine Wiederherstellung ändern würde |
+| PATCH  | `/api/sessions/{id}/versions/{vid}` | edit | `{ name?, keep? }` → `{ version: SavedVersion }` (umbenennen, dauerhaft behalten) |
+| DELETE | `/api/sessions/{id}/versions/{vid}` | edit | → `{ ok: true }` |
+| POST   | `/api/sessions/{id}/versions/{vid}/restore` | edit | `{ commitId? }` → `RestoreResult` |
+| GET    | `/api/sessions/{id}/versions/{vid}/attachments/{attachmentId}` | edit | Datei eines Anhangs, den die Version erwähnt (für die Vorschau) |
+
+Nicht verwechseln: `GET /api/sessions/{id}/version` (Einzahl) ist das günstige Polling des Stands.
+Versions-IDs sind ganze Zahlen; eine ID, die es in dieser Session nicht gibt (auch die einer
+anderen Session), → 404 „Version nicht gefunden.“. Rate-Limits je Person und Minute: Festhalten
+20, Wiederherstellen 10, Vergleichen 30, Version ansehen 60 → 429 `rate_limited` mit `Retry-After`.
+
+#### Objekte
+
+```ts
+type UserRef = { id: number; name: string; avatarUrl: string | null };
+type Via = 'web' | 'mcp' | 'system';
+/** MCP-App: OAuth-App mit ihrem Namen oder persönliches Zugriffstoken. Den Namen eines
+ *  Zugriffstokens sieht nur die Person selbst; alle anderen bekommen name: null
+ *  („über ein Zugriffstoken“). */
+type App = { kind: 'oauth' | 'token'; name: string | null } | null;
+
+type ActivityActor = {
+  key: string;            // "u:<kontoId>" (Web), "u:<kontoId>:g:<n>" (je App), "deleted" (gelöschte Person)
+  user: UserRef | null;   // null: gelöschte Person
+  via: Via;               // system: vom Server im Auftrag einer Admin-Person (Person gelöscht)
+  app: App;
+};
+type ActivityEntry = {
+  id: number;             // aufsteigend je Session; bleibt beim Zusammenfassen gleich
+  kind: 'edit' | 'live' | 'share' | 'version' | 'session';
+  actor: ActivityActor;
+  startedAt: string;      // erste Änderung des Eintrags
+  endedAt: string;        // letzte Änderung (zusammengefasst)
+  changes: ActivityChange[];  // höchstens 50, nur was die lesende Person sehen darf
+  changeCount: number;        // alle sichtbaren Änderungen (≥ changes.length)
+};
+type ActivityPage = {
+  entries: ActivityEntry[];   // neueste zuerst (nach id)
+  hasMore: boolean;
+  nextBefore: number | null;  // für die nächste Seite als ?before= verwenden
+  since: string | null;       // ältester gespeicherter Eintrag (Aufzeichnung seit …), null = keiner
+  actors?: ActivityActor[];   // alle im Protokoll (für den Filter), nur ohne ?before
+};
+
+type VersionKind = 'manual' | 'auto' | 'before_restore' | 'before_ai';
+type VersionRef = { id: number; name: string | null; kind: VersionKind; createdAt: string };
+type SavedVersion = VersionRef & {
+  contentAt: string;          // wann dieser Stand gespeichert wurde (auto: der Vortag o. ä.)
+  createdBy: UserRef | null;  // null bei auto und bei gelöschter Person
+  via: Via; app: App;
+  sessionVersion: number;     // Session.version dieses Stands
+  title: string; date: string | null;
+  stats: { itemCount: number; totalDuration: number; dayCount: number | null };
+  sizeBytes: number;          // unkomprimiert
+  restoredFrom: VersionRef | null;   // before_restore: die damals wiederhergestellte Version (null, wenn gelöscht)
+  isCurrent?: boolean;        // Inhalt = aktueller Stand (fehlt bei Nicht-Owner, wenn Felder eingeschränkt sind)
+  can: { restore: boolean; rename: boolean; keep: boolean; delete: boolean };
+};
+type VersionCompare = {
+  changes: ActivityChange[];  // aktueller Stand → Version, höchstens 200
+  changeCount: number;
+  restore: { allowed: boolean; reason: 'visibility_owner_only' | null };
+};
+type RestoreResult = {
+  session: Session;           // Detail wie GET /api/sessions/{id} (data, version, commitId, lastRestore …)
+  beforeRestore: SavedVersion;// Stand vor der Wiederherstellung: neu angelegt oder die gleiche neueste Version; bei unchanged die Version selbst
+  restored: SavedVersion;
+  unchanged: boolean;         // true: Inhalt war schon gleich, nichts geschrieben
+  skippedFields: number;      // nur Nicht-Owner: eingeschränkte Felder der Version, die es nicht mehr gibt
+};
+type LastRestore = {          // Session.lastRestore (nur edit/owner, sonst null)
+  sessionVersion: number;     // Version, die die Wiederherstellung erzeugt hat
+  at: string; by: UserRef | null; via: Via; app: App;
+  version: VersionRef | null; // null, wenn die Version inzwischen gelöscht ist
+  commitId: string | null;    // commitId der Wiederherstellung (eigene, verlorene Antwort erkennen)
+};
+```
+
+#### Änderungen (`ActivityChange`)
+
+Strukturierte Einträge mit `type`, nie Freitext; der Client formuliert sie (de/en). **Werte von
+Notizen, Material, Beschreibungen und eigenen Feldern speichert der Server nie**, nur dass sie sich
+geändert haben. Titel und Namen sind zum Zeitpunkt festgehalten und auf 80 Zeichen gekürzt
+(Steuerzeichen entfernt). `day` (DayRef `{ id, index (ab 1), title | null }`) steht nur, wenn der
+Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Etwas geändert“ zeigen.
+
+| type | Felder |
+|---|---|
+| `item.added` / `item.removed` | `itemId, itemType ('block'\|'group'\|'breakout'), title, parentTitle?, day?` (Kinder eines Containers erscheinen einzeln) |
+| `item.moved` | `itemId, title, fromParentTitle, toParentTitle, toDay?, toRoom?` (`toRoom` ab 1, bei Blöcken in Breakouts) |
+| `item.reordered` | `itemId, title` (nur wirklich verschobene Einträge) |
+| `item.title` | `itemId, from, to` |
+| `item.duration` / `item.rooms` | `itemId, title, from, to` (Minuten bzw. Anzahl Räume) |
+| `item.category` / `item.startTime` | `itemId, title, from, to` (Kategorienamen bzw. `HH:MM`, jeweils oder null) |
+| `item.notes`, `item.material`, `item.color`, `item.roomNames`, `item.roomPersons`, `item.other` | `itemId, title` |
+| `item.persons` | `itemId, title, added: string[], removed: string[]` (Namen) |
+| `item.sameInAllRooms` / `item.durationLocked` | `itemId, title, to: boolean` |
+| `item.type` | `itemId, title, to` |
+| `item.field` | `itemId, title, field (Name), change ('set'\|'changed'\|'cleared')` |
+| `session.title` | `from, to` |
+| `session.description` | `day?` |
+| `session.date` / `session.startTime` / `session.targetDuration` | `from, to, day?` |
+| `session.other` | – (andere Einstellungen, Reihenfolge von Listen) |
+| `session.created` / `session.imported` / `session.copied` | – (Art `session`) |
+| `day.added` / `day.removed` / `day.moved` | `day` |
+| `day.renamed` | `from, to` |
+| `category.added` / `.removed` / `.color` | `name` |
+| `category.renamed` | `from, to` |
+| `category.defaultDuration` | `name, from, to` |
+| `person.added` / `.removed` / `.color` / `.unlinked` | `name` |
+| `person.renamed` | `from, to` |
+| `person.team` | `name, from, to` (Teamnamen oder null) |
+| `person.linked` | `name, account` (Kontoname nur, wenn das Konto Zugriff auf die Session hat, sonst null) |
+| `team.added` / `.removed` / `.color`, `team.renamed` | `name` bzw. `from, to` |
+| `field.added` / `.removed` / `.width` / `.visibility` / `.moved` | `name` |
+| `field.renamed` | `from, to` |
+| `field.type` | `name, to` |
+| `builtin.material` | `to: boolean` |
+| `builtin.width` | `field ('notes'\|'material')` |
+| `layout.wide` | `to: boolean` („Breite Ansicht“) |
+| `edit.bulk` | `itemsFrom, itemsTo` (Vergleich zu aufwendig, nur die Zahl der Einträge) |
+| `share.added` | `name, permission` (Art `share`) |
+| `share.changed` | `name, from, to` |
+| `share.removed` | `name` |
+| `owner.transferred` | `name` (neue Owner-Person), `reason?: 'user_deleted'` |
+| `share.joined` / `share.left` | – (die handelnde Person ist beigetreten bzw. gegangen) |
+| `link.public` / `link.agenda` / `link.edit` | `action ('enabled'\|'disabled'\|'renewed')` |
+| `live.started` / `live.stopped` | `day?` (Art `live`) |
+| `live.step` | `how ('jump'\|'next'\|'previous'), itemId, title` (aus dem Hinweis `event`, siehe „Live-Zustand“) |
+| `live.paused` / `live.resumed` | – |
+| `live.extended` | `ms` (negativ = verkürzt) |
+| `live.autoAdvance` | `to: boolean` |
+| `version.created` / `.restored` / `.deleted` / `.kept` | `version: VersionRef` (Art `version`) |
+| `version.renamed` | `version, from, to` |
+
+`name` in `share.*`/`owner.transferred` ist der aktuelle Name des Kontos (null, wenn gelöscht).
+
+#### Protokoll: was, wann, zusammengefasst
+
+- Geschrieben wird serverseitig in derselben Transaktion wie die Änderung: Plan-Änderungen
+  (`PUT`, `PATCH`, Bearbeiten-Link, MCP `update_session`/`rename_session`/`create_session`) aus dem
+  Vergleich gespeicherter ↔ neuer Stand, dazu Freigaben, Links, Beitritt/Verlassen, Übertragen,
+  Live-Modus und Versionen. Clients schicken dafür nichts.
+- **Zusammenfassen:** Änderungen derselben Person über denselben Weg (Web bzw. dieselbe App)
+  derselben Art (`edit`, `share`, `live`) kommen in den offenen Eintrag, solange dessen letzte
+  Änderung höchstens 10 Minuten und sein Beginn höchstens 60 Minuten zurückliegt – auch wenn
+  andere dazwischen etwas ändern. Zusammengefasst wird die Netto-Wirkung: 10 → 15 → 20 wird
+  10 → 20, 10 → 15 → 10 und Hinzufügen + Löschen verschwinden, Rückgängig hebt auf; ein Eintrag,
+  der dadurch leer wird, verschwindet. `live.*` wird angehängt. Ein Eintrag behält ID und Platz in
+  der Liste. Versionen (festhalten, wiederherstellen, löschen …) beenden alle offenen Einträge der
+  Session: Was danach geändert wird, steht in neuen Einträgen.
+- Automatische Versionen erscheinen nicht im Protokoll.
+- **Schwärzen beim Lesen** (wer nicht Owner ist): Änderungen eines Feldes, das die Person heute
+  nicht sehen kann, und Änderungen eines damals eingeschränkten Feldes, das es nicht mehr gibt,
+  fallen weg (auch aus `changeCount`); Einträge ohne sichtbare Änderung fallen ganz weg.
+- `?actor=` filtert nach `ActivityActor.key` (ungültig → 400). `limit` 1–100 (Standard 30),
+  `before` = Eintrags-ID; weiterlesen mit `nextBefore` (Einträge, die nach dem Schwärzen leer
+  sind, überspringt das). Ungültige Werte → 400 `bad_request`.
+- Aufbewahrung: Einträge, deren letzte Änderung älter als `SP_ACTIVITY_RETENTION_DAYS` (Standard
+  365) ist, und mehr als 5000 Einträge je Session (die ältesten) werden gelöscht.
+
+#### Versionen
+
+- **Arten:** `manual` (festgehalten), `auto` (täglich), `before_restore` (vor jeder
+  Wiederherstellung), `before_ai` (vor der ersten MCP-Änderung `update_session` einer App an der
+  Session innerhalb von 60 Minuten, wenn der Stand von der neuesten Version abweicht).
+- **Tägliche Version:** Beim ersten inhaltlichen Speichern eines Kalendertags (`SP_TIMEZONE`)
+  speichert der Server den Stand **vor** diesem Speichern als `auto` – nur, wenn der Plan Einträge
+  hat und sich der Stand von der neuesten Version unterscheidet (Inhalts-Hash ohne
+  `workshop.lastModified`). An Tagen ohne Änderung entsteht nichts.
+- **Festhalten** (`POST`): speichert den gespeicherten Stand (Clients speichern vorher ausstehende
+  Änderungen). Mit `baseVersion` muss er diesem Stand entsprechen, sonst 409 `conflict` mit der
+  aktuellen `session`. `name` getrimmt, höchstens 100 Zeichen, ohne Steuerzeichen (sonst 422
+  `fields.name`), leer → null (Clients zeigen „Version vom …“). Höchstens 50 festgehaltene
+  Versionen → darüber 409 `version_limit` („Diese Session hat bereits 50 festgehaltene Versionen.
+  Lösche ältere, um eine neue festzuhalten.“); passt die Version auch nach dem Verdrängen
+  automatischer Versionen nicht in den Speicher → 409 `version_quota`.
+- **Grenzen:** höchstens 200 Versionen und `SP_VERSIONS_SESSION_QUOTA` (Standard 25 MB,
+  komprimiert) je Session. Darüber werden die ältesten automatischen Versionen verdrängt; passt
+  eine automatische Version dann noch nicht, entfällt sie (das Speichern gelingt trotzdem);
+  `before_restore` wird immer gespeichert.
+- **Ausdünnen:** `auto` und `before_ai` älter als 90 Tage: höchstens eine je ISO-Woche (die
+  neueste). Festgehaltene und `before_restore` bleiben, bis sie gelöscht werden.
+- **Rechte** (`can`): Ansehen, Vergleichen, Festhalten, Wiederherstellen und Behalten (`keep`)
+  dürfen alle mit `edit`. Umbenennen (nur `manual`): die Person, die sie festgehalten hat, und die
+  Owner-Person; sonst 403. Löschen: Owner-Person jede Version, andere nur eigene festgehaltene;
+  sonst 403 („Automatische Versionen kann nur die Eigentümer*in löschen.“).
+- **PATCH:** `name` (string \| null) benennt um (nur `manual`, sonst 422 `fields.name`);
+  `keep: true` macht eine automatische Version zu `manual` (zählt dann zu den 50, sonst 409
+  `version_limit`; die Person wird Ersteller*in, falls keine bekannt ist) und darf im selben
+  Aufruf einen Namen setzen. Fehlt beides → 422.
+- **Vorschau und Vergleich** sind für Nicht-Owner geschwärzt, nach dem strengeren Stand von damals
+  und heute: Felder, die die Person in der Version **oder** heute nicht sehen kann, und damals
+  eingeschränkte Felder, die es heute nicht mehr gibt, fehlen samt Werten (`hiddenFieldCount` =
+  Zahl der entfernten Definitionen). `compare` vergleicht beide geschwärzten Seiten und meldet in
+  `restore.allowed`, ob die Person wiederherstellen dürfte.
+- **Anhänge:** Eine Version hält die Anhänge fest, die sie erwähnt und die es beim Speichern gab
+  (`AttachmentInfo.inVersions`). Das Aufräumen (`gc-attachments`, nebenbei) lässt sie liegen, bis
+  die letzte solche Version gelöscht ist (danach gilt die normale Karenzzeit ab
+  `unreferenced_since`); sofortiges Löschen → 409 `in_version`. Kontingente zählen sie weiter.
+  `GET …/versions/{vid}/attachments/{attachmentId}` liefert die Datei, wenn die Version sie in
+  der für die Person geschwärzten Fassung erwähnt (sonst 404), Header wie beim normalen Download.
+
+#### Wiederherstellen
+
+`POST …/versions/{vid}/restore { commitId? }` (ohne `baseVersion`). In einer Transaktion:
+
+1. Session und Version werden gesperrt; der aktuelle Stand ist die Grundlage.
+2. Eingehende Daten: für die Owner-Person die Version; für andere die Version ohne die für sie
+   (damals oder heute) unsichtbaren Felder, übrige Felder mit dem **heutigen** `visibleTo`.
+3. Zusammenführen und Prüfen wie bei einem `PUT` einer Person, die nicht Owner ist: unsichtbare
+   Felder und ihre heutigen Werte bleiben unverändert, auch Felder, die die Person nur damals nicht
+   sehen konnte; Werte, die damals verborgen waren, kommen nie aus der Version zurück. Würde die
+   Version ändern, wer eingeschränkte Felder sieht (z. B. Personen/Teams der Version) → 403
+   `visibility_owner_only` mit `reason` und der Meldung „Diese Version kann nur die Eigentümer*in
+   wiederherstellen: Sie würde ändern, wer eingeschränkte Felder sieht.“ – nichts wird gespeichert,
+   auch keine Version. Mehr als 20 Felder → 422 `field_limit`, zu groß → 413.
+4. Gleicht das Ergebnis dem aktuellen Stand → `unchanged: true`, nichts wird geschrieben.
+5. Sonst wird der aktuelle Stand als `before_restore` gespeichert (`restoredFrom` = die Version;
+   entfällt, wenn er der neuesten Version gleicht – dann ist diese `beforeRestore`), dann wie ein
+   `PUT` geschrieben: `version + 1`, `commitId` gespeichert (auch für `lastRestore.commitId`),
+   `updatedBy`, Statistik der Version. Protokoll `version.restored`; offene Einträge werden
+   geschlossen; Anhänge der Version gelten wieder als verwendet. Der Live-Zustand bleibt.
+
+„Rückgängig“ einer Wiederherstellung = die `beforeRestore`-Version wiederherstellen (legt selbst
+wieder eine `before_restore` an). Andere Planer erkennen eine Wiederherstellung an
+`Session.lastRestore` (`sessionVersion` liegt zwischen ihrem alten und neuen Stand); `view`
+bekommt `lastRestore: null`.
+
+#### Aufräumen (ohne Cron)
+
+Etwa jeder 50. Schreibzugriff (`PUT`, MCP `update_session`) räumt nebenbei eine kleine Runde auf
+(wie bei Anhängen): Aufbewahrung des Protokolls und Ausdünnen einiger Sessions. Vollständig:
+`php api/cli.php history-cleanup` (Aufbewahrung, 5000 je Session, Ausdünnen aller Sessions). Mit
+`SP_ENV=development` und `SP_DEV_HISTORY_CLEANUP_EVERY_WRITE=1` läuft es bei jedem Schreibzugriff
+(nur für Tests).
+
 ### Anhänge
 
 Dateien für Felder vom Typ „Datei“. Eine Datei gehört zu genau einer Session; `data` verweist
@@ -1223,8 +1521,10 @@ Aufräumen); so funktionieren Rückgängig und Konfliktkopien. `DELETE` ist nur 
 Anhänge (`referenced: false`) gedacht, etwa um Platz im Kontingent zu schaffen: Die Owner-Person
 darf jeden unbenutzten Anhang löschen, Personen mit `edit` nur eigene Uploads, die `data` nie
 erwähnt hat (sonst 403 `forbidden`). Erwähnt `data` den Anhang (auch nach erneuter Prüfung der
-gespeicherten Daten) → 409 `in_use`; unbekannt → 404. Die Datei wird gelöscht, sobald nichts
-mehr auf sie verweist.
+gespeicherten Daten) → 409 `in_use`; hält ihn eine gespeicherte Version fest (`inVersions`) → 409
+`in_version` („Der Anhang gehört zu einer gespeicherten Version und bleibt erhalten, solange es
+diese Version gibt.“); unbekannt → 404. Die Datei wird gelöscht, sobald nichts mehr auf sie
+verweist.
 
 - **Upload:** genau eine Datei im Feld `file` (sonst 422 `fields.file`), Anmeldung und
   `X-CSRF-Token` wie bei allen schreibenden Endpunkten. Größer als `limits.attachmentMaxBytes`,
@@ -1310,7 +1610,7 @@ keine Plan-Konflikte und erscheinen nicht in der Liste.
 | Methode | Pfad | Recht | Beschreibung |
 |---|---|---|---|
 | GET | `/api/sessions/{id}/live` | view | `{ live: LiveEnvelope, serverTime }` |
-| PUT | `/api/sessions/{id}/live` | edit | `{ state: object \| null, baseVersion }` → `{ live, serverTime }` oder 409 |
+| PUT | `/api/sessions/{id}/live` | edit | `{ state: object \| null, baseVersion, event? }` → `{ live, serverTime }` oder 409 |
 | GET | `/api/public/{token}/live` | – | `{ live: { version, updatedAt, state }, serverTime }` |
 | GET | `/api/agenda/{token}/live` | – | wie `/api/public/{token}/live`, für den Ablauf-Link |
 
@@ -1329,6 +1629,14 @@ keine Plan-Konflikte und erscheinen nicht in der Liste.
   Plan und Live-Zustand ab.
 - `duplicate` übernimmt den Live-Zustand nicht; `transfer` behält ihn; Löschen der Session
   löscht ihn.
+- Aktivitätsprotokoll (siehe „Verlauf und Versionen“): Start und Stopp leitet der Server aus dem
+  alten und neuen Zustand ab (neue `runId` ohne `endedAt` bzw. `endedAt` gesetzt/`state: null`).
+  Weitere Aktionen protokolliert er nur mit dem optionalen Hinweis
+  `event: { type, itemId?, ms?, value? }`, `type` ∈ `jump`, `next`, `previous`, `pause`, `resume`,
+  `extend`, `setAutoAdvance`; `itemId` (≤ 64 Zeichen) = Block, bei dem es weitergeht, `ms` ganze
+  Zahl ±24 h (`extend`), `value` Boolean (`setAutoAdvance`). Anderes → 422 `fields.event`
+  („event ist ungültig.“). Der Titel des Blocks kommt aus dem aktuellen Plan. Live-Einträge einer
+  Person werden innerhalb von 10 Minuten zusammengefasst (angehängt).
 
 ### Freigaben (nur Owner)
 
@@ -1396,7 +1704,7 @@ kompakte Liste. Die Antworten haben dieselbe Form wie unter `/api/public/{token}
 - Nie enthalten: Notizen, Material, eigene Felder (`fields`, `fieldValues`, auch Links und
   Dateien), Mitwirkende und Teams (`persons`, `teams`, `personIds`, `lanePersons`,
   `persons[].userId`), Beschreibungen, Zielzeiten (`targetDuration`), `lastModified`,
-  `builtinFields` und **jeder andere oder künftige Schlüssel**. Neue Schlüssel kommen nur dazu,
+  `builtinFields`, `layout` („Breite Ansicht“) und **jeder andere oder künftige Schlüssel**. Neue Schlüssel kommen nur dazu,
   wenn sie berechnete Uhrzeiten oder Live-Schritte ändern.
 - Die Ausgabe ist gültig nach `public/data/sessionplan.schema.json`.
 - Das Token öffnet nur `/api/agenda/{token}*`: `/api/public/*` (auch Anhänge),
@@ -1631,8 +1939,10 @@ Versand gelöscht. Fehler landen zusätzlich (ohne Zugangsdaten) im PHP-Fehlerpr
 | `SP_SMTP_TIMEOUT` | `30` | Gesamtfrist je E-Mail in Sekunden (2–120); Verbindungsaufbau höchstens 10 s, jede Antwort höchstens 20 s |
 | `SP_MAIL_DAILY_LIMIT` | `200` | Höchstzahl E-Mails je 24 Stunden für die ganze Instanz, `0` = unbegrenzt |
 | `SP_SECRET_KEY` | leer | Schlüssel (≥ 32 Zeichen, z. B. `openssl rand -base64 48`) für gespeicherte Geheimnisse (SMTP-Passwort). Leer = Datei `SP_DATA_DIR/secret.key`, die beim ersten Speichern angelegt wird. Empfohlen in Docker/Dokploy, damit ein Volume- oder Datenbank-Backup das Passwort nicht preisgibt |
-| `SP_TIMEZONE` | `Europe/Berlin` | Zeitzone für Datumsangaben in E-Mails |
-| `SP_ATTACHMENT_GRACE_HOURS` | `168` | Stunden (auch mit Nachkommastellen), die ein nicht mehr verwendeter Anhang erhalten bleibt (Rückgängig, Konfliktkopien), bevor das Aufräumen ihn löscht. Nie verwendete Uploads: derselbe Wert, aber mindestens 1 und höchstens 24 Stunden |
+| `SP_TIMEZONE` | `Europe/Berlin` | Zeitzone für Datumsangaben in E-Mails und für den Kalendertag der täglichen automatischen Version (Verlauf) und die Wochen beim Ausdünnen |
+| `SP_ATTACHMENT_GRACE_HOURS` | `168` | Stunden (auch mit Nachkommastellen), die ein nicht mehr verwendeter Anhang erhalten bleibt (Rückgängig, Konfliktkopien), bevor das Aufräumen ihn löscht. Nie verwendete Uploads: derselbe Wert, aber mindestens 1 und höchstens 24 Stunden. Anhänge, die eine gespeicherte Version festhält, bleiben, solange es sie gibt |
+| `SP_VERSIONS_SESSION_QUOTA` | `25M` | Speicher für gespeicherte Versionen je Session (komprimiert; Suffixe `K`/`M`/`G`), `0` = unbegrenzt. Darüber werden die ältesten automatischen Versionen verdrängt (siehe „Verlauf und Versionen“) |
+| `SP_ACTIVITY_RETENTION_DAYS` | `365` | Tage, die Einträge des Aktivitätsprotokolls aufbewahrt werden (mindestens 30), `0` = unbegrenzt; dazu höchstens 5000 Einträge je Session |
 
 **Produktion.** Mindestens `SP_SETUP_TOKEN` und `SP_PUBLIC_URL` (genau die Adresse, unter der die
 App an der Wurzel der Domain erreichbar ist) setzen, hinter einem TLS-terminierenden Reverse Proxy
@@ -1662,7 +1972,10 @@ Betrieb über die Kommandozeile (nur CLI, nicht per Web erreichbar):
 `php api/cli.php reset-password --email=… [--password=…]` (beendet alle Logins, offenen
 Reset-Links, KI-Verbindungen und Zugriffstoken der Person), `php api/cli.php migrate`,
 `php api/cli.php gc-attachments [--full]` (abgelaufene Anhänge löschen; `--full` gleicht
-zusätzlich `blobs/` mit der Datenbank ab), `php api/cli.php mcp-revoke --email=…` (alle
+zusätzlich `blobs/` mit der Datenbank ab), `php api/cli.php history-cleanup` (Verlauf aufräumen:
+Aufbewahrung des Aktivitätsprotokolls, höchstens 5000 Einträge je Session, automatische Versionen
+älter als 90 Tage ausdünnen; läuft sonst nebenbei, ein Cron ist nicht nötig),
+`php api/cli.php mcp-revoke --email=…` (alle
 KI-Verbindungen und Zugriffstoken einer Person widerrufen), `php api/cli.php mcp-cleanup`
 (abgelaufene Codes und Tokens, ungenutzte Verbindungen und Clients, alte Audit-Einträge löschen),
 `php api/cli.php mail-test --to=…` (Testmail mit der wirksamen SMTP-Konfiguration samt Protokoll;

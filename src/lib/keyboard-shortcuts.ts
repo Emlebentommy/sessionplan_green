@@ -19,6 +19,7 @@ export type ShortcutId =
   | 'openStartTime'
   | 'openDate'
   | 'openShare'
+  | 'openHistory'
   | 'togglePlayMode'
   | 'closeSession'
   | 'selectDay'
@@ -62,6 +63,8 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'openDate', group: 'session', keys: ['Shift', 'D'] },
   { id: 'openStartTime', group: 'session', keys: ['Shift', 'S'] },
   { id: 'openShare', group: 'session', keys: ['Shift', 'C'] },
+  // „V“ for Verlauf/Versionen; editors of a stored session only.
+  { id: 'openHistory', group: 'session', keys: ['Shift', 'V'] },
   { id: 'togglePlayMode', group: 'session', keys: ['Space'] },
   { id: 'closeSession', group: 'session', keys: ['Esc'] },
   { id: 'liveNext', group: 'live', keys: ['ArrowRight'], altKeys: ['PageDown'], alwaysActive: true },

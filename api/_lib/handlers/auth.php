@@ -27,6 +27,8 @@ function h_auth_state(Request $request): ApiResponse
         'passkeys' => ['enabled' => sp_passkeys_enabled()],
         // KI-Verbindung (MCP/OAuth) möglich (SP_PUBLIC_URL gesetzt, SP_MCP_ENABLED nicht 0).
         'mcp' => ['enabled' => sp_mcp_enabled()],
+        // Funktionen dieses Servers, nach denen der Client Einstiege zeigt (Verlauf und Versionen).
+        'features' => ['history' => true],
     ]);
 }
 

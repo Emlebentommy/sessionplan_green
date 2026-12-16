@@ -15,7 +15,7 @@ api/
 │                      den Authorization-Header durch (CGIPassAuth)
 ├── .user.ini          PHP-Upload-Grenzen für PHP-FPM/Shared Hosting (wie im Dockerfile)
 ├── cli.php            Kommandozeile (create-admin, reset-password, migrate, gc-attachments,
-│                      mcp-revoke, mcp-cleanup, mail-test)
+│                      history-cleanup, mcp-revoke, mcp-cleanup, mail-test)
 ├── dev-router.php     Router für `php -S` (nur Entwicklung, wird nicht deployt)
 └── _lib/              Interne Module (per .htaccess gesperrt)
     ├── bootstrap.php  Lädt alles, prüft PHP-Version, liest .env
@@ -38,6 +38,11 @@ api/
     ├── attachments.php Anhänge: erlaubte Typen (finfo), Dateinamen, Kontingente,
     │                  Verweisabgleich mit data, Kopieren, Aufräumen (GC)
     ├── live.php       Geteilter Live-Zustand (session_live, eigene Version)
+    ├── history_diff.php Verlauf, rein: semantischer Vergleich zweier Stände, Zusammenfassen
+    │                  zur Netto-Wirkung, Inhalts-Hash (ohne Datenbank, Unit-Tests)
+    ├── history.php    Verlauf: wer handelt (SpActor), history_after_write() im Schreibkern,
+    │                  Aktivitätsprotokoll, Versionen (Grenzen, Ausdünnen, Wiederherstellen),
+    │                  Schwärzen eingeschränkter Felder, Aufräumen
     ├── avatars.php    Profilbilder: Prüfung ohne GD (Typ, Aufbau, keine Animation/
     │                  Metadaten/Polyglots, Maße), Speichern/Entfernen über blobs.php,
     │                  avatarUrl und UserRef-Darstellung (user_ref_out)
@@ -60,7 +65,7 @@ api/
     │                  Semantik)
     ├── router.php     Routing-Tabelle und Request-Lebenszyklus
     └── handlers/      Ein Handler pro Bereich: auth, me, sessions, shares, public, admin,
-                       attachments, live, passkeys, oauth, mcp, me_mcp, avatars, mail
+                       attachments, live, passkeys, oauth, mcp, me_mcp, avatars, mail, history
 ```
 
 Ablauf einer Anfrage (`router.php`): Basis-Header setzen → Pfad nach `/api/` bestimmen →
@@ -89,6 +94,14 @@ Wichtige Regeln im Code:
   prüft (403 `visibility_owner_only`). Ein neuer Schreib- oder Leseweg ohne diese Funktionen ist
   ein Datenleck. `sessions.removed_hidden_values` (Werte eingeschränkter Felder entfernter
   Einträge, für Rückgängig) liest nur `session_prepare_write()`; nie in eine Antwort übernehmen.
+- **Verlauf** (`history.php`): Jeder neue Weg, der `sessions.data_json` ändert, muss durch den
+  Schreibkern gehen (oder `history_after_write()` in seiner Transaktion aufrufen), sonst fehlt er
+  im Aktivitätsprotokoll und in der täglichen Version. Wer handelt, bestimmt der Server
+  (`SpActor::web()`/`mcp()`/`system()`), nie der Body. Versionen und Vergleiche gehen an andere
+  als die Owner-Person nur über `version_data_for_reader()`/`history_redact_fields()` mit
+  `history_hidden_field_ids()` (damals ∪ heute); Records im Protokoll tragen nie Feldwerte,
+  interne Schlüssel (`_…`) verlassen den Server nie (`history_record_public()`). Binärdaten
+  (`session_versions.data_blob`) nur über `q_lob()` schreiben.
 - **Tokens:** Login-, Einladungs- und Reset-Tokens sowie OAuth-Codes, Zugriffs-, Refresh- und
   persönliche Zugriffstoken (MCP) liegen nur als SHA-256 in der Datenbank.
 - **KI-Verbindung (MCP):** `/api/mcp` nimmt nur `Authorization: Bearer`, nie Cookies; REST nimmt
@@ -177,7 +190,9 @@ Webroot**, dann `api/.env`; echte Umgebungsvariablen gewinnen). Vorlage: `.env.e
 | `SP_SMTP_TIMEOUT` | Gesamtfrist je E-Mail in Sekunden (Standard 30, 2–120) |
 | `SP_MAIL_DAILY_LIMIT` | E-Mails je 24 Stunden für die Instanz (Standard 200, `0` = unbegrenzt) |
 | `SP_SECRET_KEY` | Schlüssel (≥ 32 Zeichen) für das gespeicherte SMTP-Passwort; leer = `SP_DATA_DIR/secret.key` |
-| `SP_TIMEZONE` | Zeitzone für Datumsangaben in E-Mails (Standard `Europe/Berlin`) |
+| `SP_TIMEZONE` | Zeitzone für Datumsangaben in E-Mails und für den Kalendertag der täglichen Version (Standard `Europe/Berlin`) |
+| `SP_VERSIONS_SESSION_QUOTA` | Speicher für gespeicherte Versionen je Session, komprimiert (Standard `25M`, `0` = unbegrenzt) |
+| `SP_ACTIVITY_RETENTION_DAYS` | Aufbewahrung des Aktivitätsprotokolls in Tagen (Standard 365, mindestens 30, `0` = unbegrenzt) |
 
 PHP-Grenzen für Uploads: `upload_max_filesize = 12M`, `post_max_size = 16M`,
 `max_file_uploads = 5`, `max_input_time = 300`. Das Docker-Image setzt sie in der php.ini; unter
@@ -225,7 +240,9 @@ Anhänge liegen auch bei MySQL im Dateisystem unter `SP_DATA_DIR/blobs/` (Standa
 `../sessionplan-data/blobs/` neben dem Webroot) – das Verzeichnis muss für PHP beschreibbar sein.
 Nicht mehr verwendete Anhänge räumt die API beim Speichern gelegentlich selbst auf; zuverlässiger
 ist ein täglicher Cronjob (Hosting-Panel): `php /home/<konto>/…/public_html/api/cli.php
-gc-attachments`.
+gc-attachments`. Ebenso räumt sie den Verlauf nebenbei auf (Aktivität älter als
+`SP_ACTIVITY_RETENTION_DAYS`, automatische Versionen älter als 90 Tage ausdünnen); vollständig
+mit `php …/api/cli.php history-cleanup` – ein Cronjob ist dafür nicht nötig.
 
 ## Deployment mit Docker
 
@@ -250,13 +267,16 @@ immer als `www-data` ausführen (`docker compose exec -u www-data …`), damit S
 `/var/lib/sessionplan/blobs`; die Grenzen `SP_ATTACHMENT_*` lassen sich über `.env` setzen
 (über 12 MB je Datei nur zusammen mit einer angepassten php.ini). Aufräumen per Cron auf dem Host:
 `docker compose exec -T -u www-data sessionplan php /var/www/html/api/cli.php gc-attachments`.
+Anhänge und Verlauf räumt die API auch ohne Cron nebenbei auf (Docker/Dokploy haben keinen);
+`history-cleanup` erledigt den Verlauf bei Bedarf vollständig.
 
 **Dokploy** (Compose-Deployment hinter Traefik): Im Environment des Dienstes mindestens
 `SP_SETUP_TOKEN`, `SP_PUBLIC_URL=https://<domain>` (genau die Domain, unter der Traefik die App
 ausliefert, ohne `/` am Ende), `SP_FORCE_SECURE_COOKIE=1` und
 `SP_TRUSTED_PROXY_HEADER=X-Forwarded-For` setzen; `docker-compose.yml` reicht diese und die
 übrigen `SP_*`-Variablen (`SP_WEBAUTHN_RP_ID`, `SP_PASSKEYS`, `SP_MCP_ENABLED`, `SP_OAUTH_*`,
-`SP_MCP_ALLOWED_ORIGINS`, `SP_MAIL_*`, `SP_SMTP_*`, `SP_SECRET_KEY`, `SP_TIMEZONE`) durch.
+`SP_MCP_ALLOWED_ORIGINS`, `SP_MAIL_*`, `SP_SMTP_*`, `SP_SECRET_KEY`, `SP_TIMEZONE`,
+`SP_VERSIONS_SESSION_QUOTA`, `SP_ACTIVITY_RETENTION_DAYS`) durch.
 Für den E-Mail-Versand empfiehlt sich `SP_SECRET_KEY` (z. B. `openssl rand -base64 48`) im
 Environment: Sonst liegt der Schlüssel als `secret.key` im selben Volume wie die
 SQLite-Datenbank. Viele VPS- und Hosting-Anbieter (auch die Server, auf denen Dokploy läuft)
@@ -378,8 +398,18 @@ mehr verweist.
   docker compose cp sessionplan:/var/lib/sessionplan/backup.sqlite ./sessionplan-backup.sqlite
   docker compose cp sessionplan:/var/lib/sessionplan/blobs ./sessionplan-blobs
   ```
-- **MySQL/MariaDB:** `mysqldump --single-transaction --default-character-set=utf8mb4 -u USER -p DBNAME > sessionplan.sql`
-  (bei Hostinger auch über phpMyAdmin → Export).
+- **MySQL/MariaDB:** `mysqldump --single-transaction --hex-blob --default-character-set=utf8mb4 -u USER -p DBNAME > sessionplan.sql`
+  (bei Hostinger auch über phpMyAdmin → Export). `--hex-blob`, weil gespeicherte Versionen
+  komprimiert als BLOB in `session_versions` liegen; `max_allowed_packet` sollte mindestens 4 MB
+  betragen.
+- **Verlauf und Speicherbedarf:** Versionen sind vollständige Stände (komprimiert etwa 15 % des
+  JSON, z. B. 16 KB für einen typischen, 270 KB für einen 2-MB-Plan), höchstens 200 bzw.
+  `SP_VERSIONS_SESSION_QUOTA` je Session. Die SQLite-Datei wächst damit; frei gewordene Seiten
+  nutzt sie wieder, `VACUUM INTO` (oben) schreibt kompakte Backups. Anhänge, die nur noch
+  Versionen erwähnen, bleiben erhalten, solange es diese Versionen gibt.
+- **Kein Zurückspielen einer älteren App-Version** über die Karenzzeit der Anhänge
+  (`SP_ATTACHMENT_GRACE_HOURS`) hinaus: Deren Aufräumen kennt die Versionen nicht und löschte
+  Dateien, die nur noch Versionen erwähnen.
 - **Anhänge:** `SP_DATA_DIR/blobs/` als Verzeichnis kopieren (siehe oben).
 - **SMTP-Schlüssel:** `SP_DATA_DIR/secret.key` (nur ohne `SP_SECRET_KEY`) getrennt von
   Datenbank-Backups aufbewahren – zusammen entschlüsseln sie das SMTP-Passwort. Fehlt der

@@ -683,6 +683,28 @@ export const visibilityViolation = (
 };
 
 /**
+ * Why the server would refuse moving a person into `teamId` (null: out of its
+ * team) from someone who is not the owner, or null: the one check behind the
+ * person form's team choice and dropping a person onto a team. Fields hidden
+ * from this person count too (`hiddenAudiences`).
+ */
+export const personTeamViolation = (
+  data: Pick<WorkshopData, 'fields' | 'persons'>,
+  personId: string,
+  teamId: string | null,
+  ownerId: number | null,
+  hiddenAudiences: readonly FieldVisibility[] = [],
+): 'added' | 'changed' | 'widened' | null => {
+  const persons = Array.isArray(data.persons) ? data.persons : [];
+  const after = persons.map((candidate) => {
+    if (candidate.id !== personId) return candidate;
+    const { teamId: _teamId, ...rest } = candidate;
+    return teamId ? { ...rest, teamId } : rest;
+  });
+  return visibilityViolation({ fields: data.fields, persons }, { fields: data.fields, persons: after }, ownerId, hiddenAudiences);
+};
+
+/**
  * Who may read a restricted field, for the lock badge and the owner's list:
  * the names of the listed teams and persons that still exist (teams first,
  * plan order). Empty = only the owner.
