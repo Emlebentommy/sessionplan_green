@@ -225,3 +225,24 @@ describe('one wording for read-only access', () => {
     expect(common.dialog.memberViewOnly).toBe(share.permission.view.toLowerCase());
   });
 });
+
+describe('one wording for assigning people', () => {
+  it('German: blocks get people „eingetragen“/„ausgetragen“ in toasts, the picker and the activity log; toasts end with a period', () => {
+    const common = readNamespace('de', 'common.json') as {
+      people: { assign: Record<string, string>; drop: Record<string, string> };
+    };
+    const history = readNamespace('de', 'history.json') as { change: { item: Record<string, string> } };
+    const { assign, drop } = common.people;
+    for (const key of ['added', 'teamAdded', 'created', 'assigned', 'noneAssigned', 'createLong']) expect(assign[key], key).toMatch(/[Ee]ingetragen|eintragen/);
+    for (const key of ['removed', 'teamRemoved']) expect(assign[key], key).toMatch(/ausgetragen/);
+    for (const key of ['assigned', 'assignedTeam', 'assignedTeamPartial_one', 'assignedTeamPartial_other', 'already', 'alreadyTeam']) {
+      expect(drop[key], key).toMatch(/bei „\{\{item\}\}“ eingetragen\.$/);
+    }
+    for (const [key, value] of Object.entries(drop)) {
+      if (/^(assigned|already|moved|removed)/.test(key)) expect(value, key).toMatch(/\.$/);
+    }
+    expect(history.change.item.personsAdded).toMatch(/eingetragen$/);
+    expect(history.change.item.personsRemoved).toMatch(/ausgetragen$/);
+    expect(JSON.stringify(common.people)).not.toMatch(/zugewiesen|hinzugefügt/);
+  });
+});

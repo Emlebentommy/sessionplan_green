@@ -166,8 +166,15 @@ bei ihren Änderungen erhalten, 403 beim Versuch, die Sichtbarkeit zu ändern; s
 Person im Team ist), Team-Blase, auf dem Handy (390 × 844, Touch) „Tag hinzufügen“ und den
 Hinweis des öffentlichen Links (klappt von selbst ein, X, (i) am „Nur lesen“), Snapshot- und
 Ablauf-Link ohne eingeschränkte Felder, Kontoverknüpfungen und Profilbilder, Favoriten und
-Archiv, E-Mail-Versand über einen SMTP-Empfänger im Skript (Testmail, Einladung per E-Mail,
-deren Link zur Registrierung führt) und Abmelden. Er
+Archiv; dann kein „Verknüpfung lösen“ für eine verknüpfte Person mit Zugriff, Ziehen mit der Maus
+aus „Mitwirkende“ (Person → Team, Person → Block, Team → Block mit Team-Blase), der „+“ auf einer
+Karte (Person zuordnen, neue Person anlegen), „Breite Ansicht“ (breitere Spalte bei 1600 px,
+unverändert bei 390 px), Verlauf und Versionen (Version festhalten, Änderungen einer
+bearbeitenden Person im Aktivitätsprotokoll, kein Zugang und 403 für Lesende, nichts von einem
+eingeschränkten Feld in Aktivität, Vorschau und Vergleich für Bearbeitende außerhalb der
+Zielgruppe, Wiederherstellen in beiden Planern samt „Vor Wiederherstellung“); E-Mail-Versand über
+einen SMTP-Empfänger im Skript (Testmail, Einladung per E-Mail, deren Link zur Registrierung
+führt) und Abmelden. Er
 schlägt bei Seitenfehlern, Konsolenfehlern und 5xx-Antworten fehl. `E2E_HEADED=1` zeigt den Browser,
 `E2E_KEEP=1` behält Datenverzeichnis und Screenshots.
 
@@ -199,6 +206,17 @@ SMTP-Passwort nicht mehr lesbar). Uploads brauchen die PHP-Erweiterung `fileinfo
 PHP-Grenzen (`upload_max_filesize = 12M`, `post_max_size = 16M`; Docker setzt sie, auf Shared
 Hosting mit PHP-FPM gilt `api/.user.ini`). Nicht mehr verwendete Anhänge räumt ein täglicher
 Cronjob mit `php api/cli.php gc-attachments` zuverlässig auf.
+
+**Verlauf und Versionen** liegen in der Datenbank (Migration 13 legt die Tabellen beim ersten
+Aufruf an; ältere Sessions beginnen mit leerem Verlauf). Gespeicherte Versionen sind
+vollständige, komprimierte Stände – höchstens 200 bzw. `SP_VERSIONS_SESSION_QUOTA` (Standard
+25 MB) je Session –, die Datenbank wächst also mit. Aufgeräumt wird ohne Cron nebenbei beim
+Speichern (Aktivität älter als `SP_ACTIVITY_RETENTION_DAYS`, automatische Versionen älter als 90
+Tage ausgedünnt), vollständig mit `php api/cli.php history-cleanup`. Anhänge, die eine Version
+erwähnt, bleiben erhalten, solange es sie gibt. MySQL-Backups mit `mysqldump --hex-blob`
+(Versionen sind BLOBs); eine ältere App-Version nicht länger als die Karenzzeit der Anhänge
+zurückspielen – ihr Aufräumen kennt die Versionen nicht. Details:
+[`api/README.md` → Backups](./api/README.md#backups).
 
 **E-Mail-Versand:** Der Mailserver wird unter Einstellungen → E-Mail-Versand eingerichtet (oder
 per `SP_SMTP_*`); in Docker/Dokploy `SP_SECRET_KEY` setzen. Viele Hosting- und VPS-Anbieter

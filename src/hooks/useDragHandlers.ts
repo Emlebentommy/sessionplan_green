@@ -125,6 +125,8 @@ const DEFAULT_OVERLAY: DragOverlaySettings = { dropAnimation: undefined, classNa
 const PEOPLE_OVERLAY: DragOverlaySettings = { dropAnimation: null, className: PEOPLE_DRAG_OVERLAY_CLASS };
 /** The sidebar's scrolling list (Sidebar.tsx). */
 const SIDEBAR_SCROLL_ATTRIBUTE = 'data-sidebar-scroll';
+/** Autoscroll of the sidebar list during person/team drags: a band of about 6 % (≈ 40 px), slow. */
+export const PEOPLE_AUTOSCROLL = { threshold: { x: 0.05, y: 0.06 }, acceleration: 4 } as const;
 
 const buildNewItem = (data: SidebarDragData, t: TFunction, planFields: PlanField[]): Omit<WorkshopItem, 'id'> => {
   switch (data.type) {
@@ -442,7 +444,13 @@ export const useDragHandlers = ({
     const pointer = pointerRef.current;
     return !!pointer && isInside(pointer, element.getBoundingClientRect());
   }, [pointerRef]);
-  const autoScroll = useMemo<AutoScrollOptions>(() => ({ canScroll }), [canScroll]);
+  // dnd-kit's default band (20 % of the list, fast) scrolled the sidebar list under the pointer while
+  // aiming at a team near its top or bottom, so the drop landed on the wrong team. People drags get a
+  // narrow, slow band (about 40 px); block drags keep the defaults.
+  const autoScroll = useMemo<AutoScrollOptions>(
+    () => (peopleDragActive ? { canScroll, ...PEOPLE_AUTOSCROLL } : { canScroll }),
+    [canScroll, peopleDragActive],
+  );
 
   /** What dropping `data` on `over` does in the current plan. */
   const resolvePeople = useCallback(

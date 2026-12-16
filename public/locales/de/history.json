@@ -70,6 +70,10 @@
       "movedOut": "„{{title}}“ aus „{{parent}}“ herausgenommen",
       "movedToDay": "„{{title}}“ nach {{day}} verschoben",
       "movedToRoom": "„{{title}}“ in Raum {{room}} verschoben",
+      "movedIntoRoom": "„{{title}}“ in „{{parent}}“, Raum {{room}} verschoben",
+      "movedToDayInto": "„{{title}}“ nach {{day}} in „{{parent}}“ verschoben",
+      "movedToDayIntoRoom": "„{{title}}“ nach {{day}} in „{{parent}}“, Raum {{room}} verschoben",
+      "movedToDayRoom": "„{{title}}“ nach {{day}} in Raum {{room}} verschoben",
       "reordered": "„{{title}}“ an eine andere Stelle verschoben",
       "renamed": "„{{from}}“ umbenannt in „{{to}}“",
       "duration": "Dauer von „{{title}}“: {{from}} {{arrow}} {{to}} Min.",
@@ -255,14 +259,29 @@
       "before_ai": "Vor KI-Änderung"
     },
     "label": {
+      "manual": "Version vom {{date}}",
+      "auto": "Automatische Version vom {{date}}",
+      "before_restore": "Version vor der Wiederherstellung vom {{date}}",
+      "before_ai": "Version vor einer KI-Änderung vom {{date}}"
+    },
+    "title": {
       "named": "Version „{{name}}“",
-      "manualUnnamed": "Version vom {{date}}",
-      "auto": "Automatische Version",
-      "before_restore": "Stand vor dem Wiederherstellen",
-      "before_ai": "Stand vor einer KI-Änderung",
+      "manual": "Version vom {{date}}",
+      "auto": "Automatische Version vom {{date}}",
+      "before_restore": "Version vor der Wiederherstellung vom {{date}}",
+      "before_ai": "Version vor einer KI-Änderung vom {{date}}",
+      "unknown": "Eine frühere Version"
+    },
+    "sentence": {
+      "named": "die Version „{{name}}“",
+      "namedDated": "die Version „{{name}}“ vom {{date}}",
+      "manual": "die Version vom {{date}}",
+      "auto": "die automatische Version vom {{date}}",
+      "before_restore": "die Version vor der Wiederherstellung vom {{date}}",
+      "before_ai": "die Version vor einer KI-Änderung vom {{date}}",
       "unknown": "eine frühere Version"
     },
-    "contentAt": "Stand vom {{date}}",
+    "contentAt": "Stand: {{date}}",
     "beforeRestoreOf": "Gesichert, bevor {{label}} wiederhergestellt wurde",
     "beforeAiHint": "Gesichert, bevor eine KI-Verbindung die Session geändert hat",
     "current": "Aktueller Stand",
@@ -274,10 +293,10 @@
       "days_other": "{{count}} Tage"
     },
     "preview": "Vorschau",
-    "previewLabel": "Vorschau von {{label}}",
+    "previewLabel": "Vorschau: {{label}}",
     "restore": "Wiederherstellen",
     "restoreLabel": "{{label}} wiederherstellen",
-    "actions": "Weitere Aktionen für {{label}}",
+    "actions": "Weitere Aktionen: {{label}}",
     "rename": "Umbenennen",
     "keep": "Dauerhaft behalten …",
     "delete": "Löschen",
@@ -334,7 +353,7 @@
   },
   "preview": {
     "bannerTitle": "Vorschau.",
-    "bannerHint": "Du siehst {{label}} ({{date}}). Hier lässt sich nichts ändern.",
+    "bannerHint": "Du siehst {{label}}. Hier lässt sich nichts ändern.",
     "hiddenFields": "Felder, die du nicht sehen kannst, fehlen in der Vorschau.",
     "restore": "Diese Version wiederherstellen",
     "back": "Zur aktuellen Fassung",

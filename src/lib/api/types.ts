@@ -777,8 +777,8 @@ export interface SavedVersion extends VersionRef {
   title: string;
   date: string | null;
   stats: SessionStats;
-  /** Uncompressed size. */
-  sizeBytes: number;
+  /** Uncompressed size; null for non-owners when restricted fields are involved (it would tell their length). */
+  sizeBytes: number | null;
   /** `before_restore`: the version whose restore made this one (null when deleted since). */
   restoredFrom: VersionRef | null;
   /** The content equals the current state; absent when unknown (not told to non-owners of restricted sessions). */

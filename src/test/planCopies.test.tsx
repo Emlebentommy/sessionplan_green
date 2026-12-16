@@ -83,6 +83,9 @@ describe('importing in the planner', () => {
     expect(api.requestsTo('POST', '/sessions')[0].body).toMatchObject({ stats: { itemCount: 2, totalDuration: 30, dayCount: null } });
     expect(screen.getByTestId('where').textContent).toBe(`/s/${created.id}`);
     expect(toast.success).toHaveBeenCalledWith('planner.importSuccess');
+    // The activity log says where the session came from.
+    expect(api.requestsTo('POST', '/sessions')[0].body).toMatchObject({ origin: 'import' });
+    expect(created.activity.map((entry) => entry.changes)).toEqual([[{ type: 'session.imported' }]]);
   });
 
   it('refuses an invalid file without creating anything', async () => {
@@ -97,6 +100,9 @@ describe('importing in the planner', () => {
     act(() => actions().handleLoadTemplate({ id: 't', name: 'Tagesworkshop', createdAt: '', data: named('Template', 3) }));
     await waitFor(() => expect(screen.getByTestId('where').textContent).toMatch(/^\/s\//));
     expect([...api.sessions.values()][0].data.items).toHaveLength(3);
+    // A template starts a new session (no origin: `new`).
+    expect(api.requestsTo('POST', '/sessions')[0].body).not.toHaveProperty('origin');
+    expect([...api.sessions.values()][0].activity[0].changes).toEqual([{ type: 'session.created' }]);
   });
 
   it('says so when the plan is too large for a session', async () => {
@@ -148,6 +154,7 @@ describe('the snapshot page', () => {
     const [created] = [...api.sessions.values()];
     expect(created.data.workshop.title).toBe('Retreat');
     expect(sessionStorage.getItem('sp:pending-snapshot-import')).toBeNull();
+    expect(api.requestsTo('POST', '/sessions')[0].body).toMatchObject({ origin: 'copy' });
   });
 
   it('shows a waiting snapshot again when still logged out', async () => {

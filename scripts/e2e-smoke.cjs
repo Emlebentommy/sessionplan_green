@@ -52,7 +52,18 @@
  * Ablauf-Link in a fresh context: title, time, duration and category, and its
  * data has no notes, material, fields or people → overview: a favourite is
  * pinned at the top, an archived session moves to the „Archiv“ filter (only
- * for that person) and comes back → E-Mail-Versand: SMTP to a local sink in
+ * for that person) and comes back → wave 5: a person linked to an account
+ * with access has no „Verknüpfung lösen“ (row and form) → in a session of its
+ * own: real mouse drags from „Mitwirkende“ (person → team, person → block,
+ * team → block with the team pill) → the „+“ on a card picks a person and
+ * creates a new one → „Breite Ansicht“ widens the column at 1600 px (bounding
+ * boxes) and changes nothing at 390 px → history: the owner captures a
+ * version, the editor renames, unassigns with the „+“ and switches the wide
+ * view off, the activity log names them and the changes; a viewer has no entry
+ * point and gets 403; the editor outside a restricted field's audience gets
+ * nothing of it from activity, version preview or compare; the owner restores
+ * the version, both planners show it, and the state before is kept as a
+ * version „Vor Wiederherstellung“ → E-Mail-Versand: SMTP to a local sink in
  * this script (plain, 127.0.0.1), a test mail, an invitation sent by e-mail
  * whose link opens the registration → logout, protected routes go to /login.
  *
@@ -144,6 +155,36 @@ const RESTRICTED_FIELD = { name: 'Regie', value: 'Funkstrecke 3' };
 const GUEST_EDIT_TITLE = 'Begrüßung, Check-in und Ablauf';
 const INVITE_EMAIL = 'cleo@example.org';
 const MAIL_SENDER = 'sessionplan@example.org';
+// Wave 5: a session of its own for drag and drop, „+“, „Breite Ansicht“ and the history.
+const VIEWER = { name: 'Vera Viewer', email: 'vera@example.org' };
+const W5_TITLE = 'E2E Welle 5';
+const W5_PEOPLE = { anna: 'Anna Antrag', ben: 'Ben Bühne', cem: 'Cem Chor', hanna: 'Hanna Hover' };
+const W5_TEAMS = { tech: 'Technik', mod: 'Moderation' };
+/** Restricted to „Anna Antrag“ (no account): the editor is outside its audience. */
+const W5_SECRET = { name: 'Notfallnummer', before: '0171 5550', after: '0171 9999' };
+const W5_VERSION = 'Vor der Diskussion';
+const W5_RENAMED = 'Offene Diskussion';
+const w5Block = (id, title, extra = {}) => ({ id, type: 'block', blockTypeId: 'w5-talk', title, duration: 15, notes: '', material: '', personIds: [], ...extra });
+const W5_PLAN = {
+  version: '1.0',
+  workshop: { title: W5_TITLE, description: '', date: null, startTime: '09:00' },
+  blockTypes: [{ id: 'w5-talk', name: 'Vortrag', color: '#2563eb' }],
+  persons: [
+    { id: 'w5-anna', name: W5_PEOPLE.anna, color: '#db2777' },
+    { id: 'w5-ben', name: W5_PEOPLE.ben, color: '#0891b2', teamId: 'w5-tech' },
+    { id: 'w5-cem', name: W5_PEOPLE.cem, color: '#65a30d', teamId: 'w5-tech' },
+  ],
+  teams: [
+    { id: 'w5-tech', name: W5_TEAMS.tech, color: '#7c3aed' },
+    { id: 'w5-mod', name: W5_TEAMS.mod, color: '#ea580c' },
+  ],
+  fields: [{ id: 'w5-secret', name: W5_SECRET.name, type: 'text', visibleTo: { personIds: ['w5-anna'] } }],
+  items: [
+    w5Block('w5-b1', 'Eröffnung', { fieldValues: { 'w5-secret': W5_SECRET.before } }),
+    w5Block('w5-b2', 'Diskussion'),
+    w5Block('w5-b3', 'Abschluss'),
+  ],
+};
 /** A phone (iPhone 12–15 size) with touch. */
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
@@ -617,6 +658,70 @@ async function main() {
 
   /** Whether an element is rendered (display not none, also for its ancestors). */
   const isDisplayed = (locator) => locator.evaluate((el) => el.checkVisibility());
+
+  /** Opens the sidebar's „Einstellungen“ panel (expanding a collapsed sidebar first). */
+  const openSettingsPanel = async (page) => {
+    const aside = page.locator('aside');
+    if ((await aside.locator('.sidebar-panel').count()) === 0) {
+      await page.getByRole('button', { name: 'Menü öffnen', exact: true }).click();
+    }
+    const toggle = aside.getByRole('button', { name: 'Einstellungen', exact: true }).last();
+    await toggle.waitFor();
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    await aside.getByText('Meine Ansicht', { exact: true }).waitFor();
+    return aside;
+  };
+  const closeSettingsPanel = async (page) => {
+    const toggle = page.locator('aside').getByRole('button', { name: 'Einstellungen', exact: true }).last();
+    if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();
+  };
+
+  /**
+   * A mouse drag out of „Mitwirkende“ as a person does it: press on the name, a short sideways
+   * move (a drag starts after 8 px), then in steps onto the middle of the target. `during` runs
+   * while hovering, before the release; its result is returned.
+   */
+  const dragPeople = async (page, source, target, during) => {
+    await target.scrollIntoViewIfNeeded();
+    await source.scrollIntoViewIfNeeded();
+    const from = await source.boundingBox();
+    const start = { x: from.x + Math.min(40, from.width / 2), y: from.y + from.height / 2 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 12, start.y, { steps: 3 });
+    const to = await target.boundingBox();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 15 });
+    await sleep(250);
+    const seen = during ? await during() : undefined;
+    await page.mouse.up();
+    await sleep(300);
+    return seen;
+  };
+
+  /**
+   * Closes the „+“ picker with Escape: the first one clears a search, the next closes it. Never one
+   * Escape too many – in the planner, Escape closes the session.
+   */
+  const closePicker = async (page, picker) => {
+    const search = picker.getByRole('combobox');
+    if ((await search.inputValue()) !== '') {
+      await search.focus();
+      await page.keyboard.press('Escape');
+      await waitFor(async () => (await search.inputValue()) === '', { what: 'Escape to clear the search' });
+    }
+    await page.keyboard.press('Escape');
+    await picker.waitFor({ state: 'detached' });
+    await sleep(300);
+    expect(new URL(page.url()).pathname.startsWith('/s/'), 'Escape closes the picker, the session stays open');
+  };
+
+  /** Width of the timeline column and of the card of an item (bounding boxes). */
+  const columnAndCard = (page, itemId) =>
+    page.locator(`[data-item-id="${itemId}"]`).first().evaluate((el) => ({
+      column: Math.round(el.closest('.timeline-column').getBoundingClientRect().width),
+      card: Math.round(el.querySelector('.block-card').getBoundingClientRect().width),
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
 
   try {
     // ── Setup ─────────────────────────────────────────────────────────
@@ -1855,6 +1960,289 @@ async function main() {
     await owner.goto(`${base}/`);
     await sessionLink(SESSION_TITLE).waitFor();
     expect((await owner.getByRole('radio', { name: /Archiv/ }).count()) === 0, 'restored: back in the overview, the archive filter is gone');
+
+    // ── Wave 5: unlinking only without access ─────────────────────────
+    step('Mitwirkende: no „Verknüpfung lösen“ for a person linked to an account with access');
+    await owner.goto(`${base}/s/${sessionId}`);
+    await owner.locator('input[data-session-title-input]').waitFor();
+    aside = await openSidebarSection(owner, 'Mitwirkende');
+    const linkedRow = aside.locator('.sidebar-item', { hasText: GUEST.name }).first();
+    await linkedRow.hover();
+    await linkedRow.getByRole('button', { name: `„${GUEST.name}“ bearbeiten`, exact: true }).click();
+    const linkedForm = aside.getByRole('group', { name: 'Person bearbeiten', exact: true });
+    const accountFooter = linkedForm.locator('[data-account-footer]');
+    await accountFooter.getByText(`Konto: ${GUEST.name}`, { exact: true }).waitFor();
+    ok(`the form names the account („Konto: ${GUEST.name}“, the members are loaded)`);
+    expect((await linkedForm.getByRole('button', { name: 'Verknüpfung lösen', exact: true }).count()) === 0, 'the form offers no „Verknüpfung lösen“');
+    await linkedForm.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+    await linkedForm.waitFor({ state: 'detached' });
+    await linkedRow.hover();
+    await linkedRow.getByRole('button', { name: `„${GUEST.name}“ bearbeiten`, exact: true }).waitFor();
+    expect(
+      (await aside.getByRole('button', { name: `Verknüpfung von „${GUEST.name}“ mit dem Konto lösen`, exact: true }).count()) === 0,
+      'and neither does the row',
+    );
+
+    // ── Wave 5: a session for the new features ────────────────────────
+    step('Wave 5: a session with people, teams and a restricted field; an editor and a viewer');
+    const viewerAccount = await nodeApi(owner, 'POST', '/admin/users', { name: VIEWER.name, email: VIEWER.email, role: 'user', password: PASSWORD });
+    expect(viewerAccount.status === 201, `a third account „${VIEWER.name}“`);
+    const w5Created = await nodeApi(owner, 'POST', '/sessions', { data: W5_PLAN });
+    expect(w5Created.status === 201, `session „${W5_TITLE}“ created`);
+    const w5Id = w5Created.body.session.id;
+    expect((await nodeApi(owner, 'PUT', `/sessions/${w5Id}/shares/${guestId}`, { permission: 'edit' })).status === 200, `${GUEST.name} may edit it`);
+    expect((await nodeApi(owner, 'PUT', `/sessions/${w5Id}/shares/${viewerAccount.body.user.id}`, { permission: 'view' })).status === 200, `${VIEWER.name} may view it`);
+    const w5Item = (data, id) => allItems(data).find((item) => item.id === id);
+    const w5Card = (page, id) => page.locator(`[data-item-id="${id}"] .block-card`).first();
+    await owner.goto(`${base}/s/${w5Id}`);
+    await owner.locator('input[data-block-id="w5-b3"]').waitFor();
+
+    // ── Wave 5: drag and drop from „Mitwirkende“ ──────────────────────
+    step('Drag and drop with the mouse: person → team, person → block, team → block');
+    aside = await openSidebarSection(owner, 'Mitwirkende');
+    const annaHandle = aside.locator('[data-person-drag="w5-anna"]');
+    await annaHandle.waitFor();
+    const overTeam = await dragPeople(owner, annaHandle, aside.locator('[data-team-id="w5-mod"]'), async () =>
+      owner.locator('[data-team-drop="w5-mod"]').getAttribute('data-drop-state'),
+    );
+    expect(overTeam === 'add', `while hovering, the team „${W5_TEAMS.mod}“ is marked as target (${overTeam})`);
+    await waitForData(owner, w5Id, (data) => data.persons.find((p) => p.id === 'w5-anna')?.teamId === 'w5-mod', 'the person to join the team');
+    ok(`„${W5_PEOPLE.anna}“ → team „${W5_TEAMS.mod}“: saved`);
+    await aside.getByRole('group', { name: W5_TEAMS.mod, exact: true }).getByText(W5_PEOPLE.anna, { exact: true }).waitFor();
+    ok('the sidebar lists the person under the team');
+
+    const overBlock = await dragPeople(owner, aside.locator('[data-person-drag="w5-anna"]'), w5Card(owner, 'w5-b2'), async () => ({
+      drop: await w5Card(owner, 'w5-b2').getAttribute('data-people-drop'),
+      chip: (await owner.locator('[data-people-drop-chip]').allTextContents()).join(' '),
+    }));
+    expect(overBlock.drop === 'add' && overBlock.chip.includes(W5_PEOPLE.anna), `while hovering, the card shows „${overBlock.chip}“`);
+    await waitForData(owner, w5Id, (data) => (w5Item(data, 'w5-b2').personIds ?? []).includes('w5-anna'), 'the person to be assigned');
+    ok(`„${W5_PEOPLE.anna}“ → block „Diskussion“: saved`);
+
+    await dragPeople(owner, aside.locator('[data-team-drag="w5-tech"]'), w5Card(owner, 'w5-b3'));
+    await waitForData(
+      owner,
+      w5Id,
+      (data) => ['w5-ben', 'w5-cem'].every((id) => (w5Item(data, 'w5-b3').personIds ?? []).includes(id)),
+      'the team to be assigned',
+    );
+    await owner.locator('[data-item-id="w5-b3"] [data-team-pill="w5-tech"]').first().waitFor();
+    ok(`team „${W5_TEAMS.tech}“ → block „Abschluss“: both members saved, the card shows the team pill`);
+
+    // ── Wave 5: „+“ on a card ─────────────────────────────────────────
+    step('The „+“ on a card assigns a person and creates a new one');
+    const b1Card = w5Card(owner, 'w5-b1');
+    const plusButton = owner.locator('[data-item-id="w5-b1"] [data-person-add]').first();
+    await owner.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await owner.mouse.move(5, 5);
+    await waitFor(async () => Number(await plusButton.evaluate((el) => getComputedStyle(el).opacity)) === 0, { what: 'the „+“ to be invisible at rest' });
+    ok('the „+“ is invisible at rest');
+    await b1Card.hover({ position: { x: 300, y: 40 } });
+    await waitFor(async () => Number(await plusButton.evaluate((el) => getComputedStyle(el).opacity)) === 1, { what: 'the „+“ to appear on hover' });
+    await plusButton.click();
+    const picker = owner.getByRole('dialog', { name: 'Mitwirkende für „Eröffnung“' });
+    await picker.waitFor();
+    await picker.getByRole('option', { name: W5_PEOPLE.ben, exact: true }).click();
+    await waitForData(owner, w5Id, (data) => (w5Item(data, 'w5-b1').personIds ?? []).includes('w5-ben'), 'the picked person to be assigned');
+    ok(`picked „${W5_PEOPLE.ben}“: saved`);
+    const pickerSearch = picker.getByRole('combobox', { name: 'Mitwirkende suchen oder neu anlegen' });
+    await pickerSearch.fill(W5_PEOPLE.hanna);
+    await picker.getByRole('option', { name: `„${W5_PEOPLE.hanna}“ als neue Person anlegen und eintragen`, exact: true }).waitFor();
+    await pickerSearch.press('Enter');
+    const hannaData = await waitForData(
+      owner,
+      w5Id,
+      (data) => {
+        const hanna = data.persons.find((p) => p.name === W5_PEOPLE.hanna);
+        return !!hanna && (w5Item(data, 'w5-b1').personIds ?? []).includes(hanna.id);
+      },
+      'the new person to be created and assigned',
+    );
+    expect(!hannaData.persons.find((p) => p.name === W5_PEOPLE.hanna).teamId, `„${W5_PEOPLE.hanna}“ created (no team) and assigned`);
+    await closePicker(owner, picker);
+
+    // ── Wave 5: „Breite Ansicht“ ──────────────────────────────────────
+    step('„Breite Ansicht“: a wider column at 1600 px, nothing changes at 390 px');
+    const ownerWide = await newPage('owner-1600', { viewport: { width: 1600, height: 1000 }, storageState: await owner.context().storageState() });
+    await ownerWide.goto(`${base}/s/${w5Id}`);
+    await ownerWide.locator('[data-item-id="w5-b2"] .block-card').first().waitFor();
+    const normalBoxes = await columnAndCard(ownerWide, 'w5-b2');
+    expect(normalBoxes.column <= 1024, `1600 px, normal view: column ${normalBoxes.column} px, card ${normalBoxes.card} px`);
+    const wideAside = await openSettingsPanel(ownerWide);
+    const wideSwitch = wideAside.getByRole('switch', { name: 'Breite Ansicht', exact: true });
+    expect((await wideSwitch.getAttribute('aria-checked')) === 'false', '„Breite Ansicht“ (group „Diese Session“) is off');
+    await wideSwitch.click();
+    await waitForData(ownerWide, w5Id, (data) => data.layout?.wide === true, '„Breite Ansicht“ to be saved');
+    ok('switched on: layout.wide is saved in the session');
+    await closeSettingsPanel(ownerWide);
+    await ownerWide.locator('[data-testid="timeline-content"][data-wide-view]').waitFor();
+    const wideBoxes = await columnAndCard(ownerWide, 'w5-b2');
+    expect(
+      wideBoxes.column > 1024 && wideBoxes.card > normalBoxes.card + 100,
+      `1600 px, wide view: column ${wideBoxes.column} px, card ${wideBoxes.card} px (wider than ${normalBoxes.card} px)`,
+    );
+    const phoneWide = await newPage('owner-phone-wide', { ...PHONE, storageState: await owner.context().storageState() });
+    await phoneWide.goto(`${base}/s/${w5Id}`);
+    await phoneWide.locator('[data-item-id="w5-b2"] .block-card').first().waitFor();
+    await phoneWide.locator('[data-testid="timeline-content"][data-wide-view]').waitFor();
+    const phoneBoxes = await columnAndCard(phoneWide, 'w5-b2');
+    expect(phoneBoxes.card <= 358 && phoneBoxes.scrollWidth <= 390, `390 px with „Breite Ansicht“ on: card ${phoneBoxes.card} px, page ${phoneBoxes.scrollWidth} px wide (unchanged)`);
+    await phoneWide.context().close();
+    await ownerWide.context().close();
+    await owner.locator('[data-testid="timeline-content"][data-wide-view]').waitFor({ timeout: POLL_TIMEOUT_MS });
+    ok('the owner’s other planner takes over the setting by polling');
+
+    // ── Wave 5: history ───────────────────────────────────────────────
+    step('History: the owner captures a version; the editor changes things; the activity names them');
+    const ownerActivity = await nodeApi(owner, 'GET', `/sessions/${w5Id}/activity`);
+    const ownerTypes = ownerActivity.body.entries.flatMap((entry) => entry.changes.map((change) => change.type));
+    expect(
+      ['person.team', 'item.persons', 'person.added', 'layout.wide'].every((type) => ownerTypes.includes(type)),
+      `the activity log holds the drags, the „+“ and the setting (${[...new Set(ownerTypes)].join(', ')})`,
+    );
+    await owner.locator('[data-history-trigger]').click();
+    let historySheet = owner.locator('[data-history-sheet]');
+    await historySheet.waitFor();
+    await historySheet.getByRole('tab', { name: 'Versionen', exact: true }).click();
+    await historySheet.locator('[data-version-name]').fill(W5_VERSION);
+    await historySheet.locator('[data-version-create]').click();
+    await historySheet.locator('[data-version-id]', { hasText: W5_VERSION }).first().waitFor();
+    const captured = (await nodeApi(owner, 'GET', `/sessions/${w5Id}/versions`)).body.versions.find((v) => v.name === W5_VERSION);
+    expect(captured?.kind === 'manual', `version „${W5_VERSION}“ captured (manual)`);
+    const capturedData = (await nodeApi(owner, 'GET', `/sessions/${w5Id}/versions/${captured.id}`)).body.data;
+    expect(
+      capturedData.layout?.wide === true && (w5Item(capturedData, 'w5-b2').personIds ?? []).includes('w5-anna'),
+      'it holds „Breite Ansicht“ and the assignments',
+    );
+    await owner.keyboard.press('Escape');
+    await historySheet.waitFor({ state: 'detached' });
+    // The owner changes the restricted value afterwards (as from another device).
+    const beforeSecret = await nodeApi(owner, 'GET', `/sessions/${w5Id}`);
+    const secretChanged = structuredClone(beforeSecret.body.session.data);
+    w5Item(secretChanged, 'w5-b1').fieldValues['w5-secret'] = W5_SECRET.after;
+    expect(
+      (await nodeApi(owner, 'PUT', `/sessions/${w5Id}`, { data: secretChanged, baseVersion: beforeSecret.body.session.version })).status === 200,
+      'the owner changes the restricted value after the version',
+    );
+
+    await guest.goto(`${base}/s/${w5Id}`);
+    const guestB2 = guest.locator('input[data-block-id="w5-b2"]');
+    await guestB2.waitFor();
+    expect((await guest.locator('[data-history-trigger]').count()) === 1, 'the editor has the entry point „Verlauf und Versionen“');
+    await guestB2.fill(W5_RENAMED);
+    await guestB2.blur();
+    await waitForData(guest, w5Id, (data) => w5Item(data, 'w5-b2').title === W5_RENAMED, 'the editor’s rename to be saved');
+    await w5Card(guest, 'w5-b2').hover({ position: { x: 300, y: 40 } });
+    await guest.locator('[data-item-id="w5-b2"] [data-person-add]').first().click();
+    const guestPicker = guest.getByRole('dialog', { name: `Mitwirkende für „${W5_RENAMED}“` });
+    await guestPicker.getByRole('option', { name: W5_PEOPLE.anna, exact: true }).click();
+    await waitForData(guest, w5Id, (data) => !(w5Item(data, 'w5-b2').personIds ?? []).includes('w5-anna'), 'the editor’s unassignment to be saved');
+    await closePicker(guest, guestPicker);
+    const guestAside = await openSettingsPanel(guest);
+    await guestAside.getByRole('switch', { name: 'Breite Ansicht', exact: true }).click();
+    await waitForData(guest, w5Id, (data) => data.layout === undefined, 'the editor to switch „Breite Ansicht“ off');
+    await closeSettingsPanel(guest);
+    const storedAfterEditor = await sessionData(owner, w5Id);
+    expect(w5Item(storedAfterEditor, 'w5-b1').fieldValues?.['w5-secret'] === W5_SECRET.after, 'the editor’s saves keep the hidden value');
+    ok(`the editor renamed „Diskussion“, took „${W5_PEOPLE.anna}“ off it with the „+“ and switched „Breite Ansicht“ off`);
+
+    await owner.locator('[data-history-trigger]').click();
+    historySheet = owner.locator('[data-history-sheet]');
+    await historySheet.getByRole('tab', { name: 'Aktivität', exact: true }).click();
+    const guestEntry = historySheet.locator('[data-activity-entry]', { hasText: GUEST.name }).first();
+    await guestEntry.waitFor();
+    const guestEntryText = (await guestEntry.innerText()).replace(/\s+/g, ' ');
+    expect(
+      guestEntryText.includes(`„Diskussion“ umbenannt in „${W5_RENAMED}“`) &&
+        guestEntryText.includes(`${W5_PEOPLE.anna} bei „`) &&
+        guestEntryText.includes('ausgetragen') &&
+        guestEntryText.includes('Breite Ansicht ausgeschaltet'),
+      `the activity names ${GUEST.name} and the changes: "${guestEntryText.slice(0, 220)}"`,
+    );
+    await owner.keyboard.press('Escape');
+    await historySheet.waitFor({ state: 'detached' });
+
+    step('History: a viewer has no entry point and gets 403; the editor outside the field’s audience sees nothing of it');
+    const viewer = await newPage('viewer');
+    await viewer.goto(`${base}/login`);
+    await viewer.getByLabel('E-Mail-Adresse').fill(VIEWER.email);
+    await viewer.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
+    await viewer.getByRole('button', { name: 'Anmelden', exact: true }).click();
+    await viewer.waitForURL(`${base}/`);
+    await viewer.goto(`${base}/s/${w5Id}`);
+    await viewer.getByText('Nur lesen.', { exact: true }).waitFor();
+    await viewer.getByText(W5_RENAMED, { exact: true }).first().waitFor();
+    await viewer.keyboard.press('Shift+V');
+    await sleep(500);
+    expect(
+      (await viewer.locator('[data-history-trigger], [data-history-row], [data-history-sheet]').count()) === 0,
+      'the viewer has no „Verlauf und Versionen“ (no button, no menu row, Shift+V does nothing)',
+    );
+    for (const apiPath of ['activity', 'versions', `versions/${captured.id}`, `versions/${captured.id}/compare`]) {
+      const res = await nodeApi(viewer, 'GET', `/sessions/${w5Id}/${apiPath}`);
+      expect(res.status === 403 && res.body?.error === 'forbidden', `viewer: GET …/${apiPath} → ${res.status}`);
+    }
+
+    const secretTexts = [W5_SECRET.name, W5_SECRET.before, W5_SECRET.after, 'w5-secret'];
+    const leaks = (body) => secretTexts.filter((secret) => JSON.stringify(body).includes(secret));
+    const ownerCompare = await nodeApi(owner, 'GET', `/sessions/${w5Id}/versions/${captured.id}/compare`);
+    const ownerLog = await nodeApi(owner, 'GET', `/sessions/${w5Id}/activity`);
+    expect(
+      JSON.stringify(ownerCompare.body).includes(W5_SECRET.name) && JSON.stringify(ownerLog.body).includes(W5_SECRET.name),
+      `the owner sees the restricted field („${W5_SECRET.name}“) in compare and activity (no values)`,
+    );
+    expect(!JSON.stringify(ownerLog.body).includes(W5_SECRET.after), 'even the owner’s activity holds no field value');
+    for (const apiPath of ['activity', `versions/${captured.id}`, `versions/${captured.id}/compare`]) {
+      const res = await nodeApi(guest, 'GET', `/sessions/${w5Id}/${apiPath}`);
+      const found = leaks(res.body);
+      expect(res.status === 200 && found.length === 0, `editor: GET …/${apiPath} has nothing of the restricted field${found.length ? ` (found: ${found.join(', ')})` : ''}`);
+    }
+    await guest.goto(`${base}/s/${w5Id}/versions/${captured.id}`);
+    await guest.locator('[data-version-preview-banner]').getByText('Vorschau.', { exact: true }).waitFor();
+    await guest.getByText('Diskussion', { exact: true }).first().waitFor();
+    const previewText = await guest.locator('body').innerText();
+    expect(!secretTexts.some((secret) => previewText.includes(secret)), 'the editor’s version preview shows the old state without the restricted field');
+    await guest.goto(`${base}/s/${w5Id}`);
+    await guest.locator('input[data-block-id="w5-b2"]').waitFor();
+
+    step('History: the owner restores the version; both planners show it; the state before is kept as a version');
+    await owner.locator('[data-history-trigger]').click();
+    historySheet = owner.locator('[data-history-sheet]');
+    await historySheet.getByRole('tab', { name: 'Versionen', exact: true }).click();
+    await historySheet.getByRole('button', { name: `${W5_VERSION} wiederherstellen`, exact: true }).click();
+    const restoreDialog = owner.locator('[data-restore-dialog]');
+    await restoreDialog.getByText(/Änderungen? gegenüber dem aktuellen Stand/).waitFor();
+    await restoreDialog.locator('[data-restore-confirm]').click();
+    const restoredToast = owner.locator('[data-sonner-toast]', { hasText: `Version „${W5_VERSION}“ wiederhergestellt.` }).first();
+    await restoredToast.waitFor();
+    expect((await restoredToast.getByRole('button', { name: 'Rückgängig', exact: true }).count()) === 1, '„Version … wiederhergestellt.“ with „Rückgängig“');
+    if (await historySheet.count()) {
+      await owner.keyboard.press('Escape');
+      await historySheet.waitFor({ state: 'detached' });
+    }
+    await waitFor(async () => (await owner.locator('input[data-block-id="w5-b2"]').inputValue()) === 'Diskussion', { what: 'the owner’s planner to show the old title' });
+    const restored = await sessionData(owner, w5Id);
+    expect(
+      w5Item(restored, 'w5-b2').title === 'Diskussion' &&
+        (w5Item(restored, 'w5-b2').personIds ?? []).includes('w5-anna') &&
+        restored.layout?.wide === true &&
+        w5Item(restored, 'w5-b1').fieldValues?.['w5-secret'] === W5_SECRET.before,
+      'stored: the old title, the assignment and „Breite Ansicht“ are back (the owner restores the hidden value too)',
+    );
+    await owner.locator('[data-testid="timeline-content"][data-wide-view]').waitFor();
+    await waitFor(async () => (await guest.locator('input[data-block-id="w5-b2"]').inputValue()) === 'Diskussion', {
+      timeout: POLL_TIMEOUT_MS,
+      interval: 500,
+      what: 'the editor’s planner to show the restored state',
+    });
+    await guest.locator('[data-sonner-toast]', { hasText: `${OWNER.name} hat die Version „${W5_VERSION}“ wiederhergestellt.` }).first().waitFor();
+    await guest.locator('[data-testid="timeline-content"][data-wide-view]').waitFor();
+    ok('the editor’s planner shows the restored state, with a notice who restored it');
+    const afterRestore = (await nodeApi(owner, 'GET', `/sessions/${w5Id}/versions`)).body.versions;
+    const beforeRestore = afterRestore.find((v) => v.kind === 'before_restore');
+    expect(beforeRestore?.restoredFrom?.id === captured.id, 'a version „Vor Wiederherstellung“ holds the state before');
+    const beforeRestoreData = (await nodeApi(owner, 'GET', `/sessions/${w5Id}/versions/${beforeRestore.id}`)).body.data;
+    expect(w5Item(beforeRestoreData, 'w5-b2').title === W5_RENAMED && beforeRestoreData.layout === undefined, 'with the editor’s changes in it');
 
     // ── Wave 4: e-mail ────────────────────────────────────────────────
     step('E-Mail-Versand: SMTP to a local sink, a test mail, an invitation sent by e-mail');

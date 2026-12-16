@@ -142,31 +142,55 @@ export const formatVersionDate = (iso: string, locale: string): string => {
   return Number.isNaN(time) ? '' : new Date(time).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
 };
 
-const UNNAMED_LABELS: Record<Exclude<VersionKind, 'manual'>, string> = {
-  auto: 'versions.label.auto',
-  before_restore: 'versions.label.before_restore',
-  before_ai: 'versions.label.before_ai',
+type VersionNaming = Pick<VersionRef, 'name' | 'kind' | 'createdAt'>;
+
+/** Keys per kind of an unnamed version, for the three forms below; every one carries its date. */
+const UNNAMED_KEYS: Record<VersionKind, string> = {
+  manual: 'manual',
+  auto: 'auto',
+  before_restore: 'before_restore',
+  before_ai: 'before_ai',
+};
+const unnamedKey = (group: 'label' | 'title' | 'sentence', kind: VersionKind) =>
+  `versions.${group}.${UNNAMED_KEYS[kind] ?? 'auto'}`;
+
+/**
+ * What a version is called as a heading (its list row, aria-labels): its
+ * name, or by kind and date („Version vom 16.12.2026, 14:32“, „Automatische
+ * Version vom …“) – two automatic versions never read the same.
+ */
+export const versionLabel = (version: VersionNaming, locale: string, t: HistoryT): string => {
+  if (version.name) return version.name;
+  return t(unnamedKey('label', version.kind), { date: formatVersionDate(version.createdAt, locale) });
 };
 
 /**
- * What a version is called in its list row: its name, or by kind („Version
- * vom 16.12.2026, 14:32“, „Automatische Version“, „Stand vor dem Wiederherstellen“).
+ * A version where the sentence starts with it or in a title („Version „X“
+ * wiederhergestellt“, „Automatische Version vom … wiederherstellen?“); in
+ * English, where the verb comes first, the same forms with article.
+ * null = deleted since.
  */
-export const versionLabel = (version: Pick<VersionRef, 'name' | 'kind' | 'createdAt'>, locale: string, t: HistoryT): string => {
-  if (version.name) return version.name;
-  if (version.kind === 'manual') return t('versions.label.manualUnnamed', { date: formatVersionDate(version.createdAt, locale) });
-  return t(UNNAMED_LABELS[version.kind] ?? 'versions.label.auto');
+export const versionTitleLabel = (version: VersionNaming | null | undefined, locale: string, t: HistoryT): string => {
+  if (!version) return t('versions.title.unknown');
+  if (version.name) return t('versions.title.named', { name: version.name });
+  return t(unnamedKey('title', version.kind), { date: formatVersionDate(version.createdAt, locale) });
 };
 
-/** A version inside a sentence: „Version „X““ for a named one, otherwise its label; null = deleted since. */
+/**
+ * A version inside a sentence, with article („hat die Version „X“
+ * wiederhergestellt“, „bevor die automatische Version vom … wiederhergestellt
+ * wurde“). `withDate` adds the date to a named version too. null = deleted since.
+ */
 export const versionSentenceLabel = (
-  version: Pick<VersionRef, 'name' | 'kind' | 'createdAt'> | null | undefined,
+  version: VersionNaming | null | undefined,
   locale: string,
   t: HistoryT,
+  options: { withDate?: boolean } = {},
 ): string => {
-  if (!version) return t('versions.label.unknown');
-  if (version.name) return t('versions.label.named', { name: version.name });
-  return versionLabel(version, locale, t);
+  if (!version) return t('versions.sentence.unknown');
+  const date = formatVersionDate(version.createdAt, locale);
+  if (version.name) return t(options.withDate ? 'versions.sentence.namedDated' : 'versions.sentence.named', { name: version.name, date });
+  return t(unnamedKey('sentence', version.kind), { date });
 };
 
 /** Translates `units.*` of the `common` namespace (for {@link formatDuration}). */

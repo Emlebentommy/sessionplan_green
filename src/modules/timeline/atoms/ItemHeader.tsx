@@ -21,10 +21,12 @@ interface ItemHeaderProps {
   persons?: ReactNode;
   actions?: ReactNode;
   /**
-   * The "+" that assigns persons (AssignPersonsButton). Fixed per variant: in
-   * the persons slot before the avatars (directly right of `extra`, the
-   * category selector), in stacked headers before the menu in the time row.
-   * Undefined renders exactly as without it.
+   * The "+" that assigns persons (AssignPersonsButton): in the persons slot
+   * before the avatars (directly right of `extra`, the category selector), in
+   * stacked headers too – there the title row gives up only the width of the
+   * "+" and the avatars, and the time row keeps its room (in the actions slot
+   * it widened the menu's track and squeezed both rows). Undefined renders
+   * exactly as without it.
    */
   assign?: ReactNode;
   /** Narrow breakout lanes: keep the phone arrangement on every breakpoint; on phones the menu is hidden. */
@@ -60,17 +62,17 @@ export const ItemHeader = ({
 }: ItemHeaderProps) => {
   const slot = (name: ItemHeaderSlot, node: ReactNode) =>
     node ? <div className={cn(SLOT_CLASS[name], classNames[name])}>{node}</div> : null;
-  // The "+" shares a slot with what it sits beside, so the grid areas stay as they are.
-  const withAssign = (node: ReactNode, gap: string) =>
-    assign ? <div className={cn('flex items-center', gap)}>{assign}{node}</div> : node;
+  // The "+" shares the persons slot, so the grid areas stay as they are.
+  const withAssign = (node: ReactNode) =>
+    assign ? <div className="flex items-center gap-2">{assign}{node}</div> : node;
 
   return (
     <div className={cn('item-header', stacked && 'item-header--stacked', extraRow && 'item-header--extra-row', className)}>
       {slot('meta', meta)}
       {slot('title', title)}
       {slot('extra', extra)}
-      {slot('persons', stacked ? persons : withAssign(persons, 'gap-2'))}
-      {slot('actions', stacked ? withAssign(actions, 'gap-1') : actions)}
+      {slot('persons', withAssign(persons))}
+      {slot('actions', actions)}
     </div>
   );
 };

@@ -19,6 +19,8 @@ const SP_HISTORY_RESTORE_PER_MINUTE = 10;
 const SP_HISTORY_COMPARE_PER_MINUTE = 30;
 /** Versionen ansehen (mit Daten) je Person und Minute. */
 const SP_HISTORY_READ_PER_MINUTE = 60;
+/** Versionen umbenennen, behalten und löschen je Person und Minute (zusammen). */
+const SP_HISTORY_MANAGE_PER_MINUTE = 30;
 
 /** 429, wenn die Person diese Aktion in der letzten Minute zu oft ausgelöst hat. */
 function history_rate_limit(Request $request, string $action, int $max): void
@@ -85,17 +87,23 @@ function h_versions_list(Request $request): ApiResponse
     $limit = history_query_int($request, 'limit', 1, 200) ?? 50;
     $before = history_query_int($request, 'before', 1, 2147483647);
     $userId = $request->userId();
-    $currentHash = version_current_hash((string) $session['data_json'], (int) $session['owner_id'] === $userId);
+    $isOwner = (int) $session['owner_id'] === $userId;
+    $currentHash = version_current_hash((string) $session['data_json'], $isOwner);
+    $currentRestricted = field_visibility_in_json((string) $session['data_json']);
     unset($session['data_json']);
     $rows = q_all(version_select_sql() . ' WHERE v.session_id = ?' . ($before !== null ? ' AND v.id < ?' : '')
         . ' ORDER BY v.id DESC LIMIT ' . ($limit + 1), $before !== null ? [$id, $before] : [$id]);
     $versions = [];
     foreach (array_slice($rows, 0, $limit) as $row) {
-        $versions[] = version_out($row, $session, $userId, $currentHash !== null ? (string) $row['data_hash'] === $currentHash : null);
+        $versions[] = version_out($row, $session, $userId, $currentHash !== null ? (string) $row['data_hash'] === $currentHash : null,
+            $currentRestricted);
     }
     $usage = q_one("SELECT COUNT(*) AS n, COALESCE(SUM(stored_bytes), 0) AS bytes,
-                           COALESCE(SUM(CASE WHEN kind = 'manual' THEN 1 ELSE 0 END), 0) AS manual
-                    FROM session_versions WHERE session_id = ?", [$id]) ?? ['n' => 0, 'bytes' => 0, 'manual' => 0];
+                           COALESCE(SUM(CASE WHEN kind = 'manual' THEN 1 ELSE 0 END), 0) AS manual,
+                           COALESCE(MAX(has_restrictions), 0) AS restricted
+                    FROM session_versions WHERE session_id = ?", [$id]) ?? ['n' => 0, 'bytes' => 0, 'manual' => 0, 'restricted' => 0];
+    // Wie sizeBytes: Der belegte Speicher verriete Nicht-Owner die Länge eingeschränkter Werte.
+    $bytesHidden = !$isOwner && ($currentRestricted || (int) $usage['restricted'] === 1);
     return ok([
         'versions' => $versions,
         'hasMore' => count($rows) > $limit,
@@ -104,7 +112,7 @@ function h_versions_list(Request $request): ApiResponse
             'maxManual' => SP_VERSIONS_MAX_MANUAL,
             'quotaBytes' => sp_versions_session_quota(),
         ],
-        'usage' => ['versions' => (int) $usage['n'], 'manual' => (int) $usage['manual'], 'storedBytes' => (int) $usage['bytes']],
+        'usage' => ['versions' => (int) $usage['n'], 'manual' => (int) $usage['manual'], 'storedBytes' => $bytesHidden ? null : (int) $usage['bytes']],
     ]);
 }
 
@@ -136,9 +144,11 @@ function h_version_get(Request $request): ApiResponse
     $isOwner = (int) $session['owner_id'] === $userId;
     $view = version_data_for_reader(version_json($version), (string) $session['data_json'], $isOwner, $userId);
     $currentHash = version_current_hash((string) $session['data_json'], $isOwner);
+    $currentRestricted = field_visibility_in_json((string) $session['data_json']);
     unset($session['data_json'], $version['data_blob']);
     return ok([
-        'version' => version_out($version, $session, $userId, $currentHash !== null ? (string) $version['data_hash'] === $currentHash : null),
+        'version' => version_out($version, $session, $userId, $currentHash !== null ? (string) $version['data_hash'] === $currentHash : null,
+            $currentRestricted),
         'data' => $view['data'],
         'hiddenFieldCount' => $view['hiddenFieldCount'],
     ]);
@@ -156,6 +166,7 @@ function h_version_compare(Request $request): ApiResponse
  * PATCH /api/sessions/{id}/versions/{versionId} { name?, keep? } – umbenennen
  * (manuelle Versionen: Ersteller*in und Eigentümer*in) bzw. eine automatische
  * Version dauerhaft behalten (keep: true → manuell; alle mit Bearbeitungsrecht).
+ * Wer behält, wird nicht Ersteller*in: Löschen bleibt der Eigentümer*in vorbehalten.
  */
 function h_version_patch(Request $request): ApiResponse
 {
@@ -170,6 +181,7 @@ function h_version_patch(Request $request): ApiResponse
         fail_validation(['name' => 'Gib name und/oder keep an.']);
     }
     $name = $hasName ? version_name_from_body(prop($body, 'name')) : null;
+    history_rate_limit($request, 'manage', SP_HISTORY_MANAGE_PER_MINUTE);
     $userId = $request->userId();
     $sessionId = (string) $session['id'];
     $versionId = (int) $version['id'];
@@ -190,11 +202,11 @@ function h_version_patch(Request $request): ApiResponse
             if ($manual >= SP_VERSIONS_MAX_MANUAL) {
                 fail(409, 'version_limit', SP_VERSION_LIMIT_MESSAGE);
             }
-            // Wer eine automatische Version behält, darf sie danach umbenennen und löschen.
-            q("UPDATE session_versions SET kind = 'manual', created_by = COALESCE(created_by, ?) WHERE id = ?", [$userId, $versionId]);
+            // Ersteller*in bleibt, wer sie war (auto: niemand): Behalten gibt kein Recht zu löschen
+            // (sonst ließen sich automatische Versionen über „behalten, dann löschen“ entfernen).
+            q("UPDATE session_versions SET kind = 'manual' WHERE id = ?", [$versionId]);
             $kind = 'manual';
             $keptNow = true;
-            $row['created_by'] ??= $userId;
             $records[] = ['type' => 'version.kept', 'version' => version_ref_out(['kind' => 'manual'] + $row)];
         } elseif ($hasName && $kind !== 'manual') {
             fail_validation(['name' => 'Nur festgehaltene Versionen haben einen Namen. Behalte die Version dauerhaft, um ihr einen Namen zu geben.']);
@@ -228,12 +240,12 @@ function h_version_delete(Request $request): ApiResponse
     [$session, , $version] = history_version_require($request);
     $userId = $request->userId();
     $isOwner = (int) $session['owner_id'] === $userId;
-    $creator = $version['created_by'] !== null ? (int) $version['created_by'] : null;
-    if (!$isOwner && ($version['kind'] !== 'manual' || $creator !== $userId)) {
-        fail_forbidden($version['kind'] !== 'manual'
+    if (!$isOwner && !version_captured_by($version, $userId)) {
+        fail_forbidden($version['kind'] !== 'manual' || !version_captured_manually($version)
             ? 'Automatische Versionen kann nur die Eigentümer*in löschen.'
             : 'Nur die Eigentümer*in oder die Person, die die Version festgehalten hat, kann sie löschen.');
     }
+    history_rate_limit($request, 'manage', SP_HISTORY_MANAGE_PER_MINUTE);
     $sessionId = (string) $session['id'];
     $versionId = (int) $version['id'];
     $actor = SpActor::web($userId);

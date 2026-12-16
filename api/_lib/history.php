@@ -31,8 +31,14 @@ const SP_VERSIONS_MAX_PER_SESSION = 200;
 const SP_VERSIONS_MAX_MANUAL = 50;
 /** Automatische Versionen (auto, before_ai) älter als so viele Tage: höchstens eine je ISO-Woche. */
 const SP_VERSIONS_THIN_AFTER_DAYS = 90;
-/** Höchstzahl Einträge im Aktivitätsprotokoll je Session (die ältesten fallen weg). */
+/** Höchstzahl Einträge im Aktivitätsprotokoll je Session (die ältesten der Person mit den meisten fallen weg). */
 const SP_ACTIVITY_MAX_PER_SESSION = 5000;
+/**
+ * Neue Einträge je Person und Session in einer Stunde. Darüber kommen weitere
+ * Änderungen unverrechnet in ihren neuesten Eintrag derselben Art (Schutz
+ * davor, das Protokoll mit vielen kleinen Einträgen zu fluten).
+ */
+const HISTORY_ACTOR_ENTRIES_PER_HOUR = 60;
 /** Zusammenfassen: letzte Änderung höchstens so lange her (Sekunden) … */
 const HISTORY_MERGE_IDLE = 600;
 /** … und der Eintrag höchstens so alt. */
@@ -193,9 +199,14 @@ function history_latest_hash(string $sessionId): ?string
  * Schreibt Änderungen ins Protokoll. Arten edit, share und live werden in den
  * offenen Eintrag derselben Person mit derselben App zusammengefasst (letzte
  * Änderung ≤ 10 min, Eintrag ≤ 60 min alt), auch wenn andere dazwischen
- * etwas geändert haben; ein Eintrag, dessen Änderungen sich aufheben,
- * verschwindet. version und session bekommen immer einen eigenen Eintrag.
- * Läuft in einer Transaktion (verschachtelt in der des Aufrufers).
+ * etwas geändert haben – außer an denselben Dingen: Eine Änderung schließt
+ * offene Einträge anderer, die dasselbe betreffen (activity_close_overlapping()).
+ * Ein Eintrag, dessen Änderungen sich aufheben, verschwindet. version und
+ * session bekommen einen eigenen Eintrag (Umbenennen derselben Version kurz
+ * hintereinander: einer, activity_merge_rename()). Wer in einer Stunde mehr als
+ * HISTORY_ACTOR_ENTRIES_PER_HOUR Einträge angelegt hat, bekommt keine neuen
+ * mehr (activity_append_overflow()). Läuft in einer Transaktion (verschachtelt
+ * in der des Aufrufers).
  *
  * @param list<array<string,mixed>> $records
  */
@@ -210,7 +221,9 @@ function activity_record(string $sessionId, SpActor $actor, string $kind, array 
             // Gleichzeitige Schreibende derselben Session fassen nicht parallel zusammen.
             q('SELECT id FROM sessions WHERE id = ? FOR UPDATE', [$sessionId]);
         }
+        $incoming = $records;
         $canMerge = $mergeable && in_array($kind, ['edit', 'share', 'live'], true);
+        $done = false;
         if ($canMerge) {
             $ts = iso_to_ts($now);
             $open = q_one('SELECT id, changes_json, created_at, updated_at FROM session_activity
@@ -223,43 +236,194 @@ function activity_record(string $sessionId, SpActor $actor, string $kind, array 
                 [$kept, $more] = history_records_cap($merged, $stored['m']);
                 if ($kept === [] && $more === []) {
                     q('DELETE FROM session_activity WHERE id = ?', [(int) $open['id']]);
-                    return;
+                } else {
+                    q('UPDATE session_activity SET changes_json = ?, change_count = ?, updated_at = ?, app_name = ? WHERE id = ?', [
+                        activity_encode($kept, $more), count($kept) + array_sum($more), $now, $actor->appName, (int) $open['id'],
+                    ]);
                 }
-                q('UPDATE session_activity SET changes_json = ?, change_count = ?, updated_at = ?, app_name = ? WHERE id = ?', [
-                    activity_encode($kept, $more), count($kept) + array_sum($more), $now, $actor->appName, (int) $open['id'],
-                ]);
-                return;
+                $done = true;
             }
         }
-        $records = $kind === 'edit' ? history_records_merge([], $records) : $records;
-        if ($records === []) {
+        if (!$done && $kind === 'version' && activity_merge_rename($sessionId, $actor, $records, $now)) {
             return;
         }
-        if ($kind === 'version') {
-            // Eine Version ist eine Grenze: Änderungen danach kommen in neue Einträge
-            // (so lässt sich ablesen, was seit der Version geändert wurde).
-            q('UPDATE session_activity SET mergeable = 0 WHERE session_id = ? AND mergeable = 1', [$sessionId]);
+        if (!$done) {
+            $records = $kind === 'edit' ? history_records_merge([], $records) : $records;
+            if ($records === []) {
+                return;
+            }
+            if ($kind === 'version' && in_array('version.created', array_column($records, 'type'), true)) {
+                // Festhalten ist eine Grenze: Änderungen danach kommen in neue Einträge
+                // (so lässt sich ablesen, was seit der Version geändert wurde). Wiederherstellen
+                // schließt selbst (version_restore()); Umbenennen, Behalten, Löschen nicht.
+                q('UPDATE session_activity SET mergeable = 0 WHERE session_id = ? AND mergeable = 1', [$sessionId]);
+            }
+            if (!activity_append_overflow($sessionId, $actor, $kind, $records, $now)) {
+                [$kept, $more] = history_records_cap($records, []);
+                q('INSERT INTO session_activity (session_id, kind, actor_id, actor_key, via, app_kind, app_name, changes_json,
+                                                 change_count, mergeable, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+                    $sessionId, $kind, $actor->userId, $actor->key(), $actor->via, $actor->appKind, $actor->appName,
+                    activity_encode($kept, $more), count($kept) + array_sum($more), $canMerge ? 1 : 0, $now, $now,
+                ]);
+                activity_enforce_cap($sessionId);
+            }
         }
-        [$kept, $more] = history_records_cap($records, []);
-        q('INSERT INTO session_activity (session_id, kind, actor_id, actor_key, via, app_kind, app_name, changes_json,
-                                         change_count, mergeable, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
-            $sessionId, $kind, $actor->userId, $actor->key(), $actor->via, $actor->appKind, $actor->appName,
-            activity_encode($kept, $more), count($kept) + array_sum($more), $canMerge ? 1 : 0, $now, $now,
-        ]);
-        activity_enforce_cap($sessionId);
+        if ($kind === 'edit') {
+            activity_close_overlapping($sessionId, $actor, $incoming, $now);
+        }
     });
 }
 
-/** Höchstens SP_ACTIVITY_MAX_PER_SESSION Einträge je Session (die ältesten fallen weg). */
+/**
+ * Umbenennen derselben Version durch dieselbe Person kurz hintereinander
+ * (Fenster wie beim Zusammenfassen): ein Eintrag mit dem ersten „von“ und dem
+ * letzten „nach“; zurück zum alten Namen = kein Eintrag. Nur, wenn niemand
+ * anderes den Namen dazwischen geändert hat. true = erledigt.
+ *
+ * @param list<array<string,mixed>> $records
+ */
+function activity_merge_rename(string $sessionId, SpActor $actor, array $records, string $now): bool
+{
+    if (count($records) !== 1 || ($records[0]['type'] ?? null) !== 'version.renamed') {
+        return false;
+    }
+    $record = $records[0];
+    $versionId = (int) ($record['version']['id'] ?? 0);
+    $ts = iso_to_ts($now);
+    $rows = q_all("SELECT id, changes_json FROM session_activity
+                   WHERE session_id = ? AND actor_key = ? AND kind = 'version' AND updated_at >= ? AND created_at >= ?
+                   ORDER BY id DESC LIMIT 20", [$sessionId, $actor->key(), now_iso($ts - HISTORY_MERGE_IDLE), now_iso($ts - HISTORY_MERGE_SPAN)]);
+    foreach ($rows as $row) {
+        $stored = activity_decode((string) $row['changes_json']);
+        $previous = $stored['r'][0] ?? null;
+        if (count($stored['r']) !== 1 || $stored['m'] !== [] || ($previous['type'] ?? null) !== 'version.renamed'
+            || (int) ($previous['version']['id'] ?? 0) !== $versionId) {
+            continue;
+        }
+        if (($previous['to'] ?? null) !== ($record['from'] ?? null)) {
+            return false; // dazwischen anders benannt (von jemand anderem): eigener Eintrag
+        }
+        $record['from'] = $previous['from'] ?? null;
+        if ($record['from'] === ($record['to'] ?? null)) {
+            q('DELETE FROM session_activity WHERE id = ?', [(int) $row['id']]);
+        } else {
+            q('UPDATE session_activity SET changes_json = ?, change_count = 1, updated_at = ? WHERE id = ?',
+                [activity_encode([$record], []), $now, (int) $row['id']]);
+        }
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Hat die Person in der letzten Stunde schon HISTORY_ACTOR_ENTRIES_PER_HOUR
+ * Einträge in dieser Session angelegt, kommen die Records unverrechnet (wie
+ * live.*) an ihren neuesten Eintrag derselben Art aus dieser Stunde; der wird
+ * dabei geschlossen. So kann niemand mit vielen kleinen Einträgen (Umbenennen,
+ * Festhalten und Löschen, Verlassen und Beitreten …) die Einträge anderer
+ * verdrängen. true = angehängt; false = normal anlegen.
+ *
+ * @param list<array<string,mixed>> $records
+ */
+function activity_append_overflow(string $sessionId, SpActor $actor, string $kind, array $records, string $now): bool
+{
+    $since = now_iso(iso_to_ts($now) - 3600);
+    $created = (int) q_val('SELECT COUNT(*) FROM session_activity WHERE session_id = ? AND actor_id = ? AND created_at >= ?',
+        [$sessionId, $actor->userId, $since]);
+    if ($created < HISTORY_ACTOR_ENTRIES_PER_HOUR) {
+        return false;
+    }
+    $target = q_one('SELECT id, changes_json FROM session_activity WHERE session_id = ? AND actor_key = ? AND kind = ? AND created_at >= ?
+                     ORDER BY id DESC LIMIT 1', [$sessionId, $actor->key(), $kind, $since]);
+    if ($target === null) {
+        return false;
+    }
+    $stored = activity_decode((string) $target['changes_json']);
+    [$kept, $more] = history_records_cap([...$stored['r'], ...$records], $stored['m']);
+    q('UPDATE session_activity SET changes_json = ?, change_count = ?, updated_at = ?, mergeable = 0 WHERE id = ?', [
+        activity_encode($kept, $more), count($kept) + array_sum($more), $now, (int) $target['id'],
+    ]);
+    return true;
+}
+
+/**
+ * Schließt offene Bearbeitungs-Einträge anderer (Personen oder Apps), die
+ * dasselbe betreffen wie $records (history_touched_overlap(): dieselbe
+ * Eigenschaft oder Reihenfolge, oder Hinzufügen/Löschen von etwas, das die
+ * andere Seite betrifft): Ihre nächste Änderung beginnt einen neuen Eintrag.
+ * Sonst würde über eine fremde Änderung hinweg verrechnet – z. B. „Dauer
+ * 10 → 15“, dann jemand anderes 15 → 45, dann 45 → 10 als „aufgehoben“, oder
+ * Hinzufügen + (fremdes Bearbeiten) + Löschen als „nichts“; das Zurücksetzen
+ * oder Löschen fremder Arbeit wäre unsichtbar.
+ *
+ * @param list<array<string,mixed>> $records
+ */
+function activity_close_overlapping(string $sessionId, SpActor $actor, array $records, string $now): void
+{
+    $touched = history_records_touched($records);
+    if ($touched === []) {
+        return;
+    }
+    $rows = q_all("SELECT id, changes_json FROM session_activity
+                   WHERE session_id = ? AND kind = 'edit' AND mergeable = 1 AND actor_key <> ? AND updated_at >= ?",
+        [$sessionId, $actor->key(), now_iso(iso_to_ts($now) - HISTORY_MERGE_IDLE)]);
+    $close = [];
+    foreach ($rows as $row) {
+        $stored = activity_decode((string) $row['changes_json']);
+        // Nur gezählte (nicht aufgeführte) Änderungen: unbekannt, was sie betreffen → schließen.
+        $other = $stored['m'] !== [] ? ['*' => true] : history_records_touched($stored['r']);
+        if (history_touched_overlap($touched, $other)) {
+            $close[] = (int) $row['id'];
+        }
+    }
+    if ($close !== []) {
+        q('UPDATE session_activity SET mergeable = 0 WHERE id IN (' . implode(', ', array_fill(0, count($close), '?')) . ')', $close);
+    }
+}
+
+/**
+ * Höchstens SP_ACTIVITY_MAX_PER_SESSION Einträge je Session. Darüber verliert
+ * die Person mit den meisten Einträgen (gelöschte Personen zählen zusammen)
+ * ihre ältesten zuerst – wer flutet, verdrängt so nur eigene Einträge, nie die
+ * anderer, solange sie weniger haben.
+ */
 function activity_enforce_cap(string $sessionId): void
 {
     $count = (int) q_val('SELECT COUNT(*) FROM session_activity WHERE session_id = ?', [$sessionId]);
-    if ($count <= SP_ACTIVITY_MAX_PER_SESSION) {
+    $excess = min($count - SP_ACTIVITY_MAX_PER_SESSION, HISTORY_CLEANUP_BATCH);
+    if ($excess <= 0) {
         return;
     }
-    $ids = array_map('intval', array_column(q_all('SELECT id FROM session_activity WHERE session_id = ? ORDER BY id LIMIT '
-        . min($count - SP_ACTIVITY_MAX_PER_SESSION, HISTORY_CLEANUP_BATCH), [$sessionId]), 'id'));
+    $left = [];
+    $first = [];
+    foreach (q_all('SELECT actor_id, COUNT(*) AS n, MIN(id) AS first_id FROM session_activity WHERE session_id = ? GROUP BY actor_id',
+        [$sessionId]) as $row) {
+        $actor = $row['actor_id'] !== null ? (int) $row['actor_id'] : 0;
+        $left[$actor] = (int) $row['n'];
+        $first[$actor] = (int) $row['first_id'];
+    }
+    $take = [];
+    for ($i = 0; $i < $excess; $i++) {
+        $pick = null;
+        foreach ($left as $actor => $n) {
+            // Die meisten Einträge; bei Gleichstand die Person mit dem ältesten Eintrag.
+            if ($pick === null || $n > $left[$pick] || ($n === $left[$pick] && $first[$actor] < $first[$pick])) {
+                $pick = $actor;
+            }
+        }
+        if ($pick === null || $left[$pick] <= 0) {
+            break;
+        }
+        $left[$pick]--;
+        $take[$pick] = ($take[$pick] ?? 0) + 1;
+    }
+    $ids = [];
+    foreach ($take as $actor => $n) {
+        $rows = q_all('SELECT id FROM session_activity WHERE session_id = ? AND ' . ($actor === 0 ? 'actor_id IS NULL' : 'actor_id = ?')
+            . ' ORDER BY id LIMIT ' . (int) $n, $actor === 0 ? [$sessionId] : [$sessionId, $actor]);
+        array_push($ids, ...array_map('intval', array_column($rows, 'id')));
+    }
     history_delete_ids('session_activity', $ids);
 }
 
@@ -886,16 +1050,65 @@ function version_find(string $sessionId, int $versionId, bool $withData = false)
 }
 
 /**
+ * Ob eine Version von Hand festgehalten wurde (nicht: eine behaltene
+ * automatische). Behalten ändert nur `kind`; woher eine Version stammt, zeigen
+ * die übrigen Spalten: auto hat keine Ersteller*in (via system), before_ai
+ * kommt über MCP, before_restore nennt restored_from. Festhalten gibt es nur
+ * im Web.
+ *
+ * @param array<string,mixed> $row
+ */
+function version_captured_manually(array $row): bool
+{
+    return (string) $row['kind'] === 'manual' && $row['created_by'] !== null
+        && (string) $row['via'] === 'web' && $row['restored_from'] === null;
+}
+
+/**
+ * Ob $userId die Version selbst festgehalten hat – nur dann darf sie sie
+ * löschen, wenn sie nicht Eigentümer*in ist. Automatische Versionen, auch
+ * behaltene, löscht nur die Eigentümer*in.
+ *
+ * @param array<string,mixed> $row
+ */
+function version_captured_by(array $row, int $userId): bool
+{
+    return version_captured_manually($row) && (int) $row['created_by'] === $userId;
+}
+
+/**
+ * Ob die Größe einer Version für die Person geheim bleibt: Wer nicht
+ * Eigentümer*in ist, erführe sonst über die Größe (und ihre Änderung von
+ * Version zu Version) die Länge eingeschränkter Werte, die sie nicht sehen darf.
+ *
+ * @param array<string,mixed> $row
+ */
+function version_size_hidden(array $row, bool $isOwner, bool $currentRestricted): bool
+{
+    return !$isOwner && ($currentRestricted || (int) ($row['has_restrictions'] ?? 0) === 1);
+}
+
+/** Ob der aktuelle Stand der Session eingeschränkte Felder hat. */
+function history_session_restricted(string $sessionId): bool
+{
+    return field_visibility_in_json((string) (q_val('SELECT data_json FROM sessions WHERE id = ?', [$sessionId]) ?? ''));
+}
+
+/**
  * SavedVersion für eine lesende Person.
  *
  * @param array<string,mixed> $row      Zeile aus version_select_sql()
  * @param array<string,mixed> $session  Zeile der Session (owner_id)
  * @param bool|null $isCurrent          Inhalt = aktueller Stand; null = unbekannt (entfällt)
+ * @param bool|null $currentRestricted  ob der aktuelle Stand eingeschränkte Felder hat; null = nachsehen (nur für Nicht-Owner)
  * @return array<string,mixed>
  */
-function version_out(array $row, array $session, int $viewerId, ?bool $isCurrent = null): array
+function version_out(array $row, array $session, int $viewerId, ?bool $isCurrent = null, ?bool $currentRestricted = null): array
 {
     $isOwner = (int) $session['owner_id'] === $viewerId;
+    if (!$isOwner && $currentRestricted === null) {
+        $currentRestricted = history_session_restricted((string) $session['id']);
+    }
     $kind = (string) $row['kind'];
     $creatorId = $row['created_by'] !== null ? (int) $row['created_by'] : null;
     $out = [
@@ -918,7 +1131,7 @@ function version_out(array $row, array $session, int $viewerId, ?bool $isCurrent
             'totalDuration' => (int) $row['total_duration'],
             'dayCount' => $row['day_count'] !== null ? (int) $row['day_count'] : null,
         ],
-        'sizeBytes' => (int) $row['data_bytes'],
+        'sizeBytes' => version_size_hidden($row, $isOwner, (bool) $currentRestricted) ? null : (int) $row['data_bytes'],
         'restoredFrom' => ($row['rf_id'] ?? null) !== null ? [
             'id' => (int) $row['rf_id'],
             'name' => $row['rf_name'] !== null ? (string) $row['rf_name'] : null,
@@ -929,7 +1142,7 @@ function version_out(array $row, array $session, int $viewerId, ?bool $isCurrent
             'restore' => true,
             'rename' => $kind === 'manual' && ($isOwner || ($creatorId !== null && $creatorId === $viewerId)),
             'keep' => $kind !== 'manual',
-            'delete' => $isOwner || ($kind === 'manual' && $creatorId !== null && $creatorId === $viewerId),
+            'delete' => $isOwner || version_captured_by($row, $viewerId),
         ],
     ];
     if ($isCurrent !== null) {
@@ -1035,7 +1248,7 @@ function version_capture(string $sessionId, SpActor $actor, ?string $name, ?int 
  * Speichern: unsichtbare Felder bleiben, Ausweitung → 403
  * visibility_owner_only, mehr als 20 Felder → 422); speichert den aktuellen
  * Stand als „Vor Wiederherstellung“ (entfällt, wenn er der neuesten Version
- * gleicht); schreibt wie ein PUT (Version + 1, commitId, Statistik der
+ * gleicht und diese automatisch ist); schreibt wie ein PUT (Version + 1, commitId, Statistik der
  * Version); Protokoll version.restored; Anhänge wieder als verwendet markiert.
  * Scheitert etwas, bleibt alles beim Alten (auch keine neue Version).
  * Ist der Inhalt schon gleich, wird nichts geschrieben (unchanged).
@@ -1084,8 +1297,11 @@ function version_restore(string $sessionId, int $versionId, SpActor $actor, ?str
             return ['unchanged' => true, 'beforeRestoreId' => null, 'skippedFields' => $skipped];
         }
         $now = now_iso();
-        $latest = q_one('SELECT id, data_hash FROM session_versions WHERE session_id = ? ORDER BY id DESC LIMIT 1', [$sessionId]);
-        $beforeId = $latest !== null && (string) $latest['data_hash'] === $currentHash
+        // Gleicht der aktuelle Stand der neuesten Version, ist diese das Sicherheitsnetz – aber nur
+        // eine automatische (die löscht allein die Eigentümer*in). Eine festgehaltene könnte ihre
+        // Ersteller*in löschen und damit das Rückgängigmachen; dann wird trotzdem gesichert.
+        $latest = q_one('SELECT id, kind, data_hash FROM session_versions WHERE session_id = ? ORDER BY id DESC LIMIT 1', [$sessionId]);
+        $beforeId = $latest !== null && (string) $latest['data_hash'] === $currentHash && (string) $latest['kind'] !== 'manual'
             ? (int) $latest['id']
             : version_insert($sessionId, 'before_restore', $currentJson, $currentHash, $current, $actor, null, $versionId, $now);
         unset($currentJson);

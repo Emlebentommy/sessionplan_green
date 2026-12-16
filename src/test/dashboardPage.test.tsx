@@ -819,6 +819,9 @@ describe('DashboardPage new sessions', () => {
     const [created] = [...api.sessions.values()];
     expect(created.data.workshop.title).toBe('Importiert');
     expect(toast.success).toHaveBeenCalledWith('Session importiert');
+    // For the activity log: „Session aus einer Datei angelegt“.
+    expect(api.requestsTo('POST', '/sessions').at(-1)!.body).toMatchObject({ origin: 'import' });
+    expect(created.activity[0].changes).toEqual([{ type: 'session.imported' }]);
   });
 
   it('imports a JSON file dropped onto the page', async () => {

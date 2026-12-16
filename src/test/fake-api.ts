@@ -1137,10 +1137,20 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   }));
   route('POST', '/sessions', 'user', (req) => {
     const b = body(req);
+    if (b.origin !== undefined && b.origin !== null && !['new', 'import', 'copy'].includes(b.origin as string)) {
+      throw validation({ origin: 'origin muss "new", "import" oder "copy" sein.' });
+    }
     const data = b.data === undefined || b.data === null ? emptySessionData() : validData(b.data);
     const copies = b.attachmentsFrom === undefined ? [] : attachmentsToCopy(b.attachmentsFrom, data);
     const session = api.addSession({ ownerId: me(), data, updatedBy: me() });
     if (copies.length > 0) api.attachments.set(session.id, copies);
+    // Like the server: the activity log starts with session.created / .imported / .copied.
+    const origin = typeof b.origin === 'string' ? b.origin : b.attachmentsFrom !== undefined ? 'copy' : 'new';
+    const at = now();
+    session.activity.push({
+      id: nextActivityId++, kind: 'session', actorId: me(), actorKey: `u:${me()}`, via: 'web', app: null,
+      startedAt: at, endedAt: at, changes: [{ type: { new: 'session.created', import: 'session.imported', copy: 'session.copied' }[origin as 'new' | 'import' | 'copy'] }],
+    });
     return { session: detailOf(session, 'owner') };
   }, 201);
   route('GET', '/sessions/{id}', 'user', (_req, [id]) => {
@@ -1168,6 +1178,17 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       throw validation({ baseVersion: 'baseVersion muss eine ganze Zahl ≥ 0 sein.' });
     }
     if (JSON.stringify(b.state).length > 8192) throw new HttpError(413, 'payload_too_large', 'Der Live-Zustand ist zu groß.');
+    // Optional hint for the activity log (live_event_from_body); this fake does not log live actions.
+    if (b.event !== undefined && b.event !== null) {
+      const event = b.event as Record<string, unknown>;
+      const valid = isPlainObject(event)
+        && Object.keys(event).every((key) => ['type', 'itemId', 'ms', 'value'].includes(key))
+        && ['jump', 'next', 'previous', 'pause', 'resume', 'extend', 'setAutoAdvance'].includes(event.type as string)
+        && (event.itemId === undefined || event.itemId === null || (typeof event.itemId === 'string' && event.itemId !== '' && event.itemId.length <= 64))
+        && (event.ms === undefined || event.ms === null || (Number.isInteger(event.ms) && Math.abs(event.ms as number) <= 86_400_000))
+        && (event.value === undefined || event.value === null || typeof event.value === 'boolean');
+      if (!valid) throw validation({ event: 'event ist ungültig.' });
+    }
     if (b.baseVersion !== session.live.version) {
       throw new HttpError(409, 'conflict', 'Der Live-Zustand wurde inzwischen geändert.', undefined, {
         live: liveOf(session),
@@ -1496,6 +1517,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       createdAt: attachment.createdAt,
       createdBy: ref(attachment.createdBy),
       referenced: used.has(attachment.attachmentId),
+      inVersions: session.versions.some((version) => referencedIds(version.data).has(attachment.attachmentId)),
     }));
     return {
       attachments,
@@ -1577,10 +1599,15 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const versionRefOf = (version: FakeVersion): VersionRef => ({ id: version.id, name: version.name, kind: version.kind, createdAt: version.createdAt });
   const historyAppOut = (via: HistoryVia, app: FakeHistoryApp | null, actorId: number | null, viewerId: number): HistoryApp =>
     via !== 'mcp' || !app ? null : { kind: app.kind, name: app.kind === 'token' && actorId !== viewerId ? null : app.name };
+  /** version_captured_by(): captured by hand in the app by `userId` (kept automatic versions do not count). */
+  const capturedBy = (version: FakeVersion, userId: number): boolean =>
+    version.kind === 'manual' && version.createdBy !== null && version.createdBy === userId && version.via === 'web' && version.restoredFrom === null;
   const versionOut = (session: FakeSession, version: FakeVersion, viewerId: number): SavedVersion => {
     const isOwner = session.ownerId === viewerId;
     const restoredFrom = version.restoredFrom !== null ? session.versions.find((v) => v.id === version.restoredFrom) : undefined;
     const mayKnowCurrent = isOwner || !hasRestrictedFields(session.data);
+    // version_size_hidden(): sizes would tell non-owners the length of restricted values.
+    const sizeHidden = !isOwner && (hasRestrictedFields(session.data) || hasRestrictedFields(version.data));
     return {
       ...versionRefOf(version),
       contentAt: version.contentAt,
@@ -1591,14 +1618,14 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       title: metaOf(version.data).title,
       date: metaOf(version.data).date,
       stats: statsOf(version.data),
-      sizeBytes: JSON.stringify(version.data).length,
+      sizeBytes: sizeHidden ? null : JSON.stringify(version.data).length,
       restoredFrom: restoredFrom ? versionRefOf(restoredFrom) : null,
       ...(mayKnowCurrent ? { isCurrent: contentKey(version.data) === contentKey(session.data) } : {}),
       can: {
         restore: true,
         rename: version.kind === 'manual' && (isOwner || (version.createdBy !== null && version.createdBy === viewerId)),
         keep: version.kind !== 'manual',
-        delete: isOwner || (version.kind === 'manual' && version.createdBy !== null && version.createdBy === viewerId),
+        delete: isOwner || capturedBy(version, viewerId),
       },
     };
   };
@@ -1720,7 +1747,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     }
     if (contentKey(incoming) === contentKey(session.data)) return { unchanged: true, before: version };
     const latest = session.versions.at(-1);
-    const before = latest && contentKey(latest.data) === contentKey(session.data)
+    // Only an automatic newest version is reused (a manual one could be deleted by its creator).
+    const before = latest && latest.kind !== 'manual' && contentKey(latest.data) === contentKey(session.data)
       ? latest
       : insertVersion(session, { kind: 'before_restore', createdBy: userId, restoredFrom: version.id });
     if (hasRestrictedFields(session.data)) rememberRemovedHidden(session, session.data, incoming);
@@ -1810,11 +1838,13 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const limit = queryInt(req, 'limit', 1, 200) ?? 50;
     const before = queryInt(req, 'before', 1, 2147483647);
     const all = [...session.versions].sort((a, b) => b.id - a.id).filter((v) => before === null || v.id < before);
+    const bytesHidden = session.ownerId !== me()
+      && (hasRestrictedFields(session.data) || session.versions.some((v) => hasRestrictedFields(v.data)));
     return {
       versions: all.slice(0, limit).map((version) => versionOut(session, version, me())),
       hasMore: all.length > limit,
       limits: { maxVersions: 200, maxManual: 50, quotaBytes: 25 * 1024 * 1024 },
-      usage: { versions: session.versions.length, manual: session.versions.filter((v) => v.kind === 'manual').length, storedBytes: 0 },
+      usage: { versions: session.versions.length, manual: session.versions.filter((v) => v.kind === 'manual').length, storedBytes: bytesHidden ? null : 0 },
     };
   });
   route('POST', '/sessions/{id}/versions', 'user', (req, [id]) => {
@@ -1856,8 +1886,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (b.keep === true && version.kind !== 'manual') {
       if (session.versions.filter((v) => v.kind === 'manual').length >= 50) throw new HttpError(409, 'version_limit', VERSION_LIMIT_MESSAGE);
       recordVersionEvent(session, me(), { type: 'version.kept', version: versionRefOf({ ...version, kind: 'manual' }) });
-      version.kind = 'manual';
-      version.createdBy ??= me();
+      version.kind = 'manual'; // the keeper does not become the creator (no right to delete)
       if (hasName) version.name = name;
     } else if (hasName) {
       if (version.kind !== 'manual') {
@@ -1875,8 +1904,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const [session] = requireHistory(id);
     const version = findVersion(session, versionId);
     const isOwner = session.ownerId === me();
-    if (!isOwner && !(version.kind === 'manual' && version.createdBy === me())) {
-      throw forbidden(version.kind === 'manual'
+    if (!isOwner && !capturedBy(version, me())) {
+      throw forbidden(version.kind === 'manual' && version.via === 'web' && version.restoredFrom === null && version.createdBy !== null
         ? 'Löschen darf nur, wer die Version festgehalten hat, und die Eigentümer*in.'
         : 'Automatische Versionen kann nur die Eigentümer*in löschen.');
     }

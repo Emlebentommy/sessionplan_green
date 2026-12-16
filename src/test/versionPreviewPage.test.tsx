@@ -69,7 +69,7 @@ describe('the version preview', () => {
   it('shows the version read-only with its banner, without Live Mode', async () => {
     await openPreview();
     expect(screen.getByText('Vorschau.')).toBeInTheDocument();
-    expect(screen.getByText(/^Du siehst Stand A \(.+\)\. Hier lässt sich nichts ändern\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Du siehst die Version „Stand A“ vom .+\. Hier lässt sich nichts ändern\.$/)).toBeInTheDocument();
     expect(screen.queryByDisplayValue('Alter Titel')).toBeNull();
     expect(document.querySelector('[data-play-mode-trigger]')).toBeNull();
     expect(document.querySelector('[data-history-trigger]')).toBeNull();

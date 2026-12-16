@@ -13,7 +13,7 @@
  */
 import type { ActivityChange, ActivityDayRef, KnownActivityChange, SharePermission, VersionRef } from '@/lib/api/types';
 import { formatDuration } from '@/lib/workshopStorage';
-import { plainValue, safeT, versionSentenceLabel, type HistoryT } from './historyFormat';
+import { plainValue, safeT, versionTitleLabel, type HistoryT } from './historyFormat';
 
 /** Stands for the arrow in a described change; see the module comment. */
 export const ARROW_TOKEN = '\uE000';
@@ -157,9 +157,18 @@ export const describeChange = (
       const fromParent = clean(change.fromParentTitle).trim();
       const toDay = dayLabel(change.toDay, t);
       const room = num(change.toRoom);
-      if (toDay && !toParent) return [line(t('change.item.movedToDay', { title: title(), day: toDay }), item())];
+      // Day, target parent and room combine; a room change inside the same breakout names the room only.
+      if (toDay) {
+        if (toParent && room !== null) return [line(t('change.item.movedToDayIntoRoom', { title: title(), day: toDay, parent: toParent, room }), item())];
+        if (toParent) return [line(t('change.item.movedToDayInto', { title: title(), day: toDay, parent: toParent }), item())];
+        if (room !== null) return [line(t('change.item.movedToDayRoom', { title: title(), day: toDay, room }), item())];
+        return [line(t('change.item.movedToDay', { title: title(), day: toDay }), item())];
+      }
+      if (room !== null) {
+        if (toParent && toParent !== fromParent) return [line(t('change.item.movedIntoRoom', { title: title(), parent: toParent, room }), item())];
+        return [line(t('change.item.movedToRoom', { title: title(), room }), item())];
+      }
       if (toParent) return [line(t('change.item.movedInto', { title: title(), parent: toParent }), item())];
-      if (room !== null) return [line(t('change.item.movedToRoom', { title: title(), room }), item())];
       if (fromParent) return [line(t('change.item.movedOut', { title: title(), parent: fromParent }), item())];
       return [line(t('change.item.reordered', { title: title() }), item())];
     }
@@ -369,7 +378,7 @@ export const describeChange = (
     case 'version.restored':
     case 'version.deleted':
     case 'version.kept': {
-      const label = versionSentenceLabel(change.version && { ...change.version, name: clean(change.version.name) || null }, locale, t);
+      const label = versionTitleLabel(change.version && { ...change.version, name: clean(change.version.name) || null }, locale, t);
       const target = change.type === 'version.deleted' ? null : versionTarget(change.version);
       return [line(t(`change.version.${change.type.slice('version.'.length)}`, { label }), target)];
     }
@@ -379,7 +388,7 @@ export const describeChange = (
       const target = versionTarget(change.version);
       if (from && to) return [line(t('change.version.renamed', { from, to }), target)];
       if (to) {
-        const label = versionSentenceLabel(change.version && { ...change.version, name: null }, locale, t);
+        const label = versionTitleLabel(change.version && { ...change.version, name: null }, locale, t);
         return [line(t('change.version.named', { label, to }), target)];
       }
       return [line(t('change.version.nameRemoved', { from: from || t('change.untitled') }), target)];

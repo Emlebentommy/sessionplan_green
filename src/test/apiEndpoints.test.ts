@@ -391,8 +391,13 @@ describe('attachment endpoints', () => {
     expect(request.headers.get('X-CSRF-Token')).toBe(api.csrfToken);
 
     const list = await listAttachments(session.id);
-    expect(list.attachments).toEqual([expect.objectContaining({ ...ref, referenced: false })]);
+    expect(list.attachments).toEqual([expect.objectContaining({ ...ref, referenced: false, inVersions: false })]);
     expect(list.usage.sessionBytes).toBe(10);
+    // A saved version that mentions the file holds it (AttachmentInfo.inVersions).
+    const held = structuredClone(api.sessions.get(session.id)!.data);
+    held.items = [{ id: 'b1', type: 'block', title: 'B', duration: 10, notes: '', material: '', blockTypeId: null, fieldValues: { f1: [ref] } }];
+    api.addVersion(session.id, { data: held });
+    expect((await listAttachments(session.id)).attachments).toEqual([expect.objectContaining({ referenced: false, inVersions: true })]);
     expect(sessionAttachmentUrl(session.id, ref.attachmentId)).toBe(`/api/sessions/${session.id}/attachments/${ref.attachmentId}`);
     expect(publicAttachmentUrl('tok en', 'a')).toBe('/api/public/tok%20en/attachments/a');
   });

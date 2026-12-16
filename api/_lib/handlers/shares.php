@@ -45,6 +45,27 @@ function share_revoked_edit(string $sessionId, int $userId): void
     }
 }
 
+/**
+ * Ändert Freigaben einer Session in einer Transaktion (mit Protokoll-Eintrag):
+ * sperrt zuerst die Session-Zeile (MySQL, wie activity_record()); $fn liest die
+ * bisherige Freigabe dann ohne FOR UPDATE. Ein FOR UPDATE auf eine Freigabe,
+ * die es noch nicht gibt, nähme unter InnoDB (REPEATABLE READ) eine
+ * Lücken-Sperre, und zwei gleichzeitige Beitritte warteten beim Einfügen
+ * aufeinander (Deadlock 1213 → 500). Seltene Deadlocks zwischen benachbarten
+ * Sessions wiederholt db_retry_on_deadlock().
+ *
+ * @param callable(): void $fn
+ */
+function session_shares_write(string $sessionId, callable $fn): void
+{
+    db_retry_on_deadlock(static fn () => db_tx(static function () use ($sessionId, $fn): void {
+        if (db_driver() === 'mysql') {
+            q('SELECT id FROM sessions WHERE id = ? FOR UPDATE', [$sessionId]);
+        }
+        $fn();
+    }));
+}
+
 function share_target_user_id(Request $request): int
 {
     $userId = parse_id_segment($request->params['userId'] ?? '');
@@ -83,9 +104,8 @@ function h_share_put(Request $request): ApiResponse
 
     $sessionId = (string) $session['id'];
     $actor = SpActor::web($request->userId());
-    db_tx(static function () use ($sessionId, $targetId, $permission, $request, $actor): void {
-        $previous = q_val('SELECT permission FROM session_shares WHERE session_id = ? AND user_id = ?'
-            . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$sessionId, $targetId]);
+    session_shares_write($sessionId, static function () use ($sessionId, $targetId, $permission, $request, $actor): void {
+        $previous = q_val('SELECT permission FROM session_shares WHERE session_id = ? AND user_id = ?', [$sessionId, $targetId]);
         db_upsert('session_shares', ['session_id', 'user_id'], [
             'session_id' => $sessionId,
             'user_id' => $targetId,
@@ -112,7 +132,7 @@ function h_share_delete(Request $request): ApiResponse
     $targetId = share_target_user_id($request);
     $sessionId = (string) $session['id'];
     $actor = SpActor::web($request->userId());
-    db_tx(static function () use ($sessionId, $targetId, $actor): void {
+    session_shares_write($sessionId, static function () use ($sessionId, $targetId, $actor): void {
         $previous = q_val('SELECT permission FROM session_shares WHERE session_id = ? AND user_id = ?', [$sessionId, $targetId]);
         q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$sessionId, $targetId]);
         if ($previous !== null) {
@@ -132,7 +152,7 @@ function h_share_delete_me(Request $request): ApiResponse
     }
     $sessionId = (string) $session['id'];
     $actor = SpActor::web($request->userId());
-    db_tx(static function () use ($sessionId, $actor): void {
+    session_shares_write($sessionId, static function () use ($sessionId, $actor): void {
         if (q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$sessionId, $actor->userId])->rowCount() > 0) {
             activity_record($sessionId, $actor, 'share', [['type' => 'share.left']], null, false);
         }

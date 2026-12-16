@@ -14,7 +14,7 @@ import { DndContext, type DragEndEvent, type DragOverEvent, type DragStartEvent 
 import type { TFunction } from 'i18next';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DragDropProvider } from '@/hooks/useDragDropContext';
-import { pageScrollStep, useDragHandlers } from '@/hooks/useDragHandlers';
+import { PEOPLE_AUTOSCROLL, pageScrollStep, useDragHandlers } from '@/hooks/useDragHandlers';
 import { PEOPLE_DRAG_OVERLAY_CLASS } from '@/lib/collisionDetection';
 import type { PeopleDragData } from '@/lib/peopleDrop';
 import { PersonsPanel } from '@/modules/sidebar/PersonsPanel';
@@ -220,6 +220,19 @@ describe('drag handlers: persons and teams', () => {
     act(() => h.result.current.handleDragEnd({ active: active('person:c', PERSON_C), over: null } as unknown as DragEndEvent));
     expect(canScroll()(sidebar)).toBe(true);
     expect(canScroll()(document.documentElement)).toBe(true);
+  });
+
+  it('uses a narrow, slow autoscroll band while a person or team is dragged (teams near the edge stay reachable)', () => {
+    const h = setupHandlers(items);
+    // Block drags: dnd-kit's defaults (no threshold or acceleration given).
+    expect(h.result.current.autoScroll.threshold).toBeUndefined();
+    expect(h.result.current.autoScroll.acceleration).toBeUndefined();
+    start(h.result, 'person:c', PERSON_C);
+    expect(h.result.current.autoScroll).toMatchObject(PEOPLE_AUTOSCROLL);
+    // About 40 px of a 717 px list instead of 143 px.
+    expect(PEOPLE_AUTOSCROLL.threshold.y * 717).toBeLessThan(45);
+    act(() => h.result.current.handleDragEnd({ active: active('person:c', PERSON_C), over: null } as unknown as DragEndEvent));
+    expect(h.result.current.autoScroll.threshold).toBeUndefined();
   });
 
   it('marks Escape during any drag as handled: it cancels the drag, never closes the session', () => {

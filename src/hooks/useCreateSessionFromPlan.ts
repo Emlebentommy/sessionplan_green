@@ -30,6 +30,8 @@ export interface CreateSessionFromPlanOptions {
   replace?: boolean;
   /** Copy the files the plan refers to from this session or public link (else file values are dropped). */
   attachmentsFrom?: CreateSessionInput['attachmentsFrom'];
+  /** For the activity log: `import` (a file), `copy` („Als Kopie speichern“, a snapshot), else `new`. */
+  origin?: CreateSessionInput['origin'];
 }
 
 export interface CreateSessionFromPlan {
@@ -48,14 +50,19 @@ export function useCreateSessionFromPlan(): CreateSessionFromPlan {
 
   const createSessionFromPlan = useCallback(
     async function create(data: WorkshopData, options: CreateSessionFromPlanOptions = {}): Promise<string | null> {
-      const { title, successMessage, onCreated, replace = false, attachmentsFrom } = options;
+      const { title, successMessage, onCreated, replace = false, attachmentsFrom, origin } = options;
       if (creatingRef.current) return null;
       creatingRef.current = true;
       setIsCreating(true);
       const titled = title === undefined ? data : { ...data, workshop: { ...data.workshop, title } };
       const plan = attachmentsFrom ? titled : stripAttachmentValues(titled);
       try {
-        const session = await createSession({ data: plan, stats: planStats(plan), ...(attachmentsFrom && { attachmentsFrom }) });
+        const session = await createSession({
+          data: plan,
+          stats: planStats(plan),
+          ...(attachmentsFrom && { attachmentsFrom }),
+          ...(origin && { origin }),
+        });
         onCreated?.(session.id);
         if (successMessage) toast.success(successMessage);
         navigate(sessionPath(session.id), { replace });

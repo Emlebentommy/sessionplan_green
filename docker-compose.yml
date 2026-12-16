@@ -15,6 +15,11 @@
 # Many hosting/VPS providers block outbound mail ports (25, often 465/587):
 # after deploying, check with
 #   docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php mail-test --to=you@example.org
+# The history (activity log, saved versions) lives in the database and cleans
+# itself up while people save (no cron needed); a full run:
+#   docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php history-cleanup
+# Back up the whole volume (database, blobs/, secret.key); with MySQL use
+# mysqldump --hex-blob (versions are BLOBs).
 
 services:
   sessionplan:

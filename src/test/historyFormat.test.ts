@@ -16,6 +16,7 @@ import {
   safeT,
   versionLabel,
   versionSentenceLabel,
+  versionTitleLabel,
 } from '@/modules/history/historyFormat';
 import { createHistoryI18n, historyT } from './historyI18n';
 
@@ -78,20 +79,38 @@ describe('entry times', () => {
 
 describe('version labels', () => {
   const createdAt = iso(at(2026, 12, 16, 14, 32));
-  it('a name, or by kind', () => {
+  it('headings: a name, or by kind and always with the date (two automatic versions never read the same)', () => {
     expect(versionLabel({ name: 'Vor der Abstimmung', kind: 'manual', createdAt }, 'de-DE', de)).toBe('Vor der Abstimmung');
     expect(versionLabel({ name: null, kind: 'manual', createdAt }, 'de-DE', de)).toBe('Version vom 16.12.2026, 14:32');
-    expect(versionLabel({ name: null, kind: 'auto', createdAt }, 'de-DE', de)).toBe('Automatische Version');
-    expect(versionLabel({ name: null, kind: 'before_restore', createdAt }, 'de-DE', de)).toBe('Stand vor dem Wiederherstellen');
-    expect(versionLabel({ name: null, kind: 'before_ai', createdAt }, 'de-DE', de)).toBe('Stand vor einer KI-Änderung');
+    expect(versionLabel({ name: null, kind: 'auto', createdAt }, 'de-DE', de)).toBe('Automatische Version vom 16.12.2026, 14:32');
+    expect(versionLabel({ name: null, kind: 'before_restore', createdAt }, 'de-DE', de)).toBe('Version vor der Wiederherstellung vom 16.12.2026, 14:32');
+    expect(versionLabel({ name: null, kind: 'before_ai', createdAt }, 'de-DE', de)).toBe('Version vor einer KI-Änderung vom 16.12.2026, 14:32');
     expect(versionLabel({ name: null, kind: 'manual', createdAt }, 'en-GB', en)).toBe('Version of 16 Dec 2026, 14:32');
+    expect(versionLabel({ name: null, kind: 'auto', createdAt }, 'en-GB', en)).toBe('Automatic version of 16 Dec 2026, 14:32');
   });
 
-  it('in sentences: „Version „X““ for a name, „eine frühere Version“ when it is gone', () => {
-    expect(versionSentenceLabel({ name: 'X', kind: 'manual', createdAt }, 'de-DE', de)).toBe('Version „X“');
-    expect(versionSentenceLabel({ name: null, kind: 'auto', createdAt }, 'de-DE', de)).toBe('Automatische Version');
+  it('at the start of a sentence or in a title: „Version „X““ or the dated label (English: with article)', () => {
+    expect(versionTitleLabel({ name: 'X', kind: 'manual', createdAt }, 'de-DE', de)).toBe('Version „X“');
+    expect(versionTitleLabel({ name: null, kind: 'before_restore', createdAt }, 'de-DE', de)).toBe('Version vor der Wiederherstellung vom 16.12.2026, 14:32');
+    expect(versionTitleLabel(null, 'de-DE', de)).toBe('Eine frühere Version');
+    expect(versionTitleLabel({ name: null, kind: 'auto', createdAt }, 'en-GB', en)).toBe('the automatic version of 16 Dec 2026, 14:32');
+  });
+
+  it('inside sentences, with article: „die Version „X““, „die automatische Version vom …“, „eine frühere Version“ when it is gone', () => {
+    expect(versionSentenceLabel({ name: 'X', kind: 'manual', createdAt }, 'de-DE', de)).toBe('die Version „X“');
+    expect(versionSentenceLabel({ name: 'X', kind: 'manual', createdAt }, 'de-DE', de, { withDate: true })).toBe('die Version „X“ vom 16.12.2026, 14:32');
+    expect(versionSentenceLabel({ name: null, kind: 'auto', createdAt }, 'de-DE', de)).toBe('die automatische Version vom 16.12.2026, 14:32');
+    expect(versionSentenceLabel({ name: null, kind: 'before_restore', createdAt }, 'de-DE', de)).toBe('die Version vor der Wiederherstellung vom 16.12.2026, 14:32');
     expect(versionSentenceLabel(null, 'de-DE', de)).toBe('eine frühere Version');
     expect(versionSentenceLabel({ name: 'X', kind: 'manual', createdAt }, 'en-GB', en)).toBe('version “X”');
+    expect(versionSentenceLabel({ name: null, kind: 'auto', createdAt }, 'en-GB', en)).toBe('the automatic version of 16 Dec 2026, 14:32');
+    // The sentences that use them read naturally.
+    expect(de('restore.byOther', { name: 'Olga Owner', label: versionSentenceLabel({ name: null, kind: 'before_restore', createdAt }, 'de-DE', de) }))
+      .toBe('Olga Owner hat die Version vor der Wiederherstellung vom 16.12.2026, 14:32 wiederhergestellt.');
+    expect(de('restore.title', { label: versionTitleLabel({ name: null, kind: 'auto', createdAt }, 'de-DE', de) }))
+      .toBe('Automatische Version vom 16.12.2026, 14:32 wiederherstellen?');
+    expect(en('restore.done', { label: versionTitleLabel({ name: null, kind: 'auto', createdAt }, 'en-GB', en) }))
+      .toBe('Restored the automatic version of 16 Dec 2026, 14:32.');
   });
 
   it('the stats line: blocks, duration, days only for several', () => {

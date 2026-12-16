@@ -41,7 +41,7 @@ export const tabListClassName = 'flex gap-1 rounded-md bg-muted p-1';
 
 export const tabClassNames = (selected: boolean): string =>
   cn(
-    'ui-focus min-h-9 rounded-sm px-3 text-sm font-medium transition-colors',
+    'ui-focus min-h-9 [@media(pointer:coarse)]:min-h-11 rounded-sm px-3 text-sm font-medium transition-colors',
     selected ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
   );
 

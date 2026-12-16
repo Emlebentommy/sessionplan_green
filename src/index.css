@@ -131,6 +131,15 @@
   }
   .item-header-meta { grid-area: meta; @apply mb-2; }
   .item-header--stacked .item-header-meta { @apply mb-1; }
+  /* Narrow breakout rooms: the title shares its row only with the "+" and the
+     avatars (one track with the menu above), so neither row loses more room
+     than the wider of the two needs. */
+  .item-header--stacked {
+    grid-template-areas:
+      "meta  meta  actions"
+      "title title persons"
+      "extra extra extra";
+  }
   .item-header-title { grid-area: title; min-width: 0; }
   .item-header-extra { grid-area: extra; @apply mt-2; }
   .item-header-persons { grid-area: persons; justify-self: end; }
@@ -470,8 +479,9 @@
   opacity: 0 !important;
   pointer-events: none !important;
 }
+/* Touch target 40 × 44 px: reaches into the 8 px gaps to the category selector and the avatars, not beyond. */
 @media (pointer: coarse) {
-  .item-person-add::before { content: ''; position: absolute; inset: -0.625rem -0.25rem; }
+  .item-person-add::before { content: ''; position: absolute; inset: -0.625rem -0.5rem; }
 }
 
 /* Persons and teams dragged from „Mitwirkende“ (src/lib/peopleDrop.ts): the

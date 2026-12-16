@@ -100,6 +100,39 @@ describe('a shared run', () => {
     expect(viewer.result.current.playMode.current?.step.id).toBe('b');
   });
 
+  it('tells the activity log what each action did (event hint of PUT …/live)', async () => {
+    setCsrfToken(api.loginAs(1));
+    const source: WorkshopSource = { kind: 'session', id: sessionId };
+    const owner = renderLive(source, await primedChannel(source), true);
+    const events = () => api.requestsTo('PUT', `/sessions/${sessionId}/live`).map((put) => (put.body as { event?: unknown }).event ?? null);
+    const run = async (action: () => void) => {
+      act(action);
+      await flush();
+    };
+    await run(() => owner.result.current.playMode.activate()); // start: derived by the server
+    await run(() => owner.result.current.playMode.next());
+    await run(() => owner.result.current.playMode.extend(2 * MINUTE_MS));
+    await run(() => owner.result.current.playMode.togglePause());
+    await run(() => owner.result.current.playMode.togglePause());
+    await run(() => { owner.result.current.playMode.jumpTo('a'); });
+    await run(() => owner.result.current.playMode.previousStep());
+    await run(() => owner.result.current.playMode.setAutoAdvance(false));
+    await run(() => owner.result.current.playMode.undo()); // a replace: no hint
+    await run(() => owner.result.current.playMode.deactivate()); // stop: derived by the server
+    expect(events()).toEqual([
+      null,
+      { type: 'next', itemId: 'b' },
+      { type: 'extend', ms: 2 * MINUTE_MS },
+      { type: 'pause' },
+      { type: 'resume' },
+      { type: 'jump', itemId: 'a' },
+      { type: 'previous', itemId: 'a' }, // nothing before „A“: „A“ starts again
+      { type: 'setAutoAdvance', value: false },
+      null,
+      null,
+    ]);
+  });
+
   it('rebases an action on a newer state after a conflict', async () => {
     setCsrfToken(api.loginAs(1));
     const source: WorkshopSource = { kind: 'session', id: sessionId };

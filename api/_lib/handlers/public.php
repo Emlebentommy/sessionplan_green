@@ -7,6 +7,9 @@
 
 declare(strict_types=1);
 
+/** Bearbeiten-Links einlösen je Person und Minute. */
+const SP_JOIN_PER_MINUTE = 30;
+
 /**
  * Sucht eine Session über ein Link-Token. $column stammt aus dem Code.
  *
@@ -64,9 +67,14 @@ function h_join(Request $request): ApiResponse
     $sessionId = (string) $row['id'];
     $userId = $request->userId();
     if ((int) $row['owner_id'] !== $userId) {
-        db_tx(static function () use ($sessionId, $userId, $row): void {
-            $previous = q_val('SELECT permission FROM session_shares WHERE session_id = ? AND user_id = ?'
-                . (db_driver() === 'mysql' ? ' FOR UPDATE' : ''), [$sessionId, $userId]);
+        // Verlassen und wieder Beitreten schreibt jedes Mal ins Protokoll: begrenzen.
+        $retry = rl_hit(rl_bucket('join', 'user', (string) $userId), SP_JOIN_PER_MINUTE, 60);
+        if ($retry !== null) {
+            fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte warte ' . $retry . ' Sekunden und versuche es dann erneut.',
+                null, [], ['Retry-After' => (string) $retry]);
+        }
+        session_shares_write($sessionId, static function () use ($sessionId, $userId, $row): void {
+            $previous = q_val('SELECT permission FROM session_shares WHERE session_id = ? AND user_id = ?', [$sessionId, $userId]);
             db_upsert('session_shares', ['session_id', 'user_id'], [
                 'session_id' => $sessionId,
                 'user_id' => $userId,

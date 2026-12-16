@@ -25,6 +25,7 @@ import type { UserRef } from '@/lib/api/types';
 import type { LiveChannel, LiveSnapshot } from '@/lib/liveSync';
 import { saveLive, type AgendaSource, type WorkshopSource } from '@/lib/workshopServer';
 import { computeLiveSchedule } from '@/lib/liveSchedule';
+import { liveEventHint } from '@/lib/liveEventHint';
 import { hashString } from '@/lib/hash';
 import {
   applyLiveAction,
@@ -280,6 +281,8 @@ export function useLiveRun({
   pendingRef.current = pending;
   const foldRef = useRef(fold);
   foldRef.current = fold;
+  const dayPlanByIdRef = useRef(dayPlanById);
+  dayPlanByIdRef.current = dayPlanById;
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unmountedRef = useRef(false);
   useEffect(() => () => {
@@ -307,7 +310,11 @@ export function useLiveRun({
           continue;
         }
         setSyncState('pending');
-        const result = await saveLive(source.id, target, latest?.live.version ?? 0);
+        // One action at a time tells the activity log what was done (start/stop the server derives itself).
+        const event = sent.length === 1
+          ? liveEventHint(sent[0].action, target, target ? dayPlanByIdRef.current(target.dayId).steps : null, sent[0].at)
+          : null;
+        const result = await saveLive(source.id, target, latest?.live.version ?? 0, event);
         if (unmountedRef.current) return;
         if (result.status === 'saved') {
           liveChannel.publish(result.live);

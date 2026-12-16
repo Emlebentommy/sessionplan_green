@@ -33,7 +33,7 @@ const teamName = (names: PeopleNames, teamId: string | undefined | null): string
   findTeam(names.teams, teamId)?.name ?? '';
 
 /** A card's name in messages: its title, or „Ohne Titel“. */
-export const itemLabel = (names: PeopleNames, itemId: string, t: PeopleT): string =>
+const itemLabel = (names: PeopleNames, itemId: string, t: PeopleT): string =>
   findItemById(names.items as WorkshopItem[], itemId)?.title.trim() || t('people.drop.untitled');
 
 /** A room's name in messages: its own name, or „Raum 2“. */

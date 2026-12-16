@@ -230,7 +230,7 @@ export const AssignPersonsPopover = ({ item, persons }: AssignPersonsPopoverProp
         }}
         onPointerMove={() => !active && setActiveKey(option.key)}
         className={cn(
-          'flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm',
+          'flex min-h-8 [@media(pointer:coarse)]:min-h-11 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm',
           active && 'bg-accent text-accent-foreground',
           option.kind === 'create' && 'font-medium',
         )}

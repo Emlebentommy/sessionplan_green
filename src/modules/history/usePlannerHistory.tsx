@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useLocale } from '@/contexts/LocaleContext';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useOnline } from '@/hooks/useOnline';
 import type { RestoreOutcome } from '@/hooks/useWorkshop';
 import type { FlushResult, IncomingUpdate } from '@/hooks/useWorkshopServerSync';
@@ -29,7 +30,7 @@ import { findDayIdOfItem, getDay } from '@/lib/workshop-days';
 import type { SyncFailureReason } from '@/lib/workshopServer';
 import type { WorkshopData } from '@/types/workshop';
 import { historyErrorMessage, type HistoryWriteState } from './historyErrors';
-import { safeT, versionSentenceLabel, type HistoryT } from './historyFormat';
+import { safeT, versionSentenceLabel, versionTitleLabel, type HistoryT } from './historyFormat';
 import { readHistoryRouterState } from './historyRouterState';
 import type { HistoryTab } from './useSessionHistory';
 
@@ -103,6 +104,10 @@ export function usePlannerHistory(args: UsePlannerHistoryArgs): PlannerHistory {
   const online = useOnline();
   const available = !!sessionId && canEdit && enabled;
   const [open, setOpen] = useState(false);
+  const isMobile = useIsMobile();
+  // The side sheet (md+) covers the top-right toasts' place: toasts shown while it is open go bottom-left.
+  const sideSheetOpenRef = useRef(false);
+  sideSheetOpenRef.current = open && available && !isMobile;
   const [tab, setTab] = useState<HistoryTab>('activity');
   const [focusVersionId, setFocusVersionId] = useState<number | null>(null);
   const HistorySheet = useLoadedModule(historySheetLoader, open)?.HistorySheet;
@@ -176,7 +181,7 @@ export function usePlannerHistory(args: UsePlannerHistoryArgs): PlannerHistory {
   restoreRef.current = restoreVersion;
 
   const showRestoredToast = useCallback((version: VersionRef, beforeRestoreId: number | null, unchanged: boolean) => {
-    const label = versionSentenceLabel(version, dateLocale, t);
+    const label = versionTitleLabel(version, dateLocale, t);
     if (restoredToastRef.current !== null) toast.dismiss(restoredToastRef.current);
     if (unchanged) {
       toast.info(t('restore.unchanged'));
@@ -191,6 +196,8 @@ export function usePlannerHistory(args: UsePlannerHistoryArgs): PlannerHistory {
     };
     restoredToastRef.current = toast.success(t('restore.done', { label }), {
       duration: RESTORED_TOAST_MS,
+      // Not over the sheet's tabs (top right) while it is open beside the plan.
+      ...(sideSheetOpenRef.current && { position: 'bottom-left' as const }),
       // Dialogs disable pointer events on the page; the action must stay clickable.
       style: { pointerEvents: 'auto' },
       ...(beforeRestoreId !== null && { action: { label: t('restore.undo'), onClick: () => void undo() } }),

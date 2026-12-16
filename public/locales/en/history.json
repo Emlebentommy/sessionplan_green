@@ -70,6 +70,10 @@
       "movedOut": "Moved “{{title}}” out of “{{parent}}”",
       "movedToDay": "Moved “{{title}}” to {{day}}",
       "movedToRoom": "Moved “{{title}}” to room {{room}}",
+      "movedIntoRoom": "Moved “{{title}}” into “{{parent}}”, room {{room}}",
+      "movedToDayInto": "Moved “{{title}}” to {{day}}, into “{{parent}}”",
+      "movedToDayIntoRoom": "Moved “{{title}}” to {{day}}, into “{{parent}}”, room {{room}}",
+      "movedToDayRoom": "Moved “{{title}}” to {{day}}, room {{room}}",
       "reordered": "Moved “{{title}}” to another position",
       "renamed": "Renamed “{{from}}” to “{{to}}”",
       "duration": "Duration of “{{title}}”: {{from}} {{arrow}} {{to}} min",
@@ -255,14 +259,29 @@
       "before_ai": "Before AI change"
     },
     "label": {
+      "manual": "Version of {{date}}",
+      "auto": "Automatic version of {{date}}",
+      "before_restore": "Version before a restore, {{date}}",
+      "before_ai": "Version before an AI change, {{date}}"
+    },
+    "title": {
       "named": "version “{{name}}”",
-      "manualUnnamed": "Version of {{date}}",
-      "auto": "Automatic version",
-      "before_restore": "State before restoring",
-      "before_ai": "State before an AI change",
+      "manual": "the version of {{date}}",
+      "auto": "the automatic version of {{date}}",
+      "before_restore": "the version before a restore, {{date}}",
+      "before_ai": "the version before an AI change, {{date}}",
       "unknown": "an earlier version"
     },
-    "contentAt": "State of {{date}}",
+    "sentence": {
+      "named": "version “{{name}}”",
+      "namedDated": "version “{{name}}” of {{date}}",
+      "manual": "the version of {{date}}",
+      "auto": "the automatic version of {{date}}",
+      "before_restore": "the version before a restore, {{date}}",
+      "before_ai": "the version before an AI change, {{date}}",
+      "unknown": "an earlier version"
+    },
+    "contentAt": "As of {{date}}",
     "beforeRestoreOf": "Saved before {{label}} was restored",
     "beforeAiHint": "Saved before an AI connection changed the session",
     "current": "Current state",
@@ -274,10 +293,10 @@
       "days_other": "{{count}} days"
     },
     "preview": "Preview",
-    "previewLabel": "Preview of {{label}}",
+    "previewLabel": "Preview: {{label}}",
     "restore": "Restore",
     "restoreLabel": "Restore {{label}}",
-    "actions": "More actions for {{label}}",
+    "actions": "More actions: {{label}}",
     "rename": "Rename",
     "keep": "Keep permanently …",
     "delete": "Delete",
@@ -334,7 +353,7 @@
   },
   "preview": {
     "bannerTitle": "Preview.",
-    "bannerHint": "You are looking at {{label}} ({{date}}). Nothing can be changed here.",
+    "bannerHint": "You are looking at {{label}}. Nothing can be changed here.",
     "hiddenFields": "Fields you cannot see are left out of the preview.",
     "restore": "Restore this version",
     "back": "Back to the current version",

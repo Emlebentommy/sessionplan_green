@@ -347,7 +347,11 @@ describe("history", () => {
     expectError(await tina.client.patch(`/api/sessions/${id}/versions/${auto.id}`, { name: "Name" }), 422, "validation");
     const kept = await tina.client.patch(`/api/sessions/${id}/versions/${auto.id}`, { keep: true, name: "Behalten" });
     expect(kept.status, JSON.stringify(kept.body)).toBe(200);
-    expect(kept.body.version).toMatchObject({ kind: "manual", name: "Behalten", createdBy: { id: tina.id }, can: { rename: true, delete: true } });
+    // Keeping gives no creator rights: a kept automatic version can still only be deleted (and renamed) by the owner.
+    expect(kept.body.version).toMatchObject({ kind: "manual", name: "Behalten", createdBy: null, can: { rename: false, delete: false } });
+    expectError(await tina.client.del(`/api/sessions/${id}/versions/${auto.id}`), 403, "forbidden");
+    expectError(await tina.client.patch(`/api/sessions/${id}/versions/${auto.id}`, { name: "Anders" }), 403, "forbidden");
+    expect((await olga.client.get(`/api/sessions/${id}/versions`)).body.versions[0]).toMatchObject({ id: auto.id, can: { rename: true, delete: true } });
 
     const log = allChanges(await activity(olga, id)).filter((c: Json) => c.type.startsWith("version."));
     expect(log.map((c: Json) => c.type)).toEqual(["version.kept", "version.deleted", "version.renamed", "version.renamed", "version.created", "version.created"]);
@@ -512,11 +516,101 @@ describe("history", () => {
     expect(undo.status, JSON.stringify(undo.body)).toBe(200);
     expect(undo.body.session.data.items.map((i: Json) => i.title)).toEqual(["Nach Stand A"]);
     expect(undo.body.beforeRestore).toMatchObject({ kind: "before_restore", restoredFrom: { id: res.body.beforeRestore.id } });
-    // A version capture right after needs no extra before-restore version when it equals the newest one.
+    // A manual version equal to the current state is not reused as the safety net (its creator could delete it).
     const same = await capture(olga, id, { name: "Gleich" });
     const restoreSame = await olga.client.post(`/api/sessions/${id}/versions/${standA.id}/restore`, {});
-    expect(restoreSame.body.beforeRestore.id).toBe(same.id);
+    expect(restoreSame.body.beforeRestore).toMatchObject({ kind: "before_restore", sessionVersion: same.sessionVersion });
+    expect(restoreSame.body.beforeRestore.id).not.toBe(same.id);
     expect(restoreSame.body.session.commitId).toBeNull();
+    // An automatic version equal to the current state is reused (only the owner can delete it).
+    const dataNow = (await get(olga, id)).data;
+    newDay(id);
+    await edit(olga, id, (d) => {
+      d.items[0].duration = 77;
+    });
+    await save(olga, id, dataNow);
+    const auto = (await versions(olga, id)).versions[0];
+    expect(auto).toMatchObject({ kind: "auto", isCurrent: true });
+    const reuse = await olga.client.post(`/api/sessions/${id}/versions/${same.id}/restore`, {});
+    expect(reuse.status, JSON.stringify(reuse.body)).toBe(200);
+    expect(reuse.body.beforeRestore.id).toBe(auto.id);
+  });
+
+  it("logs the wave-5 planner actions (assignments, team moves, „Breite Ansicht“) and restores them exactly", async () => {
+    // What the „+“ picker, drag and drop from „Mitwirkende“ and the session setting „Breite Ansicht“ save:
+    // personIds / lanePersons, persons[] (new person, teamId) and layout.wide – ordinary PUTs.
+    const plan = workshop("Welle 5", {
+      layout: { wide: true },
+      persons: [
+        { id: "p1", name: "Anna", color: "#111111" },
+        { id: "p2", name: "Ben", color: "#222222", teamId: "t1" },
+      ],
+      teams: [
+        { id: "t1", name: "Technik", color: "#000000" },
+        { id: "t2", name: "Moderation", color: "#333333" },
+      ],
+      items: [
+        block("a", { title: "Begrüßung", personIds: ["p1"] }),
+        { id: "br", type: "breakout", title: "Workshops", duration: 30, lanes: 2, personIds: ["p2"], lanePersons: { "0": ["p2"] }, children: [] },
+        block("b", { title: "Abschluss" }),
+      ],
+    });
+    const id = await createSession(olga, plan, [[erik, "edit"]]);
+    const v = await capture(olga, id, { name: "Breit, mit Zuordnung" });
+    const dataV = (await get(olga, id)).data;
+    expect(dataV.layout).toEqual({ wide: true });
+    expect(dataV.items[1].lanePersons).toEqual({ "0": ["p2"] });
+
+    await edit(erik, id, (d) => {
+      delete d.layout; // „Breite Ansicht“ off: no layout key
+      d.items[0].personIds = ["p1", "p2"]; // „+“: Ben assigned
+      d.persons.push({ id: "p3", name: "Karl", color: "#444444" }); // „+“: „Karl“ neu anlegen …
+      d.items[2].personIds = ["p3", "p2"]; // … and assigned; drop of team Technik (Ben) on „Abschluss“
+      d.items[1].personIds = []; // Ben off the breakout and its rooms
+      d.items[1].lanePersons = { "0": [] };
+      d.persons[0].teamId = "t2"; // drag Anna → team Moderation
+    });
+    const entry = (await activity(olga, id)).entries[0];
+    expect(entry).toMatchObject({ kind: "edit", actor: { user: { id: erik.id, name: "Erik Editor" }, via: "web" } });
+    const changes = entry.changes as Json[];
+    expect(changes).toEqual(
+      expect.arrayContaining([
+        { type: "layout.wide", to: false },
+        { type: "item.persons", itemId: "a", title: "Begrüßung", added: ["Ben"], removed: [] },
+        { type: "item.persons", itemId: "b", title: "Abschluss", added: ["Karl", "Ben"], removed: [] },
+        { type: "item.persons", itemId: "br", title: "Workshops", added: [], removed: ["Ben"] },
+        { type: "item.roomPersons", itemId: "br", title: "Workshops" },
+        { type: "person.added", name: "Karl" },
+        { type: "person.team", name: "Anna", from: null, to: "Moderation" },
+      ]),
+    );
+    expect(changes).toHaveLength(7);
+
+    // The compare names the same changes in reverse; the editor (no restricted fields) may restore.
+    const compare = (await erik.client.get(`/api/sessions/${id}/versions/${v.id}/compare`)).body;
+    expect(compare.restore).toEqual({ allowed: true, reason: null });
+    expect(compare.changes).toEqual(expect.arrayContaining([{ type: "layout.wide", to: true }, { type: "person.removed", name: "Karl" }]));
+
+    const res = await erik.client.post(`/api/sessions/${id}/versions/${v.id}/restore`, { commitId: "wave5-restore" });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.session.data).toEqual(dataV);
+    const stored = (await get(olga, id)).data;
+    expect(stored.layout).toEqual({ wide: true });
+    expect(stored.items.map((i: Json) => [i.id, i.personIds ?? [], i.lanePersons ?? null])).toEqual([
+      ["a", ["p1"], null],
+      ["br", ["p2"], { "0": ["p2"] }],
+      ["b", [], null],
+    ]);
+    expect(stored.persons).toEqual(dataV.persons);
+    // Undo of the restore brings the editor's state back, also through a non-owner.
+    const undo = await erik.client.post(`/api/sessions/${id}/versions/${res.body.beforeRestore.id}/restore`, {});
+    expect(undo.status, JSON.stringify(undo.body)).toBe(200);
+    expect(undo.body.session.data).not.toHaveProperty("layout");
+    expect(undo.body.session.data.persons.map((p: Json) => [p.name, p.teamId ?? null])).toEqual([
+      ["Anna", "t2"],
+      ["Ben", "t1"],
+      ["Karl", null],
+    ]);
   });
 
   describe("restricted fields", () => {
@@ -821,6 +915,223 @@ describe("history", () => {
     } finally {
       await small.stop();
     }
+  });
+
+  it("never cancels across someone else's change: reverting or deleting another person's work stays visible", async () => {
+    const id = await createSession(olga, workshop("Fremde Arbeit", { items: [block("a", { title: "Antrag", duration: 10 })] }), [[erik, "edit"]]);
+    closeWindow(id);
+    // 10 → 15 (Erik), 15 → 45 (Olga), 45 → 10 (Erik): Erik's revert of Olga's change is listed, not cancelled.
+    await edit(erik, id, (d) => {
+      d.items[0].duration = 15;
+    });
+    await edit(olga, id, (d) => {
+      d.items[0].duration = 45;
+    });
+    await edit(erik, id, (d) => {
+      d.items[0].duration = 10;
+    });
+    let page = await activity(olga, id);
+    expect(page.entries.slice(0, 3).map((e: Json) => [e.actor.user.name, e.changes.map((c: Json) => `${c.type} ${c.from}→${c.to}`)])).toEqual([
+      ["Erik Editor", ["item.duration 45→10"]],
+      ["Olga Owner", ["item.duration 15→45"]],
+      ["Erik Editor", ["item.duration 10→15"]],
+    ]);
+    // Erik adds x, Olga works on it, Erik deletes it: the deletion is logged.
+    closeWindow(id);
+    await edit(erik, id, (d) => {
+      d.items.push(block("x", { title: "Neu" }));
+    });
+    await edit(olga, id, (d) => {
+      d.items[1].title = "Olgas Antrag";
+      d.items[1].duration = 90;
+    });
+    await edit(erik, id, (d) => {
+      d.items = d.items.filter((i: Json) => i.id !== "x");
+    });
+    page = await activity(olga, id);
+    expect(page.entries[0]).toMatchObject({ actor: { user: { id: erik.id } }, changes: [{ type: "item.removed", itemId: "x", title: "Olgas Antrag" }] });
+    expect(page.entries[2]).toMatchObject({ actor: { user: { id: erik.id } }, changes: [{ type: "item.added", itemId: "x" }] });
+    // Different properties of the same block still merge per person (others may edit in between).
+    closeWindow(id);
+    await edit(erik, id, (d) => {
+      d.items[0].title = "Antrag A1";
+    });
+    await edit(olga, id, (d) => {
+      d.items[0].notes = "Olga";
+    });
+    await edit(erik, id, (d) => {
+      d.items[0].duration = 20;
+    });
+    page = await activity(olga, id);
+    expect(page.entries[0].actor.user.id).toBe(olga.id);
+    expect(page.entries[1].changes.map((c: Json) => c.type)).toEqual(["item.title", "item.duration"]);
+  });
+
+  it("drag and undo, room change and undo leave no phantom entry", async () => {
+    const original = workshop("Ziehen", {
+      items: [block("a"), block("b"), block("c"), block("g", { type: "group", title: "Gruppe", children: [block("x")] }),
+        { id: "br", type: "breakout", title: "Räume", duration: 30, lanes: 3, notes: "", material: "", children: [block("r", { laneIndex: 0 })] }],
+    });
+    const id = await createSession(olga, original);
+    closeWindow(id);
+    const variants: Array<(d: Json) => void> = [
+      (d) => {
+        d.items = [d.items[1], d.items[2], d.items[0], d.items[3], d.items[4]];
+      },
+      (d) => {
+        d.items[4].children[0].laneIndex = 2;
+      },
+      (d) => {
+        d.items.push(d.items[3].children.pop());
+      },
+      (d) => {
+        const x = d.items[3].children.pop();
+        d.items[4].children.push({ ...x, laneIndex: 1 });
+      },
+    ];
+    for (const change of variants) {
+      const before = (await get(olga, id)).data;
+      await edit(olga, id, change);
+      await save(olga, id, before); // Undo
+    }
+    const page = await activity(olga, id);
+    expect(page.entries.filter((e: Json) => e.kind === "edit")).toEqual([]);
+  });
+
+  it("keeps a restore undoable: a reused or kept version cannot be deleted by editors", async () => {
+    const id = await createSession(olga, workshop("Netz", { items: [block("a", { title: "Start" })] }), [[erik, "edit"], [tina, "edit"]]);
+    const v0 = await capture(olga, id, { name: "V0" });
+    await edit(tina, id, (d) => {
+      d.items[0].title = "Tinas Stand";
+    });
+    const tinas = await capture(tina, id, { name: "Tinas Version" });
+    const restored = await erik.client.post(`/api/sessions/${id}/versions/${v0.id}/restore`, {});
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect(restored.body.beforeRestore).toMatchObject({ kind: "before_restore", can: { delete: false } });
+    expect((await tina.client.del(`/api/sessions/${id}/versions/${tinas.id}`)).status).toBe(200);
+    const undo = await erik.client.post(`/api/sessions/${id}/versions/${restored.body.beforeRestore.id}/restore`, {});
+    expect(undo.status, JSON.stringify(undo.body)).toBe(200);
+    expect(undo.body.session.data.items[0].title).toBe("Tinas Stand");
+    // Keep, then delete: still owner-only (before_restore and auto alike).
+    const before = restored.body.beforeRestore.id;
+    expect((await erik.client.patch(`/api/sessions/${id}/versions/${before}`, { keep: true })).status).toBe(200);
+    expectError(await erik.client.del(`/api/sessions/${id}/versions/${before}`), 403, "forbidden");
+    expect((await olga.client.del(`/api/sessions/${id}/versions/${before}`)).status).toBe(200);
+  });
+
+  it("limits flooding the activity log: rate limits, merged renames, per-person budget, fair eviction", async () => {
+    const id = await createSession(olga, workshop("Flut", { items: [block("a", { title: "Begrüßung" })] }), [[erik, "edit"], [tina, "edit"]]);
+    await edit(erik, id, (d) => {
+      d.items[0].title = "VANDALISMUS";
+    });
+    const version = await capture(erik, id, { name: "n0" });
+    // Renaming the same version again and again is one entry (first „from“, last „to“).
+    for (const name of ["n1", "n2", "n3"]) {
+      expect((await erik.client.patch(`/api/sessions/${id}/versions/${version.id}`, { name })).status).toBe(200);
+    }
+    let renames = allChanges(await activity(olga, id)).filter((c: Json) => c.type === "version.renamed");
+    expect(renames).toEqual([{ type: "version.renamed", version: expect.objectContaining({ id: version.id, name: "n3" }), from: "n0", to: "n3" }]);
+    // Renaming back cancels; a rename by someone else in between is kept apart.
+    expect((await erik.client.patch(`/api/sessions/${id}/versions/${version.id}`, { name: "n0" })).status).toBe(200);
+    expect(allChanges(await activity(olga, id)).filter((c: Json) => c.type === "version.renamed")).toEqual([]);
+    expect((await erik.client.patch(`/api/sessions/${id}/versions/${version.id}`, { name: "e1" })).status).toBe(200);
+    expect((await olga.client.patch(`/api/sessions/${id}/versions/${version.id}`, { name: "o1" })).status).toBe(200);
+    expect((await erik.client.patch(`/api/sessions/${id}/versions/${version.id}`, { name: "e2" })).status).toBe(200);
+    renames = allChanges(await activity(olga, id)).filter((c: Json) => c.type === "version.renamed");
+    expect(renames.map((c: Json) => `${c.from}→${c.to}`)).toEqual(["o1→e2", "e1→o1", "n0→e1"]);
+    // Renaming, keeping and deleting versions is rate limited.
+    server.sql("DELETE FROM rate_limits");
+    const statuses: number[] = [];
+    for (let i = 0; i < 31; i++) {
+      statuses.push((await erik.client.patch(`/api/sessions/${id}/versions/${version.id}`, { name: `r${i % 2}` })).status);
+    }
+    expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true);
+    expect(statuses[30]).toBe(429);
+    // Joining through the edit link is rate limited too (leave + join writes entries).
+    const link = (await olga.client.post(`/api/sessions/${id}/edit-link`, { enabled: true })).body.editToken;
+    server.sql("DELETE FROM rate_limits");
+    for (let i = 0; i < 30; i++) {
+      expect((await vera.client.post(`/api/join/${link}`)).status).toBe(200);
+    }
+    expectError(await vera.client.post(`/api/join/${link}`), 429, "rate_limited");
+    expect((await olga.client.post(`/api/sessions/${id}/edit-link`, { enabled: false })).status).toBe(200);
+    expect((await olga.client.del(`/api/sessions/${id}/shares/${vera.id}`)).status).toBe(200);
+
+    // More than 60 new entries per person and hour are appended to the newest one instead.
+    // Many rows in one statement (SQLite and MySQL): 0–9999 from four digit tables.
+    const digit = `(SELECT 0 AS d ${Array.from({ length: 9 }, (_, i) => `UNION ALL SELECT ${i + 1}`).join(" ")})`;
+    const fill = (actorId: number, count: number, createdAt: string) =>
+      server.sql(
+        `INSERT INTO session_activity (session_id, kind, actor_id, actor_key, via, changes_json, change_count, mergeable, created_at, updated_at)
+         SELECT ?, 'version', ?, ?, 'web', '{"r":[{"type":"share.left"}],"m":{}}', 1, 0, ?, ?
+         FROM ${digit} a, ${digit} b, ${digit} c, ${digit} e WHERE a.d + 10 * b.d + 100 * c.d + 1000 * e.d < ${count}`,
+        id, actorId, `u:${actorId}`, createdAt, createdAt,
+      );
+    const rows = () => Number(server.sql("SELECT COUNT(*) AS n FROM session_activity WHERE session_id = ?", id).rows[0].n);
+    fill(erik.id, 60, ago(60));
+    const beforeBudget = rows();
+    server.sql("DELETE FROM rate_limits");
+    await capture(erik, id, { name: "über dem Budget" });
+    expect(rows()).toBe(beforeBudget);
+    const newest = server.sql("SELECT changes_json FROM session_activity WHERE session_id = ? AND actor_id = ? ORDER BY id DESC LIMIT 1", id, erik.id).rows[0];
+    expect(newest.changes_json).toContain("über dem Budget");
+
+    // At 5000 entries, the person with the most entries loses their oldest ones – never Olga's.
+    server.sql("DELETE FROM session_activity WHERE session_id = ? AND actor_id = ? AND created_at >= ?", id, erik.id, ago(3600));
+    const olgaBefore = server.sql("SELECT id FROM session_activity WHERE session_id = ? AND actor_id = ? ORDER BY id", id, olga.id).rows.map((r: Json) => r.id);
+    expect(olgaBefore.length).toBeGreaterThan(0);
+    fill(erik.id, 5000 - rows() - 1, ago(86400 * 30));
+    fill(tina.id, 1, ago(86400 * 60));
+    expect(rows()).toBe(5000);
+    server.sql("DELETE FROM rate_limits");
+    await capture(erik, id, { name: "Flut 1" });
+    await capture(tina, id, { name: "Tina" });
+    expect(rows()).toBe(5000);
+    const olgaAfter = server.sql("SELECT id FROM session_activity WHERE session_id = ? AND actor_id = ? ORDER BY id", id, olga.id).rows.map((r: Json) => r.id);
+    expect(olgaAfter).toEqual(olgaBefore);
+    expect(Number(server.sql("SELECT COUNT(*) AS n FROM session_activity WHERE session_id = ? AND actor_id = ?", id, tina.id).rows[0].n)).toBe(2);
+  });
+
+  it("hides version sizes from editors when restricted fields are involved", async () => {
+    const data = workshop("Größen", {
+      persons: [{ id: "p-olga", name: "Olga", color: "#111111", userId: olga.id }],
+      fields: [{ id: "f-sec", name: "Geheim", type: "text", visibleTo: { personIds: ["p-olga"] } }],
+      items: [block("a", { fieldValues: { "f-sec": "SECRET-1" } })],
+    });
+    const id = await createSession(olga, data, [[erik, "edit"]]);
+    const probe = await capture(erik, id, { name: "Probe" });
+    expect(probe.sizeBytes).toBeNull();
+    const listed = await versions(erik, id);
+    expect(listed.versions[0].sizeBytes).toBeNull();
+    expect(listed.usage.storedBytes).toBeNull();
+    expect((await erik.client.get(`/api/sessions/${id}/versions/${probe.id}`)).body.version.sizeBytes).toBeNull();
+    const own = await versions(olga, id);
+    expect(own.versions[0].sizeBytes).toBeGreaterThan(0);
+    expect(own.usage.storedBytes).toBeGreaterThan(0);
+    // Without restrictions anywhere, editors see sizes.
+    const open = await createSession(olga, workshop("Offen", { items: [block("a")] }), [[erik, "edit"]]);
+    const openVersion = await capture(erik, open);
+    expect(openVersion.sizeBytes).toBeGreaterThan(0);
+    expect((await versions(erik, open)).usage.storedBytes).toBeGreaterThan(0);
+  });
+
+  it("lets many people join through the edit link at the same time (no deadlock on MySQL)", async () => {
+    const id = await createSession(olga, workshop("Beitreten", { items: [block("a")] }));
+    const token = (await olga.client.post(`/api/sessions/${id}/edit-link`, { enabled: true })).body.editToken;
+    const people: Client[] = [];
+    for (let i = 0; i < 10; i++) {
+      const res = await admin.post("/api/admin/users", { name: `Gast ${i}`, email: `gast${i}@example.org`, role: "user", password: PW });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const client = new Client(server);
+      expect((await client.login(`gast${i}@example.org`, PW)).status).toBe(200);
+      people.push(client);
+    }
+    for (const batch of [people.slice(0, 5), people.slice(5)]) {
+      const results = await Promise.all(batch.map((client) => client.post(`/api/join/${token}`)));
+      expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    }
+    expect(Number(server.sql("SELECT COUNT(*) AS n FROM session_shares WHERE session_id = ?", id).rows[0].n)).toBe(10);
+    expect(allChanges(await activity(olga, id)).filter((c: Json) => c.type === "share.joined")).toHaveLength(10);
   });
 
   it("anonymises a deleted person and cascades with the session", async () => {

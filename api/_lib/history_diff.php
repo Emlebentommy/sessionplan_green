@@ -14,6 +14,10 @@
  *   _id ID des Mitwirkenden, Teams, der Kategorie, des Feldes oder Tages
  *   _f  Feld-ID (item.field, field.*), _r 1 = Feld war eingeschränkt
  *   _fp/_tp Eltern vorher/nachher (item.moved), _add/_rem/_n (item.persons)
+ *   _o  [Reihenfolge vorher, nachher] als kurzer Hash: bei item.moved die der
+ *       alten bzw. neuen Eltern, bei item.reordered/day.moved/field.moved die
+ *       der Liste _P (Eltern-Schlüssel, 'days' bzw. 'fields'); erkennt beim
+ *       Zusammenfassen, dass etwas wieder an seinem alten Platz steht
  *   _a  verknüpftes Konto (person.linked), _u Konto (share.*), _k Schlüssel
  * Werte von Notizen, Material, Beschreibungen und eigenen Feldern werden nie
  * gespeichert, nur dass sie sich geändert haben; Titel und Namen gekürzt.
@@ -249,6 +253,22 @@ function history_day_ref(array $days, string $dayId): ?array
     return null;
 }
 
+/** Kurzer Hash einer Reihenfolge (Liste von IDs) für _o. @param list<string> $ids */
+function history_order_hash(array $ids): string
+{
+    return substr(sha1(implode("\n", $ids)), 0, 12);
+}
+
+/** Eltern-Schlüssel aus _fp/_tp („<Eltern>#<Raum>“) oder null. */
+function history_parent_of(mixed $position): ?string
+{
+    if (!is_string($position)) {
+        return null;
+    }
+    $cut = strrpos($position, '#');
+    return $cut === false ? $position : substr($position, 0, $cut);
+}
+
 /**
  * IDs, die nicht in der längsten aufsteigenden Teilfolge liegen: genau die
  * Einträge, die beim Umsortieren wirklich bewegt wurden (O(n log n)).
@@ -414,6 +434,18 @@ function history_diff_unbounded(stdClass $old, stdClass $new, callable $check): 
     $personName = static function (array $persons, string $id): ?string {
         return isset($persons[$id]) ? history_clip($persons[$id]->name ?? '') : null;
     };
+    // Reihenfolge der Kinder eines Eltern-Eintrags (IDs mit Raum) als kurzer Hash (_o), je Seite einmal berechnet.
+    $orderCache = ['A' => [], 'B' => []];
+    $orderHash = static function (string $side, array $index, string $parent) use (&$orderCache, $room): string {
+        if (!isset($orderCache[$side][$parent])) {
+            $parts = [];
+            foreach ($index['order'][$parent] ?? [] as $childId) {
+                $parts[] = $childId . '#' . ($room($index, $parent, $index['items'][$childId]['item']) ?? 0);
+            }
+            $orderCache[$side][$parent] = history_order_hash($parts);
+        }
+        return $orderCache[$side][$parent];
+    };
 
     $n = 0;
     foreach ($B['items'] as $id => ['item' => $item, 'parent' => $parent, 'day' => $day]) {
@@ -442,7 +474,8 @@ function history_diff_unbounded(stdClass $old, stdClass $new, callable $check): 
         if ($prev['parent'] !== $parent || $fromRoom !== $toRoom) {
             $record = ['type' => 'item.moved', 'itemId' => $id, 'title' => $title,
                 'fromParentTitle' => $parentTitle($A, $prev['parent']), 'toParentTitle' => $parentTitle($B, $parent),
-                '_fp' => $prev['parent'] . '#' . ($fromRoom ?? 0), '_tp' => $parent . '#' . ($toRoom ?? 0)];
+                '_fp' => $prev['parent'] . '#' . ($fromRoom ?? 0), '_tp' => $parent . '#' . ($toRoom ?? 0),
+                '_o' => [$orderHash('A', $A, $prev['parent']), $orderHash('B', $B, $parent)]];
             if ($prev['day'] !== $day) {
                 $dayRef = history_day_ref($B['days'], $day);
                 if ($dayRef !== null) {
@@ -577,7 +610,8 @@ function history_diff_unbounded(stdClass $old, stdClass $new, callable $check): 
         $common = array_values(array_filter($before, static fn (string $id): bool => ($B['items'][$id]['parent'] ?? null) === $parent));
         $commonNew = array_values(array_filter($ids, static fn (string $id): bool => ($A['items'][$id]['parent'] ?? null) === $parent));
         foreach (history_moved_ids($common, $commonNew) as $id) {
-            $records[] = ['type' => 'item.reordered', 'itemId' => $id, 'title' => history_item_title($B['items'][$id]['item'])];
+            $records[] = ['type' => 'item.reordered', 'itemId' => $id, 'title' => history_item_title($B['items'][$id]['item']),
+                '_P' => (string) $parent, '_o' => [$orderHash('A', $A, (string) $parent), $orderHash('B', $B, (string) $parent)]];
         }
     }
     $check();
@@ -700,8 +734,9 @@ function history_diff_days(stdClass $old, stdClass $new, array $daysA, array $da
     }
     $common = array_values(array_filter(array_column($daysA, 'id'), static fn (string $id): bool => isset($byIdB[$id])));
     $commonNew = array_values(array_filter(array_column($daysB, 'id'), static fn (string $id): bool => isset($byIdA[$id])));
+    $dayOrder = [history_order_hash(array_column($daysA, 'id')), history_order_hash(array_column($daysB, 'id'))];
     foreach (history_moved_ids($common, $commonNew) as $id) {
-        $records[] = ['type' => 'day.moved', 'day' => history_day_ref($daysB, $id), '_id' => $id];
+        $records[] = ['type' => 'day.moved', 'day' => history_day_ref($daysB, $id), '_id' => $id, '_P' => 'days', '_o' => $dayOrder];
     }
     return $records;
 }
@@ -766,12 +801,15 @@ function history_diff_collection(string $prefix, array $a, array $b, mixed $list
     };
     $moved = history_moved_ids($order($listA, $b), $order($listB, $a));
     if ($moved !== []) {
+        // Ganze Reihenfolge vorher/nachher: Zurücksortieren (Rückgängig) hebt sich beim Zusammenfassen auf.
+        $full = [history_order_hash($order($listA, $a)), history_order_hash($order($listB, $b))];
         if ($prefix === 'field') {
             foreach ($moved as $id) {
-                $records[] = ['type' => 'field.moved', 'name' => history_clip($b[$id]->name ?? '') ?? '', '_id' => $id] + $internal($a[$id], $b[$id]);
+                $records[] = ['type' => 'field.moved', 'name' => history_clip($b[$id]->name ?? '') ?? '', '_id' => $id,
+                    '_P' => 'fields', '_o' => $full] + $internal($a[$id], $b[$id]);
             }
         } else {
-            $records[] = ['type' => 'session.other', '_k' => $prefix . '.order', '_h' => ['-', implode(',', $moved)]];
+            $records[] = ['type' => 'session.other', '_k' => $prefix . '.order', '_h' => $full];
         }
     }
     return $records;
@@ -953,14 +991,90 @@ function history_record_merge_key(array $r): ?string
 }
 
 /**
+ * Was Records betreffen, als Schlüssel: p:<Eigenschaft> (history_record_merge_key()),
+ * o:<Liste> (Reihenfolge, die sie ändern), e:<Entität> (item:<id> …),
+ * l:<Entität> (hinzugefügt oder entfernt) und '*' = unbekannt, also alles
+ * (edit.bulk). Grundlage, um offene Einträge anderer zu schließen, die
+ * dasselbe betreffen (history_touched_overlap(), activity_close_overlapping()).
+ *
+ * @param list<array<string,mixed>> $records
+ * @return array<string,true>
+ */
+function history_records_touched(array $records): array
+{
+    $touched = [];
+    foreach ($records as $r) {
+        $type = (string) ($r['type'] ?? '');
+        if ($type === 'edit.bulk') {
+            $touched['*'] = true;
+            continue;
+        }
+        $key = history_record_merge_key($r);
+        if ($key !== null) {
+            $touched['p:' . $key] = true;
+        }
+        $entity = history_record_entity($r);
+        if ($entity !== null) {
+            $touched['e:' . $entity] = true;
+            if (str_ends_with($type, '.added') || str_ends_with($type, '.removed')) {
+                $touched['l:' . $entity] = true;
+            }
+        }
+        if (isset($r['_P']) && is_string($r['_P'])) {
+            $touched['o:' . $r['_P']] = true;
+        }
+        foreach (['_fp', '_tp'] as $position) {
+            $parent = history_parent_of($r[$position] ?? null);
+            if ($parent !== null) {
+                $touched['o:' . $parent] = true;
+            }
+        }
+    }
+    return $touched;
+}
+
+/**
+ * Ob sich zwei Änderungsmengen (history_records_touched()) in die Quere
+ * kommen: dieselbe Eigenschaft oder Reihenfolge, oder die eine fügt etwas
+ * hinzu bzw. entfernt etwas, das die andere überhaupt betrifft. Verschiedene
+ * Eigenschaften desselben Eintrags (Titel hier, Dauer dort) nicht.
+ *
+ * @param array<string,true> $a
+ * @param array<string,true> $b
+ */
+function history_touched_overlap(array $a, array $b): bool
+{
+    if (($a !== [] && isset($b['*'])) || ($b !== [] && isset($a['*']))) {
+        return true;
+    }
+    foreach ($a as $key => $_) {
+        $key = (string) $key;
+        $kind = substr($key, 0, 2);
+        if (($kind === 'p:' || $kind === 'o:') && isset($b[$key])) {
+            return true;
+        }
+        if ($kind === 'l:' && isset($b['e:' . substr($key, 2)])) {
+            return true;
+        }
+        if ($kind === 'e:' && isset($b['l:' . substr($key, 2)])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
  * Fasst Änderungen derselben Person zur Netto-Wirkung zusammen: $new wird
  * nacheinander auf $old angewendet. Paare von/nach behalten das erste „von“
  * und das letzte „nach“ und fallen weg, wenn der Wert wieder der alte ist
- * (_h); Hinzufügen und Löschen desselben Objekts heben sich auf (auch Löschen
+ * (_h) – nur, wenn das „von“ des neuen Records das „nach“ des alten ist
+ * (sonst hat jemand anderes dazwischen geändert; dann stehen beide da);
+ * Hinzufügen und Löschen desselben Objekts heben sich auf (auch Löschen
  * und Wiederherstellen, ein anderer Titel bleibt als Umbenennung);
  * Änderungen an etwas gerade Hinzugefügtem gehören zum Hinzufügen; Mengen
- * (Mitwirkende) werden verrechnet; live.* und version.* werden angehängt.
- * Linear in der Zahl der Records (Index je Schlüssel und Entität).
+ * (Mitwirkende) werden verrechnet; Verschieben und Umsortieren fallen weg,
+ * wenn alles wieder an seinem Platz steht (_o); live.* und version.* werden
+ * angehängt. Linear in der Zahl der Records (Index je Schlüssel und Entität).
  *
  * @param list<array<string,mixed>> $old
  * @param list<array<string,mixed>> $new
@@ -984,6 +1098,10 @@ final class HistoryMerger
     private array $byKey = [];
     /** @var array<string,array<int,true>> */
     private array $byEntity = [];
+    /** @var array<string,array<int,true>> Umsortierungen (Records mit _P) je Liste */
+    private array $byParent = [];
+    /** @var array<string,string> Liste → Reihenfolge, zu der alle Umsortierungen aufgehoben wurden */
+    private array $restored = [];
 
     /** @param list<array<string,mixed>> $records bereits zusammengefasste Records */
     public function __construct(array $records = [])
@@ -1005,18 +1123,51 @@ final class HistoryMerger
         $this->put($this->next++, $r);
     }
 
-    /** Legt $r an Position $i ab (Reihenfolge stellt result() über die Position her). */
+    /**
+     * Legt $r an Position $i ab (Reihenfolge stellt result() über die Position
+     * her). Gibt es mehrere Records mit demselben Schlüssel (nicht anschließend,
+     * siehe add()), wird mit dem neuesten verrechnet.
+     */
     private function put(int $i, array $r): void
     {
         $this->out[$i] = $r;
         $key = history_record_merge_key($r);
-        if ($key !== null && !isset($this->byKey[$key])) {
+        if ($key !== null && ($this->byKey[$key] ?? -1) <= $i) {
             $this->byKey[$key] = $i;
         }
         $entity = history_record_entity($r);
         if ($entity !== null) {
             $this->byEntity[$entity][$i] = true;
         }
+        if (isset($r['_P']) && is_string($r['_P'])) {
+            $this->byParent[$r['_P']][$i] = true;
+        }
+    }
+
+    /**
+     * Steht eine Liste (_P) wieder in der Reihenfolge, die sie vor der ersten
+     * Umsortierung dieses Eintrags hatte, heben sich alle Umsortierungen dort
+     * auf – auch die übrigen Records desselben Zurücksortierens ($restored).
+     */
+    private function cancelReorders(array $r): bool
+    {
+        $parent = isset($r['_P']) && is_string($r['_P']) ? $r['_P'] : null;
+        $after = $r['_o'][1] ?? null;
+        if ($parent === null || !is_string($after)) {
+            return false;
+        }
+        if (($this->byParent[$parent] ?? []) === []) {
+            return ($this->restored[$parent] ?? null) === $after;
+        }
+        $first = min(array_keys($this->byParent[$parent]));
+        if (($this->out[$first]['_o'][0] ?? null) !== $after) {
+            return false;
+        }
+        foreach (array_keys($this->byParent[$parent]) as $i) {
+            $this->remove($i);
+        }
+        $this->restored[$parent] = $after;
+        return true;
     }
 
     private function remove(int $i): void
@@ -1035,6 +1186,12 @@ final class HistoryMerger
             unset($this->byEntity[$entity][$i]);
             if (($this->byEntity[$entity] ?? []) === []) {
                 unset($this->byEntity[$entity]);
+            }
+        }
+        if (isset($r['_P']) && is_string($r['_P'])) {
+            unset($this->byParent[$r['_P']][$i]);
+            if (($this->byParent[$r['_P']] ?? []) === []) {
+                unset($this->byParent[$r['_P']]);
             }
         }
     }
@@ -1068,6 +1225,9 @@ final class HistoryMerger
             $this->addShare($r, $entity);
             return;
         }
+        if ($this->cancelReorders($r)) {
+            return; // wieder in der alten Reihenfolge: Umsortieren und Zurücksortieren heben sich auf
+        }
         if ($entity !== null && in_array($prefix, HISTORY_ENTITY_PREFIXES, true)) {
             if ($suffix === 'added') {
                 $this->addAdded($r, $entity, $prefix);
@@ -1100,10 +1260,15 @@ final class HistoryMerger
         }
         $index = $this->byKey[$key] ?? null;
         if ($type === 'item.moved' && $index === null) {
-            // Ein vorher nur umsortierter Eintrag wird jetzt verschoben.
+            // Ein vorher nur umsortierter Eintrag wird jetzt verschoben: Die Reihenfolge der
+            // alten Eltern vor dem Umsortieren gilt als Ausgangspunkt (zurück an den Platz = nichts).
             $reordered = $entity !== null ? $this->findInEntity($entity, ['item.reordered']) : null;
             if ($reordered !== null) {
+                $was = $this->out[$reordered];
                 $this->remove($reordered);
+                if (is_string($was['_o'][0] ?? null) && isset($r['_o']) && ($was['_P'] ?? null) === history_parent_of($r['_fp'] ?? null)) {
+                    $r['_o'][0] = $was['_o'][0];
+                }
             }
             $this->append($r);
             return;
@@ -1119,13 +1284,27 @@ final class HistoryMerger
             return;
         }
         if ($type === 'item.moved') {
+            if (($existing['_tp'] ?? null) !== ($r['_fp'] ?? null)) {
+                // Jemand anderes hat den Eintrag dazwischen bewegt: nicht verrechnen.
+                $this->append($r);
+                return;
+            }
             $merged = $r;
             $merged['fromParentTitle'] = $existing['fromParentTitle'] ?? null;
             $merged['_fp'] = $existing['_fp'] ?? null;
+            $merged['_o'] = [$existing['_o'][0] ?? null, $r['_o'][1] ?? null];
             $this->remove($index);
             if ($merged['_fp'] === ($merged['_tp'] ?? null)) {
-                // Zurück an den alten Platz: höchstens umsortiert.
-                $this->add(['type' => 'item.reordered', 'itemId' => $r['itemId'], 'title' => $r['title'] ?? '']);
+                // Zurück bei den alten Eltern: an derselben Stelle wie vorher = nichts, sonst umsortiert.
+                if (is_string($merged['_o'][0]) && $merged['_o'][0] === $merged['_o'][1]) {
+                    return;
+                }
+                $reordered = ['type' => 'item.reordered', 'itemId' => $r['itemId'], 'title' => $r['title'] ?? ''];
+                $parent = history_parent_of($merged['_tp']);
+                if ($parent !== null && is_string($merged['_o'][0]) && is_string($merged['_o'][1])) {
+                    $reordered += ['_P' => $parent, '_o' => $merged['_o']];
+                }
+                $this->add($reordered);
                 return;
             }
             $this->append($merged);
@@ -1133,6 +1312,12 @@ final class HistoryMerger
         }
         if (!isset($existing['_h'], $r['_h'])) {
             return; // gleiche Meldung ohne Werte: einmal genügt
+        }
+        if (($existing['_h'][1] ?? null) !== ($r['_h'][0] ?? null) && !str_ends_with((string) ($r['_k'] ?? ''), '.order')) {
+            // Das „von“ ist nicht das letzte „nach“: Jemand anderes hat den Wert dazwischen geändert.
+            // Nicht verrechnen (sonst verschwände z. B. das Zurücksetzen fremder Arbeit), beide aufführen.
+            $this->append($r);
+            return;
         }
         $merged = $r;
         if (array_key_exists('from', $existing)) {

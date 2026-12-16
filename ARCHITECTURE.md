@@ -219,9 +219,11 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   `src/modules/timeline/`): ein runder „+“ im `assign`-Slot von `ItemHeader` – fest je
   Kopfvariante: im Personen-Slot vor den Avataren, also direkt rechts der Kategorie (Blöcke,
   verschachtelte Blöcke, Gruppen-Titelkarte, Breakout-Kopf; in „Alle Räume gleich“ rechts vom
-  Titel), in schmalen Raum-Karten (`stacked`) in der Zeitzeile vor dem Menü. Der Platz bleibt
-  reserviert, der Knopf blendet nur bei Hover/Fokus der Karte (`group/item`) ein; auf
-  Touch-Geräten (`hover: none`) immer sichtbar, mit 44-px-Trefferfläche über `::before`.
+  Titel), auch in schmalen Raum-Karten (`stacked`: Titelzeile vor den Avataren; dort teilt sich
+  der Titel die Zeile nur mit „+“ und Avataren, die Zeitzeile behält ihren Platz). Der Platz
+  bleibt reserviert, der Knopf blendet nur bei Hover/Fokus der Karte (`group/item`) ein; auf
+  Touch-Geräten (`hover: none`) immer sichtbar, mit 40 × 44 px Trefferfläche über `::before`
+  (Optionen der Auswahl und die Reiter des Verlaufs auf Touch ebenfalls 44 px hoch).
   `useCardPersonAssign` (`src/hooks/useCardPersonAssign.ts`): nicht gerendert im
   Nur-Lesen-Modus, unter 768 px (Telefone nutzen den Detail-Drawer) und ohne Aktionen; im
   Live-Modus `invisible` (Platz bleibt, nicht fokussierbar); Druck und Ziehen
@@ -277,7 +279,9 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   Wischbewegung, senkrecht scrollt die Liste (`touch-action: pan-y`); Blöcke unverändert. Das
   Overlay fliegt nicht zurück (`dropAnimation: null`) und nimmt keine Zeigerereignisse an (der
   Cursor kommt von `data-people-drag` am `<html>`); automatisches Scrollen bewegt die
-  Seitenleisten-Liste nur, solange der Zeiger darüber ist; Screenreader hören deutsche
+  Seitenleisten-Liste nur, solange der Zeiger darüber ist, und nur in einem schmalen, langsamen
+  Band am Rand (`PEOPLE_AUTOSCROLL`, sonst landete ein Team nahe dem Rand im falschen), die Seite nahe dem oberen und
+  unteren Fensterrand (`usePeopleDragPointer` in `useDragHandlers`); Screenreader hören deutsche
   Ansagen mit Namen (`peopleAnnouncements`, andere Drags behalten die von dnd-kit). Namen
   gehen über `safePeopleT` in Texte (i18next liest sie nie).
 - **Eigene Felder** (`fields`, höchstens 20, planweit): zusätzliche Spalten neben Notizen und
@@ -503,6 +507,15 @@ Snapshot-Links sehen nichts davon (API: `docs/API.md` „Verlauf und Versionen�
   tägliche automatische Version und – bei MCP – „Vor KI-Änderung“. So sind REST-`PUT`, `PATCH`,
   der Bearbeiten-Link und MCP gleich abgedeckt, ohne dass Clients etwas mitschicken. Freigaben,
   Links, Übertragen, Live-Modus und Versionen schreiben ihre Einträge in ihren Handlern.
+- **Zusammenfassen ohne Verstecken:** Verrechnet wird nur, was anschließt (`_h`: „von“ = letztes
+  „nach“), und eine Änderung schließt offene Einträge anderer, die dieselbe Eigenschaft, dieselbe
+  Reihenfolge oder das Hinzufügen/Löschen desselben Objekts betreffen
+  (`history_touched_overlap()`, `activity_close_overlapping()`) – sonst ließe sich das
+  Zurücksetzen oder Löschen fremder Arbeit als „aufgehoben“ verstecken. Verschieben und
+  Umsortieren tragen einen Hash der Reihenfolge (`_o`), damit Rückgängig nichts hinterlässt.
+  Gegen Fluten: Rate-Limits, zusammengefasstes Umbenennen, höchstens 60 neue Einträge je Person
+  und Stunde (danach wird angehängt) und über 5000 Einträgen verliert die Person mit den meisten
+  ihre ältesten (`activity_enforce_cap()`).
 - **Wer:** `SpActor` (Person, `web`/`mcp`/`system`, App-Art und -Name als Momentaufnahme). Namen
   von Personen kommen beim Lesen aus `users` (gelöschte Person → anonym); Namen persönlicher
   Zugriffstoken sieht nur die Person selbst.
@@ -517,12 +530,14 @@ Snapshot-Links sehen nichts davon (API: `docs/API.md` „Verlauf und Versionen�
   diesen Feldern als „unsichtbar“, damit nichts Verborgenes verloren geht oder auftaucht, und
   lehnt Ausweitungen mit 403 ab.
 - **Wiederherstellen** ohne `baseVersion`: In einer Transaktion wird der aktuelle Stand als „Vor
-  Wiederherstellung“ gesichert und die Version wie ein `PUT` geschrieben (neue `version`,
-  `commitId`); `Session.lastRestore` sagt anderen Planern, dass eine Wiederherstellung dazwischen
-  lag.
+  Wiederherstellung“ gesichert (außer er gleicht der neuesten, automatischen Version – die darf nur
+  die Eigentümer\*in löschen, auch behalten) und die Version wie ein `PUT` geschrieben (neue
+  `version`, `commitId`); `Session.lastRestore` sagt anderen Planern, dass eine Wiederherstellung
+  dazwischen lag. Behalten (`keep`) macht niemanden zur Ersteller\*in; Nicht-Owner sehen keine
+  Größen von Versionen, wenn eingeschränkte Felder im Spiel sind.
 - **Aufräumen ohne Cron**: nebenbei bei etwa jedem 50. Schreibzugriff (wie bei Anhängen) und
   `php api/cli.php history-cleanup`; Aufbewahrung des Protokolls `SP_ACTIVITY_RETENTION_DAYS`
-  (365 Tage), höchstens 5000 Einträge je Session.
+  (365 Tage), höchstens 5000 Einträge je Session (siehe oben, wer verliert).
 - **Im Planer** (`src/modules/history/`): „Verlauf und Versionen“ (Symbol links von „Teilen“ ab
   md, Zeile in „Einstellungen“ auch auf Phones, Kürzel Umschalt+V) nur mit Bearbeitungsrecht und
   wenn `auth/state.features.history` gesetzt ist (`usePlannerHistory`). Ein seitliches Sheet
@@ -538,6 +553,12 @@ Snapshot-Links sehen nichts davon (API: `docs/API.md` „Verlauf und Versionen�
   Zusammenfassung („Was sich ändert“, `…/compare`) und den passenden Hinweisen (eigene
   unsichtbare Felder bleiben, Live-Modus läuft, nicht gespeicherte Änderungen); die Vorschau
   (`VersionPreviewPage`) stellt direkt über die API wieder her und kehrt dann zur Session zurück.
+- **Was der Client dafür mitschickt** (beides nur fürs Protokoll, optional): `origin` beim
+  Anlegen (`useCreateSessionFromPlan`: `import` für JSON-Dateien, `copy` für „Als Kopie
+  speichern“ und übernommene Snapshot-Links, sonst `new`) und beim Live-Modus den Hinweis `event`
+  zu `PUT …/live` (`liveEventHint()` in `src/lib/liveEventHint.ts`: Springen, Weiter/Zurück mit
+  dem Block, bei dem es weitergeht, Pause, Verlängern, automatisch weiter; nur wenn genau eine
+  Aktion geschrieben wird, nie beim Rückgängigmachen). Start und Stopp leitet der Server selbst ab.
 
 ## Einstellungen, Design und Sprache
 
@@ -628,5 +649,8 @@ vom Service Worker zwischengespeichert, und Navigationen unter `/api/`, `/data/`
   bis zum Live-Modus, dem der öffentliche Lese-Link folgt; danach Standarddauer, Material,
   Feldbreiten, Konten als Mitwirkende, Feld-Sichtbarkeit (API-Antwort, Merge-back, 403),
   Team-Blase, Handy-Kontext (390 × 844, Touch: „Tag hinzufügen“, Hinweis des öffentlichen Links),
-  Snapshot- und Ablauf-Link, Favoriten/Archiv und E-Mail-Versand über einen SMTP-Empfänger im
-  Skript (Ablauf: siehe [README](./README.md#tests-und-prüfungen)).
+  Snapshot- und Ablauf-Link, Favoriten/Archiv; Welle 5: „Verknüpfung lösen“ nur ohne Zugriff,
+  Ziehen aus „Mitwirkende“ mit echter Maus, „+“ auf Karten, „Breite Ansicht“ (Spaltenbreite bei
+  1600 und 390 px), Verlauf und Versionen mit zwei Planern, einer lesenden Person und einem
+  eingeschränkten Feld; zum Schluss E-Mail-Versand über einen SMTP-Empfänger im Skript (Ablauf:
+  siehe [README](./README.md#tests-und-prüfungen)).

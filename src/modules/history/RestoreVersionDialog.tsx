@@ -28,7 +28,7 @@ import type { RestoreOutcome } from '@/hooks/useWorkshop';
 import { describeChange } from './activityText';
 import { ChangeLineView } from './ActivityPanel';
 import { historyErrorMessage, writeStateMessage, type HistoryWriteState } from './historyErrors';
-import { safeT, versionSentenceLabel, type HistoryT } from './historyFormat';
+import { safeT, versionTitleLabel, type HistoryT } from './historyFormat';
 
 /** Changes listed before „Alle Änderungen anzeigen“. */
 const SUMMARY_CHANGES = 5;
@@ -84,7 +84,7 @@ export function RestoreVersionDialog({
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const label = versionSentenceLabel(version, dateLocale, t);
+  const label = versionTitleLabel(version, dateLocale, t);
 
   // The summary is loaded each time the dialog opens (the plan may have changed meanwhile).
   useEffect(() => {

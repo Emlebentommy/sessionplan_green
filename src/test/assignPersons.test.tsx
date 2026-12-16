@@ -204,19 +204,22 @@ describe('where the "+" is', () => {
     expect(plus.compareDocumentPosition(row.querySelector('.person-avatar-list')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('is in the time row before the menu on cards in separate rooms, and in the persons slot in "Alle Räume gleich"', () => {
+  it('is in the title row before the avatars on cards in separate rooms (the time row keeps its room), as in "Alle Räume gleich"', () => {
     const spies = handlers();
     wrap(
-      <Harness initial={{ ...block({ id: 'br', type: 'breakout', blockTypeId: null, title: 'Foren', lanes: 2, children: [block({ id: 'r1', laneIndex: 0, title: 'Raum-Block' })] }) }} options={{}}>
+      <Harness initial={{ ...block({ id: 'br', type: 'breakout', blockTypeId: null, title: 'Foren', lanes: 2, children: [block({ id: 'r1', laneIndex: 0, title: 'Raum-Block', personIds: ['a'] })] }) }} options={{}}>
         {(item) => <BreakoutCard item={item} blockTypes={blockTypes} persons={persons} timeDisplay="10:00" {...spies} />}
       </Harness>,
     );
     const room = plusOf('r1')!;
-    const actions = room.closest('.item-header-actions')!;
-    expect(actions).not.toBeNull();
-    expect(actions.closest('.item-header')).toHaveClass('item-header--stacked');
-    expect(within(actions as HTMLElement).getByRole('button', { name: 'actions.menu' })).toBeInTheDocument();
-    expect(room.compareDocumentPosition(within(actions as HTMLElement).getByRole('button', { name: 'actions.menu' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const slot = room.closest('.item-header-persons')!;
+    expect(slot).not.toBeNull();
+    const roomHeader = slot.closest('.item-header')!;
+    expect(roomHeader).toHaveClass('item-header--stacked');
+    // The menu's slot holds only the menu (a wider actions track squeezed the time row and the title).
+    const actions = roomHeader.querySelector('.item-header-actions')!;
+    expect(within(actions as HTMLElement).queryAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['actions.menu']);
+    expect(room.compareDocumentPosition(slot.querySelector('.person-avatar-list')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The breakout header has one too, and puts its room controls on a row of their own below lg.
     const header = plusOf('br')!;
     expect(header.closest('.item-header-persons')).not.toBeNull();
@@ -298,7 +301,7 @@ describe('when the "+" is offered', () => {
     expect(plus.closest('.group\\/item')).not.toBeNull();
     const css = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
     expect(css).toMatch(/\[data-dnd-active\] \.item-person-add \{\s*opacity: 0 !important;\s*pointer-events: none !important;/);
-    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.item-person-add::before \{ content: ''; position: absolute; inset: -0\.625rem -0\.25rem; \}/);
+    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.item-person-add::before \{ content: ''; position: absolute; inset: -0\.625rem -0\.5rem; \}/);
     expect(css).toMatch(/\.item-header--extra-row:not\(\.item-header--stacked\) \{/);
   });
 });
@@ -345,6 +348,8 @@ describe('the picker', () => {
       .toEqual(['Technik', 'Moderation', 'sidebar.noTeam', 'dialog.members']);
     expectNames(within(groups[0]).getAllByRole('option'), ['dialog.wholeTeamOf Technik', 'Anna Berg', 'Ben Kurz']);
     expectNames(within(groups[2]).getAllByRole('option'), ['Carla Diaz', 'Alex']);
+    // 44 px tall options on touch screens.
+    for (const opt of within(listbox).getAllByRole('option')) expect(opt).toHaveClass('[@media(pointer:coarse)]:min-h-11');
     // Accounts that no person stands for yet: the owner (you) and a viewer; Alex is linked already.
     expectNames(within(groups[3]).getAllByRole('option'), ['dialog.memberYou Olga Owner', 'Bea Berg dialog.memberViewOnly']);
     expect(groups[3]).toHaveAccessibleDescription('dialog.membersHint');

@@ -40,7 +40,15 @@ export interface CreateSessionInput {
    * quota exceeded → 422 `fields.attachmentsFrom`, nothing is created.
    */
   attachmentsFrom?: { sessionId: string } | { publicToken: string };
+  /**
+   * How the session came about, for the activity log („Session angelegt“, „… aus einer Datei
+   * angelegt“, „… als Kopie angelegt“). Omitted: `copy` with `attachmentsFrom`, otherwise `new`.
+   */
+  origin?: SessionOrigin;
 }
+
+/** `origin` of `POST /api/sessions` (docs/API.md „Sessions“). */
+export type SessionOrigin = 'new' | 'import' | 'copy';
 
 export interface SaveSessionInput {
   data: WorkshopData;

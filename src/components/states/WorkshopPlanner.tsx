@@ -482,7 +482,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
         toast.error(t('planner.importFailed'));
         return;
       }
-      void createSessionFromPlan(checked, { successMessage: t('planner.snapshotTakenOver') });
+      void createSessionFromPlan(checked, { successMessage: t('planner.snapshotTakenOver'), origin: 'copy' });
       return;
     }
     if (source.kind === 'version') {
@@ -490,6 +490,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
       void createSessionFromPlan(plan, {
         title: t('planner.copyTitle', { title: displayTitle }),
         successMessage: t('planner.copySaved'),
+        origin: 'copy',
         ...(collectAttachmentIds(plan).length > 0 && { attachmentsFrom: { sessionId: source.sessionId } }),
       });
       return;
@@ -497,6 +498,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     void createSessionFromPlan(plan, {
       title: t('planner.copyTitle', { title: displayTitle }),
       successMessage: t('planner.copySaved'),
+      origin: 'copy',
       // Local edits of a session live on in the copy: closing must not keep them for this one.
       onCreated: discardUnsavedChanges,
       // The files the plan refers to are copied on the server (same IDs in the copy).

@@ -62,7 +62,7 @@ export default function SnapshotPage() {
       showSnapshot();
       return;
     }
-    void createSessionFromPlan(checked, { successMessage: t('planner.snapshotTakenOver'), replace: true }).then((id) => {
+    void createSessionFromPlan(checked, { successMessage: t('planner.snapshotTakenOver'), replace: true, origin: 'copy' }).then((id) => {
       if (!id) showSnapshot();
     });
   }, [pending, auth?.status, auth?.user, navigate, createSessionFromPlan, t]);

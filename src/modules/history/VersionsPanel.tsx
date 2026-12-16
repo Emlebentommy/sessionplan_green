@@ -41,6 +41,7 @@ import {
   formatVersionStats,
   versionLabel,
   versionSentenceLabel,
+  versionTitleLabel,
   type HistoryT,
   type UnitsT,
 } from './historyFormat';
@@ -430,7 +431,7 @@ export function VersionsPanel({
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
-        title={deleting ? t('versions.deleteTitle', { label: versionSentenceLabel(deleting, locale, t) }) : ''}
+        title={deleting ? t('versions.deleteTitle', { label: versionTitleLabel(deleting, locale, t) }) : ''}
         description={t('versions.deleteText')}
         confirmLabel={t('versions.deleteConfirm')}
         cancelLabel={t('versions.cancel')}

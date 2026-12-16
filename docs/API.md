@@ -1262,7 +1262,7 @@ steht in `auth/state.features.history`. Implementierung: `api/_lib/history.php`,
 | Methode | Pfad | Recht | Beschreibung |
 |---|---|---|---|
 | GET    | `/api/sessions/{id}/activity` | edit | `?limit=30&before=<entryId>&actor=<key>` → `ActivityPage` |
-| GET    | `/api/sessions/{id}/versions` | edit | `?limit=50&before=<versionId>` → `{ versions: SavedVersion[], hasMore, limits, usage }` |
+| GET    | `/api/sessions/{id}/versions` | edit | `?limit=50&before=<versionId>` → `{ versions: SavedVersion[], hasMore, limits: { maxVersions, maxManual, quotaBytes }, usage: { versions, manual, storedBytes } }` (`storedBytes` null für Nicht-Owner, wenn Einschränkungen im Spiel sind, wie `sizeBytes`) |
 | POST   | `/api/sessions/{id}/versions` | edit | `{ name?, baseVersion? }` → 201 `{ version: SavedVersion }` („Version festhalten“) |
 | GET    | `/api/sessions/{id}/versions/{vid}` | edit | `{ version: SavedVersion, data, hiddenFieldCount }` (Vorschau) |
 | GET    | `/api/sessions/{id}/versions/{vid}/compare` | edit | `VersionCompare` – was eine Wiederherstellung ändern würde |
@@ -1274,7 +1274,8 @@ steht in `auth/state.features.history`. Implementierung: `api/_lib/history.php`,
 Nicht verwechseln: `GET /api/sessions/{id}/version` (Einzahl) ist das günstige Polling des Stands.
 Versions-IDs sind ganze Zahlen; eine ID, die es in dieser Session nicht gibt (auch die einer
 anderen Session), → 404 „Version nicht gefunden.“. Rate-Limits je Person und Minute: Festhalten
-20, Wiederherstellen 10, Vergleichen 30, Version ansehen 60 → 429 `rate_limited` mit `Retry-After`.
+20, Wiederherstellen 10, Vergleichen 30, Version ansehen 60, Umbenennen/Behalten/Löschen zusammen 30
+→ 429 `rate_limited` mit `Retry-After`.
 
 #### Objekte
 
@@ -1318,7 +1319,8 @@ type SavedVersion = VersionRef & {
   sessionVersion: number;     // Session.version dieses Stands
   title: string; date: string | null;
   stats: { itemCount: number; totalDuration: number; dayCount: number | null };
-  sizeBytes: number;          // unkomprimiert
+  sizeBytes: number | null;   // unkomprimiert; null für Nicht-Owner, wenn die Version oder der aktuelle
+                              // Stand eingeschränkte Felder hat (die Größe verriete deren Länge)
   restoredFrom: VersionRef | null;   // before_restore: die damals wiederhergestellte Version (null, wenn gelöscht)
   isCurrent?: boolean;        // Inhalt = aktueller Stand (fehlt bei Nicht-Owner, wenn Felder eingeschränkt sind)
   can: { restore: boolean; rename: boolean; keep: boolean; delete: boolean };
@@ -1330,7 +1332,7 @@ type VersionCompare = {
 };
 type RestoreResult = {
   session: Session;           // Detail wie GET /api/sessions/{id} (data, version, commitId, lastRestore …)
-  beforeRestore: SavedVersion;// Stand vor der Wiederherstellung: neu angelegt oder die gleiche neueste Version; bei unchanged die Version selbst
+  beforeRestore: SavedVersion;// Stand vor der Wiederherstellung: neu angelegt oder die gleiche neueste automatische Version; bei unchanged die Version selbst
   restored: SavedVersion;
   unchanged: boolean;         // true: Inhalt war schon gleich, nichts geschrieben
   skippedFields: number;      // nur Nicht-Owner: eingeschränkte Felder der Version, die es nicht mehr gibt
@@ -1412,10 +1414,24 @@ Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Et
   derselben Art (`edit`, `share`, `live`) kommen in den offenen Eintrag, solange dessen letzte
   Änderung höchstens 10 Minuten und sein Beginn höchstens 60 Minuten zurückliegt – auch wenn
   andere dazwischen etwas ändern. Zusammengefasst wird die Netto-Wirkung: 10 → 15 → 20 wird
-  10 → 20, 10 → 15 → 10 und Hinzufügen + Löschen verschwinden, Rückgängig hebt auf; ein Eintrag,
-  der dadurch leer wird, verschwindet. `live.*` wird angehängt. Ein Eintrag behält ID und Platz in
-  der Liste. Versionen (festhalten, wiederherstellen, löschen …) beenden alle offenen Einträge der
-  Session: Was danach geändert wird, steht in neuen Einträgen.
+  10 → 20, 10 → 15 → 10 und Hinzufügen + Löschen verschwinden, Rückgängig hebt auf (auch
+  Verschieben, Umsortieren und Raumwechsel: steht alles wieder an seinem Platz, bleibt nichts);
+  ein Eintrag, der dadurch leer wird, verschwindet. `live.*` wird angehängt. Ein Eintrag behält
+  ID und Platz in der Liste.
+- **Nie über fremde Änderungen hinweg:** Ändert jemand anderes dieselbe Eigenschaft (z. B. die
+  Dauer desselben Blocks) oder dieselbe Reihenfolge, oder fügt etwas hinzu bzw. löscht etwas, das
+  der offene Eintrag betrifft (oder umgekehrt), wird dieser Eintrag geschlossen; die nächste
+  Änderung steht in einem neuen. Verrechnet wird außerdem nur, was anschließt (das „von“ ist das
+  letzte „nach“). So bleibt sichtbar, wer fremde Arbeit zurückgesetzt oder gelöscht hat
+  (10 → 15, jemand anderes 15 → 45, dann 45 → 10 sind drei Änderungen). Andere Eigenschaften
+  desselben Blocks (Titel hier, Dauer dort) schließen nichts.
+- **Versionen:** Festhalten und Wiederherstellen beenden alle offenen Einträge der Session: Was
+  danach geändert wird, steht in neuen Einträgen. Umbenennen derselben Version durch dieselbe
+  Person kurz hintereinander (Fenster wie oben) ist ein Eintrag (erstes „von“, letztes „nach“;
+  zurück zum alten Namen = kein Eintrag), solange niemand anderes dazwischen umbenennt.
+- **Schutz vor Fluten:** Legt eine Person in einer Session mehr als 60 Einträge in einer Stunde an
+  (z. B. durch Festhalten und Löschen, Verlassen und Beitreten), kommen weitere Änderungen
+  unverrechnet in ihren neuesten Eintrag derselben Art aus dieser Stunde.
 - Automatische Versionen erscheinen nicht im Protokoll.
 - **Schwärzen beim Lesen** (wer nicht Owner ist): Änderungen eines Feldes, das die Person heute
   nicht sehen kann, und Änderungen eines damals eingeschränkten Feldes, das es nicht mehr gibt,
@@ -1424,7 +1440,9 @@ Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Et
   `before` = Eintrags-ID; weiterlesen mit `nextBefore` (Einträge, die nach dem Schwärzen leer
   sind, überspringt das). Ungültige Werte → 400 `bad_request`.
 - Aufbewahrung: Einträge, deren letzte Änderung älter als `SP_ACTIVITY_RETENTION_DAYS` (Standard
-  365) ist, und mehr als 5000 Einträge je Session (die ältesten) werden gelöscht.
+  365) ist, werden gelöscht. Mehr als 5000 Einträge je Session: Die Person mit den meisten
+  Einträgen (gelöschte Personen zählen zusammen) verliert ihre ältesten – wer flutet, verdrängt nur
+  eigene Einträge, nie die anderer mit weniger Einträgen.
 
 #### Versionen
 
@@ -1450,12 +1468,13 @@ Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Et
   neueste). Festgehaltene und `before_restore` bleiben, bis sie gelöscht werden.
 - **Rechte** (`can`): Ansehen, Vergleichen, Festhalten, Wiederherstellen und Behalten (`keep`)
   dürfen alle mit `edit`. Umbenennen (nur `manual`): die Person, die sie festgehalten hat, und die
-  Owner-Person; sonst 403. Löschen: Owner-Person jede Version, andere nur eigene festgehaltene;
-  sonst 403 („Automatische Versionen kann nur die Eigentümer*in löschen.“).
+  Owner-Person; sonst 403. Löschen: Owner-Person jede Version, andere nur Versionen, die sie
+  selbst festgehalten haben – nie automatische, auch nicht behaltene; sonst 403 („Automatische
+  Versionen kann nur die Eigentümer*in löschen.“).
 - **PATCH:** `name` (string \| null) benennt um (nur `manual`, sonst 422 `fields.name`);
   `keep: true` macht eine automatische Version zu `manual` (zählt dann zu den 50, sonst 409
-  `version_limit`; die Person wird Ersteller*in, falls keine bekannt ist) und darf im selben
-  Aufruf einen Namen setzen. Fehlt beides → 422.
+  `version_limit`) und darf im selben Aufruf einen Namen setzen; wer behält, wird nicht
+  Ersteller*in (kein Recht zu löschen oder später umzubenennen). Fehlt beides → 422.
 - **Vorschau und Vergleich** sind für Nicht-Owner geschwärzt, nach dem strengeren Stand von damals
   und heute: Felder, die die Person in der Version **oder** heute nicht sehen kann, und damals
   eingeschränkte Felder, die es heute nicht mehr gibt, fehlen samt Werten (`hiddenFieldCount` =
@@ -1484,7 +1503,9 @@ Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Et
    auch keine Version. Mehr als 20 Felder → 422 `field_limit`, zu groß → 413.
 4. Gleicht das Ergebnis dem aktuellen Stand → `unchanged: true`, nichts wird geschrieben.
 5. Sonst wird der aktuelle Stand als `before_restore` gespeichert (`restoredFrom` = die Version;
-   entfällt, wenn er der neuesten Version gleicht – dann ist diese `beforeRestore`), dann wie ein
+   entfällt, wenn er der neuesten Version gleicht und diese automatisch ist – dann ist diese
+   `beforeRestore`; eine festgehaltene zählt nicht, weil ihre Ersteller*in sie löschen könnte),
+   dann wie ein
    `PUT` geschrieben: `version + 1`, `commitId` gespeichert (auch für `lastRestore.commitId`),
    `updatedBy`, Statistik der Version. Protokoll `version.restored`; offene Einträge werden
    geschlossen; Anhänge der Version gelten wieder als verwendet. Der Live-Zustand bleibt.
@@ -1673,7 +1694,7 @@ Freigaben an sich selbst oder an den Owner → 422. Inaktive Personen → 422.
 | GET  | `/api/agenda/{token}` | – | Ablauf-Link: `{ session: { title, data, version, updatedAt, live, serverTime } }`, `data` nur der Ablauf (siehe unten) |
 | GET  | `/api/agenda/{token}/version` | – | `{ version, updatedAt, live, serverTime }` |
 | GET  | `/api/agenda/{token}/live` | – | `{ live, serverTime }` |
-| POST | `/api/join/{token}` | Login | Bearbeiten-per-Link einlösen: legt `edit`-Freigabe an (Owner: nichts), → `{ sessionId }` |
+| POST | `/api/join/{token}` | Login | Bearbeiten-per-Link einlösen: legt `edit`-Freigabe an (Owner: nichts), → `{ sessionId }`; höchstens 30 je Person und Minute (sonst 429) |
 
 Ungültige, deaktivierte oder ersetzte Tokens → 404. Öffentliches `live` enthält kein
 `updatedBy`. Öffentliches `data` enthält kein `persons[].userId` und keine eingeschränkten

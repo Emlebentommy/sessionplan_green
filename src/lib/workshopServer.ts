@@ -11,7 +11,7 @@
 import { isApiError } from '@/lib/api/client';
 import { getSession, getSessionVersion, saveSession } from '@/lib/api/sessions';
 import { getAgendaSession, getAgendaSessionVersion, getPublicSession, getPublicSessionVersion } from '@/lib/api/publicLinks';
-import { getAgendaLive, getPublicLive, getSessionLive, putSessionLive } from '@/lib/api/live';
+import { getAgendaLive, getPublicLive, getSessionLive, putSessionLive, type LiveEventHint } from '@/lib/api/live';
 import type { LastRestore, SavedVersion, SessionDetail, SessionPermission, SessionStats, UserRef } from '@/lib/api/types';
 import { toLiveSnapshot, type LiveSnapshot } from '@/lib/liveSync';
 import { getPlanStats } from '@/lib/workshop-days';
@@ -320,11 +320,19 @@ export type SaveLiveResult =
   | { status: 'conflict'; live: LiveSnapshot }
   | { status: 'failed'; reason: SyncFailureReason };
 
-/** Writes the shared Live Mode state on top of `baseVersion` (edit permission). */
-export const saveLive = async (sessionId: string, state: object | null, baseVersion: number): Promise<SaveLiveResult> => {
+/**
+ * Writes the shared Live Mode state on top of `baseVersion` (edit permission);
+ * `event` says what was done, for the activity log.
+ */
+export const saveLive = async (
+  sessionId: string,
+  state: object | null,
+  baseVersion: number,
+  event: LiveEventHint | null = null,
+): Promise<SaveLiveResult> => {
   const startedAt = Date.now();
   try {
-    const result = await putSessionLive(sessionId, state, baseVersion);
+    const result = await putSessionLive(sessionId, state, baseVersion, { event });
     const live = toLiveSnapshot(result.response, startedAt, Date.now());
     if (!live) return { status: 'failed', reason: 'server' };
     return { status: result.status, live };

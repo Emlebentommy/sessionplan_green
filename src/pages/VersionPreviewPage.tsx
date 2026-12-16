@@ -20,7 +20,7 @@ import { DynamicLinkErrorPage } from '@/components/sections/DynamicLinkErrorPage
 import { PlannerLoadingScreen } from '@/modules/planner/PlannerLoadingScreen';
 import { VersionPreviewBanner } from '@/modules/planner/SessionBanners';
 import { RestoreVersionDialog } from '@/modules/history/RestoreVersionDialog';
-import { formatVersionDate, safeT, versionLabel, type HistoryT } from '@/modules/history/historyFormat';
+import { safeT, versionSentenceLabel, type HistoryT } from '@/modules/history/historyFormat';
 import type { HistoryRouterState } from '@/modules/history/historyRouterState';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useOnline } from '@/hooks/useOnline';
@@ -130,8 +130,8 @@ export default function VersionPreviewPage() {
 
   const { detail } = state;
   const { version } = detail;
-  const label = versionLabel(version, dateLocale, t);
-  const date = formatVersionDate(version.kind === 'auto' ? version.contentAt : version.createdAt, dateLocale);
+  // „Du siehst die automatische Version vom …“ / „… die Version „X“ vom …“ (date of capture, as in the list).
+  const label = versionSentenceLabel(version, dateLocale, t, { withDate: true });
 
   const onRestored = (result: RestoreResult | null) => {
     const routerState: HistoryRouterState = {
@@ -148,7 +148,7 @@ export default function VersionPreviewPage() {
     <>
       <VersionPreviewBanner
         title={t('preview.bannerTitle')}
-        hint={t('preview.bannerHint', { label, date })}
+        hint={t('preview.bannerHint', { label })}
         hiddenFieldsHint={detail.hiddenFieldCount > 0 ? t('preview.hiddenFields') : null}
         restoreLabel={t('preview.restore')}
         onRestore={version.can.restore && version.isCurrent !== true ? () => setRestoreOpen(true) : undefined}

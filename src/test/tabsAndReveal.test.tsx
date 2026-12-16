@@ -54,6 +54,11 @@ describe('Tabs', () => {
     expect(screen.queryByLabelText('Feld a')).toBeNull();
   });
 
+  it('tabs are 44 px tall on touch screens (as the other controls of the history sheet)', () => {
+    render(<TabsHarness />);
+    for (const tab of screen.getAllByRole('tab')) expect(tab).toHaveClass('[@media(pointer:coarse)]:min-h-11');
+  });
+
   it('keeps hidden panels mounted on request', () => {
     render(<TabsHarness keepMounted />);
     fireEvent.change(screen.getByLabelText('Feld a'), { target: { value: 'bleibt' } });

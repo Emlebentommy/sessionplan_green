@@ -152,6 +152,7 @@ describe('own fields in the planner', () => {
     await waitFor(() => expect(served.api.requestsTo('POST', '/sessions')).toHaveLength(1));
     const body = served.api.requestsTo('POST', '/sessions')[0].body as { attachmentsFrom?: unknown; data: WorkshopData };
     expect(body.attachmentsFrom).toEqual({ sessionId: served.sessionId });
+    expect(body).toMatchObject({ origin: 'copy' });
     expect(body.data.items[0].fieldValues).toEqual({ [FILE.id]: [expect.objectContaining({ attachmentId })] });
     const copyId = [...served.api.sessions.keys()].find((id) => id !== served.sessionId)!;
     expect(served.api.attachments.get(copyId)?.map((a) => a.attachmentId)).toEqual([attachmentId]);
@@ -177,6 +178,7 @@ describe('own fields in the planner', () => {
     await waitFor(() => expect(served.api.requestsTo('POST', '/sessions')).toHaveLength(2));
     const retry = served.api.requestsTo('POST', '/sessions')[1].body as { attachmentsFrom?: unknown; data: WorkshopData };
     expect(retry).not.toHaveProperty('attachmentsFrom');
+    expect(retry).toMatchObject({ origin: 'copy' }); // still a copy, only without its files
     expect(retry.data.items[0]).not.toHaveProperty('fieldValues');
   });
 
@@ -197,6 +199,7 @@ describe('own fields in the planner', () => {
     await waitFor(() => expect(served.api.requestsTo('POST', '/sessions')).toHaveLength(1));
     const body = served.api.requestsTo('POST', '/sessions')[0].body as { attachmentsFrom?: unknown; data: WorkshopData };
     expect(body).not.toHaveProperty('attachmentsFrom');
+    expect(body).toMatchObject({ origin: 'copy' });
     expect(body.data.items[0].fieldValues).toEqual({ [TEXT.id]: 'Alex' });
   });
 });

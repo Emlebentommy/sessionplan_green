@@ -52,6 +52,20 @@ describe('item changes', () => {
     expect(one({ ...base, toParentTitle: 'Motions' }, ctxEn)).toBe('Moved “Rede” into “Motions”');
   });
 
+  it('moved: rooms and days are not lost when a parent is named too', () => {
+    const base = { type: 'item.moved' as const, itemId: 'a', title: 'Block', fromParentTitle: null, toParentTitle: null };
+    // A room change inside one breakout (the server sends the breakout title on both sides).
+    expect(one({ ...base, fromParentTitle: 'BR', toParentTitle: 'BR', toRoom: 3 })).toBe('„Block“ in Raum 3 verschoben');
+    // Into a room of another breakout.
+    expect(one({ ...base, fromParentTitle: 'Anträge', toParentTitle: 'Foren', toRoom: 2 })).toBe('„Block“ in „Foren“, Raum 2 verschoben');
+    expect(one({ ...base, toParentTitle: 'Foren', toRoom: 2 }, ctxEn)).toBe('Moved “Block” into “Foren”, room 2');
+    // To another day into a group, into a breakout room, or into a room of an untitled breakout.
+    expect(one({ ...base, toParentTitle: 'Anträge', toDay: day2 })).toBe('„Block“ nach Tag 2 in „Anträge“ verschoben');
+    expect(one({ ...base, toParentTitle: 'Foren', toDay: day2, toRoom: 1 })).toBe('„Block“ nach Tag 2 in „Foren“, Raum 1 verschoben');
+    expect(one({ ...base, toDay: day2, toRoom: 1 })).toBe('„Block“ nach Tag 2 in Raum 1 verschoben');
+    expect(one({ ...base, toParentTitle: 'Motions', toDay: day2 }, ctxEn)).toBe('Moved “Block” to Day 2, into “Motions”');
+  });
+
   it('title, short and long durations, category, start time', () => {
     expect(one({ type: 'item.title', itemId: 'a', from: 'Begrüßung', to: 'Willkommen' })).toBe('„Begrüßung“ umbenannt in „Willkommen“');
     expect(one({ type: 'item.duration', itemId: 'a', title: 'Antrag A1', from: 10, to: 15 })).toBe('Dauer von „Antrag A1“: 10 → 15 Min.');
@@ -216,9 +230,10 @@ describe('versions', () => {
     expect(one({ type: 'version.created', version: unnamed })).toBe('Version festgehalten');
     expect(one({ type: 'version.restored', version })).toBe('Version „Vor der Abstimmung“ wiederhergestellt');
     expect(one({ type: 'version.restored', version: unnamed })).toMatch(/^Version vom 16\.12\.2026, \d\d:32 wiederhergestellt$/);
-    expect(one({ type: 'version.restored', version: { ...unnamed, kind: 'before_restore' } })).toBe('Stand vor dem Wiederherstellen wiederhergestellt');
-    expect(one({ type: 'version.deleted', version: { ...unnamed, kind: 'auto' } })).toBe('Automatische Version gelöscht');
-    expect(one({ type: 'version.kept', version: { ...unnamed, kind: 'before_ai' } })).toBe('Stand vor einer KI-Änderung dauerhaft behalten');
+    expect(one({ type: 'version.restored', version: { ...unnamed, kind: 'before_restore' } })).toMatch(/^Version vor der Wiederherstellung vom 16\.12\.2026, \d\d:32 wiederhergestellt$/);
+    expect(one({ type: 'version.deleted', version: { ...unnamed, kind: 'auto' } })).toMatch(/^Automatische Version vom 16\.12\.2026, \d\d:32 gelöscht$/);
+    expect(one({ type: 'version.kept', version: { ...unnamed, kind: 'before_ai' } })).toMatch(/^Version vor einer KI-Änderung vom 16\.12\.2026, \d\d:32 dauerhaft behalten$/);
+    expect(one({ type: 'version.restored', version: { ...unnamed, kind: 'auto' } }, ctxEn)).toMatch(/^Restored the automatic version of 16 Dec 2026, \d\d:32$/);
     expect(one({ type: 'version.renamed', version, from: 'A', to: 'B' })).toBe('Version „A“ umbenannt in „B“');
     expect(one({ type: 'version.renamed', version: unnamed, from: null, to: 'B' })).toMatch(/^Version vom .+ benannt: „B“$/);
     expect(one({ type: 'version.renamed', version, from: 'A', to: null })).toBe('Name von Version „A“ entfernt');

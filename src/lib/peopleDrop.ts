@@ -101,7 +101,7 @@ export interface PeopleDropContext {
 }
 
 /** The breakout room `laneIndex` of `item`, when it has separate rooms and this one. */
-export const isAssignableRoom = (item: WorkshopItem, laneIndex: number): boolean =>
+const isAssignableRoom = (item: WorkshopItem, laneIndex: number): boolean =>
   item.type === 'breakout'
   && !item.sameInAllBreakouts
   && Number.isInteger(laneIndex)

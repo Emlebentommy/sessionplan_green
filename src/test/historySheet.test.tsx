@@ -290,15 +290,17 @@ describe('Versionen', () => {
     // An editor may not rename or delete someone else's version: no menu at all.
     expect(within(rows[0]).queryByRole('button', { name: /Weitere Aktionen/ })).toBeNull();
     expect(within(rows[1]).getByText('Vor Wiederherstellung')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('Gesichert, bevor Version „Meine“ wiederhergestellt wurde')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Gesichert, bevor die Version „Meine“ wiederhergestellt wurde')).toBeInTheDocument();
     expect(within(rows[2]).getByText('Automatisch')).toBeInTheDocument();
-    expect(within(rows[2]).getByText(/^Stand vom /)).toBeInTheDocument();
+    expect(within(rows[2]).getByText(/^Stand: /)).toBeInTheDocument();
+    // Unnamed automatic versions carry their date: headings and button names stay unique.
+    expect(within(rows[2]).getByRole('heading', { name: /^Automatische Version vom \d\d\.\d\d\.\d{4}, \d\d:\d\d$/ })).toBeInTheDocument();
     expect(within(rows[3]).getByText('Alex')).toBeInTheDocument();
     expect(within(rows[3]).getByText('0 Blöcke · 0 Min.')).toBeInTheDocument();
-    expect(within(rows[3]).getByRole('link', { name: 'Vorschau von Meine' })).toHaveAttribute('href', expect.stringMatching(/\/versions\/1$/));
+    expect(within(rows[3]).getByRole('link', { name: 'Vorschau: Meine' })).toHaveAttribute('href', expect.stringMatching(/\/versions\/1$/));
 
     // Keep an automatic one: anyone with edit rights.
-    fireEvent.keyDown(within(rows[2]).getByRole('button', { name: 'Weitere Aktionen für Automatische Version' }), { key: 'Enter' });
+    fireEvent.keyDown(within(rows[2]).getByRole('button', { name: /^Weitere Aktionen: Automatische Version vom / }), { key: 'Enter' });
     expect(await screen.findByRole('menuitem', { name: 'Dauerhaft behalten …' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Löschen' })).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Dauerhaft behalten …' }));
@@ -308,7 +310,7 @@ describe('Versionen', () => {
     expect(await screen.findByRole('heading', { name: 'Behalten' })).toBeInTheDocument();
 
     // Own manual version: rename and delete.
-    fireEvent.keyDown(within(rows[3]).getByRole('button', { name: 'Weitere Aktionen für Meine' }), { key: 'Enter' });
+    fireEvent.keyDown(within(rows[3]).getByRole('button', { name: 'Weitere Aktionen: Meine' }), { key: 'Enter' });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Löschen' }));
     const confirm = await screen.findByRole('alertdialog', { name: 'Version „Meine“ löschen?' });
     fireEvent.click(within(confirm).getByRole('button', { name: 'Löschen' }));
@@ -320,7 +322,7 @@ describe('Versionen', () => {
     await open(undefined, plan(), (s) => { s.api.addVersion(s.sessionId, { name: 'Stand A' }); });
     await openSheet();
     fireEvent.click(versionsTab());
-    fireEvent.click(await screen.findByRole('link', { name: 'Vorschau von Stand A' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Vorschau: Stand A' }));
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(`/s/${served.sessionId}/versions/1`));
   });
 });
@@ -343,7 +345,10 @@ describe('Wiederherstellen', () => {
     expect(within(dialog).queryByText(/Felder, die du nicht sehen kannst/)).toBeNull();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Wiederherstellen' }));
-    expect(await screen.findByText('Version „Stand A“ wiederhergestellt.')).toBeInTheDocument();
+    const done = await screen.findByText('Version „Stand A“ wiederhergestellt.');
+    // The side sheet stays open on the right: the toast goes bottom left, not over its tabs.
+    expect(done.closest('[data-sonner-toaster]')).toHaveAttribute('data-y-position', 'bottom');
+    expect(done.closest('[data-sonner-toaster]')).toHaveAttribute('data-x-position', 'left');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(await screen.findByDisplayValue('Begrüßung alt')).toBeInTheDocument();
     expect(s.api.sessions.get(s.sessionId)!.data.items).toHaveLength(1);

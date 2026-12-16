@@ -10,6 +10,7 @@ import { Button } from '@/components/primitives/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/primitives/select';
 import { UserAvatar } from '@/components/atoms/UserAvatar';
 import type { ActivityActor, ActivityEntry } from '@/lib/api/types';
+import { prefersReducedMotion } from '@/lib/itemReveal';
 import { cn } from '@/lib/utils';
 import { ARROW_TOKEN, describeChange, type ChangeLine, type ChangeTarget } from './activityText';
 import { actorName, actorVia, formatDayHeading, formatEntryTime, localDayKey, type HistoryT } from './historyFormat';
@@ -264,7 +265,8 @@ export function ActivityPanel({ history, t, locale, now, currentUserId, hasItem,
             size="sm"
             className="gap-1.5 rounded-full shadow"
             onClick={() => {
-              scroller()?.scrollTo({ top: 0, behavior: 'smooth' });
+              // An explicit 'smooth' would override the global reduced-motion rule (scroll-behavior: auto).
+              scroller()?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
               setNewCount(0);
             }}
           >

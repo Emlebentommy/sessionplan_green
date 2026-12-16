@@ -19,6 +19,8 @@ export interface AttachmentInfo extends AttachmentRef {
   createdBy: UserRef | null;
   /** The plan currently refers to it (fresh uploads are unreferenced until saved). */
   referenced: boolean;
+  /** A saved version holds it („Verlauf und Versionen“): it stays until that version is deleted. */
+  inVersions: boolean;
 }
 
 /** Limits of attachments; quotas of 0 mean unlimited, `attachmentMaxBytes` 0 = uploads off. */

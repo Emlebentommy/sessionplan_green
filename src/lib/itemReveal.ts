@@ -59,7 +59,7 @@ const escapeId = (id: string) => (typeof CSS !== 'undefined' && CSS.escape ? CSS
 export const findItemElement = (itemId: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-item-id="${escapeId(itemId)}"], [data-live-anchor="${escapeId(itemId)}"]`);
 
-const prefersReducedMotion = () =>
+export const prefersReducedMotion = () =>
   typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const flashTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();

@@ -10,8 +10,11 @@
  *     Tage, ein Ziehen = genau ein item.reordered, doppelte IDs, unbekannte
  *     Schlüssel, Listen, Felder (r-Kennzeichen), Budget → edit.bulk
  *  B) Zusammenfassen: Aufheben (10→15→10, hinzufügen+löschen, Link an→aus,
- *     Feld gesetzt+geleert …), Mengen, Begrenzung; Eigenschaftstest:
- *     merge(diff(a,b), diff(b,c)) ≙ diff(a,c) für Zufallspläne
+ *     Feld gesetzt+geleert …), Mengen, Begrenzung, nur Anschließendes wird
+ *     verrechnet, Rückgängig nach Verschieben/Umsortieren, wann sich
+ *     Änderungen verschiedener Personen in die Quere kommen; Eigenschaftstests:
+ *     merge(diff(a,b), diff(b,c)) ≙ diff(a,c) (mit Verschieben) und
+ *     merge(diff(a,b), diff(b,a)) = nichts für Zufallspläne
  *  C) Protokoll schwärzen: unsichtbare Felder, damals eingeschränkte und
  *     gelöschte Felder, Zähler, Eigentümer*in sieht alles
  *  D) Versionen schwärzen (Eigenschaftstest): Wer nicht Eigentümer*in ist,
@@ -363,6 +366,101 @@ check('Konto verknüpft und wieder gelöst = nichts; Live wird angehängt', func
     same(2, count(history_records_merge([['type' => 'live.started']], [['type' => 'live.started']])));
 });
 
+check('Verrechnet wird nur, was anschließt: fremde Änderung dazwischen → beide Records bleiben (10→15, [15→45], 45→10)', function (): void {
+    $a = plan(['items' => [blk('a')]]);
+    $b = plan(['items' => [blk('a', ['duration' => 15])]]);
+    $c = plan(['items' => [blk('a', ['duration' => 45])]]);
+    // Erik: a→b; Olga: b→c (anderer Eintrag); Erik: c→a – Eriks Eintrag darf nicht als „aufgehoben“ verschwinden.
+    $erik = history_records_merge(history_diff($a, $b), history_diff($c, $a));
+    same([
+        ['type' => 'item.duration', 'itemId' => 'a', 'title' => 'a', 'from' => 10, 'to' => 15],
+        ['type' => 'item.duration', 'itemId' => 'a', 'title' => 'a', 'from' => 45, 'to' => 10],
+    ], pub($erik));
+    // Ein weiterer eigener Schritt schließt an den letzten an.
+    $d = plan(['items' => [blk('a', ['duration' => 20])]]);
+    same([10, 45], array_column(pub(history_records_merge($erik, history_diff($a, $d))), 'from'));
+    // Verschieben: Erik legt x in G, Olga holt es heraus, Erik legt es wieder hinein → zwei Records.
+    $g = static fn (array $children, array $items = []) => plan(['items' => [blk('g', ['type' => 'group', 'title' => 'G', 'children' => $children]), ...$items]]);
+    $moved = history_records_merge(history_diff($g([], [blk('x')]), $g([blk('x')])), history_diff($g([], [blk('x')]), $g([blk('x')])));
+    same(['item.moved', 'item.moved'], array_column(pub($moved), 'type'));
+});
+
+check('Rückgängig nach Verschieben und Umsortieren hinterlässt nichts (Gruppe, Reihenfolge, Raum, Breakout, Tage, Listen)', function (): void {
+    $base = plan([
+        'persons' => [['id' => 'p1', 'name' => 'Anna', 'color' => '#1'], ['id' => 'p2', 'name' => 'Ben', 'color' => '#2']],
+        'fields' => [['id' => 'f1', 'name' => 'Eins', 'type' => 'text'], ['id' => 'f2', 'name' => 'Zwei', 'type' => 'text']],
+        'days' => [['id' => 'd1', 'title' => 'Mo'], ['id' => 'd2', 'title' => 'Di', 'items' => []], ['id' => 'd3', 'title' => 'Mi', 'items' => []]],
+        'items' => [blk('a'), blk('b'), blk('c'), blk('g', ['type' => 'group', 'title' => 'G', 'children' => [blk('x'), blk('y')]]),
+            blk('br', ['type' => 'breakout', 'title' => 'BR', 'lanes' => 3, 'children' => [blk('r1', ['laneIndex' => 0]), blk('r2', ['laneIndex' => 1])]])],
+    ]);
+    $variants = [
+        'umsortiert' => static function (stdClass $p): void {
+            [$p->items[0], $p->items[1]] = [$p->items[1], $p->items[0]];
+        },
+        'aus der Gruppe' => static function (stdClass $p): void {
+            $p->items[] = array_shift($p->items[3]->children);
+        },
+        'anderer Raum' => static function (stdClass $p): void {
+            $p->items[4]->children[0]->laneIndex = 2;
+        },
+        'in ein Breakout' => static function (stdClass $p): void {
+            $x = array_shift($p->items[3]->children);
+            $x->laneIndex = 1;
+            $p->items[4]->children[] = $x;
+        },
+        'an einen anderen Tag' => static function (stdClass $p): void {
+            $p->days[1]->items[] = array_shift($p->items);
+        },
+        'Tage umsortiert' => static function (stdClass $p): void {
+            [$p->days[1], $p->days[2]] = [$p->days[2], $p->days[1]];
+        },
+        'Felder und Mitwirkende umsortiert' => static function (stdClass $p): void {
+            $p->fields = array_reverse($p->fields);
+            $p->persons = array_reverse($p->persons);
+        },
+    ];
+    foreach ($variants as $name => $change) {
+        $changed = copy_of($base);
+        $change($changed);
+        truthy(history_diff($base, $changed) !== [], "$name: Vergleich meldet die Änderung");
+        same([], pub(merged_chain($base, $changed, $base)), $name);
+    }
+    // Umsortieren, dann (eigenes) Hinzufügen und dessen Rückgängig, dann Zurücksortieren: nichts.
+    $sorted = copy_of($base);
+    [$sorted->items[0], $sorted->items[2]] = [$sorted->items[2], $sorted->items[0]];
+    $added = copy_of($sorted);
+    $added->items[] = decode('{"id":"n","type":"block","title":"n","duration":10}');
+    same([], pub(merged_chain($base, $sorted, $added, $sorted, $base)), 'umsortiert, hinzugefügt, beides rückgängig');
+    // Wirklich anders einsortiert bleibt eine Umsortierung.
+    $elsewhere = copy_of($base);
+    $x = array_shift($elsewhere->items[3]->children);
+    $elsewhere->items[3]->children[] = $x;
+    $out = copy_of($base);
+    $out->items[] = array_shift($out->items[3]->children);
+    same(['item.reordered'], array_column(pub(merged_chain($base, $out, $elsewhere)), 'type'), 'raus und an anderer Stelle zurück');
+});
+
+check('Wann sich Änderungen verschiedener Personen in die Quere kommen (history_touched_overlap)', function (): void {
+    $a = plan(['items' => [blk('a'), blk('b')]]);
+    $touch = static fn (stdClass $from, stdClass $to): array => history_records_touched(history_diff($from, $to));
+    $duration = $touch($a, plan(['items' => [blk('a', ['duration' => 15]), blk('b')]]));
+    $title = $touch($a, plan(['items' => [blk('a', ['title' => 'Neu']), blk('b')]]));
+    $duration2 = $touch($a, plan(['items' => [blk('a', ['duration' => 45]), blk('b')]]));
+    $removeA = $touch($a, plan(['items' => [blk('b')]]));
+    $addX = $touch($a, plan(['items' => [blk('a'), blk('b'), blk('x')]]));
+    $editX = $touch(plan(['items' => [blk('a'), blk('b'), blk('x')]]), plan(['items' => [blk('a'), blk('b'), blk('x', ['notes' => 'n'])]]));
+    $reorder = $touch($a, plan(['items' => [blk('b'), blk('a')]]));
+    $moveB = $touch($a, plan(['items' => [blk('a', ['type' => 'group', 'children' => [blk('b')]])]]));
+    truthy(!history_touched_overlap($duration, $title), 'Titel und Dauer desselben Blocks: unabhängig');
+    truthy(history_touched_overlap($duration, $duration2), 'zweimal die Dauer');
+    truthy(history_touched_overlap($removeA, $duration) && history_touched_overlap($duration, $removeA), 'Löschen gegen Bearbeiten');
+    truthy(history_touched_overlap($addX, $editX) && history_touched_overlap($editX, $addX), 'Hinzufügen gegen Bearbeiten');
+    truthy(!history_touched_overlap($addX, $duration), 'Hinzufügen von x gegen Dauer von a: unabhängig');
+    truthy(history_touched_overlap($reorder, $moveB), 'Umsortieren gegen Verschieben aus derselben Liste');
+    truthy(history_touched_overlap(['*' => true], $title) && !history_touched_overlap(['*' => true], []), 'edit.bulk = alles');
+    same(['*' => true], history_records_touched([['type' => 'edit.bulk', 'itemsFrom' => 1, 'itemsTo' => 2]]));
+});
+
 check('Begrenzung: höchstens 50 Records, Rest gezählt (Feld-Änderungen mit Feld-ID)', function (): void {
     $records = [];
     for ($i = 0; $i < 60; $i++) {
@@ -573,17 +671,24 @@ function mutate(stdClass $plan): stdClass
     return $plan;
 }
 
-/** Netto-Inhalt eines Records ohne beschreibende Titel; Verschiebungen/Reihenfolge ausgenommen. */
+/**
+ * Netto-Inhalt eines Records ohne beschreibende Titel. Verschieben zählt mit
+ * alten und neuen Eltern; welche Einträge beim Umsortieren als bewegt gelten,
+ * hängt vom Weg ab (längste aufsteigende Teilfolge) – Umsortierungen prüft der
+ * Hin-und-zurück-Test.
+ */
 function net_of(array $records): array
 {
     $out = [];
     foreach ($records as $r) {
         $type = $r['type'];
-        if (in_array($type, ['item.moved', 'item.reordered', 'day.moved', 'field.moved'], true) || str_ends_with((string) ($r['_k'] ?? ''), '.order')) {
+        if (in_array($type, ['item.reordered', 'day.moved', 'field.moved'], true) || str_ends_with((string) ($r['_k'] ?? ''), '.order')) {
             continue;
         }
         $key = [$type, $r['itemId'] ?? null, $r['_id'] ?? null, $r['_f'] ?? null, $r['_k'] ?? null];
-        if ($type === 'item.persons') {
+        if ($type === 'item.moved') {
+            $key[] = [$r['_fp'] ?? null, $r['_tp'] ?? null];
+        } elseif ($type === 'item.persons') {
             $add = array_map('strval', $r['_add']);
             $rem = array_map('strval', $r['_rem']);
             sort($add);
@@ -609,6 +714,16 @@ check("Eigenschaft: merge(diff(a,b), diff(b,c)) ≙ diff(a,c) ($iterations Zufal
         same(net_of($direct), net_of($merged), "Durchlauf $i\n a=" . canon($a) . "\n b=" . canon($b) . "\n c=" . canon($c));
         // Zusammenfassen ist idempotent gegenüber einem leeren Nachtrag.
         same(net_of($merged), net_of(history_records_merge($merged, [])), "leer, Durchlauf $i");
+    }
+});
+
+check("Eigenschaft: Hin und zurück (Rückgängig) hinterlässt nichts, auch Verschieben und Umsortieren ($iterations Zufallspläne)", function () use ($iterations): void {
+    for ($i = 0; $i < $iterations; $i++) {
+        $a = random_plan();
+        $b = mutate(mutate($a));
+        // Auch über die Speicherung (JSON, assoziativ) wie im Protokoll.
+        $stored = activity_decode(activity_encode(history_diff($a, $b), []))['r'];
+        same([], pub(history_records_merge($stored, history_diff($b, $a))), "Durchlauf $i\n a=" . canon($a) . "\n b=" . canon($b));
     }
 });
 

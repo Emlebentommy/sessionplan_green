@@ -68,7 +68,7 @@ export function useNewSessionActions(): NewSessionActions {
       toast.error(t('import.invalidFile', { name: file.name }));
       return;
     }
-    await createSessionFromPlan(data, { successMessage: t('import.imported') });
+    await createSessionFromPlan(data, { successMessage: t('import.imported'), origin: 'import' });
   }, [createSessionFromPlan, t]);
 
   return {

@@ -42,7 +42,7 @@ export const usePlannerDataActions = ({ plan }: UsePlannerDataActionsArgs): Plan
   const [templateName, setTemplateName] = useState('');
 
   const importAsSession = async (data: WorkshopData) => {
-    await createSessionFromPlan(data, { successMessage: t('planner.importSuccess') });
+    await createSessionFromPlan(data, { successMessage: t('planner.importSuccess'), origin: 'import' });
   };
 
   return {

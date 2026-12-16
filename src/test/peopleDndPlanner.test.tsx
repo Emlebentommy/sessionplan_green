@@ -109,6 +109,9 @@ const dragAndDrop = (data: PeopleDragData, over: { id: string; data: { current: 
   act(() => dnd.props!.onDragEnd({ active, over } as unknown as DragEndEvent));
 };
 
+/** Waits `ms` with React's updates (toasts, saves) inside act. */
+const settle = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
 beforeAll(() => {
   Element.prototype.scrollIntoView ??= () => {};
 });
@@ -182,7 +185,7 @@ describe('dropping persons and teams in the planner', () => {
     expect(within(toast).queryByRole('button', { name: 'actions.undo' })).toBeNull();
     // Nowhere: nothing at all.
     dragAndDrop(person('c'), null);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await settle(1500);
     expect(api.requests.filter((request) => request.method === 'PUT').length).toBe(puts);
     expect(itemOf(stored(api, sessionId), 'b1').personIds).toEqual(['c']);
     // Nothing to undo: the header offers no Undo.
@@ -231,13 +234,13 @@ describe('dropping persons and teams in the planner', () => {
     expect(screen.queryByText('sync.rejected.title')).toBeNull();
   }, 15_000);
 
-  it('viewers and the public link: no sidebar, nothing draggable, drops change nothing', async () => {
+  it('viewers: nothing draggable, drops change nothing', async () => {
     const { api, sessionId, source } = setup(VIEWER);
     renderPlanner(api, source);
     await screen.findByText('Begrüßung');
     expect(document.querySelector('[data-person-drag], [data-team-drag]')).toBeNull();
     dragAndDrop(person('a'), target.item('b1'));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle(300);
     expect(screen.queryByText('people.drop.assigned')).toBeNull();
     expect(itemOf(stored(api, sessionId), 'b1').personIds).toEqual(['c']);
   });
@@ -248,7 +251,7 @@ describe('dropping persons and teams in the planner', () => {
     await screen.findByText('Begrüßung');
     expect(document.querySelector('[data-person-drag], [data-team-drag], [data-people-drop]')).toBeNull();
     dragAndDrop(team('tech'), target.item('b1'));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle(300);
     expect(screen.queryByText('people.drop.assignedTeam')).toBeNull();
     expect(itemOf(stored(api, sessionId), 'b1').personIds).toEqual(['c']);
   });
