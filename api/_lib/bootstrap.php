@@ -59,6 +59,10 @@ require_once __DIR__ . '/handlers/mcp.php';
 require_once __DIR__ . '/handlers/me_mcp.php';
 require_once __DIR__ . '/avatars.php';
 require_once __DIR__ . '/handlers/avatars.php';
+// WAVE4:SES
+// WAVE4:MAIL
+// WAVE4:PPL
+// WAVE4:FLD
 require_once __DIR__ . '/router.php';
 
 sp_env_load();

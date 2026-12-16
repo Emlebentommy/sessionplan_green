@@ -584,6 +584,8 @@ function sp_migrations(): array
                     ADD KEY idx_users_avatar (avatar_sha256)",
             ],
         ],
+        // WAVE4:SES
+        // WAVE4:MAIL
     ];
 }
 

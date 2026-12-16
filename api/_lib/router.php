@@ -102,6 +102,10 @@ function sp_routes(): array
         ['DELETE', 'me/avatar', 'h_me_avatar_delete', 'user'],
         ['GET', 'users/{id}/avatar', 'h_user_avatar_get', 'user'],
         ['DELETE', 'admin/users/{id}/avatar', 'h_admin_user_avatar_delete', 'admin'],
+        // WAVE4:SES
+        // WAVE4:MAIL
+        // WAVE4:PPL
+        // WAVE4:FLD
     ];
 }
 
