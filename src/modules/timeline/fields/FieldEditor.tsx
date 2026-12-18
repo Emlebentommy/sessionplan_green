@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
 import { Label } from '@/components/primitives/label';
@@ -33,6 +34,7 @@ interface FieldEditorProps {
  */
 export const FieldEditor = ({ field, values, onDraft, onCommit, uploads, className }: FieldEditorProps) => {
   const id = useId();
+  const { t } = useTranslation('fields');
   // The text when the field got the focus: leaving it unchanged commits nothing.
   const focusValueRef = useRef<string | null>(null);
   const source = { fieldValues: values };
@@ -63,6 +65,8 @@ export const FieldEditor = ({ field, values, onDraft, onCommit, uploads, classNa
             if (before !== null && v === before) return;
             onCommit(field.id, committedTypedText(v, autoLinkUrls));
           }}
+          // „<Feldname> …“ like the notes („Notizen …“) and the cards.
+          placeholder={t('inline.placeholder', { name: field.name })}
           multiline
           rows={3}
           toolbarSize="sm"

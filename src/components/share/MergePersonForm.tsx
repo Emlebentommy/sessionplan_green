@@ -8,7 +8,9 @@
  * - `fixed.kind === 'account'` (share dialog): „Wer aus den Mitwirkenden ist
  *   {{account}}?“ – a radio list of the persons without account, same name first;
  * - `fixed.kind === 'person'` („Mitwirkende“ row menu): „Wer ist „{{name}}“?“ –
- *   a radio list of the accounts with access, same name first.
+ *   a radio list of the accounts with access, same name first, with the
+ *   address for the owner; none is chosen beforehand (accounts name
+ *   themselves – a same-name account is a hint, never a default).
  *
  * Shows a name choice when the names differ and a preview of what happens
  * (src/lib/personAccounts.ts `linkPreview`): entries merged into it, team,
@@ -118,12 +120,19 @@ export function MergePersonForm({ env, fixed, onDone, onCancel, showTitle = true
       sameName,
       avatar: <UserAvatar user={member} size="sm" />,
       label: member.id === env.currentUserId ? t('merge.you', { name: member.name }) : member.name,
-      details: linked ? [t('merge.alreadyListed', { name: linked.name })] : [],
+      // Accounts choose their names: the address (known to the owner) tells same-name ones apart.
+      details: [...(member.email ? [member.email] : []), ...(linked ? [t('merge.alreadyListed', { name: linked.name })] : [])],
     }));
   }, [fixed, fixedPerson, persons, teams, plan, env.members, env.currentUserId, t]);
 
-  // A same-name suggestion is chosen to begin with; otherwise nothing (no merge by accident).
-  const [selectedKey, setSelectedKey] = useState<string | null>(() => options.find((option) => option.sameName)?.key ?? null);
+  // Nothing is chosen by accident: an account is never chosen beforehand (anyone with the
+  // edit link can give their account any name), a person only when exactly one has the
+  // account's name (the account itself – with its address – is fixed above the question).
+  const [selectedKey, setSelectedKey] = useState<string | null>(() => {
+    if (fixed.kind === 'person') return null;
+    const same = options.filter((option) => option.sameName);
+    return same.length === 1 ? same[0].key : null;
+  });
   const selected = options.find((option) => option.key === selectedKey) ?? null;
   const [nameChoice, setNameChoice] = useState<'keep' | 'account'>('keep');
   const [busy, setBusy] = useState(false);
@@ -181,7 +190,8 @@ export function MergePersonForm({ env, fixed, onDone, onCancel, showTitle = true
   const title = fixed.kind === 'account' ? t('merge.title') : t('merge.titleAccount');
   const emptyText = fixed.kind === 'account' ? t('merge.none') : t('merge.noAccounts');
   const previewLines: string[] = [];
-  if (preview && preview.error === null && selected) {
+  // A refused merge promises nothing: no preview next to the reason.
+  if (preview && preview.error === null && selected && !ownerOnly) {
     for (const absorbed of preview.absorbed) {
       previewLines.push(t('merge.absorb', { name: absorbed.name, count: absorbed.assignments }));
     }

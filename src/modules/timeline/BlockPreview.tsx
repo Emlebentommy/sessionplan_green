@@ -109,6 +109,13 @@ export const BlockPreview = ({
   // Editors write to every text field in place; links and files show when filled (else a slot).
   const shownFields = fields.filter((field) => (canEdit && isTextField(field)) || isFilled(field));
 
+  // Many empty text fields (more than the two of a new session): the empty ones share lines as
+  // short placeholders, so a card at rest is not mostly empty space (nothing moves on hover).
+  const emptyTextCount = canEdit
+    ? (hasNotes ? 0 : 1) + shownFields.filter((field) => isTextField(field) && getTextValue(item, field).trim() === '').length
+    : 0;
+  const compactEmpty = stackFields || emptyTextCount > 2;
+
   const slots: FieldSlot[] = [];
   if (canEdit) {
     for (const field of fields) {
@@ -135,17 +142,22 @@ export const BlockPreview = ({
   );
 
   const cellsRow = hasCells && (
-    <div className={cn('field-cells-row flex flex-wrap gap-x-4 gap-y-1.5', stackFields && 'field-cells-row--stacked')}>
+    <div className={cn(
+      'field-cells-row flex flex-wrap gap-x-4 gap-y-1.5',
+      stackFields && 'field-cells-row--stacked',
+      !stackFields && compactEmpty && 'field-cells-row--compact-ghosts',
+    )}>
       {showNotes && (canEdit ? (
         <CardTextField
           itemId={item.id}
           fieldKey="notes"
           name={notesName}
+          itemTitle={item.title}
           value={notes}
           width={notesWidth}
           labelled={notesLabelled}
           showFullText={showFullText}
-          compactGhost={stackFields}
+          compactGhost={compactEmpty}
           onChange={(value) => onUpdateRef.current?.({ notes: value })}
         />
       ) : readOnlyNotes)}
@@ -155,12 +167,13 @@ export const BlockPreview = ({
           itemId={item.id}
           fieldKey={field.id}
           name={field.name}
+          itemTitle={item.title}
           value={getTextValue(item, field)}
           width={ownCellWidth(field)}
           labelled
           restriction={fieldAudience?.(field) ?? null}
           showFullText={showFullText}
-          compactGhost={stackFields}
+          compactGhost={compactEmpty}
           maxLength={MAX_LONGTEXT_LENGTH}
           onChange={(value) => onUpdateRef.current?.((current) => setFieldValue(current, field.id, value))}
         />

@@ -937,9 +937,13 @@ describe("tools", () => {
       { id: "p1", name: "Alex", color: "#1d4ed8", userId: 5 },
       { id: "p2", name: "Bea", color: "#0891B2" },
     ];
-    const res = await toolOk(users.owner.pat, "create_session", { data: workshop("Konten", { persons }) });
+    // Assigned: a new session keeps other accounts' persons only then (unassigned ones go, see below).
+    const res = await toolOk(users.owner.pat, "create_session", { data: workshop("Konten", { persons, items: [item("a", "A", { personIds: ["p1"] })] }) });
     expect((await toolOk(users.owner.pat, "get_session", { session: res.sessionId })).data.persons)
       .toEqual([...persons, accountPerson({ id: users.owner.id, name: "Owner" })]);
+    const unassigned = await toolOk(users.owner.pat, "create_session", { data: workshop("Konten", { persons }) });
+    expect((await toolOk(users.owner.pat, "get_session", { session: unassigned.sessionId })).data.persons)
+      .toEqual([persons[1], accountPerson({ id: users.owner.id, name: "Owner" })]);
 
     for (const bad of ["5", 0, 1.5, -3]) {
       const message = await toolError(users.owner.pat, "create_session", {
@@ -948,12 +952,15 @@ describe("tools", () => {
       expect(message, String(bad)).toContain("data.persons[0].userId");
     }
     const dup = await toolError(users.owner.pat, "create_session", {
-      data: workshop("Doppelt", { persons: [persons[0], { ...persons[1], userId: 5 }] }),
+      data: workshop("Doppelt", { persons: [persons[0], { ...persons[1], userId: 5 }], items: [item("a", "A", { personIds: ["p1", "p2"] })] }),
     });
     expect(dup).toContain('data.persons[1].userId: account 5 is already linked to person "p1" (one person per account)');
 
     // A duplicate the planner stored (REST does not check) is tolerated, a new one is not.
-    const stored = workshop("Altlast", { persons: [persons[0], { ...persons[1], userId: 5 }, { id: "p3", name: "Cem", color: "#111111" }] });
+    const stored = workshop("Altlast", {
+      persons: [persons[0], { ...persons[1], userId: 5 }, { id: "p3", name: "Cem", color: "#111111" }],
+      items: [item("a", "A", { personIds: ["p1", "p2"] })],
+    });
     const id = (await users.owner.client.post("/api/sessions", { data: stored })).body.session.id;
     const current = await toolOk(users.owner.pat, "get_session", { session: id });
     const kept = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: current.version, data: current.data });

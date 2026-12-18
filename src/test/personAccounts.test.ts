@@ -19,7 +19,10 @@ import {
   pruneMemberPersons,
   readersChanged,
   referencedPersonIdsWide,
+  remapHiddenAudiences,
   restrictedFieldReaders,
+  templateWithoutAccounts,
+  withoutForeignMemberPersons,
   withoutUnassignedAccountPersons,
 } from '@/lib/personAccounts';
 import { avatarColor } from '@/lib/userAvatar';
@@ -249,6 +252,34 @@ describe('member status in the share dialog', () => {
   });
 });
 
+describe('new sessions and templates (other accounts have no access)', () => {
+  const data = plan({
+    teams: [{ id: 't1', name: 'Technik', color: '#111111' }],
+    persons: [
+      { id: 'p-me', name: 'Olga', color: '#111111', userId: 1 },
+      { id: 'p-carl', name: 'Carl', color: '#222222', userId: 4 },
+      { id: 'p-dora', name: 'Dora', color: '#333333', userId: 5 },
+      { id: 'p-emil', name: 'Emil', color: '#444444', userId: 6, teamId: 't1' },
+      { id: 'p-ines', name: 'Ines', color: '#555555' },
+    ],
+    items: [block('x', ['p-dora'])],
+  });
+
+  it('withoutForeignMemberPersons drops other accounts’ unassigned persons and keeps the rest linked', () => {
+    expect(withoutForeignMemberPersons(data, 1).persons.map((person) => [person.id, person.userId ?? null])).toEqual([
+      ['p-me', 1], ['p-dora', 5], ['p-emil', 6], ['p-ines', null],
+    ]);
+    const mine = plan({ persons: [{ id: 'p-me', name: 'Olga', color: '#111111', userId: 1 }], items: [] });
+    expect(withoutForeignMemberPersons(mine, 1)).toBe(mine);
+  });
+
+  it('templateWithoutAccounts also unlinks the assigned persons of other accounts', () => {
+    expect(templateWithoutAccounts(data, 1).persons.map((person) => [person.id, person.userId ?? null])).toEqual([
+      ['p-me', 1], ['p-dora', null], ['p-emil', null], ['p-ines', null],
+    ]);
+  });
+});
+
 describe('linkPreview', () => {
   const data = plan({
     teams: [{ id: 'ta', name: 'Team A', color: '#111111' }, { id: 'tb', name: 'Team B', color: '#222222' }],
@@ -285,6 +316,32 @@ describe('linkPreview', () => {
     expect(linkPreview(data, { ...args, personId: 'nope' }, 1).error).toBe('unknown_person');
     const linked = linkPersonToAccount(data, args).data;
     expect(linkPreview(linked, args, 1)).toMatchObject({ unchanged: true, readersChange: false, error: null });
+  });
+
+  it('lets an editor merge when a hidden field names the account’s own entry (the server points it to the survivor)', () => {
+    // The editor's view: Dora's own entry reads a field hidden from the editor.
+    const editorView = plan({
+      persons: [
+        { id: 'p-dora', name: 'Dora', color: '#111111' },
+        { id: 'auto-olga', name: 'Olga', color: '#222222', userId: 1 },
+        { id: 'auto-emil', name: 'Emil', color: '#333333', userId: 3 },
+        { id: 'auto-dora', name: 'Dora', color: '#444444', userId: 4 },
+      ],
+      items: [],
+    });
+    const merge = { personId: 'p-dora', userId: 4, accountName: 'Dora', useAccountName: false };
+    expect(linkPreview(editorView, merge, 1, [{ personIds: ['auto-dora'] }]).readersChange).toBe(false);
+    expect(linkPreview(editorView, merge, 1, [{ personIds: ['auto-dora', 'p-dora'], teamIds: [] }]).readersChange).toBe(false);
+    // Widening through a hidden field is still refused: the manual entry reads it, the account would too.
+    expect(linkPreview(editorView, merge, 1, [{ personIds: ['p-dora'] }]).readersChange).toBe(true);
+    // Another account's entry in the hidden audience is not touched.
+    expect(linkPreview(editorView, merge, 1, [{ personIds: ['auto-emil'] }]).readersChange).toBe(false);
+  });
+
+  it('remapHiddenAudiences points absorbed ids to the survivor like the server (first stays, no duplicates)', () => {
+    expect(remapHiddenAudiences([{ personIds: ['a', 'x', 'b'], teamIds: ['t'] }, { teamIds: ['t'] }], new Set(['a', 'b']), 's'))
+      .toEqual([{ personIds: ['s', 'x'], teamIds: ['t'] }, { teamIds: ['t'] }]);
+    expect(remapHiddenAudiences([{ personIds: ['s', 'a'] }], new Set(['a']), 's')).toEqual([{ personIds: ['s'] }]);
   });
 
   it('referencedPersonIdsWide also reads rooms stored as a list', () => {

@@ -275,7 +275,8 @@ export const BreakoutCard = ({
             <ExpandToggle isExpanded={isExpanded} onToggle={() => setIsExpanded(!isExpanded)} stacked />
           </div>
 
-          <div className="flex-1 min-w-0">
+          {/* A size container: from lg the room controls move to their own row by the card's width (index.css). */}
+          <div className="item-header-container flex-1 min-w-0">
             <ItemHeader
               meta={
                 <div className="flex items-center gap-2 text-xs">
@@ -377,7 +378,7 @@ export const BreakoutCard = ({
                   colorOptions={{ kind: 'breakout', value: item.color, onChange: (color) => onUpdate({ color }) }}
                 />
               }
-              // The room controls need a row of their own below lg, or the title shrinks to nothing.
+              // The room controls need a row of their own on narrow cards, or the title shrinks to nothing.
               extraRow={!readOnly}
               classNames={{ meta: 'sm:hidden' }}
             />

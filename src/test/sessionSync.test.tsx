@@ -356,7 +356,7 @@ describe('session sync', () => {
       expect(hook.result.current.syncFailureReason).toBeNull();
     });
 
-    it('falls back to the conflict banner after a lost response when the server keeps no commitId', async () => {
+    it('takes over a server state that is exactly the lost save when the server keeps no commitId (no banner)', async () => {
       const hook = await openSession();
       server.ignoreCommitIds = true;
       server.api.fail({ method: 'PUT', path: /^\/sessions\//, network: 'after' });
@@ -364,8 +364,24 @@ describe('session sync', () => {
       await tick(DEBOUNCE_TIMES.SERVER_PUT);
       await tick(SERVER_PUT_RETRY_MS);
       expect(server.puts()).toHaveLength(2);
-      expect(hasConflict(hook)).toBe(true);
+      // The 409 holds exactly what was sent (the content confirms it): nothing to decide.
+      expect(hasConflict(hook)).toBe(false);
+      expect(localTitle(hook)).toBe('Mine');
       expect(server.title()).toBe('Mine');
+    });
+
+    it('falls back to the conflict banner after a lost response when the server keeps no commitId and someone else wrote too', async () => {
+      const hook = await openSession();
+      server.ignoreCommitIds = true;
+      server.api.fail({ method: 'PUT', path: /^\/sessions\//, network: 'after' });
+      edit(hook, 'Mine');
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(server.title()).toBe('Mine');
+      server.foreignWrite('Theirs');
+      await tick(SERVER_PUT_RETRY_MS);
+      expect(hasConflict(hook)).toBe(true);
+      expect(localTitle(hook)).toBe('Mine');
+      expect(server.title()).toBe('Theirs');
     });
   });
 
@@ -553,6 +569,29 @@ describe('session sync', () => {
       expect(localItem(hook, 'b1').notes).toBe('Begrüßung');
       // The server's change is no undo step of its own.
       expect(hook.result.current.latestUndoKey).toBe('item:b1');
+      expect(hook.result.current.hasUnsyncedChanges).toBe(false);
+    });
+
+    it('(a) takes over a persons change on top of an own save whose answer got lost (structural edit): no banner', async () => {
+      reopen();
+      const hook = await openSession();
+      server.api.fail({ method: 'PUT', path: /^\/sessions\//, network: 'after' });
+      act(() => hook.result.current.updateItem('b2', { duration: 25 }));
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      // The PUT reached the server (version 2), its answer got lost.
+      expect(serverItem('b2').duration).toBe(25);
+      // An account gains access: the server appends its person (no commit id).
+      server.api.editSessionAs(server.sessionId, OWNER_ID, { ...structuredClone(serverData()), persons: [...serverData().persons, alex] }, null);
+      act(() => hook.result.current.updateItem('b1', { duration: 30 }));
+      await tick(SERVER_PUT_RETRY_MS);
+      await tick(POLLING_INTERVALS.ACTIVE);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(false);
+      expect(personIds(hook.result.current.workshop)).toEqual(['p-olga', 'p-ines', 'p-alex']);
+      expect(localItem(hook, 'b2').duration).toBe(25);
+      expect(localItem(hook, 'b1').duration).toBe(30);
+      expect(serverItem('b1').duration).toBe(30);
+      expect(personIds(serverData())).toEqual(['p-olga', 'p-ines', 'p-alex']);
       expect(hook.result.current.hasUnsyncedChanges).toBe(false);
     });
 

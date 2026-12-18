@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { type SetStateAction, useEffect, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -68,5 +70,17 @@ describe('BlockEditDialog mobile auto-save', () => {
     expect(onUpdate.mock.calls.map(([updates]) => updates.title)).toEqual(['S', 'Se', 'Ses']);
     expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Ses', duration: 10 }));
     expect(title.value).toBe('Ses');
+  });
+
+  it('lays the notes out like a text field of the plan: label with icon, three rows, „Notizen …“', async () => {
+    render(<Harness onUpdate={vi.fn()} />);
+    const notes = (await screen.findByLabelText('dialog.notes')) as HTMLTextAreaElement;
+    expect(notes).toHaveAttribute('rows', '3');
+    expect(notes).toHaveAttribute('placeholder', 'dialog.notesPlaceholder');
+    expect(document.querySelector('label[for="notes"] svg')).not.toBeNull();
+    const de = JSON.parse(readFileSync(join(process.cwd(), 'public/locales/de/common.json'), 'utf8'));
+    const en = JSON.parse(readFileSync(join(process.cwd(), 'public/locales/en/common.json'), 'utf8'));
+    expect(de.dialog.notesPlaceholder).toBe('Notizen …');
+    expect(en.dialog.notesPlaceholder).toBe('Notes …');
   });
 });

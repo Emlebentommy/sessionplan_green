@@ -64,6 +64,9 @@ export const PersonAvatar = ({
   );
 
   const styleProps = { backgroundColor: color, color: getContrastingTextColor(color) };
+  // Read out as a picture with the full name (and the inactive state), never as the initials.
+  const label = title || name;
+  const imageLabel = inactive && inactiveLabel && !label.includes(inactiveLabel) ? `${label} (${inactiveLabel})` : label;
 
   const content = (
     <>
@@ -112,12 +115,14 @@ export const PersonAvatar = ({
   return (
     <div
       title={title ?? name}
+      role="img"
+      aria-label={imageLabel}
       data-avatar={showImage ? 'image' : 'initials'}
       data-inactive={inactive ? '' : undefined}
       className={cn(baseClasses, className)}
       style={styleProps}
     >
-      {content}
+      <span aria-hidden="true" className="contents">{content}</span>
     </div>
   );
 };

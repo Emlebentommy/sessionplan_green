@@ -192,8 +192,9 @@ export interface ShareEntry {
 
 /**
  * An account with access to a session (`GET /api/sessions/{id}/members`): the
- * owner first, then the shares. Never an email. `permission` only for callers
- * who may edit (owner or edit share); people with view access get none.
+ * owner first, then the shares. `email` only for the owner (who sees the
+ * addresses under „Freigaben“ anyway). `permission` only for callers who may
+ * edit (owner or edit share); people with view access get none.
  */
 export interface SessionMember {
   id: number;
@@ -201,6 +202,8 @@ export interface SessionMember {
   /** See {@link AvatarUrl}; absent on older servers (= no picture). */
   avatarUrl?: AvatarUrl;
   permission?: SessionPermission;
+  /** Only for the owner: tells accounts with the same name apart. */
+  email?: string;
 }
 
 /** `GET /api/sessions/{id}/shares` (also returned by share changes). */

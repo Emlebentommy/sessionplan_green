@@ -44,6 +44,7 @@ import {
 } from '@/lib/libraryApi';
 import { generateId, type WorkshopData, type WorkshopItem } from '@/types/workshop';
 import { stripAttachmentValues, stripItemAttachments } from '@/lib/plan-fields';
+import { templateWithoutAccounts } from '@/lib/personAccounts';
 
 export type LibraryStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -240,10 +241,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     await mutate((library) => appendEntries(library, 'blocks', [entry]));
   }, [mutate]);
 
+  // Templates link no one else's account: other accounts' unassigned persons go, assigned ones lose the link.
   const saveTemplate = useCallback(async (name: string, data: WorkshopData) => {
-    const entry: WorkshopTemplate = { id: generateId(), name, createdAt: new Date().toISOString(), data: stripAttachmentValues(data) };
+    const entry: WorkshopTemplate = {
+      id: generateId(), name, createdAt: new Date().toISOString(), data: templateWithoutAccounts(stripAttachmentValues(data), userId),
+    };
     await mutate((library) => appendEntries(library, 'templates', [entry]));
-  }, [mutate]);
+  }, [mutate, userId]);
 
   const deleteBlock = useCallback(async (id: string) => {
     const removed = takeOut(viewRef.current.blocks, id);

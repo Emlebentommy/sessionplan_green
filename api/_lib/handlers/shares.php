@@ -227,31 +227,37 @@ function h_session_edit_link(Request $request): ApiResponse
  * @param array<string,mixed> $session
  * @return list<array<string,mixed>>
  */
-function session_members_out(array $session, bool $withPermission): array
+function session_members_out(array $session, bool $withPermission, bool $withEmail = false): array
 {
     $out = [];
-    $owner = q_one('SELECT id, name, avatar_sha256 FROM users WHERE id = ? AND is_active = 1', [(int) $session['owner_id']]);
+    $owner = q_one('SELECT id, name, email, avatar_sha256 FROM users WHERE id = ? AND is_active = 1', [(int) $session['owner_id']]);
     if ($owner !== null) {
         $out[] = user_ref_out((int) $owner['id'], (string) $owner['name'], $owner['avatar_sha256'])
-            + ($withPermission ? ['permission' => 'owner'] : []);
+            + ($withPermission ? ['permission' => 'owner'] : [])
+            + ($withEmail ? ['email' => (string) $owner['email']] : []);
     }
-    $rows = q_all('SELECT u.id, u.name, u.avatar_sha256, sh.permission
+    $rows = q_all('SELECT u.id, u.name, u.email, u.avatar_sha256, sh.permission
                    FROM session_shares sh JOIN users u ON u.id = sh.user_id
                    WHERE sh.session_id = ? AND u.is_active = 1 AND u.id <> ?
                    ORDER BY ' . sql_lower('u.name') . ', u.id', [$session['id'], (int) $session['owner_id']]);
     foreach ($rows as $r) {
         $out[] = user_ref_out((int) $r['id'], (string) $r['name'], $r['avatar_sha256'])
-            + ($withPermission ? ['permission' => (string) $r['permission']] : []);
+            + ($withPermission ? ['permission' => (string) $r['permission']] : [])
+            + ($withEmail ? ['email' => (string) $r['email']] : []);
     }
     return $out;
 }
 
-/** GET /api/sessions/{id}/members – ab Leserecht. */
+/**
+ * GET /api/sessions/{id}/members – ab Leserecht. Die E-Mail-Adressen nur für
+ * die Eigentümer*in (sie sieht sie ohnehin in den Freigaben): Namen wählen die
+ * Konten selbst, beim Zusammenlegen unterscheidet die Adresse gleichnamige.
+ */
 function h_session_members(Request $request): ApiResponse
 {
     [$session, $permission] = session_require($request, 'view');
     $withPermission = SP_PERMISSION_RANK[$permission] >= SP_PERMISSION_RANK['edit'];
-    return ok(['members' => session_members_out($session, $withPermission)]);
+    return ok(['members' => session_members_out($session, $withPermission, $permission === 'owner')]);
 }
 
 // ── Mitwirkende mit Konto zusammenlegen (member_persons.php) ────────────────

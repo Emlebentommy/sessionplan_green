@@ -138,14 +138,29 @@ describe("persons for accounts with access", () => {
     // Malformed persons stay as they are.
     expect((await create(olga, workshop("Kaputt", { persons: "x" }))).session.data.persons).toBe("x");
 
-    // Duplicate: the copying account is listed (here an editor of the original), the others keep their links.
+    // Duplicate: the copying account is listed (here an editor of the original). Other accounts have
+    // no access to the copy: their unassigned persons go (like on access loss), assigned ones stay.
     await share(imported.id, bea);
     const copy = await bea.client.post(`/api/sessions/${imported.id}/duplicate`, {});
     expect(copy.status, JSON.stringify(copy.body)).toBe(201);
-    expect(copy.body.session.data.persons.map((p: Json) => p.userId ?? null)).toEqual([null, olga.id, bea.id]);
+    expect(copy.body.session.data.persons.map((p: Json) => p.userId ?? null)).toEqual([null, bea.id]);
     // The person the share created is Bea's; a copy by her does not get a second one.
     const again = await bea.client.post(`/api/sessions/${copy.body.session.id}/duplicate`, {});
     expect(again.body.session.data.persons.filter((p: Json) => p.userId === bea.id)).toHaveLength(1);
+    // A copy saved through REST („Als Kopie speichern“, a template) the same way: Olga's assigned
+    // person stays (inactive in Bea's copy), Carl's unassigned one goes.
+    const withOthers = workshop("Kopie mit anderen", {
+      persons: [
+        { id: "p-o", name: "Olga Owner", color: "#111111", userId: olga.id },
+        { id: "p-c", name: "Carl", color: "#222222", userId: carl.id },
+        { id: "p-t", name: "Tom", color: "#333333", userId: carl.id + 1000, teamId: "t1" },
+      ],
+      teams: [{ id: "t1", name: "Technik", color: "#0891B2" }],
+      items: [block("a", { personIds: ["p-o"] })],
+    });
+    const saved = await create(bea, withOthers);
+    expect(saved.session.data.persons.map((p: Json) => p.id)).toEqual(["p-o", "p-t", expect.any(String)]);
+    expect(saved.session.data.persons[2]).toEqual(person(bea));
   });
 
   // ── Access gained ──────────────────────────────────────────────────────────
@@ -543,8 +558,10 @@ describe("persons for accounts with access", () => {
   });
 
   it("checks rights and input of the link endpoint", async () => {
+    // „Vergeben“ is assigned: a new session keeps another account's person only then.
     const { id } = await create(olga, workshop("Rechte", {
       persons: [{ id: "p-free", name: "Frei", color: "#111111" }, { id: "p-taken", name: "Vergeben", color: "#222222", userId: 999999 }],
+      items: [block("a", { personIds: ["p-taken"] })],
     }));
     await share(id, bea, "view");
     await share(id, carl);

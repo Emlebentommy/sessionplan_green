@@ -92,24 +92,52 @@ const DropdownMenuCheckboxItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.CheckboxItem>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.CheckboxItem> & {
     indicatorPosition?: "left" | "right";
+    /**
+     * "switch": an on/off setting – a small switch at the right shows the state also when
+     * off (look only, `aria-hidden`; the item stays a menuitemcheckbox with aria-checked).
+     */
+    indicator?: "check" | "switch";
   }
->(({ className, children, checked, indicatorPosition = "left", ...props }, ref) => (
+>(({ className, children, checked, indicatorPosition = "left", indicator = "check", ...props }, ref) => (
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
       "relative flex cursor-default select-none items-center rounded-sm py-1.5 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground active:bg-accent-active",
-      indicatorPosition === "right" ? "pl-2 pr-8" : "pl-8 pr-2",
+      indicator === "switch" ? "gap-3 px-2" : indicatorPosition === "right" ? "pl-2 pr-8" : "pl-8 pr-2",
       className,
     )}
     checked={checked}
     {...props}
   >
-    <span className={cn("absolute flex h-3.5 w-3.5 items-center justify-center", indicatorPosition === "right" ? "right-2" : "left-2")}>
-      <DropdownMenuPrimitive.ItemIndicator>
-        <Check className="h-4 w-4" />
-      </DropdownMenuPrimitive.ItemIndicator>
-    </span>
-    {children}
+    {indicator === "switch" ? (
+      <>
+        <span className="min-w-0 flex-1">{children}</span>
+        <span
+          aria-hidden="true"
+          data-menu-switch={checked === true ? "on" : "off"}
+          className={cn(
+            "inline-flex h-4 w-7 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
+            checked === true ? "bg-primary" : "bg-input",
+          )}
+        >
+          <span
+            className={cn(
+              "block h-3 w-3 rounded-full bg-background shadow transition-transform",
+              checked === true ? "translate-x-3" : "translate-x-0",
+            )}
+          />
+        </span>
+      </>
+    ) : (
+      <>
+        <span className={cn("absolute flex h-3.5 w-3.5 items-center justify-center", indicatorPosition === "right" ? "right-2" : "left-2")}>
+          <DropdownMenuPrimitive.ItemIndicator>
+            <Check className="h-4 w-4" />
+          </DropdownMenuPrimitive.ItemIndicator>
+        </span>
+        {children}
+      </>
+    )}
   </DropdownMenuPrimitive.CheckboxItem>
 ));
 DropdownMenuCheckboxItem.displayName = DropdownMenuPrimitive.CheckboxItem.displayName;

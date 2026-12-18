@@ -34,7 +34,8 @@
     "groupFor": "Empty fields of “{{title}}”"
   },
   "inline": {
-    "placeholder": "{{name}} …"
+    "placeholder": "{{name}} …",
+    "fieldLabel": "{{field}} – “{{title}}”"
   },
   "link": {
     "addTo": "Add a link to “{{name}}”",

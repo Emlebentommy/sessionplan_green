@@ -52,8 +52,12 @@ import { BlockCategorySelect } from './BlockCategorySelect';
 import { usePlanFields } from '@/modules/planner/planFields';
 import { getFileValues, withFieldValue } from '@/lib/plan-fields';
 import { FieldEditor } from './fields/FieldEditor';
+import { FIELD_TYPE_ICONS } from './fields/fieldIcons';
 import { FieldForm } from './fields/FieldForm';
 import { useFieldUploads } from './fields/useFieldUploads';
+
+/** The notes are a text field like the plan's own ones (same icon). */
+const NotesIcon = FIELD_TYPE_ICONS.longtext;
 
 /** Accounts offered at once in „Mit Zugriff auf diese Session“; the rest behind „Alle anzeigen“. */
 const MEMBER_CHIPS_SHOWN = 12;
@@ -456,8 +460,14 @@ export const BlockEditDialog = ({
       {/* Notes and the plan's own fields (the same for every item):
           half and third fields side by side from `sm` (thirds as halves: the dialog is narrow), the rest across. */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-dialog-fields="">
-        <div className={cn('space-y-2', dialogColumnSpan(builtins.notes.width))}>
-          <Label htmlFor="notes">{t('dialog.notes')}</Label>
+        {/* Laid out like a text field of the plan (FieldEditor): same label with icon, same height. */}
+        <div className={cn('space-y-2', dialogColumnSpan(builtins.notes.width))} data-builtin-field="notes">
+          <Label htmlFor="notes">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <NotesIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              {t('dialog.notes')}
+            </span>
+          </Label>
           <FormattedTextField
             id="notes"
             value={formData.notes || ''}
@@ -468,7 +478,7 @@ export const BlockEditDialog = ({
             }}
             placeholder={t('dialog.notesPlaceholder')}
             multiline
-            rows={4}
+            rows={3}
             toolbarSize="sm"
           />
         </div>

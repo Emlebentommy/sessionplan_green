@@ -36,6 +36,13 @@ import { isToolId, placementOf, TOOL_IDS, type DockSize, type ToolId, type ToolP
 export interface UseToolsStateArgs {
   /** Editors of a loaded plan: the tool bar exists. */
   available: boolean;
+  /**
+   * The plan has loaded (for anyone, also without edit rights). The defaults
+   * (empty session → „Hinzufügen“, remembered panel) apply only when the plan
+   * loads editable; edit rights gained later show the bar without opening a
+   * panel (§5.9). Default: `available`.
+   */
+  loaded?: boolean;
   isLg: boolean;
   /** At least 768 px wide (tablet). */
   isMd: boolean;
@@ -106,7 +113,7 @@ export const firstControlOf = (tool: ToolId): HTMLElement | null => {
     ?? panel.querySelector<HTMLElement>('[data-panel-body] button, [data-panel-body] [href], [data-panel-body] input, [data-panel-footer] button');
 };
 
-export const useToolsState = ({ available, isLg, isMd, emptySession, startPlan }: UseToolsStateArgs): ToolsState => {
+export const useToolsState = ({ available, loaded = available, isLg, isMd, emptySession, startPlan }: UseToolsStateArgs): ToolsState => {
   const [active, setActive] = useState<ToolId | null>(null);
   const [collapsed, setCollapsed] = useState<boolean>(getPlannerToolsCollapsed);
   const [dockSize, setDockSize] = useState<DockSize>('normal');
@@ -150,10 +157,12 @@ export const useToolsState = ({ available, isLg, isMd, emptySession, startPlan }
     if (isLgRef.current) setPlannerPanel(tool);
   }, []);
 
-  // First time the plan is available: the empty-session default, else the remembered panel (≥ lg).
+  // When the plan has loaded, once: if it is editable then, the empty-session default, else the
+  // remembered panel (≥ lg). Rights gained later open nothing (the effect below shows the bar).
   useEffect(() => {
-    if (!available || initializedRef.current) return;
+    if (!loaded || initializedRef.current) return;
     initializedRef.current = true;
+    if (!available) return;
     if (emptySession && isMd) {
       // Tablets: the start-plan flow focuses the new block's title (on-screen keyboard) – no dock then.
       if (isLg || !startPlan) setActive('add');
@@ -164,7 +173,7 @@ export const useToolsState = ({ available, isLg, isMd, emptySession, startPlan }
     if (isToolId(stored)) setActive(stored);
     // Read once, on the plan as it arrived (before the start-plan block is added).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [available]);
+  }, [loaded, available]);
 
   // Rights lost: everything closes, the focus goes to „Nur lesen“. Gained: the bar shows, nothing opens.
   useEffect(() => {

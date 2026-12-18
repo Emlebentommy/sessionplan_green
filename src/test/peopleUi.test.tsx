@@ -97,6 +97,16 @@ describe('PersonAvatar', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(container.firstElementChild).toHaveAttribute('data-avatar', 'initials');
   });
+
+  it('is read out as a picture with the full name (and the inactive state), not as initials', () => {
+    const { rerender } = render(<PersonAvatar name="Emil Engel" color="#111111" />);
+    expect(screen.getByRole('img', { name: 'Emil Engel' })).toHaveTextContent('EE');
+    rerender(<PersonAvatar name="Emil Engel" color="#111111" inactiveLabel="Inaktiv – kein Zugriff mehr" />);
+    expect(screen.getByRole('img', { name: 'Emil Engel (Inaktiv – kein Zugriff mehr)' })).toBeInTheDocument();
+    // personDisplay() puts the state into the title already: not twice.
+    rerender(<PersonAvatar name="Emil Engel" color="#111111" title="Emil Engel – Inaktiv – kein Zugriff mehr" inactiveLabel="Inaktiv – kein Zugriff mehr" />);
+    expect(screen.getByRole('img', { name: 'Emil Engel – Inaktiv – kein Zugriff mehr' })).toBeInTheDocument();
+  });
 });
 
 describe('PersonAvatarList and team pills', () => {
@@ -166,6 +176,12 @@ describe('PersonAvatarList and team pills', () => {
     expect(avatars.map((avatar) => avatar.hasAttribute('data-inactive'))).toEqual([false, true, false]);
     expect(avatars[1]).toHaveClass('person-avatar--inactive');
     expect(avatars[1]).toHaveTextContent('people.inactive');
+    // Greyed without fading the initials (contrast), marked by a dashed ring.
+    const css = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
+    const rule = /\.person-avatar--inactive \{([^}]*)\}/.exec(css)![1];
+    expect(rule).toContain('grayscale(1)');
+    expect(rule).toContain('outline: 1px dashed hsl(var(--muted-foreground))');
+    expect(rule).not.toContain('opacity');
     unmount();
 
     // Public and snapshot links have no members: initials only.

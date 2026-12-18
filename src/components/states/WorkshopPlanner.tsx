@@ -839,6 +839,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   // The tool bar and its panels (editors of a loaded plan); Live changes nothing about them.
   const tools = useToolsState({
     available: canEdit && !isLoading && !loadError,
+    loaded: !isLoading && !loadError,
     isLg,
     isMd,
     emptySession: !!sessionId && !planHasItems,

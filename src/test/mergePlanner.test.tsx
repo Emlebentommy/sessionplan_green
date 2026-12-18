@@ -48,9 +48,10 @@ const persons = (): Person[] => [
   { id: 'p-gone', name: 'Gerd', color: '#666666', userId: GONE },
 ];
 
-const plan = ({ restricted = false }: { restricted?: boolean } = {}): WorkshopData => makeWorkshop({
+const plan = ({ restricted = false, fields }: { restricted?: boolean; fields?: PlanField[] } = {}): WorkshopData => makeWorkshop({
   persons: persons(),
   ...(restricted && { fields: [BUDGET] }),
+  ...(fields && { fields }),
   items: [
     makeBlock({ id: 'b1', title: 'Begrüßung', personIds: ['p-bea', 'p-gone'] }),
     makeBlock({ id: 'b2', title: 'Workshop', personIds: ['p-jana'] }),
@@ -58,8 +59,8 @@ const plan = ({ restricted = false }: { restricted?: boolean } = {}): WorkshopDa
   ],
 });
 
-const open = ({ as = OLGA, restricted = false, shares = { [ALEX]: 'edit', [BEA]: 'view', [CARL]: 'view' } }: {
-  as?: number; restricted?: boolean; shares?: Record<number, SharePermission>;
+const open = ({ as = OLGA, restricted = false, fields, shares = { [ALEX]: 'edit', [BEA]: 'view', [CARL]: 'view' } }: {
+  as?: number; restricted?: boolean; fields?: PlanField[]; shares?: Record<number, SharePermission>;
 } = {}) => {
   const api = createFakeApi({
     users: [
@@ -70,7 +71,7 @@ const open = ({ as = OLGA, restricted = false, shares = { [ALEX]: 'edit', [BEA]:
       { id: GONE, name: 'Gerd', email: 'gerd@example.org' },
     ],
   });
-  const session = api.addSession({ ownerId: OLGA, data: plan({ restricted }), shares });
+  const session = api.addSession({ ownerId: OLGA, data: plan({ restricted, fields }), shares });
   setCsrfToken(api.loginAs(as));
   api.install();
   render(
@@ -148,6 +149,32 @@ describe('merging in the planner', () => {
     expect(stored(api, sessionId).items[2].personIds).toEqual(['p-bea-auto']);
   });
 
+  it('lets an editor merge an entry with the account whose own entry reads a hidden field, without Undo', async () => {
+    // The owner restricted „Honorar“ to Bea's own (automatic) entry; Alex cannot see the field.
+    const fee: PlanField = { id: 'f-fee', name: 'Honorar', type: 'longtext', visibleTo: { personIds: ['p-bea-auto'] } };
+    const { api, sessionId } = open({ as: ALEX, fields: [fee] });
+    await screen.findByDisplayValue('Begrüßung');
+    await membersLoaded(api);
+    const view = openMergeView('p-bea');
+    fireEvent.click(within(view).getByRole('radio', { name: /Bea Berg/ }));
+    // The server points the hidden field to the survivor: nobody's reading changes, so it is allowed.
+    expect(within(view).queryByRole('alert')).toBeNull();
+    const confirm = within(view).getByRole('button', { name: 'merge.confirm' });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(stored(api, sessionId).persons!.find((person) => person.id === 'p-bea')?.userId).toBe(BEA));
+    expect(stored(api, sessionId).fields).toEqual([{ ...fee, visibleTo: { personIds: ['p-bea'] } }]);
+    // Undo would put Bea's own entry back while the hidden field stays with the survivor (Bea would
+    // lose „Honorar“): the toast offers no Undo, and earlier steps cannot bring the old entries back.
+    await screen.findByText(/merge\./);
+    expect(screen.queryByRole('button', { name: 'actions.undo' })).toBeNull();
+    const puts = api.requestsTo('PUT', `/sessions/${sessionId}`).length;
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(api.requestsTo('PUT', `/sessions/${sessionId}`).length).toBe(puts);
+    expect(stored(api, sessionId).persons!.some((person) => person.id === 'p-bea-auto')).toBe(false);
+  });
+
   it('offers „Mit Konto zusammenlegen …“ in the row menu of a person without account (a view of the panel)', async () => {
     const { api, sessionId } = open();
     await screen.findByDisplayValue('Begrüßung');
@@ -158,10 +185,15 @@ describe('merging in the planner', () => {
 
     const view = openMergeView('p-jana');
     const form = view.querySelector<HTMLElement>('[data-merge-form="person"]')!;
-    // Accounts without person first, then those already listed (Gerd has no access: not offered).
+    // Accounts without person first, then those already listed (Gerd has no access: not offered);
+    // the owner sees their addresses (accounts choose their names), none is chosen beforehand.
     expect(within(form).getAllByRole('radio').map((radio) => radio.closest('label')!.textContent)).toEqual([
-      'CCarl', 'Omerge.youmerge.alreadyListed', 'AAlexmerge.alreadyListed', 'BBBea Bergmerge.alreadyListed',
+      'CCarlcarl@example.org',
+      'Omerge.youolga@example.org · merge.alreadyListed',
+      'AAlexalex@example.org · merge.alreadyListed',
+      'BBBea Bergbea@example.org · merge.alreadyListed',
     ]);
+    expect(within(form).getAllByRole('radio').some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
     fireEvent.click(within(form).getByRole('radio', { name: /Carl/ }));
     fireEvent.click(within(form).getByRole('radio', { name: 'merge.keepName' }));
     fireEvent.click(within(form).getByRole('button', { name: 'merge.confirm' }));
@@ -177,8 +209,11 @@ describe('merging in the planner', () => {
     await membersLoaded(api);
     openPersonsSection();
     const dialog = openMergeView('p-bea'); // Bea Berg (by hand)
-    // Same name: Bea's account is chosen, and the hidden „Budget“ names this entry.
-    expect(within(dialog).getAllByRole('radio')[0]).toBeChecked();
+    // Same name: Bea's account comes first but is not chosen beforehand (no address for editors);
+    // the hidden „Budget“ names this entry.
+    expect(within(dialog).getAllByRole('radio')[0]).not.toBeChecked();
+    expect(within(dialog).getAllByRole('radio')[0].closest('label')!.textContent).not.toContain('@');
+    fireEvent.click(within(dialog).getAllByRole('radio')[0]);
     expect(within(dialog).getByRole('alert')).toHaveTextContent('merge.ownerOnly');
     expect(within(dialog).getByRole('button', { name: 'merge.confirm' })).toBeDisabled();
     // Any account would read „Budget“ through this entry.

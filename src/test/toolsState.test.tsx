@@ -128,6 +128,28 @@ describe('edit rights and screen size', () => {
     expect(result.current.active).toBeNull();
   });
 
+  it('a viewer who gains edit rights while the plan is open gets the bar without a panel (remembered or empty-session default)', () => {
+    setPlannerPanel('people');
+    const viewer = args({ available: false, loaded: true });
+    const remembered = renderHook((props: UseToolsStateArgs) => useToolsState(props), { initialProps: viewer });
+    expect(remembered.result.current.active).toBeNull();
+    remembered.rerender(args({ loaded: true }));
+    expect(remembered.result.current.visible).toBe(true);
+    expect(remembered.result.current.active).toBeNull();
+    remembered.unmount();
+
+    const empty = renderHook((props: UseToolsStateArgs) => useToolsState(props), { initialProps: { ...viewer, emptySession: true } });
+    empty.rerender(args({ loaded: true, emptySession: true }));
+    expect(empty.result.current.active).toBeNull();
+    empty.unmount();
+
+    // While the plan still loads nothing is decided: an editable plan then gets its defaults.
+    const loading = renderHook((props: UseToolsStateArgs) => useToolsState(props), { initialProps: args({ available: false, loaded: false }) });
+    loading.rerender(args({ loaded: true }));
+    expect(loading.result.current.active).toBe('people');
+    setPlannerPanel(null);
+  });
+
   it('crossing lg: a desktop „Einrichten“ closes, other tools keep their panel in the new placement', () => {
     const { result, rerender } = renderHook((props: UseToolsStateArgs) => useToolsState(props), { initialProps: args() });
     act(() => result.current.toggle('people'));

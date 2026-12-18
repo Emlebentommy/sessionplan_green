@@ -238,7 +238,8 @@ describe('breakout rooms in „Breite Ansicht“', () => {
     const ghost = firstRoomCard.querySelector('[data-field-id="f-empty"]')!;
     expect(ghost).toHaveAttribute('data-field-state', 'ghost');
     expect(ghost).not.toHaveClass('card-text-field--compact');
-    expect(ghost.querySelector('textarea')).toHaveAttribute('aria-label', 'Ort');
+    // Named after the field and the room's block (inline.fieldLabel: „Ort – „Raum-Block 0““).
+    expect(ghost.querySelector('textarea')).toHaveAttribute('aria-label', 'inline.fieldLabel');
   });
 
   it('narrow rooms keep one column of fields (4 rooms at 1332 px: 4 side by side, 313 px each)', async () => {
@@ -254,7 +255,8 @@ describe('breakout rooms in „Breite Ansicht“', () => {
     const ghost = lane(0).querySelector('[data-field-id="f-empty"]')!;
     expect(ghost).toHaveAttribute('data-field-state', 'ghost');
     expect(ghost).toHaveClass('card-text-field--compact');
-    expect(ghost.querySelector('textarea')).toHaveAttribute('aria-label', 'Ort');
+    // Named after the field and the room's block (inline.fieldLabel: „Ort – „Raum-Block 0““).
+    expect(ghost.querySelector('textarea')).toHaveAttribute('aria-label', 'inline.fieldLabel');
   });
 
   it('keeps the usual layout without the setting, below lg, or before anything is measured', async () => {

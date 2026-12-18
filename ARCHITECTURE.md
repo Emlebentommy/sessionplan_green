@@ -233,7 +233,9 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   Tagesversion und `person.added`/`person.removed` mit `auto: true` im Protokolleintrag des
   Ereignisses – so übernehmen offene Planer sie ohne Konfliktmeldung (`src/lib/planRebase.ts`,
   Strategie „nur Personen“). Wer eingeschränkte Felder liest, ändert sich dadurch nie. Der
-  öffentliche Link lässt nirgends eingeplante Personen mit Konto weg. Zusammenlegen einer Person
+  öffentliche Link lässt nirgends eingeplante Personen mit Konto weg. Neue Sessions (auch Kopien,
+  Vorlagen, MCP) behalten von anderen Konten nur eingeplante Personen; Vorlagen der Bibliothek
+  speichert das Frontend ohne fremde Verknüpfungen (`templateWithoutAccounts`). Zusammenlegen einer Person
   ohne Konto mit einem Konto: `POST /api/sessions/{id}/persons/link` (Owner und Bearbeitende;
   wer nicht Eigentümer\*in ist, nur ohne Änderung daran, wer eingeschränkte Felder liest – sonst
   403 `visibility_owner_only`); die reine Operation `session_data_link_person()` und ihr
@@ -251,10 +253,14 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   fest (`MemberPersonStatus` je Konto: Hinweis bei gleichem Namen, „Hinzufügen“,
   „Zusammenlegen …“; Owner in der Personenliste, Bearbeitende in „Bei den Mitwirkenden“), im
   Zeilenmenü von „Mitwirkende“ ist die Person fest (Ansicht `MergeView` im Panel). Wer nicht Owner ist,
-  sieht vorab, wenn der Server ablehnen würde (`readersChanged` mit `hiddenFieldAudiences`);
-  jede Ablehnung erscheint im Formular. Im Planer läuft es über
+  sieht vorab, wenn der Server ablehnen würde (`readersChanged` mit `hiddenFieldAudiences`, deren
+  aufgenommene Personen wie auf dem Server auf die bleibende zeigen); jede Ablehnung erscheint im
+  Formular. Ein Konto ist nie vorausgewählt (Namen wählen die Konten selbst); die Owner-Person
+  sieht die E-Mail-Adressen (`GET …/members` liefert sie nur ihr). Im Planer läuft es über
   `useWorkshop().linkPersonToAccount` (`replacePlanOnServer`: erst speichern, dann schreiben,
-  Antwort übernehmen) als **ein** Undo-Schritt mit Toast „Rückgängig“; auf der Übersicht ruft der
+  Antwort übernehmen) als **ein** Undo-Schritt mit Toast „Rückgängig“ – außer für
+  Nicht-Eigentümer\*innen, wenn ein für sie unsichtbares Feld eine aufgenommene Person nennt (dann
+  ohne Undo und mit geleertem Verlauf: Rückgängig nähme dem Konto still das Lesen); auf der Übersicht ruft der
   Dialog den Endpunkt selbst und zeigt die Antwort. Nach Freigabe hinzufügen/entziehen und
   Übertragen fragt der Planer sofort nach (`onSessionDataChanged` → `pollNow`), die Übersicht
   lädt ihre Kopie neu; ändert sich die Menge der verknüpften Konten im Plan, lädt der Planer
@@ -484,7 +490,9 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
     nur Personen mit Konto am Ende angehängt und/oder nirgends erwähnte Personen mit Konto ohne
     Team entfernt (Zugriffsereignisse), wird dasselbe lokal und in allen Rückgängig/Wiederholen-
     Ständen nachgezogen – kein Banner, kein eigener Undo-Schritt; dieselben Daten mit neuer
-    Version zählen genauso. (b) Sind die eigenen Änderungen nur Texte (Titel, Notizen, eigene
+    Version zählen genauso. Als Ausgangsstand dient der zuletzt bestätigte – oder, wenn der
+    Server genau ein eigenes noch unbestätigtes Speichern (Antwort verloren) plus Personen hält,
+    dieses (die Übereinstimmung beweist, dass es angekommen ist). (b) Sind die eigenen Änderungen nur Texte (Titel, Notizen, eigene
     Textfelder von Einträgen) und hat der Server genau diese nicht geändert, werden sie auf den
     Serverstand gelegt (ein Undo-Schritt wie beim übernommenen Polling). Danach folgt ein PUT auf
     der neuen Version; die Version wird erst übernommen, wenn der abgeglichene Stand gerendert

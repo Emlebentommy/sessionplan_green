@@ -697,6 +697,8 @@ describe("field visibility", () => {
       expect((await olga.client.put(`/api/sessions/${id}/shares/${account.id}`, { permission: "edit" })).status).toBe(200);
     }
     const read = async (account: Account) => (await account.client.get(`/api/sessions/${id}`)).body.session;
+    // Erik's unassigned person did not survive the creation (no access yet); his share added a new one.
+    v = (await read(olga)).version as number;
     const write = async (account: Account, next: Json) => {
       const res = await account.client.put(`/api/sessions/${id}`, { data: next, baseVersion: v });
       expect(res.status, JSON.stringify(res.body)).toBe(200);

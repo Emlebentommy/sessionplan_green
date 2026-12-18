@@ -42,6 +42,8 @@ interface CardTextFieldProps {
   fieldKey: string;
   /** The field's name: label, placeholder and accessible name. */
   name: string;
+  /** The item's title: part of the accessible name („Notizen – „Begrüßung““), so a list of form fields tells the cards apart. */
+  itemTitle?: string;
   value: string;
   width: CellWidth;
   /** Show the name as a small label above a filled value. */
@@ -59,6 +61,7 @@ export const CardTextField = ({
   itemId,
   fieldKey,
   name,
+  itemTitle = '',
   value,
   width,
   labelled,
@@ -91,6 +94,7 @@ export const CardTextField = ({
   const state: CardTextFieldState = focused || editing ? 'editing' : filled ? 'preview' : 'ghost';
   const showLabel = labelled && (state === 'preview' || (state === 'editing' && !startedEmpty));
   const describedBy = restriction ? descriptionId : undefined;
+  const accessibleName = itemTitle.trim() !== '' ? t('inline.fieldLabel', { field: name, title: itemTitle.trim() }) : name;
 
   const handleFocus = () => {
     setFocused(true);
@@ -136,12 +140,17 @@ export const CardTextField = ({
       )}
       data-width={width}
       data-field-state={state}
+      // No label shown (empty, or typed into from empty): beside a labelled cell it starts on the text line (index.css).
+      data-unlabelled={labelled && !showLabel ? '' : undefined}
+      // A short placeholder (many empty fields): it keeps that size while it is typed into from empty, so
+      // nothing moves under the pointer that put the cursor in (index.css).
+      data-compact={compactGhost && (state === 'ghost' || (state === 'editing' && startedEmpty)) ? '' : undefined}
       {...(fieldKey === 'notes' ? { 'data-builtin-field': 'notes' } : { 'data-field-id': fieldKey })}
       // The card opens the details dialog on click; not from inside a field.
       onClick={(event) => event.stopPropagation()}
     >
       {showLabel && (
-        <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-muted-foreground/90" title={restriction ?? undefined}>
+        <span className="card-text-field-label flex min-w-0 items-center gap-1 text-xs font-medium text-muted-foreground/90" title={restriction ?? undefined}>
           <span className="truncate" aria-hidden="true">{name}</span>
           {lock}
         </span>
@@ -152,7 +161,7 @@ export const CardTextField = ({
           role="textbox"
           tabIndex={0}
           aria-multiline="true"
-          aria-label={name}
+          aria-label={accessibleName}
           aria-describedby={describedBy}
           data-inline-text=""
           className={cn(
@@ -201,7 +210,7 @@ export const CardTextField = ({
             initialSelection={initialSelection}
             className="min-w-0 flex-1"
             dataAttributes={{
-              'aria-label': name,
+              'aria-label': accessibleName,
               'data-inline-text': '',
               ...(describedBy && { 'aria-describedby': describedBy }),
               ...(focused && !touched && { 'data-untouched': '' }),

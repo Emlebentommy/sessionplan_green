@@ -383,7 +383,7 @@ export const ShareDialog = ({
   const fetchedMembers = useSessionMembers(sessionId, { enabled: open && permission === 'edit' && !planMembers.loaded });
   const ownerMembers = useMemo<MergeMember[] | null>(() => {
     if (!isOwner || sharing.status !== 'ready') return null;
-    const self = currentUser ? [{ id: currentUser.id, name: currentUser.name, avatarUrl: currentUser.avatarUrl }] : [];
+    const self = currentUser ? [{ id: currentUser.id, name: currentUser.name, avatarUrl: currentUser.avatarUrl, email: currentUser.email }] : [];
     return [...self, ...sharing.shares.map((share) => share.user)];
   }, [isOwner, sharing.status, sharing.shares, currentUser]);
   const editorMembers = planMembers.loaded ? planMembers.list : fetchedMembers;
@@ -487,7 +487,8 @@ export const ShareDialog = ({
   const heading = t('heading', { title });
   const description = isOwner ? t('description.owner') : t('description.shared');
   const body = (
-    <div className="space-y-5">
+    // min-w-0: a grid item of DialogContent – long names (merge form) wrap instead of widening the dialog.
+    <div className="min-w-0 space-y-5" data-share-body="">
       {isOwner ? ownerControls : (
         <SharedWithYouSection
           title={title}

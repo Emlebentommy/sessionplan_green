@@ -81,6 +81,7 @@ import {
 import {
   PersonLinkError,
   addMemberPersons,
+  withoutForeignMemberPersons,
   linkPersonToAccount,
   personAccount,
   pruneMemberPersons,
@@ -986,10 +987,14 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       id: nextActivityId++, kind: 'share', actorId, actorKey: `u:${actorId}`, via, app: null, startedAt: at, endedAt: at, changes,
     });
   };
-  /** A new session's data with its owner among the persons (session_data_with_owner_person()). */
+  /**
+   * A new session's data with its owner among the persons and without other accounts' unassigned
+   * persons (session_data_with_owner_person()).
+   */
   const withOwnerPerson = (data: WorkshopData, userId: number): WorkshopData => {
     const user = api.users.get(userId);
-    return user ? addMemberPersons(data, [{ id: user.id, name: user.name }], newPersonId).data : data;
+    const own = withoutForeignMemberPersons(data, userId);
+    return user ? addMemberPersons(own, [{ id: user.id, name: user.name }], newPersonId).data : own;
   };
 
   const lastRestoreOut = (session: FakeSession): LastRestore | null => {
@@ -1379,8 +1384,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     return { session: detailOf(session, 'edit') };
   });
   route('GET', '/sessions/{id}/shares', 'user', (_req, [id]) => sharesOf(requireSession(id, me(), 'owner')[0]));
-  // Like the server: owner first, then the shares by name; active accounts only, never emails;
-  // `permission` only for callers who may edit.
+  // Like the server: owner first, then the shares by name; active accounts only; emails only
+  // for the owner; `permission` only for callers who may edit.
   route('GET', '/sessions/{id}/members', 'user', (_req, [id]) => {
     const [session, permission] = requireSession(id, me(), 'view');
     const withPermission = permission !== 'view';
@@ -1389,6 +1394,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       name: user.name,
       avatarUrl: user.avatarUrl ?? null,
       ...(withPermission ? { permission: memberPermission } : {}),
+      ...(permission === 'owner' ? { email: user.email } : {}),
     });
     const owner = api.users.get(session.ownerId);
     const shares = [...session.shares.entries()]

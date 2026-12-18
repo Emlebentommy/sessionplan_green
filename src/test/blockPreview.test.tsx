@@ -5,6 +5,8 @@
  * empty link and file fields, link and file values, and uploads through the
  * (fake) API with their checks.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -124,8 +126,9 @@ describe('BlockPreview — empty text fields in place', () => {
     ]);
     // The real editor with the placeholder („<Feldname> …“), named like the field.
     expect(editorOf('notes')).toHaveAttribute('placeholder', 'inline.placeholder');
-    expect(editorOf('notes')).toHaveAccessibleName(/dialog\.notes$/);
-    expect(editorOf(TEXT.id)).toHaveAccessibleName('Ansprechperson');
+    // With the block's title: „Notizen – „Begrüßung““ (a list of form fields tells the cards apart).
+    expect(editorOf('notes')).toHaveAccessibleName('inline.fieldLabel');
+    expect(editorOf(TEXT.id)).toHaveAccessibleName('inline.fieldLabel');
     // Hidden by CSS until the card is hovered or focused, keeping its space (index.css).
     expect(textCell(TEXT.id)).toHaveClass('card-text-field');
     expect(slotKeys()).toEqual([LINK.id, FILE.id]);
@@ -227,6 +230,59 @@ describe('BlockPreview — empty text fields in place', () => {
   });
 });
 
+describe('BlockPreview — accessible names of the text fields', () => {
+  it('names a field after itself and the block („{{field}} – „{{title}}““), after itself alone without a title', () => {
+    const { unmount } = render(<Harness fields={[TEXT]} item={makeBlock({ title: '' })} />);
+    expect(editorOf('notes')).toHaveAccessibleName(/dialog\.notes$/);
+    expect(editorOf(TEXT.id)).toHaveAccessibleName('Ansprechperson');
+    unmount();
+    render(<Harness fields={[TEXT]} item={makeBlock({ title: 'Antrag', notes: 'Text' })} />);
+    expect(screen.getAllByRole('textbox', { name: 'inline.fieldLabel' })).toHaveLength(2);
+    const de = JSON.parse(readFileSync(join(process.cwd(), 'public/locales/de/fields.json'), 'utf8'));
+    const en = JSON.parse(readFileSync(join(process.cwd(), 'public/locales/en/fields.json'), 'utf8'));
+    expect(de.inline.fieldLabel).toBe('{{field}} – „{{title}}“');
+    expect(en.inline.fieldLabel).toBe('{{field}} – “{{title}}”');
+  });
+});
+
+describe('BlockPreview — many empty text fields', () => {
+  const many: PlanField[] = Array.from({ length: 4 }, (_, i) => ({ id: `t${i}`, name: `Feld ${i}`, type: 'longtext', width: 'half' }));
+
+  it('lets more than two empty text fields share lines as short placeholders (the default pair stays as it is)', () => {
+    const { unmount } = render(<Harness fields={[{ ...TEXT, width: 'half' }]} />);
+    expect(document.querySelector('.field-cells-row')).not.toHaveClass('field-cells-row--compact-ghosts');
+    expect(textCell(TEXT.id)).not.toHaveClass('card-text-field--compact');
+    unmount();
+
+    render(<Harness fields={many} item={makeBlock({ id: 'b1', fieldValues: { t0: 'Gefüllt' } })} />);
+    expect(document.querySelector('.field-cells-row')).toHaveClass('field-cells-row--compact-ghosts');
+    // Notes and three empty fields are compact placeholders (the CSS shortens ghosts only); the filled one keeps its cell.
+    expect(textCells().filter((el) => el.classList.contains('card-text-field--compact') && el.getAttribute('data-field-state') === 'ghost')
+      .map((el) => el.getAttribute('data-builtin-field') ?? el.getAttribute('data-field-id')))
+      .toEqual(['notes', 't1', 't2', 't3']);
+    expect(textCell('t0')).toHaveAttribute('data-field-state', 'preview');
+    const css = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
+    expect(css).toMatch(/\.field-cells-row--compact-ghosts > \.field-cell\.card-text-field--compact\[data-compact\] \{ flex: 1 1 7rem; width: auto; \}/);
+    // Typed into from empty, the cell keeps its short size (nothing moves under the pointer).
+    const ghost = textCell('t1');
+    expect(ghost).toHaveAttribute('data-compact');
+    const editor = ghost.querySelector('textarea')!;
+    fireEvent.focus(editor);
+    expect(textCell('t1')).toHaveAttribute('data-field-state', 'editing');
+    expect(textCell('t1')).toHaveAttribute('data-compact');
+    expect(textCell('t0')).not.toHaveAttribute('data-compact');
+  });
+
+  it('starts an unlabelled field beside a labelled one on the text line', () => {
+    render(<Harness fields={[{ ...TEXT, width: 'half' }]} item={makeBlock({ id: 'b1', notes: 'Begrüßung' })} />);
+    expect(textCell('notes').querySelector('.card-text-field-label')).not.toBeNull();
+    expect(textCell('notes')).not.toHaveAttribute('data-unlabelled');
+    expect(textCell(TEXT.id)).toHaveAttribute('data-unlabelled');
+    const css = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
+    expect(css).toMatch(/:has\(> \.card-text-field \.card-text-field-label\)\s*> \.card-text-field\[data-unlabelled\]:not\(\[data-width='full'\]\) \{ padding-top: 1rem; \}/);
+  });
+});
+
 describe('BlockPreview — labels', () => {
   it('labels „Notizen“ as soon as the plan has own fields, on editable and read-only cards', () => {
     const { unmount } = render(<Harness item={makeBlock({ notes: 'Begrüßung' })} />);
@@ -248,7 +304,7 @@ describe('BlockPreview — labels', () => {
 
 describe('BlockPreview — filled text fields', () => {
   it('are tab stops: keyboard focus opens the editor with the caret at the end', async () => {
-    render(<Harness item={makeBlock({ notes: 'Begrüßung' })} />);
+    render(<Harness item={makeBlock({ notes: 'Begrüßung', title: '' })} />);
     const preview = screen.getByRole('textbox', { name: /dialog\.notes$/ });
     expect(preview.tagName).toBe('P');
     expect(preview).toHaveAttribute('tabindex', '0');
@@ -262,7 +318,7 @@ describe('BlockPreview — filled text fields', () => {
   });
 
   it('Escape on a focused preview only leaves it; Enter or a character opens the editor', () => {
-    render(<Harness item={makeBlock({ notes: 'Begrüßung' })} />);
+    render(<Harness item={makeBlock({ notes: 'Begrüßung', title: '' })} />);
     const preview = () => screen.getByRole('textbox', { name: /dialog\.notes$/ });
     // A pointer focus (e.g. a drag-select released outside) keeps the preview.
     fireEvent.pointerDown(preview());

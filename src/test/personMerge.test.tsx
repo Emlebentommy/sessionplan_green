@@ -191,6 +191,9 @@ describe('merge form, account fixed (share dialog)', () => {
     />);
     expect(screen.getByRole('alert')).toHaveTextContent('merge.ownerOnly');
     expect(screen.getByRole('button', { name: 'merge.confirm' })).toBeDisabled();
+    // A refused merge promises nothing: no preview of what would be merged next to the reason.
+    expect(document.querySelector('[data-merge-preview]')).toBeNull();
+    expect(document.body.textContent).not.toContain('merge.absorb');
     // Another person does not change who reads it: allowed.
     fireEvent.click(screen.getByRole('radio', { name: /Jana/ }));
     expect(screen.queryByRole('alert')).toBeNull();
@@ -232,12 +235,58 @@ describe('merge form, person fixed („Mitwirkende“ row menu)', () => {
       'Omerge.you Olgamerge.alreadyListed Olga',
       'AAlexmerge.alreadyListed Alex',
     ]);
-    expect(radios(form)[0]).toBeChecked();
+    // Accounts name themselves: the same-name one is a hint, never chosen beforehand.
+    expect(radios(form).some((radio) => radio.checked)).toBe(false);
+    expect(within(form).getByRole('button', { name: 'merge.confirm' })).toBeDisabled();
+    fireEvent.click(radios(form)[0]);
     fireEvent.click(within(form).getByRole('button', { name: 'merge.confirm' }));
     await waitFor(() => expect(env.link).toHaveBeenCalledWith({
       userId: BEA, personId: 'p-bea', useAccountName: false, personName: 'Bea Berg', accountName: 'Bea Berg',
     }));
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells same-name accounts apart by their address for the owner and chooses none of them', () => {
+    // „Anna Schmidt“ reads a restricted field; someone with the edit link called their account the same.
+    const persons: Person[] = [{ id: 'p-anna', name: 'Anna Schmidt', color: '#111111' }];
+    const env = envOf({
+      plan: makeWorkshop({ persons, items: [] }),
+      members: [
+        { id: OLGA, name: 'Olga', email: 'olga@example.org' },
+        { id: 7, name: 'Anna Schmidt', email: 'anna.s@example.org' },
+        { id: 8, name: 'Anna Schmidt', email: 'mallory@example.net' },
+      ],
+    });
+    render(<MergePersonForm env={env} fixed={{ kind: 'person', personId: 'p-anna' }} onDone={vi.fn()} onCancel={vi.fn()} />);
+    const form = document.querySelector<HTMLElement>('[data-merge-form="person"]')!;
+    expect(radioLabels(form)).toEqual([
+      'ASAnna Schmidtmerge.sameNameanna.s@example.org',
+      'ASAnna Schmidtmerge.sameNamemallory@example.net',
+      'Omerge.you Olgaolga@example.org',
+    ]);
+    expect(radios(form).some((radio) => radio.checked)).toBe(false);
+    expect(within(form).getByRole('button', { name: 'merge.confirm' })).toBeDisabled();
+  });
+
+  it('shows no address where none is known (editors) and still chooses nothing', () => {
+    const env = envOf({ isOwner: false, currentUserId: ALEX });
+    render(<MergePersonForm env={env} fixed={{ kind: 'person', personId: 'p-bea' }} onDone={vi.fn()} onCancel={vi.fn()} />);
+    const form = document.querySelector<HTMLElement>('[data-merge-form="person"]')!;
+    expect(form.textContent).not.toContain('@');
+    expect(radios(form).some((radio) => radio.checked)).toBe(false);
+  });
+});
+
+describe('merge form, account fixed: more than one person with the name', () => {
+  it('chooses none of them', () => {
+    const persons: Person[] = [
+      { id: 'p-b1', name: 'Bea Berg', color: '#111111' },
+      { id: 'p-b2', name: 'bea  berg', color: '#222222' },
+    ];
+    render(<MergePersonForm env={envOf({ plan: makeWorkshop({ persons, items: [] }) })} fixed={{ kind: 'account', member: { id: BEA, name: 'Bea Berg' } }} onDone={vi.fn()} onCancel={vi.fn()} />);
+    const form = document.querySelector<HTMLElement>('[data-merge-form="account"]')!;
+    expect(radios(form)).toHaveLength(2);
+    expect(radios(form).some((radio) => radio.checked)).toBe(false);
   });
 });
 
@@ -307,6 +356,8 @@ describe('share dialog: persons of accounts with access', () => {
     const { api, sessionId } = setup();
     renderDialog(api, { sessionId });
     await waitFor(() => expect(rowOf(BEA)).not.toBeNull());
+    // A grid item of the dialog that may shrink: long names wrap instead of widening the dialog.
+    expect(document.querySelector('[data-share-body]')).toHaveClass('min-w-0');
     expect(within(rowOf(BEA)).getByText('persons.suggest Bea Berg')).toBeInTheDocument();
     // Olga and Alex are listed with their names: nothing to say. Carl has no person yet.
     expect(within(rowOf(CARL)).getByText('persons.missing')).toBeInTheDocument();

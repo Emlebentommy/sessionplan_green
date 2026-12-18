@@ -154,6 +154,40 @@ export const pruneMemberPersons = (
 };
 
 /**
+ * A new session's data (copy, template – like session_data_without_foreign_member_persons()):
+ * only `ownerId` has access, so the persons of other accounts that nothing refers to and that are
+ * in no team go; assigned ones stay (and show as inactive).
+ */
+export const withoutForeignMemberPersons = (data: WorkshopData, ownerId: number | null): WorkshopData => {
+  const persons = (data as { persons?: unknown }).persons;
+  if (!Array.isArray(persons)) return data;
+  const others = [...new Set((persons as unknown[]).map(personAccount).filter((id): id is number => id !== null && id !== ownerId))];
+  return pruneMemberPersons(data, others).data;
+};
+
+/**
+ * A plan saved as a template of `ownerId`'s library: the persons of other accounts that nothing
+ * refers to go (they were only listed for their access), the assigned ones stay without their
+ * account link (a template links no one else's account). The owner's own person stays linked.
+ */
+export const templateWithoutAccounts = (data: WorkshopData, ownerId: number | null): WorkshopData => {
+  const pruned = withoutForeignMemberPersons(data, ownerId);
+  const persons = (pruned as { persons?: unknown }).persons;
+  if (!Array.isArray(persons) || !persons.some((person) => { const account = personAccount(person); return account !== null && account !== ownerId; })) {
+    return pruned;
+  }
+  return {
+    ...pruned,
+    persons: (persons as unknown[]).map((person) => {
+      const account = personAccount(person);
+      if (account === null || account === ownerId || !isPlainObject(person)) return person;
+      const { userId: _userId, ...rest } = person;
+      return rest;
+    }) as Person[],
+  };
+};
+
+/**
  * Public and snapshot views: persons with an account that no item names
  * (`personIds`, rooms) and that are in no team are left out – otherwise
  * every account with access would be named in an anonymous link. Like
@@ -383,15 +417,35 @@ export const restrictedFieldReaders = (
   return out;
 };
 
-/** Whether `after` changes who may read any restricted field – the server then refuses an editor (403 visibility_owner_only). */
+/**
+ * Whether `after` changes who may read any restricted field – the server then refuses an editor
+ * (403 visibility_owner_only). `hiddenAfter`: the audiences of the hidden fields in `after`
+ * (default: unchanged; after a merge see {@link remapHiddenAudiences}).
+ */
 export const readersChanged = (
   before: Pick<WorkshopData, 'persons' | 'fields'>,
   after: Pick<WorkshopData, 'persons' | 'fields'>,
   ownerId: number | null,
   hiddenAudiences: readonly FieldVisibility[] = [],
+  hiddenAfter: readonly FieldVisibility[] = hiddenAudiences,
 ): boolean =>
   JSON.stringify(restrictedFieldReaders(before, ownerId, hiddenAudiences))
-  !== JSON.stringify(restrictedFieldReaders(after, ownerId, hiddenAudiences));
+  !== JSON.stringify(restrictedFieldReaders(after, ownerId, hiddenAfter));
+
+/**
+ * The audiences of fields hidden from the caller after a merge: the server remaps them like the
+ * visible ones (absorbed person ids point to the survivor, no duplicates, the first stays), so
+ * the readers of such a field do not change by the merge itself.
+ */
+export const remapHiddenAudiences = (
+  hiddenAudiences: readonly FieldVisibility[],
+  absorbedIds: ReadonlySet<string>,
+  personId: string,
+): FieldVisibility[] => hiddenAudiences.map((audience) => {
+  if (absorbedIds.size === 0 || !isWellFormedVisibility(audience)) return audience;
+  const ids = remapIds(audience.personIds, absorbedIds, personId);
+  return ids === null ? audience : { ...audience, personIds: ids as string[] };
+});
 
 // ── What the share dialog and the row menu show ──────────────────────────────
 
@@ -528,7 +582,8 @@ export const linkPreview = (
     teamsDropped,
     widened,
     narrowed,
-    readersChange: result.changed && readersChanged(data, outcome.data, ownerId, hiddenAudiences),
+    readersChange: result.changed && readersChanged(data, outcome.data, ownerId, hiddenAudiences,
+      remapHiddenAudiences(hiddenAudiences, new Set(result.absorbed.map((entry) => entry.id).filter((id) => id !== args.personId)), args.personId)),
     unchanged: !result.changed,
     error: null,
   };

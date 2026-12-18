@@ -223,6 +223,11 @@ describe('where the "+" is', () => {
     const header = plusOf('br')!;
     expect(header.closest('.item-header-persons')).not.toBeNull();
     expect(header.closest('.item-header')).toHaveClass('item-header--extra-row');
+    // From lg the card's width decides (an open side panel makes cards narrow at 1024–1279 px).
+    expect(header.closest('.item-header-container')).not.toBeNull();
+    const css = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
+    expect(css).toMatch(/\.item-header-container \{ container: item-card \/ inline-size; \}/);
+    expect(css).toMatch(/@container item-card \(max-width: 699\.98px\) \{\s*\.item-header--extra-row:not\(\.item-header--stacked\) \{/);
   });
 
   it('is on blocks in "Alle Räume gleich" (no category selector there), on group title cards and on nested blocks', () => {

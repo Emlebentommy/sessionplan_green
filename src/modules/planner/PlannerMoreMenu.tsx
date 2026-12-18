@@ -177,12 +177,12 @@ export const PlannerMoreMenu = ({
           <DropdownMenuGroup aria-label={t('more.myView')}>
             <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t('more.myView')}</DropdownMenuLabel>
             {timeStrip && isLg && (
-              <DropdownMenuCheckboxItem checked={timeStrip.checked} onCheckedChange={timeStrip.onChange} onSelect={keepOpen}>
+              <DropdownMenuCheckboxItem indicator="switch" checked={timeStrip.checked} onCheckedChange={timeStrip.onChange} onSelect={keepOpen}>
                 {t('settings.timeVisualizationStrip')}
               </DropdownMenuCheckboxItem>
             )}
             {truncate && (
-              <DropdownMenuCheckboxItem checked={truncate.checked} onCheckedChange={truncate.onChange} onSelect={keepOpen}>
+              <DropdownMenuCheckboxItem indicator="switch" checked={truncate.checked} onCheckedChange={truncate.onChange} onSelect={keepOpen}>
                 {t('settings.truncateDescription')}
               </DropdownMenuCheckboxItem>
             )}

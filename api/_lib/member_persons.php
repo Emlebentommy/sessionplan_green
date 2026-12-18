@@ -562,12 +562,39 @@ function member_persons_account_sessions(int $userId): array
 /**
  * Neue Session (REST, Duplizieren, MCP): die Eigentümer*in steht von Anfang
  * an bei den Mitwirkenden (am Ende von `persons`, falls noch keine Person mit
- * ihrem Konto verknüpft ist). An Ort und Stelle, vor dem Kodieren aufrufen.
- * true = Person angehängt.
+ * ihrem Konto verknüpft ist); nicht eingeplante Personen anderer Konten fallen
+ * weg (session_data_without_foreign_member_persons()). An Ort und Stelle, vor
+ * dem Kodieren aufrufen. true = Person angehängt.
  */
 function session_data_with_owner_person(mixed $data, int $userId, string $name): bool
 {
-    return $data instanceof stdClass && session_data_add_member_persons($data, [['id' => $userId, 'name' => $name]]) !== [];
+    if (!$data instanceof stdClass) {
+        return false;
+    }
+    session_data_without_foreign_member_persons($data, $userId);
+    return session_data_add_member_persons($data, [['id' => $userId, 'name' => $name]]) !== [];
+}
+
+/**
+ * Neue Session (Anlegen mit Daten, Duplizieren, MCP, Vorlagen): Nur die
+ * Eigentümer*in hat Zugriff. Personen anderer Konten, die nirgends erwähnt
+ * und in keinem Team sind, fallen weg – wie beim Verlust des Zugriffs
+ * (session_data_prune_member_persons()); eingeplante bleiben und erscheinen
+ * als inaktiv. An Ort und Stelle.
+ */
+function session_data_without_foreign_member_persons(stdClass $data, int $ownerId): void
+{
+    if (!is_array($data->persons ?? null)) {
+        return;
+    }
+    $others = [];
+    foreach ($data->persons as $person) {
+        $account = field_person_account($person);
+        if ($account !== null && $account !== $ownerId) {
+            $others[$account] = true;
+        }
+    }
+    session_data_prune_member_persons($data, array_keys($others));
 }
 
 /**

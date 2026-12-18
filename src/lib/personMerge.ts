@@ -20,6 +20,8 @@ export interface MergeMember {
   id: number;
   name: string;
   avatarUrl?: AvatarUrl;
+  /** Known to the owner only: accounts choose their names, the address tells them apart. */
+  email?: string;
 }
 
 /** One link request: merge `personId` with account `userId`, or (without `personId`) add a person for it. */

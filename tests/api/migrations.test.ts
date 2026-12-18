@@ -276,6 +276,36 @@ describe("schema migrations", () => {
       .toEqual({ "material-field": "Pinnwand" });
   });
 
+  it("skip a huge wave 5 session in migration 14 instead of exhausting memory_limit (128M) on every request", async () => {
+    let seed: Json = null;
+    // startServer() fails unless /api/auth/state answers 200 after the migrations ran (memory_limit 128M).
+    const server = await startServer({}, {
+      prepare: (php) => { seed = JSON.parse(php("tests/api/migrate-to.php", "13", "--seed", "--legacy-plans", "--huge-plan")); },
+    });
+    servers.push(server);
+    expect(versions(server)).toEqual(VERSIONS);
+    expect(server.output()).toMatch(/Migration 14: Session huge\w+ übersprungen \(mehr als 40000 Objekte/);
+    // The huge row stays as it was; the other sessions are converted.
+    const raw = server.sql("SELECT SUBSTR(data_json, 1, 120) AS head, LENGTH(data_json) AS n, version FROM sessions WHERE id = ?", seed.hugeId).rows[0];
+    expect(raw).toMatchObject({ version: 2, n: 1_699_887 });
+    expect(raw.head).toContain('"items":[{"material":"x"},{"material":"x"}');
+    expect(server.sql("SELECT data_json FROM sessions WHERE id = ?", seed.legacy.on).rows[0].data_json).not.toContain('"material":');
+    // A CLI run with 128M (Docker: conf.d applies to the CLI too) finishes as well.
+    server.sql("DELETE FROM schema_migrations WHERE version = 14");
+    const env = { ...process.env, ...server.env };
+    const cli = spawnSync("php", ["-d", "memory_limit=128M", join(repoRoot, "api/cli.php"), "migrate"], { cwd: repoRoot, env, encoding: "utf8" });
+    expect(cli.status, cli.stderr).toBe(0);
+    expect(versions(server)).toEqual(VERSIONS);
+    expect(server.sql("SELECT version FROM sessions WHERE id = ?", seed.hugeId).rows[0].version).toBe(2);
+    // Reads still upgrade the huge session lazily.
+    const admin = new Client(server);
+    expect((await admin.login("admin@example.org", "upgrade-pass-1234")).status).toBe(200);
+    const detail = await admin.get(`/api/sessions/${seed.hugeId}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.session.data.items).toHaveLength(99_990);
+    expect(detail.body.session.data.items[0]).toEqual({ fieldValues: { "material-field": "x" } });
+  });
+
   it("upgrade a wave 2 database (schema 5) to the latest version and keep its data", async () => {
     let seed: Json = null;
     const server = await startServer(

@@ -411,7 +411,15 @@ export const useWorkshopServerSync = ({
     const local = workshopRef.current;
     const pending: PendingRebase = { incoming, generation: generationRef.current, applied: false };
 
-    const delta = serverPersonsDelta(base, incoming.data);
+    // The base is the last synced state – or an own save whose answer got lost (newest first):
+    // then the server state is that save plus persons, and the local state (that save and the
+    // edits after it) only takes the persons. Only for (a): that the server state equals the
+    // save apart from persons proves the save arrived; (b) cannot tell a lost save from one
+    // that never arrived and would drop its edits.
+    let delta = serverPersonsDelta(base, incoming.data);
+    for (let i = unconfirmedPutsRef.current.length - 1; !delta && i >= 0; i--) {
+      delta = serverPersonsDelta(unconfirmedPutsRef.current[i].data, incoming.data);
+    }
     if (delta && canApplyPersonsDelta(local, delta)) {
       // (a) No undo step: the history takes the same change.
       onPersonsRebase?.(delta);

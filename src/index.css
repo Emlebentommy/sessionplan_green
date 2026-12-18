@@ -190,6 +190,21 @@
     }
     .item-header--extra-row:not(.item-header--stacked) .item-header-extra { margin-top: 0.5rem; }
   }
+  /* From lg the card's own width decides: an open side panel (272 px) makes cards
+     narrower than on a tablet while the viewport is still ≥ 1024 px. */
+  .item-header-container { container: item-card / inline-size; }
+  @media screen and (min-width: 1024px) {
+    @container item-card (max-width: 699.98px) {
+      .item-header--extra-row:not(.item-header--stacked) {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-areas:
+          "meta  meta    meta"
+          "title persons actions"
+          "extra extra   extra";
+      }
+      .item-header--extra-row:not(.item-header--stacked) .item-header-extra { margin-top: 0.5rem; }
+    }
+  }
 
   .planner-header-content { @apply px-4 pb-3 md:py-2.5; }
   .planner-chrome-row { @apply md:pt-3; }
@@ -566,6 +581,13 @@
    takes the whole line. */
 .field-cells-row--stacked > .field-cell { flex: none; width: 100%; }
 .field-cells-row--stacked > .card-text-field--compact[data-field-state='ghost'] { flex: 1 1 7rem; width: auto; }
+/* More than two empty text fields on a card: the empty ones share lines in the same way, also
+   while one is typed into from empty (it grows on the next render after leaving it). */
+.field-cells-row--compact-ghosts > .field-cell.card-text-field--compact[data-compact] { flex: 1 1 7rem; width: auto; }
+/* An unlabelled text field beside a labelled one starts on its text line, not on its label line
+   (the label is one line of text-xs). */
+.field-cells-row:not(.field-cells-row--stacked):has(> .card-text-field .card-text-field-label)
+  > .card-text-field[data-unlabelled]:not([data-width='full']) { padding-top: 1rem; }
 
 /* Timeline column: the session description, item rows, gaps, drop zones and
    the footer share one centred column. Normal: 64rem (the former max-w-5xl).
@@ -656,7 +678,13 @@
 
 /* Inactive persons (linked to an account without access, wave 6): greyed out but still
    recognisable; the state is also in the tooltip and read out (PersonAvatar inactiveLabel). */
-.person-avatar--inactive { filter: grayscale(1); opacity: 0.6; }
+/* No opacity: it faded the initials with the circle (3.5:1 in light mode). Grey keeps the
+   luminance (and so the contrast of the initials); a dashed ring marks the state. */
+.person-avatar--inactive {
+  filter: grayscale(1);
+  outline: 1px dashed hsl(var(--muted-foreground));
+  outline-offset: 1px;
+}
 .person-name--inactive { color: hsl(var(--muted-foreground)); }
 .person-inactive-badge {
   flex-shrink: 0;
@@ -958,6 +986,19 @@
   }
   .tools-dock-grabber { align-self: center; display: flex; align-items: center; justify-content: center; width: 44px; height: 20px; flex-shrink: 0; border-radius: 9999px; }
   .tools-dock-grabber-bar { display: block; width: 36px; height: 4px; border-radius: 9999px; background: hsl(var(--muted-foreground) / 0.45); }
+  /* Touch: at least 44 px to hit (an invisible larger area, the layout stays) – the dock grabber,
+     „Zurück zu …“, „Vorlagen verwalten“; menu items (row „…“, header „…“) get the height itself. */
+  @media (pointer: coarse) {
+    .tools-dock-grabber,
+    .tools-back-link,
+    [data-manage-templates] { position: relative; }
+    .tools-dock-grabber::before { content: ''; position: absolute; inset: -12px 0; }
+    .tools-back-link::before,
+    [data-manage-templates]::before { content: ''; position: absolute; inset: -14px -4px; }
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"] { min-height: 2.75rem; }
+  }
 
   .tools-row {
     @apply relative min-h-8 py-1 pr-2 text-sm transition-colors hover:bg-sidebar-accent;

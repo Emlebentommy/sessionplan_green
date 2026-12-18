@@ -19,6 +19,10 @@
  * Bibliothekstexte und eine Session im aktuellen Format; dazu eine Version
  * (gzdeflate) mit Material und eine Bibliothek mit Material. Ausgabe:
  * legacy = { name: sessionId }, legacyVersionId, legacyUpdatedAt.
+ *
+ * --huge-plan (mit --seed, Zielversion ≥ 13) legt eine Session mit 99 990
+ * Einträgen {"material":"x"} an (wie sie Welle 5 über REST annahm). Ausgabe:
+ * hugeId.
  */
 
 declare(strict_types=1);
@@ -145,6 +149,18 @@ if (in_array('--seed', $argv, true)) {
             'templates' => [],
         ], JSON_UNESCAPED_UNICODE), $now]);
         $out += ['legacy' => $legacy, 'legacyVersionId' => $versionId, 'legacyUpdatedAt' => $old];
+    }
+
+    if (in_array('--huge-plan', $argv, true)) {
+        // Wie es die REST-API von Welle 5 annahm: 99 990 Einträge {"material":"x"} (1,7 MB, ~100 000
+        // Objekte). Migration 14 lässt sie aus (sonst scheiterte jeder Request am memory_limit).
+        $json = '{"version":"1.0","workshop":{"title":"Riesig"},"items":['
+            . implode(',', array_fill(0, 99990, '{"material":"x"}')) . ']}';
+        $hugeId = 'huge' . substr(bin2hex(random_bytes(4)), 0, 8);
+        q('INSERT INTO sessions (id, owner_id, title, data_json, version, item_count, total_duration, day_count, plan_date, created_at, updated_at, updated_by, commit_id)
+           VALUES (?, ?, ?, ?, 2, 0, 0, NULL, NULL, ?, ?, ?, NULL)',
+            [$hugeId, $adminId, 'Riesig', $json, $now, $now, $adminId]);
+        $out += ['hugeId' => $hugeId];
     }
 }
 

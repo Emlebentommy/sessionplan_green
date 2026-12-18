@@ -35,6 +35,7 @@ import {
   PlanField,
   MAX_FIELDS,
   type BlockTypeUpdates,
+  type FieldVisibility,
   type ItemUpdate,
   createEmptyWorkshop,
   generateId,
@@ -1060,10 +1061,13 @@ export const useWorkshop = (source: WorkshopSource) => {
   const linkPersonToAccount = useCallback(async (input: Omit<LinkSessionPersonInput, 'commitId'>): Promise<LinkPersonOutcome> => {
     if (!sessionId) return { status: 'blocked', reason: 'readOnly' };
     let before: WorkshopData | null = null;
+    let hiddenBefore: readonly FieldVisibility[] = [];
     let result: LinkSessionPersonResult | null = null;
     const outcome = await replacePlanOnServer(async (commitId) => {
       // Pending edits are saved by now: this is the state the server changes.
       before = workshopRef.current;
+      const info = sessionInfoRef.current;
+      hiddenBefore = info && info.permission !== 'owner' ? info.hiddenFieldAudiences ?? [] : [];
       result = await linkSessionPerson(sessionId, { ...input, commitId });
       return result.session;
     });
@@ -1071,6 +1075,14 @@ export const useWorkshop = (source: WorkshopSource) => {
       const linked = result as LinkSessionPersonResult | null;
       const previous = before as WorkshopData | null;
       if (!linked?.changed || !previous) return { status: 'linked', stepKey: null, result: linked };
+      // A merged entry named by a field hidden from this person: the server pointed that field
+      // to the survivor. Putting the state before back (Undo, also of earlier steps) could not
+      // point it back and would silently take the account's reading away – so no Undo here.
+      const merged = new Set(linked.mergedPersonIds);
+      if (hiddenBefore.some((audience) => (audience.personIds ?? []).some((id) => merged.has(id)))) {
+        clearHistory();
+        return { status: 'linked', stepKey: null, result: linked };
+      }
       const stepKey = nextUndoStepKey(`person-link:${linked.person.id}`);
       recordUndoState(previous, stepKey);
       setHistoryRevision((revision) => revision + 1);
@@ -1079,7 +1091,7 @@ export const useWorkshop = (source: WorkshopSource) => {
     if (outcome.status === 'uncertain') return outcome.replaced ? { status: 'linked', stepKey: null, result: null } : { status: 'notLinked' };
     if (outcome.status === 'blocked') return { status: 'blocked', reason: outcome.reason };
     return { status: 'failed', error: outcome.error };
-  }, [sessionId, replacePlanOnServer, nextUndoStepKey, recordUndoState]);
+  }, [sessionId, replacePlanOnServer, nextUndoStepKey, recordUndoState, clearHistory]);
 
   const clearRestoreNotice = useCallback(() => setRestoreNotice(null), []);
 

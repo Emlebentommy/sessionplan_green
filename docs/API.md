@@ -1154,6 +1154,10 @@ Beispiele in `tests/api/fixtures/plan-upgrade/`, Eigenschaftstest über beide Sp
   Text. Alle anderen Werte wandern wie oben in das Feld „Material“.
 - Hat die Session schon 20 eigene Felder, kommt das Material stattdessen an die Notizen des
   Eintrags („Material: …“, nach einer Leerzeile).
+- Ein vorhandenes `longtext`-Feld ist nur Ziel, wenn dabei kein Wert länger als 100 000 Zeichen
+  würde; sonst kommt die nächste freie ID dran. Felder, die die schreibende Person nicht sehen
+  kann (Speichern, MCP, Wiederherstellen durch Nicht-Eigentümer*innen), sind nie Ziel und ihre
+  IDs werden nie neu vergeben: Altes Material landet dann in einem neuen, sichtbaren Feld.
 - `item.material` und `builtinFields.material` entfallen immer. Die Standardfelder neuer Sessions
   sind nie Teil der Umstellung.
 
@@ -1164,13 +1168,21 @@ des Vergleichs – die Umstellung selbst erzeugt also keine Protokolleinträge. 
 Versionen werden nie umgeschrieben, sondern beim Lesen umgestellt. Das Frontend stellt alles
 um, was es lädt (Server, JSON-Import, lokale Sicherungen, Snapshot-Links, Bibliothek).
 
+**Grenzen beim Schreiben (REST und MCP, auch für die Eigentümer*in):** höchstens 20 eigene
+Felder, geprüft vor der Umstellung (422 `validation`, `reason: "field_limit"`; hatte die
+gespeicherte Session schon mehr, darf `PUT` es nicht mehr werden); neue oder geänderte Texte in
+`fieldValues` höchstens 100 000 Zeichen (Unicode-Zeichen, nach der Umstellung, also auch altes
+Material; 422 `validation`, `reason: "text_too_long"`). Ein gespeicherter, unveränderter längerer
+Wert (gleicher Eintrag, gleiches Feld, gleicher Text) bleibt erlaubt, auch für `update_session`.
+
 Migration 14 stellt die gespeicherten Sessions einmalig um: in Stapeln nach ID, je bis zu 20
 Zeilen in einer Transaktion (`UPDATE … WHERE id = ? AND version = ?`; wer gleichzeitig speichert,
 gewinnt, seine Daten stellt das Speichern selbst um), ohne `version`/`updated_at` zu ändern und
 ohne Verlaufs-Einträge des Vergleichs. Vor dem Schreiben prüft sie jede Zeile unabhängig nach
 (kein Wert verloren, zweiter Lauf ändert nichts); Zeilen, die das nicht bestehen oder sich nicht
 lesen lassen, bleiben unverändert und werden protokolliert (sie werden beim Lesen weiter
-umgestellt). Wurde Material einer Session verschoben, steht im Aktivitätsprotokoll ein Eintrag
+umgestellt) – ebenso Zeilen mit mehr als 40 000 Objekten und Listen (Speicherschutz; der
+Datenschritt hebt `memory_limit` dafür auf 256 MB an, falls kleiner). Wurde Material einer Session verschoben, steht im Aktivitätsprotokoll ein Eintrag
 des Servers selbst (`actor.key = "system"`, `builtin.converted`). Abgebrochene Läufe setzen beim
 nächsten Request fort; ein zweiter Lauf ändert nichts. Unter SQLite sichert der Server die
 Datenbank vorher mit `VACUUM INTO` (siehe `api/README.md`). `php api/cli.php
@@ -1307,8 +1319,10 @@ einer der Schlüssel. Antwort: `{ "favorite": true, "archivedAt": "2026-12-16T09
   dann ID. Edit-Link-Beitritte sind Freigaben (`edit`) und erscheinen ebenso.
 - Nur aktive Konten (`is_active = 1`), auch beim Owner; deaktivierte Konten fehlen, bis sie
   wieder aktiv sind. Entzogene Freigaben und gelöschte Konten fehlen sofort.
-- Nie `email`. `permission` (`"owner" | "edit" | "view"`) nur, wenn die aufrufende Person `edit`
-  oder `owner` hat; Personen mit `view` erhalten `{ id, name, avatarUrl }`.
+- `email` nur für die Owner-Person (sie sieht die Adressen ohnehin unter „Freigaben“; Namen wählen
+  die Konten selbst, beim Zusammenlegen unterscheidet die Adresse gleichnamige Konten), sonst nie.
+  `permission` (`"owner" | "edit" | "view"`) nur, wenn die aufrufende Person `edit` oder `owner`
+  hat; Personen mit `view` erhalten `{ id, name, avatarUrl }`.
 - Fehler wie bei `GET /api/sessions/{id}`: 401 ohne Login, 400 bei ungültiger ID, 404 ohne
   Zugriff.
 - Nicht Teil des Session-Details: `get_session` (MCP), die 409-Antwort und `/version` bleiben
@@ -1345,7 +1359,11 @@ Konto erneut Zugriff bekommt. Die Admin-Person, die beim Löschen eines Kontos d
 und **in keinem Team** sind (`teamId` fehlt, `null` oder `""`), fallen weg:
 - Freigabe entzogen (`DELETE …/shares/{userId}`), Session verlassen (`DELETE …/shares/me`);
 - Konto deaktiviert (`isActive` true → false) oder gelöscht (`DELETE /api/admin/users/{id}`): in
-  jeder Session, auf die es Zugriff hatte (auch den eigenen).
+  jeder Session, auf die es Zugriff hatte (auch den eigenen);
+- neue Session auf jedem Weg (wie oben, auch Kopie, Vorlage und MCP): dort hat nur die
+  Owner-Person Zugriff, also gilt die Regel für die Personen aller anderen Konten. Speichert das
+  Frontend einen Plan als Vorlage der eigenen Bibliothek, lässt es diese Personen ebenso weg und
+  löst bei den übrigen die Verknüpfung mit fremden Konten.
 
 Alle anderen bleiben mit ihren Zuordnungen und ihrem `userId` (das Frontend zeigt sie als
 „Inaktiv – kein Zugriff mehr“). Bekommt das Konto wieder Zugriff, steht dieselbe Person wieder

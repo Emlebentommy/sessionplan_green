@@ -80,19 +80,21 @@ describe("session members", () => {
     await server?.stop();
   });
 
-  it("lists the owner first, then the shares by name (case-insensitive), never emails", async () => {
+  it("lists the owner first, then the shares by name (case-insensitive), emails only for the owner", async () => {
     const list = await members(olga);
+    // The owner sees the addresses under „Freigaben“ anyway; they tell same-name accounts apart.
     expect(list).toEqual([
-      { id: olga.id, name: "Olga Owner", avatarUrl: null, permission: "owner" },
-      { id: anna.id, name: "anna", avatarUrl: null, permission: "view" },
-      { id: bea.id, name: "Bea", avatarUrl: null, permission: "edit" },
-      { id: zora.id, name: "Zora", avatarUrl: null, permission: "view" },
+      { id: olga.id, name: "Olga Owner", avatarUrl: null, permission: "owner", email: olga.email },
+      { id: anna.id, name: "anna", avatarUrl: null, permission: "view", email: anna.email },
+      { id: bea.id, name: "Bea", avatarUrl: null, permission: "edit", email: bea.email },
+      { id: zora.id, name: "Zora", avatarUrl: null, permission: "view", email: zora.email },
     ]);
-    expect(JSON.stringify(list)).not.toContain("@");
   });
 
-  it("gives editors the permissions and viewers only id, name and picture", async () => {
-    expect(await members(bea)).toEqual(await members(olga));
+  it("gives editors the permissions (never emails) and viewers only id, name and picture", async () => {
+    const forEditor = await members(bea);
+    expect(forEditor).toEqual((await members(olga)).map(({ email: _email, ...member }: Json) => member));
+    expect(JSON.stringify(forEditor)).not.toContain("@");
     const forViewer = await members(zora);
     expect(ids(forViewer)).toEqual([olga.id, anna.id, bea.id, zora.id]);
     for (const member of forViewer) {
@@ -138,9 +140,9 @@ describe("session members", () => {
     expect(link.status).toBe(200);
     expect((await jana.client.post(`/api/join/${link.body.editToken}`)).status).toBe(200);
     expect(await members(olga)).toEqual([
-      { id: olga.id, name: "Olga Owner", avatarUrl: null, permission: "owner" },
-      { id: bea.id, name: "Bea", avatarUrl: null, permission: "edit" },
-      { id: jana.id, name: "Jana", avatarUrl: null, permission: "edit" },
+      { id: olga.id, name: "Olga Owner", avatarUrl: null, permission: "owner", email: olga.email },
+      { id: bea.id, name: "Bea", avatarUrl: null, permission: "edit", email: bea.email },
+      { id: jana.id, name: "Jana", avatarUrl: null, permission: "edit", email: jana.email },
     ]);
   });
 

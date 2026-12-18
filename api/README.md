@@ -399,6 +399,12 @@ nicht besteht, bleiben unverändert und stehen im Fehlerprotokoll (`[sessionplan
   würde, Felder vom Typ „text“ und Bausteine der Bibliotheken mit Material.
 - **Große Installationen:** vor dem Freischalten `php api/cli.php migrate` ausführen, dann
   wartet kein Request auf die Umstellung.
+- **Speicher:** Für den Datenschritt hebt der Server `memory_limit` kurz auf 256 MB an (falls
+  kleiner). Sessions mit mehr als 40 000 Objekten und Listen im Plan (nur über die alte API
+  möglich) lässt die Migration aus (Meldung „übersprungen“ im Protokoll); sie werden beim Lesen
+  und Speichern umgestellt. Scheitert `php api/cli.php migrate` trotzdem am Speicher (in Docker
+  gilt `conf.d/sessionplan.ini` auch für die Kommandozeile), einmalig
+  `php -d memory_limit=-1 api/cli.php migrate` ausführen.
 - **SQLite:** Bevor die Umstellung etwas schreibt, sichert der Server die Datenbank mit
   `VACUUM INTO` nach `SP_DATA_DIR/sessionplan-before-m14-<UTC-Zeit>.sqlite` (Rechte `0600`,
   die neuesten 3 solcher Sicherungen bleiben, Pfad im Fehlerprotokoll). Gibt es schon eine

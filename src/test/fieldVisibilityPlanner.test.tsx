@@ -189,7 +189,8 @@ describe('editing with restricted fields', () => {
     const regie = card('b1').querySelector<HTMLElement>('[data-field-id="f-tech"]')!;
     expect(regie).toHaveAttribute('data-field-state', 'preview');
     expect(regie.querySelector('[data-field-lock]')).not.toBeNull();
-    expect(within(regie).getByRole('textbox', { name: 'Regie' })).toHaveAccessibleDescription('visibility.badge');
+    // Named after the field and the block (inline.fieldLabel: „Regie – „Eröffnung““).
+    expect(within(regie).getByRole('textbox', { name: 'inline.fieldLabel' })).toHaveAccessibleDescription('visibility.badge');
   });
 
   it('counts hidden fields towards the limit of 20', async () => {

@@ -225,7 +225,12 @@ describe('the „…“ menu (Weitere Aktionen)', () => {
     const onChange = vi.fn();
     render(<HeaderActionButtons {...headerProps()} moreMenu={{ truncate: { checked: false, onChange } }} />);
     let menu = openMoreMenu('more.trigger');
-    fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'settings.truncateDescription' }));
+    // An on/off switch shows the state also when off (look only; the item says aria-checked).
+    const item = within(menu).getByRole('menuitemcheckbox', { name: 'settings.truncateDescription' });
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    expect(item.querySelector('[data-menu-switch]')).toHaveAttribute('data-menu-switch', 'off');
+    expect(item.querySelector('[data-menu-switch]')).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.click(item);
     expect(onChange).toHaveBeenCalledWith(true);
     expect(screen.getByRole('menu')).toBeInTheDocument();
 
