@@ -13,14 +13,17 @@ interface UseDayTabsOptions {
   onSelect: (dayId: string) => void;
   onRemove: (dayId: string) => void;
   onUpdate: (dayId: string, updates: DayMetaUpdates) => void;
+  /** Focuses the active day once on mount, e.g. right after the first further day was added. */
+  focusActiveOnMount?: boolean;
 }
 
-export function useDayTabs({ days, activeDayId, onSelect, onRemove, onUpdate }: UseDayTabsOptions) {
+export function useDayTabs({ days, activeDayId, onSelect, onRemove, onUpdate, focusActiveOnMount = false }: UseDayTabsOptions) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const dayButtons = useRef(new Map<string, HTMLButtonElement>());
-  const focusActiveDayRef = useRef(false);
+  // The add-day button that was pressed is gone once the tabs appear: the focus goes to the new day.
+  const focusActiveDayRef = useRef(focusActiveOnMount);
 
   useEffect(() => {
     // The whole day, not just its button: the menu and controls sit next to it.

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useSortable, SortableContext } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { WorkshopItem, BlockType, Person } from '@/types/workshop';
+import { WorkshopItem, BlockType, Person, type ItemUpdate } from '@/types/workshop';
 import { Plus, SquareSplitHorizontal } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { containerId } from '@/lib/dndConstants';
@@ -26,8 +26,18 @@ import { getItemConversions, type ItemConversionKind } from '@/lib/item-conversi
 import { GapIndicator } from './atoms/GapIndicator';
 import { BlockTitleInput } from './BlockTitleInput';
 import { ItemHeader } from './atoms/ItemHeader';
+import { LiveCardStatus } from './atoms/LiveCardStatus';
+import { AddChildEdge } from './atoms/AddChildEdge';
+import { useRevealExpand } from '@/lib/itemReveal';
 import { useIsLg } from '@/hooks/use-lg';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { containerColorAttributes } from '@/lib/theme/containerColor';
 import { useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { useCardPersonAssign } from '@/hooks/useCardPersonAssign';
+import { AssignPersonsButton } from './atoms/AssignPersonsButton';
+import { PeopleDropChip } from './atoms/PeopleDropChip';
+import { usePeopleDropTarget } from '@/hooks/usePeopleDropTarget';
 
 interface GroupCardProps extends ChildItemCallbacks {
   item: WorkshopItem;
@@ -35,7 +45,7 @@ interface GroupCardProps extends ChildItemCallbacks {
   persons: Person[];
   showFullPreviewText?: boolean;
   timeDisplay: string | null;
-  onUpdate: (updates: Partial<WorkshopItem>) => void;
+  onUpdate: (updates: ItemUpdate) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
@@ -75,14 +85,22 @@ export const GroupCard = ({
   ...childCallbacks
 }: GroupCardProps) => {
   const [isExpanded, setIsExpanded] = useState(true);
+  // „Im Plan zeigen“ (activity log) opens the group around a shown block.
+  useRevealExpand(item.id, setIsExpanded);
   const { t } = useTranslation('common');
   const { activeParentId: contextActiveParentId, isDuplicating = false } = useDragDropContext();
   const sortingStrategy = useSortingStrategy();
   const isLg = useIsLg();
+  const canHover = useMediaQuery('(hover: hover)');
+  const readOnly = usePlannerReadOnly();
+  const assignMode = useCardPersonAssign();
   // Cross-highlight with the time-visualization strip: hovering the group's
   // title card brightens the group's line in the strip (same mechanism as
   // BlockCard/BreakoutCard).
   const hoverHandlers = useHoverHighlightHandlers(item.id);
+  // Persons and teams are dropped on the title card only (never the children area: a miss between
+  // two blocks must not assign them to the whole group).
+  const peopleTarget = usePeopleDropTarget(item, persons);
   
   const { setNodeRef: setDroppableRef, isOver } = useDroppable({
     id: containerId(item.id),
@@ -124,28 +142,50 @@ export const GroupCard = ({
   const handleToggleDurationLock = () => onUpdate({ durationLocked: !item.durationLocked });
   const { onCalculateChildTime } = childCallbacks;
   const conversions = onConvert ? getItemConversions(item, parentId !== null) : [];
+  const { style: colorStyle, ...colorAttributes } = containerColorAttributes(item.color, 'group');
+
+  const isEmpty = !item.children || item.children.length === 0;
+  // Adding opens a collapsed group, so the new block (which takes the focus) is visible.
+  const addChild = onAddChild && !readOnly
+    ? (type: 'block' | 'breakout') => {
+        setIsExpanded(true);
+        onAddChild(type);
+      }
+    : undefined;
+  // Pointer devices from lg on: a "+ Block" pill on the bottom edge while hovering (an open empty
+  // group shows its buttons instead). Touch and smaller screens: the buttons below the children.
+  const showAddEdge = !!addChild && isLg && canHover && !(isExpanded && isEmpty);
+  const showAddButtons = !!addChild && (!isLg || !canHover || isEmpty);
 
   return (
     <div 
       ref={setNodeRef}
-      style={style}
+      style={{ ...style, ...colorStyle }}
+      {...colorAttributes}
       className={cn(
-        'group-container fade-in -mx-6 sm:-mx-8 my-6 print:mx-0',
+        'group-container group/container fade-in -mx-6 sm:-mx-8 my-6 print:mx-0',
         isDragging && 'opacity-50',
         playState === 'past' && 'is-past',
+        // Live Mode: a ring, not the border colour (a group may be blue itself).
+        playState === 'current' && 'rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background',
       )}
     >
       {/* Title area with background */}
       <div className="px-0">
         {/* Title card */}
         <div
+          ref={peopleTarget.setNodeRef}
+          data-people-drop={peopleTarget.state === 'add' || peopleTarget.state === 'already' ? peopleTarget.state : undefined}
           onClick={onEditDetails}
           {...hoverHandlers}
+          // Live Mode scrolls an empty group (a step itself) into view by this.
+          data-live-anchor={item.id}
           className={cn(
-            'group-title-area group cursor-pointer bg-block-group-bg border-2 border-dashed border-block-group/60 p-4 hover:bg-block-group/10 transition-colors print:border-gray-200 print:pr-1',
+            // group/item: hovering or focusing the title card reveals its empty-field slots (BlockPreview).
+            'group-title-area group group/item bg-block-group-bg border-2 border-dashed border-block-group p-4 hover:bg-block-group/10 transition-colors print:border-gray-200 print:pr-1',
             'relative',
+            !readOnly && 'cursor-pointer',
             isExpanded ? 'rounded-t-lg border-b-block-group/40' : 'rounded-lg',
-            playState === 'current' && 'border-primary',
           )}
           style={{ borderBottomStyle: isExpanded ? 'solid' : 'dashed', borderBottomWidth: isExpanded ? '.5px' : '2px' }}
         >
@@ -185,6 +225,7 @@ export const GroupCard = ({
                 <ContainerDurationInput item={item} onUpdate={onUpdate} className="w-10 h-6" />
               </div>
             <span className="text-xs text-muted-foreground mr-2">{t('units.min')}</span>
+            <LiveCardStatus itemId={item.id} title={item.title} isGroup variant="column" className="mr-2" />
             </div>
 
             {/* Expand/collapse - desktop position */}
@@ -215,6 +256,7 @@ export const GroupCard = ({
                       <ContainerDurationInput item={item} onUpdate={onUpdate} className="w-12 h-6 print:w-8" />
                       <span className="text-muted-foreground">{t('units.min')}</span>
                     </div>
+                    <LiveCardStatus itemId={item.id} title={item.title} isGroup variant="inline" />
                   </div>
                 }
                 title={
@@ -240,6 +282,9 @@ export const GroupCard = ({
                   </span>
                 }
                 persons={<PersonAvatarList personIds={item.personIds || []} persons={persons} />}
+                assign={assignMode !== 'off' && (
+                  <AssignPersonsButton item={item} persons={persons} held={assignMode === 'held'} />
+                )}
                 actions={
                   <ItemActionsMenu
                     onEditDetails={onEditDetails}
@@ -248,14 +293,18 @@ export const GroupCard = ({
                     conversions={conversions}
                     onConvert={onConvert}
                     onDelete={onDelete}
+                    onAddBlock={addChild && (() => addChild('block'))}
+                    onAddBreakout={addChild && (() => addChild('breakout'))}
+                    colorOptions={{ kind: 'group', value: item.color, onChange: (color) => onUpdate({ color }) }}
                   />
                 }
                 classNames={{ meta: 'sm:hidden print:block print:mb-0' }}
               />
 
-              <BlockPreview notes={item.notes} material={item.material} showFullText={showFullPreviewText} onUpdate={onUpdate} />
+              <BlockPreview item={item} showFullText={showFullPreviewText} onUpdate={onUpdate} />
             </div>
           </div>
+          <PeopleDropChip drop={peopleTarget.drop} persons={persons} />
         </div>
       </div>
 
@@ -265,10 +314,9 @@ export const GroupCard = ({
           ref={setDroppableRef}
           className={cn(
             'group-children-area pt-6 pb-4 px-[1.375rem] sm:px-8 print:px-0 print:pr-1',
-            'border-2 border-dashed border-block-group/60 border-t-0 rounded-b-lg  print:border-gray-200',
+            'border-2 border-dashed border-block-group border-t-0 rounded-b-lg  print:border-gray-200',
             'bg-block-group-bg',
-            playState === 'current' && 'border-primary',
-            isOver && 'border-block-group/90 bg-block-group/10',
+            isOver && 'border-solid bg-block-group/10',
             (!item.children || item.children.length === 0) && 'min-h-[120px] sm:pl-40 '
           )}
         >
@@ -333,7 +381,7 @@ export const GroupCard = ({
           ) : (
             <div className="text-center pt-8 pb-5 text-muted-foreground text-sm flex flex-col items-center justify-center">
               <p className="font-medium">{t('block.noBlocksInGroup')}</p>
-              <p className="text-xs mt-1 opacity-70">{t('block.dragHereGroup')}</p>
+              {!readOnly && <p className="text-xs mt-1 opacity-70">{t('block.dragHereGroup')}</p>}
             </div>
           )}
           
@@ -345,7 +393,7 @@ export const GroupCard = ({
           )}
           
           {/* Add child buttons */}
-          {onAddChild && (!isLg || !item.children || item.children.length === 0) && (
+          {showAddButtons && (
             <div className="my-3 print:hidden">
               <div className="flex gap-2 justify-center">
                 {([
@@ -362,7 +410,7 @@ export const GroupCard = ({
                     )}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onAddChild(type);
+                      addChild(type);
                     }}
                   >
                     <Icon className="h-4 w-4" />
@@ -373,6 +421,15 @@ export const GroupCard = ({
             </div>
           )}
         </div>
+      )}
+
+      {showAddEdge && (
+        <AddChildEdge
+          scope="container"
+          label={item.title.trim() ? t('block.addBlockToGroupNamed', { title: item.title.trim() }) : t('block.addBlockToGroup')}
+          text={t('block.addBlockShort')}
+          onAdd={() => addChild('block')}
+        />
       )}
     </div>
   );

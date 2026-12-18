@@ -124,6 +124,22 @@ describe('useJsonFileDrop', () => {
     expect(onDropFile).not.toHaveBeenCalled();
   });
 
+  it('leaves drops on file fields of cards to them', () => {
+    const { onDropFile, hook } = setup();
+    const zone = document.createElement('ul');
+    zone.setAttribute('data-file-drop-zone', '');
+    const chip = document.createElement('li');
+    zone.appendChild(chip);
+    document.body.appendChild(zone);
+    const drag = fileDrag(jsonFile());
+
+    fire('dragenter', drag, chip);
+    expect(hook.result.current.isDraggingJson).toBe(false);
+    expect(fire('dragover', drag, chip).defaultPrevented).toBe(false);
+    fire('drop', drag, chip);
+    expect(onDropFile).not.toHaveBeenCalled();
+  });
+
   it('hides the overlay once the drag leaves the window', () => {
     const { hook } = setup();
     const drag = fileDrag(jsonFile());

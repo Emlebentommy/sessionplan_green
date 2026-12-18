@@ -1,131 +1,117 @@
-# Sessionplan
+# Sessionplan for Teams
 
-**Sessionplan** is a free, browser-based Progressive Web App for visually planning workshops, trainings, meetings, and events using an interactive timeline.
+**Plan workshops, meetings and assemblies on a timeline, together and on your own server.**
 
-[→ Try it live at sessionplan.de](https://sessionplan.de)
+This is a fork of [Sessionplan](https://github.com/tim-peters/sessionplan) by Tim J. Peters. The original runs in the browser without accounts. This version adds a server with user accounts, so a team can keep its plans in one place, edit them together and follow them live.
+
+![A session on the timeline with the tool bar on the left and the „Add“ panel open](docs/images/planner.webp)
+
+## What is different from the original?
+
+| | Original Sessionplan | This fork |
+|---|---|---|
+| **Accounts** | None needed | Login with password or passkey, invitations, admin area |
+| **Where plans are stored** | In your browser | In the database of your server |
+| **Sharing** | Snapshot links and end-to-end encrypted dynamic links | With people (view or edit), public read link, agenda link, edit link, snapshot link |
+| **Live mode** | Follow the plan on your own device | One shared run that all devices follow |
+| **History** | List of recent plans in your browser | Activity log, saved versions, compare and restore |
+| **People** | Assign people | Also teams, profile pictures and drag and drop |
+| **Own fields** | – | Up to 20 extra fields per session, including file attachments |
+| **AI assistants** | Copyable prompt, ChatGPT and Claude | Connection to your own instance over MCP |
+| **Default categories** | General workshops | Assemblies: motion, election, vote, counter-speech and more |
+
+The landing pages and blog of sessionplan.de are not part of this fork.
+
+> **Good to know:** Sessions are stored on your server without end-to-end encryption. Whoever runs the server can technically read them.
 
 ## Features
 
-- **Visual timeline** — Drag & drop blocks to build your agenda
-- **Multi-day plans** — Up to 14 days in one plan, each with its own date, start time and agenda
-- **Automatic time calculation** — Start times and durations update instantly
-- **Live mode** — Follow your plan in real-time during sessions
-- **Block types & templates** — Custom categories, default library, reusable templates
-- **Grouping & breakouts** — Parallel sessions, configurable lanes, per-lane facilitators
-- **Share & export** — Snapshot links, end-to-end encrypted Dynamic Links, JSON export/import, CSV export, print-ready PDF
-- **Keyboard shortcuts** — Help dialog and on-screen hints; character keys can be switched off in the settings
-- **AI assistants** — Generate plans with a copyable prompt or connect ChatGPT and Claude
-- **Offline-first** — Works fully offline after first load (PWA)
-- **No registration** — All data stays in your browser by default
+### Plan
 
-## Tech Stack
+Arrange blocks, groups and parallel breakouts by drag and drop. Start times and durations update automatically. A plan can span up to 14 days. Reusable blocks and templates live in a personal library.
 
-- **Vite** · **TypeScript** · **React 18** · **Tailwind CSS** · **shadcn/ui**
-- **react-router-dom** · **react-i18next** · **@dnd-kit** · **Vitest**
+A labelled tool bar holds everything for editing, one panel at a time: **Add** (click a category, a group, a breakout or a block template to append it at the end, or drag it to a spot), **People** (people and teams, drag them onto blocks) and **Set up** (categories, fields on the cards, wide view). On desktops the panel opens next to the plan; on tablets and phones the tool bar sits at the bottom and the panels open as a dock above it. Live mode leaves the tools as they are, so you can keep adjusting the plan while it runs. You can collapse the tool bar by hand when you need the room. Keys: H, M and S open the panels; Escape never closes the session.
 
-## Getting Started
+### Keep an overview
+
+Search, sort, pin and archive your own sessions and those shared with you.
+
+![Overview of all sessions](docs/images/overview.webp)
+
+### Share
+
+Invite people to view or edit, or create links that need no login. The agenda link shows only titles, times and categories, so it is safe to hand to participants. Export as JSON, CSV or PDF from the „…“ menu in the planner's header.
+
+Everyone with access, the owner included, is listed among the session's people automatically. When someone loses access, their entry disappears unless it is assigned somewhere; then it stays, greyed out as inactive. A person you added by hand can later be merged with their account, from the share dialog or the person's „…“ under People (owners and editors).
+
+![Share dialog with people and link options](docs/images/share.webp)
+
+### Run it live
+
+Start live mode to see the time left, what comes next and how far you are ahead or behind. Add or remove minutes, pause, or jump to any block. Everyone with the plan open follows along. There is also a view for projectors.
+
+![Live mode with a countdown and the current block highlighted](docs/images/live-mode.webp)
+
+### More
+
+- **History:** see who changed what, save versions and restore them („…“ › History and versions).
+- **Own fields:** text, links or files, optionally visible only to certain people or teams. A new session starts with notes and a second text field („Regie“, “Direction” in the English interface) side by side. Type into text fields right on the block; empty ones appear when you point at the block. If someone else edits another part of the plan while you type, both changes are kept.
+- **AI connection (MCP):** assistants such as Claude or ChatGPT can read and edit sessions with your permission. They cannot delete or share them.
+- **Look:** light and dark mode (switch it right in the planner's „…“ menu), accent colour, font size, and your own logo and app name.
+- **Languages:** German (default) and English.
+
+## Install
+
+You need a server with Docker, or web hosting with PHP 8.3. SQLite works out of the box; MySQL and MariaDB are supported.
 
 ```bash
-git clone <repository-url>
-cd sessionplan
-npm install
-npm run dev
+git clone https://github.com/Emlebentommy/sessionplan_green.git
+cd sessionplan_green
+echo "SP_SETUP_TOKEN=$(openssl rand -hex 24)" >> .env
+echo "SP_PUBLIC_URL=http://localhost:8080" >> .env
+docker compose up -d --build
 ```
 
-Open [http://localhost:8080](http://localhost:8080) in your browser.
+Open <http://localhost:8080> and create the first admin account with the setup token from `.env`.
 
-## Self-Hosting
+For a public server:
 
-Sessionplan is a static web app. Install dependencies, build it and serve the
-generated files from any static web server. Plans remain in the browser and can
-be shared as URL links or exported as JSON.
+- Set `SP_PUBLIC_URL` to your `https://` address. Without it, passkeys and the AI connection stay off.
+- Always set `SP_SETUP_TOKEN`. Otherwise the first visitor could become admin.
+- Behind a reverse proxy, also set `SP_TRUSTED_PROXY_HEADER` and `SP_FORCE_SECURE_COOKIE=1`.
+- Back up the whole data volume. It holds the database, the attachments and the encryption key for the mail password.
+- Updating from a version that still had the built-in „Material“: the first request converts all sessions (material becomes an own field „Material“). With SQLite the server backs up the database first; with MySQL/MariaDB make a backup yourself before the update. See „Update mit Datenformat-Umstellung“ in the server guide.
 
-### Dynamic-Link sessions API (optional)
+All settings, shared hosting, e-mail and backups are described in the [server guide](api/README.md) (in German).
 
-The public distribution ships a single PHP API at `data/sessions.php` plus the
-`_shared` modules it needs. The API is **strictly server-blind** — every
-Dynamic Link is encrypted in the browser before upload; the server stores only
-the encrypted envelope, the title, technical metadata and a hash of the write
-capability, never the encryption key. The key and the write capability stay in
-the URL fragment, which browsers do not send to the server. This build has no
-server-side analytics or event logging integration.
+## Develop
 
-Self-hosters who want persistent Dynamic Links need a PHP runtime that can
-serve the `data/` directory:
+You need Node.js 22 and PHP 8.3 with `pdo_sqlite`.
 
-1. Deploy the `data/` directory so PHP can execute `data/sessions.php` (the
-   shared modules under `data/_shared/` are loaded by the endpoint).
-2. Set `SP_SESSIONS_DIR` on the PHP process to a path **outside the webroot**
-   (e.g. `/var/lib/sessionplan/sessions`). The directory must be writable by
-   the PHP process; the API persists one JSON file per session there.
-3. Optionally set `SP_ALLOWED_ORIGIN` to a single extra origin (exact match) if
-   the planner is served from a staging or alternative hostname.
-4. Block direct web access to `data/_shared/` (e.g. via your Apache/Nginx
-   config) — the shared modules are required by `data/sessions.php` but are
-   not meant to be served as standalone URLs.
+```bash
+npm install
+npm run dev:full
+```
 
-Additional optional environment variables (both default to safe values and
-can be left unset for direct-internet deployments):
+The app runs at <http://localhost:8080> and guides you through the first account.
 
-- `SP_PUBLIC_BASE_URL` — overrides the canonical base URL the API uses for
-  Dynamic Links. Defaults to `https://sessionplan.de`.
-- `SP_TRUSTED_CLIENT_IP_HEADER` — when set to a safe header name
-  (e.g. `CF-Connecting-IP`, `X-Real-IP`), the rate-limit + per-IP capacity
-  counters use that header's value instead of `REMOTE_ADDR`. Only enable
-  this when a trusted front-end proxy sits in front of the API.
+| Command | Purpose |
+|---|---|
+| `npm test` | Frontend tests |
+| `npm run test:api` | API tests |
+| `npm run e2e` | Full test in a real browser (needs Playwright) |
+| `npm run lint` | Linting |
 
-Server variables can also come from a `.env` file. The API reads the first file
-it finds: one directory above the deployed root, then `data/_shared/.env`. Real
-environment variables always win.
-
-A reference Apache configuration is provided in `public/.htaccess`. Without
-the PHP runtime, the planner continues to work locally and shares plans via
-URL fragments or JSON export.
-
-### Local development with the API (`npm run dev:full`)
-
-To work on the planner together with the sessions API locally:
-
-1. Run `npm run dev:full` — starts the Vite dev server (port 8080) and the
-   PHP built-in server for the API (port 8081) side by side.
-2. Point the frontend at the API with `VITE_SESSIONS_API=http://localhost:8081/data/sessions.php`
-   (see `.env.example`; the planner falls back to the same-origin `data/sessions.php`
-   path in a same-origin deployment, which the Vite dev server cannot serve).
-3. CORS: `dev:api` sets `SP_ENV=development`, which additionally allows
-   `localhost`/`127.0.0.1` origins (any port). For a non-localhost staging
-   check, set `SP_ALLOWED_ORIGIN` instead.
-4. Storage: sessions default to `sessions_data/` next to the checkout, in its
-   parent directory. Point `SP_SESSIONS_DIR` at a directory outside any served
-   document root for anything beyond local experiments.
-
-Run the two servers separately with `npm run dev` and `npm run dev:api` if
-you prefer individual terminals (PHP ≥ 8.3 required).
+The frontend uses React, TypeScript, Vite and Tailwind CSS. The API is plain PHP without dependencies. Read more in [ARCHITECTURE.md](ARCHITECTURE.md) and the [API reference](docs/API.md) (both in German).
 
 ## License
 
-Sessionplan is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**.
+[GNU Affero General Public License v3.0](LICENSE), like the original. If you offer a modified version as a network service, you must make its source code available to its users.
 
-The AGPL ensures that modifications distributed as a network service must also be open-sourced, protecting the project from commercial forks while allowing free self-hosting.
+## Credits
 
-See [LICENSE](./LICENSE) for the full text.
+- **Original project:** [Sessionplan](https://github.com/tim-peters/sessionplan) by Tim J. Peters, online at [sessionplan.de](https://sessionplan.de)
+- **This fork:** [Emlebentommy](https://github.com/Emlebentommy), developed with Claude
+- **Built with:** [React](https://react.dev), [Tailwind CSS](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com), [dnd kit](https://dndkit.com) and [i18next](https://www.i18next.com)
 
-## Contributing
-
-Bug reports and pull requests are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
-
-## Security
-
-See [SECURITY.md](./SECURITY.md) for reporting vulnerabilities.
-
-## Public distribution
-
-This repository contains the frontend application, the optional Dynamic-Link
-sessions API and neutral sample content. It has no analytics integration, legal
-pages or operator-specific configuration. Static sample content in `public/data/`
-is independent of production content.
-
-`.public-export.json` lists the files generated in this export and carries a
-content-derived `publicRevision` marker plus a `generated` date. It identifies
-the distribution without exposing private commit references or per-file hashes.
-A `working-tree-preview` source is for review only; published exports should
-come from a committed release revision.
+This fork is independent. Please don't report its problems to the original project. Security issues: see [SECURITY.md](SECURITY.md).

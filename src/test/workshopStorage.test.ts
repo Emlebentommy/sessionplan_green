@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatDuration, calculateBlockTime, calculateEffectiveDuration } from '@/lib/workshopStorage';
-import { makeBlock, makeWorkshop } from './test-helpers';
+import { makeBlock } from './test-helpers';
 
 /** A minimal `t` over the real `units.*` strings of one locale. */
 const unitsT = (locale: 'de' | 'en') => {

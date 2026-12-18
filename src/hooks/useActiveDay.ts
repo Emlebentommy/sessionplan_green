@@ -37,16 +37,9 @@ export function useActiveDay(plan: WorkshopData, isPlanLoading: boolean) {
     setSelectedDayId(dayId);
   }, []);
 
-
   const selectDay = useCallback((dayId: string) => {
     setActiveDay(dayId);
   }, [setActiveDay]);
-
-  /** Call whenever a whole plan is replaced. */
-  const resetDaySelection = useCallback(() => {
-    selectionPendingRef.current = true;
-    setSelectedDayId(null);
-  }, []);
 
   /** Shows the day an undo or redo changes. */
   const showChangedDay = useCallback((before: WorkshopData, after: WorkshopData) => {
@@ -56,7 +49,7 @@ export function useActiveDay(plan: WorkshopData, isPlanLoading: boolean) {
   }, [setActiveDay]);
 
   // Resolve the day a freshly loaded plan opens with: `?day=` first, then
-  // the day dated today. Waits until the plan (e.g. a Dynamic Link) has loaded.
+  // the day dated today. Waits until the plan has loaded from the server.
   useEffect(() => {
     if (!selectionPendingRef.current) return;
     if (!hasAnyItems(plan) || isPlanLoading) return;
@@ -74,5 +67,5 @@ export function useActiveDay(plan: WorkshopData, isPlanLoading: boolean) {
     setDayParamInUrl(getDayParamValue(plan, activeDayRef.current));
   }, [plan, activeDayId]);
 
-  return { activeDayId, activeDayRef, setActiveDay, selectDay, resetDaySelection, showChangedDay };
+  return { activeDayId, activeDayRef, setActiveDay, selectDay, showChangedDay };
 }

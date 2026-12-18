@@ -17,8 +17,16 @@
  *  - Field escaping follows RFC 4180.
  *  - A multi-day plan lists its days one below the other, each with its own
  *    heading, column header and total. All days share the same columns.
+ *  - Column "Teams" (after "Mitwirkende") names the teams of the row's
+ *    persons; like other optional columns it is left out when it is empty in
+ *    every row (always for plans without teams).
+ *  - Own fields follow "Notizen" in field order (the former built-in
+ *    „Material“ is the own field „Material“ since wave 6, so its column now
+ *    comes after "Notizen").
  */
-import { WorkshopData, WorkshopItem } from '@/types/workshop';
+import { WorkshopData, WorkshopItem, type PlanField, type Team } from '@/types/workshop';
+import { getTeams } from '@/lib/people';
+import { formatFieldValueForCsv, getFieldValue, getPlanFields } from '@/lib/plan-fields';
 import { timeToMinutes } from '@/lib/playModeUtils';
 import { formatMinAsHHMM } from '@/lib/clock-time';
 import { getDays } from '@/lib/workshop-days';
@@ -33,7 +41,8 @@ export interface CsvColumnLabels {
   title: string;
   breakoutGroup: string;
   people: string;
-  material: string;
+  /** Teams of the row's persons. */
+  teams: string;
   notes: string;
   /** Footer label that already includes the count placeholder, e.g. "Gesamt: {{count}} Min." */
   total: string;
@@ -135,7 +144,13 @@ const breakoutDuration = (breakout: WorkshopItem): number => {
   return max;
 };
 
-interface CsvRow {
+/** The persons of a row and their teams, as cell texts. */
+interface PeopleCells {
+  people: string;
+  teams: string;
+}
+
+interface CsvRow extends PeopleCells {
   nr: string;
   from: string;
   to: string;
@@ -143,9 +158,9 @@ interface CsvRow {
   type: string;
   title: string;
   breakoutGroup: string;
-  people: string;
-  material: string;
   notes: string;
+  /** One cell per own field of the plan, in field order. */
+  custom: string[];
   /** True for top-level (non-nested) rows; the footer total sums only these. */
   countsTowardTotal: boolean;
 }
@@ -154,9 +169,31 @@ interface BuildContext {
   labels: CsvColumnLabels;
   blockTypeNameById: Map<string, string>;
   personNameById: Map<string, string>;
+  /** Team ID per person ID, only for persons in a known team. */
+  teamIdByPersonId: Map<string, string>;
+  /** The plan's teams in plan order (the order of the Teams cell). */
+  teams: Team[];
+  /** The plan's own fields: one column each, after the notes. */
+  fields: PlanField[];
   sessionStartMinutes: number | null;
   includeTimes: boolean;
 }
+
+/** The distinct teams of these persons, in plan order; empty without (known) teams. */
+const joinTeams = (ids: Iterable<string>, ctx: BuildContext): string => {
+  const teamIds = new Set<string>();
+  for (const id of ids) {
+    const teamId = ctx.teamIdByPersonId.get(id);
+    if (teamId !== undefined) teamIds.add(teamId);
+  }
+  return ctx.teams.filter((team) => teamIds.has(team.id)).map((team) => team.name ?? '').filter(Boolean).join(', ');
+};
+
+/** Cells for an item's own persons. */
+const peopleCells = (ids: string[] | undefined, ctx: BuildContext): PeopleCells => ({
+  people: joinNames(ids, ctx.personNameById),
+  teams: joinTeams(ids ?? [], ctx),
+});
 
 const mkRow = (
   ctx: BuildContext,
@@ -166,7 +203,7 @@ const mkRow = (
   duration: number,
   item: WorkshopItem,
   breakoutGroup: string,
-  people: string,
+  people: PeopleCells,
   countsTowardTotal: boolean,
 ): CsvRow => {
   const abs =
@@ -181,9 +218,9 @@ const mkRow = (
     type: resolveTypeName(item, ctx.blockTypeNameById, ctx.labels),
     title: item.title ?? '',
     breakoutGroup,
-    people,
-    material: item.material ?? '',
+    ...people,
     notes: item.notes ?? '',
+    custom: ctx.fields.map((field) => formatFieldValueForCsv(field, getFieldValue(item, field))),
     countsTowardTotal,
   };
 };
@@ -206,7 +243,7 @@ const walkGroup = (
       dur,
       group,
       '',
-      joinNames(group.personIds, ctx.personNameById),
+      peopleCells(group.personIds, ctx),
       isTopLevel,
     ),
   );
@@ -232,7 +269,7 @@ const walkGroup = (
           child.duration,
           child,
           '',
-          joinNames(child.personIds, ctx.personNameById),
+          peopleCells(child.personIds, ctx),
           false,
         ),
       );
@@ -259,7 +296,7 @@ const walkBreakout = (
       dur,
       breakout,
       '',
-      joinNames(breakout.personIds, ctx.personNameById),
+      peopleCells(breakout.personIds, ctx),
       isTopLevel,
     ),
   );
@@ -283,17 +320,19 @@ const walkBreakout = (
     : [...childrenWithSpans].sort((a, b) => a.lane - b.lane || a.start - b.start);
 
   ordered.forEach((c, i) => {
-    let people: string;
+    let people: PeopleCells;
     if (sameAll) {
+      // The persons of every room: their teams together.
       people =
         lp && Object.keys(lp).length > 0
-          ? formatLanePersons(breakout, lp, ctx.personNameById)
-          : joinNames(c.child.personIds, ctx.personNameById);
+          ? {
+              people: formatLanePersons(breakout, lp, ctx.personNameById),
+              teams: joinTeams(Object.values(lp).flat(), ctx),
+            }
+          : peopleCells(c.child.personIds, ctx);
     } else {
       const laneOverride = lp?.[c.lane];
-      people = laneOverride
-        ? joinNames(laneOverride, ctx.personNameById)
-        : joinNames(c.child.personIds, ctx.personNameById);
+      people = peopleCells(laneOverride ?? c.child.personIds, ctx);
     }
     out.push(
       mkRow(
@@ -316,7 +355,7 @@ const walkBreakout = (
  * (no offset advance), and the cursor resumes from the longest parallel.
  */
 const buildRows = (ctx: BuildContext, items: WorkshopItem[]): CsvRow[] => {
-  const { sessionStartMinutes, personNameById } = ctx;
+  const { sessionStartMinutes } = ctx;
   const rows: CsvRow[] = [];
   let cursor = 0;
   let parallelStart: number | null = null;
@@ -348,7 +387,7 @@ const buildRows = (ctx: BuildContext, items: WorkshopItem[]): CsvRow[] => {
           item.duration,
           item,
           '',
-          joinNames(item.personIds, personNameById),
+          peopleCells(item.personIds, ctx),
           true,
         ),
       );
@@ -378,6 +417,12 @@ export const buildWorkshopCsv = (
   const delimiter = language === 'de' ? ';' : ',';
   const blockTypeNameById = new Map(data.blockTypes.map((bt) => [bt.id, bt.name ?? '']));
   const personNameById = new Map(data.persons.map((p) => [p.id, p.name ?? '']));
+  const teams = getTeams(data);
+  const teamIds = new Set(teams.map((team) => team.id));
+  const teamIdByPersonId = new Map(
+    data.persons.flatMap((p) => (p.teamId && teamIds.has(p.teamId) ? [[p.id, p.teamId] as const] : [])),
+  );
+  const fields = getPlanFields(data);
 
   const days = getDays(data);
   const multiDay = days.length > 1;
@@ -390,6 +435,9 @@ export const buildWorkshopCsv = (
         labels,
         blockTypeNameById,
         personNameById,
+        teamIdByPersonId,
+        teams,
+        fields,
         sessionStartMinutes,
         includeTimes: sessionStartMinutes !== null,
       },
@@ -422,8 +470,10 @@ export const buildWorkshopCsv = (
     { header: labels.title, cell: (r) => r.title, droppable: false },
     { header: labels.breakoutGroup, cell: (r) => r.breakoutGroup, droppable: true },
     { header: labels.people, cell: (r) => r.people, droppable: true },
-    { header: labels.material, cell: (r) => r.material, droppable: true },
+    { header: labels.teams, cell: (r) => r.teams, droppable: true },
     { header: labels.notes, cell: (r) => r.notes, droppable: true },
+    // Own fields: named by the plan (user text; escaping and formula neutralisation apply to headers too).
+    ...fields.map((field, index) => ({ header: field.name, cell: (r: CsvRow) => r.custom[index] ?? '', droppable: true })),
   );
   const keptColumns = allColumns.filter(
     (column) => !column.droppable || allRows.some((row) => column.cell(row) !== ''),

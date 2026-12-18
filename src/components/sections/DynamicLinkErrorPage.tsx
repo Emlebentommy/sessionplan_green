@@ -1,39 +1,33 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   CloudOff,
   FileWarning,
-  FolderOpen,
-  Home,
   Hourglass,
-  KeyRound,
+  LayoutList,
   Link2Off,
-  LockKeyhole,
-  Plus,
+  LogIn,
   RotateCw,
   WifiOff,
   type LucideIcon,
 } from 'lucide-react';
-import { DocumentMeta } from '@/hooks/useDocumentMeta';
-import type { LinkErrorKind } from '@/lib/workshopServer';
+import { usePageTitle } from '@/hooks/usePageTitle';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { loginPath, ROUTES } from '@/lib/routes';
+import { isRetryableLoadError, type LinkErrorKind } from '@/lib/workshopServer';
 import { ErrorPage, type ErrorPageAction } from '@/components/states/ErrorPage';
 
 interface DynamicLinkErrorPageProps {
   kind: LinkErrorKind;
-  /** Leave the broken link and start a new plan in the planner. */
-  onCreatePlan: () => void;
-  /** Leave the broken link and show the start page, which lists "My plans". */
-  onShowStart: () => void;
-  /** Whether "My plans" has entries: labels the way back to the start page. */
-  hasPlans: boolean;
-  /** Open the full link this browser saved earlier. Only for missing/wrong keys with a saved copy. */
-  onOpenStoredLink?: () => void;
+  /** Tries to load again; default: reload the page. Offered for transient errors. */
+  onRetry?: () => void;
 }
 
 const ICONS: Record<LinkErrorKind, LucideIcon> = {
-  missingKey: KeyRound,
-  invalidKey: LockKeyhole,
   notFound: Link2Off,
+  linkNotFound: Link2Off,
+  unauthenticated: LogIn,
   unreadable: FileWarning,
   offline: WifiOff,
   network: CloudOff,
@@ -41,68 +35,55 @@ const ICONS: Record<LinkErrorKind, LucideIcon> = {
   timeout: Hourglass,
 };
 
-const RETRYABLE: ReadonlySet<LinkErrorKind> = new Set(['offline', 'network', 'server', 'timeout']);
-
 /**
- * Full-page error for a plan link opened from the address bar that cannot be
- * shown: explains what happened in plain words and offers the ways out.
+ * Full-page error for a planner page whose plan cannot be shown (a session,
+ * the public link or a snapshot link): explains what happened in plain words
+ * and offers the ways out — trying again, the overview, or logging in.
  */
-export const DynamicLinkErrorPage = ({ kind, onCreatePlan, onShowStart, hasPlans, onOpenStoredLink }: DynamicLinkErrorPageProps) => {
+export const DynamicLinkErrorPage = ({ kind, onRetry }: DynamicLinkErrorPageProps) => {
   const { t } = useTranslation('common');
-  const retryable = RETRYABLE.has(kind);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isLoggedIn = !!useOptionalAuth()?.user;
+  const retryable = isRetryableLoadError(kind);
+  usePageTitle(t(`errors.link.${kind}.title`));
 
-  useEffect(() => {
-  }, [kind]);
+  const retry = useCallback(() => (onRetry ? onRetry() : window.location.reload()), [onRetry]);
 
   // Coming back online is the fix for "offline": try again on its own.
   useEffect(() => {
     if (kind !== 'offline') return;
-    const retry = () => window.location.reload();
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
-  }, [kind]);
+  }, [kind, retry]);
 
-  const track = (action: string, run?: () => void) => () => {
-    run?.();
+  const retryAction: ErrorPageAction = { label: t('errors.retry'), icon: RotateCw, onClick: retry };
+  const loginAction: ErrorPageAction = {
+    label: t('errors.login'),
+    icon: LogIn,
+    onClick: () => navigate(loginPath(`${location.pathname}${location.search}`)),
   };
+  const homeAction: ErrorPageAction = isLoggedIn
+    ? { label: t('errors.toOverview'), icon: LayoutList, onClick: () => navigate(ROUTES.dashboard) }
+    : loginAction;
 
-  const createPlan: ErrorPageAction = { label: t('errors.createPlan'), icon: Plus, onClick: track('createPlan', onCreatePlan) };
-  const retry: ErrorPageAction = { label: t('errors.retry'), icon: RotateCw, onClick: track('retry', () => window.location.reload()) };
-  const openStored: ErrorPageAction | null = onOpenStoredLink
-    ? { label: t('errors.link.openStored'), icon: FolderOpen, onClick: track('openStored', onOpenStoredLink) }
-    : null;
-  // Same destination either way: the start page, which lists "My plans" when there are any.
-  const showStart: ErrorPageAction = hasPlans
-    ? { label: t('errors.myPlans'), icon: FolderOpen, onClick: track('myPlans', onShowStart) }
-    : { label: t('errors.toHome'), icon: Home, onClick: track('home', onShowStart) };
-
-  // At most two ways out. Whoever retries most likely has a plan already, so
-  // the second option leads back to their plans instead of starting a new one.
-  const [primaryAction, ...secondaryActions]: ErrorPageAction[] = openStored
-    ? [openStored, createPlan]
+  const [primaryAction, ...secondaryActions]: ErrorPageAction[] = kind === 'unauthenticated'
+    ? [loginAction]
     : retryable
-      ? [retry, showStart]
-      : [createPlan, showStart];
+      ? [retryAction, homeAction]
+      : [homeAction];
 
   const hints = t(`errors.link.${kind}.hints`, { returnObjects: true, defaultValue: [] });
 
   return (
-    <>
-      <DocumentMeta title={t(`errors.link.${kind}.title`)} description="" noindex={true} />
-      <ErrorPage
-        icon={ICONS[kind]}
-        tone={retryable || kind === 'unreadable' ? 'warning' : 'neutral'}
-        title={t(`errors.link.${kind}.title`)}
-        description={
-          <>
-            <p>{t(`errors.link.${kind}.description`)}</p>
-            {openStored && <p className="mt-3">{t('errors.link.storedAvailable')}</p>}
-          </>
-        }
-        hints={Array.isArray(hints) ? (hints as string[]) : []}
-        primaryAction={primaryAction}
-        secondaryActions={secondaryActions}
-      />
-    </>
+    <ErrorPage
+      icon={ICONS[kind]}
+      tone={retryable || kind === 'unreadable' ? 'warning' : 'neutral'}
+      title={t(`errors.link.${kind}.title`)}
+      description={<p>{t(`errors.link.${kind}.description`)}</p>}
+      hints={Array.isArray(hints) ? (hints as string[]) : []}
+      primaryAction={primaryAction}
+      secondaryActions={secondaryActions}
+    />
   );
 };

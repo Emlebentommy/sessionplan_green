@@ -1,0 +1,253 @@
+{
+  "heading": "Share “{{title}}”",
+  "description": {
+    "owner": "Choose who can view and edit this session.",
+    "shared": "Pass on the current state or download the session."
+  },
+  "retry": "Try again",
+  "cancel": "Cancel",
+  "sessionLoading": "Loading session…",
+  "sessionLoadFailed": "The session could not be loaded.",
+  "sharesLoading": "Loading sharing settings…",
+  "sharesLoadFailed": "The sharing settings could not be loaded.",
+  "permission": {
+    "view": "Can view",
+    "edit": "Can edit",
+    "owner": "Owner",
+    "viewHint": "Sees the session but cannot change anything.",
+    "editHint": "Can change the session but not share or delete it."
+  },
+  "people": {
+    "title": "People",
+    "add": "Add a person",
+    "newPermission": "Permission for new people: {{permission}}",
+    "listLabel": "People with access",
+    "you": "{{name}} (you)",
+    "hasAccess": "has access",
+    "isOwner": "Owner",
+    "saving": "Saving…",
+    "access": "Access of {{name}}: {{permission}}",
+    "remove": "Remove access",
+    "empty": "Not shared with anyone yet.",
+    "added": "{{name}} now has access.",
+    "addFailed": "{{name}} could not be added.",
+    "changeFailed": "The permission of {{name}} could not be changed.",
+    "removed": "{{name}} no longer has access.",
+    "removedRejoinHint": "{{name}} no longer has access. While the edit link is active, {{name}} can rejoin through it – create a new link or turn it off to prevent that.",
+    "removeFailed": "The access of {{name}} could not be removed."
+  },
+  "persons": {
+    "title": "In the cast",
+    "intro": "Everyone with access is listed in the cast automatically. If you added someone without an account before, merge both entries here.",
+    "listLabel": "People with access and their entry in the cast",
+    "as": "In the cast as “{{name}}”",
+    "missing": "Not in the cast",
+    "add": "Add",
+    "addLabel": "Add {{name}} to the cast",
+    "added": "“{{name}}” is now in the cast.",
+    "suggest": "“{{person}}” is already in the cast without an account.",
+    "merge": "Merge …",
+    "mergeLabel": "Merge “{{person}}” from the cast with {{account}}’s account",
+    "mergeAnyLabel": "Merge an entry in the cast with {{account}}’s account",
+    "loading": "Loading the people with access …",
+    "loadFailed": "The people with access could not be loaded."
+  },
+  "merge": {
+    "title": "Merge with someone in the cast",
+    "titleAccount": "Merge with an account",
+    "question": "Who in the cast is {{account}}?",
+    "questionPerson": "Who is “{{name}}”?",
+    "questionPersonHint": "Choose the account with access to this session.",
+    "explain": "Both entries become one person. It keeps its assignments and team; picture and access come from the account.",
+    "sameName": "Same name",
+    "assignments_one": "{{count}} assignment",
+    "assignments_other": "{{count}} assignments",
+    "alreadyListed": "Already in the cast as “{{name}}” – will be merged into it",
+    "you": "{{name}} (you)",
+    "absorb_zero": "The entry “{{name}}” that already belongs to the account is merged into it.",
+    "absorb_one": "The entry “{{name}}” that already belongs to the account is merged into it ({{count}} assignment moves over).",
+    "absorb_other": "The entry “{{name}}” that already belongs to the account is merged into it ({{count}} assignments move over).",
+    "nameLabel": "Name in the cast",
+    "keepName": "Keep “{{name}}”",
+    "accountName": "Use the account name “{{name}}”",
+    "teamAfter": "Team afterwards: “{{team}}”",
+    "teamDropped": "{{account}} leaves “{{team}}”.",
+    "widen": "{{account}} will also see: {{fields}}",
+    "narrow": "{{account}} will no longer see: {{fields}}",
+    "ownerOnly": "This person may read restricted fields. Only the owner can merge here.",
+    "confirm": "Merge",
+    "cancel": "Cancel",
+    "done": "“{{person}}” is now linked to {{account}}’s account.",
+    "unchanged": "“{{person}}” is already linked to {{account}}’s account.",
+    "failed": "Merging failed.",
+    "addFailed": "“{{name}}” could not be added to the cast.",
+    "blockedOffline": "You need a connection to merge.",
+    "blockedUnsaved": "Resolve the unsaved changes first, then merge.",
+    "blockedBusy": "Another change is still running. Try again in a moment.",
+    "none": "Nobody in the cast is without an account.",
+    "noAccounts": "Nobody with access to this session can be chosen.",
+    "unknownPerson": "This person is not (or no longer) in the session.",
+    "linkedElsewhere": "This person is already linked to another account.",
+    "malformed": "The cast of this session cannot be changed."
+  },
+  "search": {
+    "placeholder": "Name or email address",
+    "searching": "Searching…",
+    "noResults": "Nobody found.",
+    "failed": "The search did not work. Please try again.",
+    "resultCount_one": "{{count}} person found",
+    "resultCount_other": "{{count}} people found"
+  },
+  "links": {
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "The link could not be copied. Please try again.",
+    "creating": "Creating link…",
+    "regenerate": "New link",
+    "preview": "Preview",
+    "previewLabel": "{{title}}: open a preview in a new tab",
+    "public": {
+      "title": "Public read link",
+      "toggle": "Turn on the public read link",
+      "description": "Anyone with the link always sees the current state – without logging in and without being able to change anything.",
+      "label": "Public read link",
+      "enableFailed": "The public link could not be created.",
+      "disableDone": "The public link is turned off.",
+      "disableFailed": "The public link could not be turned off.",
+      "regenerateDone": "New public link created. The previous one no longer works.",
+      "regenerateFailed": "No new public link could be created.",
+      "disableConfirm": {
+        "title": "Turn off the public link?",
+        "description": "People with the link can no longer view the session. If you turn it on again later, it will be a new link.",
+        "confirm": "Turn off"
+      },
+      "regenerateConfirm": {
+        "title": "Create a new public link?",
+        "description": "The previous link stops working. Pass the new link on to everyone who should still be able to view the session.",
+        "confirm": "Create new link"
+      }
+    },
+    "agenda": {
+      "title": "Agenda link",
+      "toggle": "Turn on the agenda link",
+      "description": "Shows only blocks, times, duration and category – no notes, no own fields, no people involved.",
+      "audience": "Anyone with the link always sees the current agenda without logging in, also in Live Mode. Good for participants and audiences.",
+      "noStartTime": "This session has no start time yet – the agenda then only shows order and duration.",
+      "label": "Agenda link",
+      "enableFailed": "The agenda link could not be created.",
+      "disableDone": "The agenda link is turned off.",
+      "disableFailed": "The agenda link could not be turned off.",
+      "regenerateDone": "New agenda link created. The previous one no longer works.",
+      "regenerateFailed": "No new agenda link could be created.",
+      "disableConfirm": {
+        "title": "Turn off the agenda link?",
+        "description": "People with the link can no longer see the agenda. Turning it on again creates a new link.",
+        "confirm": "Turn off"
+      },
+      "regenerateConfirm": {
+        "title": "Create a new agenda link?",
+        "description": "The previous link stops working. Pass the new link on to everyone who should keep seeing the agenda.",
+        "confirm": "Create new link"
+      }
+    },
+    "edit": {
+      "title": "Edit by link",
+      "toggle": "Turn on edit by link",
+      "description": "Anyone who is logged in and opens the link can edit the session from then on and is listed under “People”.",
+      "label": "Edit link",
+      "warning": "Only pass this link on to people you trust: anyone with an account can use it to edit the session.",
+      "keepsAccess": "People who already joined keep their access when you turn the link off or create a new one. Remove them under “People” for that.",
+      "enableFailed": "The edit link could not be created.",
+      "disableDone": "Edit by link is turned off.",
+      "disableFailed": "Edit by link could not be turned off.",
+      "regenerateDone": "New edit link created. The previous one no longer works.",
+      "regenerateFailed": "No new edit link could be created.",
+      "disableConfirm": {
+        "title": "Turn off edit by link?",
+        "description": "Nobody can join through the link any more. People who already joined keep their access. If you turn it on again later, it will be a new link.",
+        "confirm": "Turn off"
+      },
+      "regenerateConfirm": {
+        "title": "Create a new edit link?",
+        "description": "Nobody can join through the previous link any more. People who already joined keep their access.",
+        "confirm": "Create new link"
+      }
+    }
+  },
+  "snapshot": {
+    "title": "Snapshot link",
+    "description": "Contains the current state right in the link. Opening it needs no account; later changes are not included.",
+    "copy": "Copy snapshot link",
+    "copied": "Snapshot link copied",
+    "stand": "As of {{date}}",
+    "standToday": "As of today, {{time}}"
+  },
+  "export": {
+    "title": "Export",
+    "print": "Print",
+    "json": "Download JSON",
+    "csv": "Download CSV"
+  },
+  "transfer": {
+    "title": "Transfer ownership",
+    "description": "Whoever takes over the session manages its sharing and links from then on and can delete it. You keep edit access.",
+    "start": "Choose a person…",
+    "pick": "Who should take over the session?",
+    "otherPerson": "Choose someone else",
+    "submit": "Transfer to {{name}}",
+    "confirm": {
+      "title": "Transfer “{{session}}” to {{name}}?",
+      "description": "The session will belong to {{name}}. You can still edit it, but you can no longer manage sharing and links or delete it. Only {{name}} can transfer it back.",
+      "confirm": "Transfer"
+    },
+    "done": "The session now belongs to {{name}}.",
+    "failed": "The session could not be transferred to {{name}}."
+  },
+  "shared": {
+    "title": "Your access",
+    "ownedBy": "This session belongs to {{name}}.",
+    "sharedWithYou": "This session was shared with you.",
+    "yourPermission": {
+      "view": "You can view it.",
+      "edit": "You can edit it."
+    },
+    "ownerManages": "Only {{name}} can add people and manage links.",
+    "ownerManagesUnknown": "Only the person the session belongs to can add people and manage links.",
+    "leave": "Remove from my list",
+    "leaveConfirm": {
+      "title": "Remove “{{session}}” from your list?",
+      "description": "You will no longer have access until {{name}} shares the session with you again.",
+      "descriptionUnknown": "You will no longer have access until the session is shared with you again.",
+      "confirm": "Remove"
+    },
+    "left": "The session is no longer in your list.",
+    "leaveFailed": "The session could not be removed from your list."
+  },
+  "errors": {
+    "unknown": "Please try again.",
+    "offline": "You are offline. Please check your connection.",
+    "network": "The server cannot be reached right now. Please try again in a moment.",
+    "notFound": "The session no longer exists, or you no longer have access.",
+    "forbidden": "Only the person the session belongs to can do that.",
+    "rateLimited": "Too many requests. Please wait a moment.",
+    "server": "Something went wrong on the server. Please try again later.",
+    "personUnavailable": "This person no longer exists, or their account is deactivated."
+  },
+  "join": {
+    "title": "Edit link",
+    "joining": "Redeeming the link…",
+    "toOverview": "To the overview",
+    "notFound": {
+      "title": "This link does not work",
+      "description": "The edit link is invalid, was turned off or was replaced by a new one. Ask the person who sent it to you for a current link."
+    },
+    "offline": {
+      "title": "No connection",
+      "description": "You are offline. As soon as you are back online, we will try again automatically."
+    },
+    "failed": {
+      "title": "That did not work",
+      "description": "The link could not be redeemed just now."
+    }
+  }
+}

@@ -13,7 +13,7 @@ export const DropZone = ({ id, position = 'top' }: DropZoneProps) => {
     <div
       ref={setNodeRef}
       className={cn(
-        'max-w-5xl mx-auto border-2 border-dashed rounded-lg transition-colors print:hidden',
+        'timeline-column border-2 border-dashed rounded-lg transition-colors print:hidden',
         position === 'bottom' ? 'h-4' : 'h-10',
         position === 'top' ? '-mt-3 mb-1' : 'mt-1 mb-3',
         isOver ? 'border-primary bg-primary/5' : 'border-transparent'

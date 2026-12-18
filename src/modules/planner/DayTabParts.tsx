@@ -46,6 +46,8 @@ export interface DayTabsProps {
   onRemove: (dayId: string) => void;
   onMove: (dayId: string, toIndex: number) => void;
   onUpdate: (dayId: string, updates: DayMetaUpdates) => void;
+  /** Focuses the active day once on mount (the add-day button that was pressed is gone). */
+  focusActiveOnMount?: boolean;
 }
 
 const LiveDot = ({ className }: { className?: string }) => (
@@ -170,7 +172,8 @@ interface DayListMenuProps {
   liveDayId: string | null;
   dateLocale: string;
   onPick: (dayId: string) => void;
-  onAdd: () => void;
+  /** Adds a day; absent in a read-only plan. */
+  onAdd?: () => void;
 }
 
 /**
@@ -220,11 +223,15 @@ export const DayListMenu = ({ days, activeDayId, liveDayId, dateLocale, onPick, 
             </DropdownMenuItem>
           );
         })}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!canAdd} onSelect={onAdd}>
-          <CalendarPlus className="mr-2 h-4 w-4 shrink-0" />
-          {canAdd ? t('days.add') : t('days.maxReached', { count: MAX_DAYS })}
-        </DropdownMenuItem>
+        {onAdd && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={!canAdd} onSelect={onAdd}>
+              <CalendarPlus className="mr-2 h-4 w-4 shrink-0" />
+              {canAdd ? t('days.add') : t('days.maxReached', { count: MAX_DAYS })}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

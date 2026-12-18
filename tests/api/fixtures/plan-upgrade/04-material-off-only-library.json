@@ -1,0 +1,92 @@
+{
+    "name": "04-material-off-only-library",
+    "description": "Material aus, nur Bibliothekstexte: kein neues Feld, Schlüssel entfernt.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "material": {
+                "enabled": false,
+                "width": "half"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": "Feedback-Bögen"
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "material": "[Check-In question](https://example.com/check-in)"
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": ""
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": ""
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 0,
+        "materialDropped": 2,
+        "materialEnabled": false,
+        "materialTarget": null,
+        "materialFieldId": null,
+        "builtinMaterialRemoved": true,
+        "textFields": []
+    }
+}

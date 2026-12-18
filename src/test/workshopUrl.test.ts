@@ -3,13 +3,10 @@ import {
   encodeWorkshopToUrl,
   decodeWorkshopFromUrl,
   getWorkshopFromHash,
-  hasUnreadableWorkshopHash,
-  toReadOnlyShareUrl,
-  setWorkshopToHash,
-  copyShareLink,
+  buildSnapshotUrl,
 } from '@/lib/workshopUrl';
 import { hasAnyItems } from '@/lib/workshop-days';
-import { makeWorkshop, installClipboardMock, setHash } from './test-helpers';
+import { makeWorkshop } from './test-helpers';
 
 describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
   it('encodes and decodes a workshop losslessly', () => {
@@ -22,7 +19,6 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
           title: 'Welcome',
           duration: 10,
           notes: '*hello* world',
-          material: '',
         },
         {
           id: 'g1',
@@ -31,7 +27,6 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
           title: 'Group A',
           duration: 25,
           notes: '',
-          material: '',
           durationLocked: false,
           children: [
             {
@@ -41,7 +36,6 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
               title: 'Nested',
               duration: 25,
               notes: '',
-              material: '',
             },
           ],
         },
@@ -52,6 +46,30 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
 
     const decoded = decodeWorkshopFromUrl(encoded);
     expect(decoded).toEqual(data);
+  });
+
+  it('keeps teams, memberships and container colours', () => {
+    const data = makeWorkshop({
+      teams: [{ id: 'tech', name: 'Technik', color: '#0891B2' }],
+      persons: [
+        { id: 'p1', name: 'Ada', color: '#123456', teamId: 'tech' },
+        { id: 'p2', name: 'Bo', color: '#654321' },
+      ],
+      items: [
+        {
+          id: 'g1',
+          type: 'group',
+          blockTypeId: null,
+          title: 'TOP 1',
+          duration: 0,
+          notes: '',
+          color: '#16A34A',
+          personIds: ['p1'],
+          children: [],
+        },
+      ],
+    });
+    expect(decodeWorkshopFromUrl(encodeWorkshopToUrl(data))).toEqual(data);
   });
 
   it('decodes a legacy base64 URL-encoded string', () => {
@@ -94,7 +112,7 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
   });
 });
 
-describe('getWorkshopFromHash / setWorkshopToHash', () => {
+describe('getWorkshopFromHash', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', window.location.pathname);
   });
@@ -108,45 +126,58 @@ describe('getWorkshopFromHash / setWorkshopToHash', () => {
     expect(getWorkshopFromHash()).toBeNull();
   });
 
-  it('decodes a #data=v2:... hash', () => {
+  it('decodes a #data=v2:... hash, from the address bar or as given', () => {
     const data = makeWorkshop();
     const encoded = encodeWorkshopToUrl(data);
     window.history.replaceState(null, '', `${window.location.pathname}#data=${encoded}`);
     expect(getWorkshopFromHash()).toEqual(data);
+    window.history.replaceState(null, '', window.location.pathname);
+    expect(getWorkshopFromHash(`#data=${encoded}`)).toEqual(data);
   });
 
-  it('flags a #data= hash whose plan cannot be read, but not an intact or missing one', () => {
-    expect(hasUnreadableWorkshopHash()).toBe(false);
+  it('returns null for a damaged plan', () => {
     const encoded = encodeWorkshopToUrl(makeWorkshop());
-    window.history.replaceState(null, '', `${window.location.pathname}#data=${encoded}`);
-    expect(hasUnreadableWorkshopHash()).toBe(false);
     const damaged = encoded.slice(0, 40) + 'X' + encoded.slice(41);
-    window.history.replaceState(null, '', `${window.location.pathname}#data=${damaged}`);
-    expect(hasUnreadableWorkshopHash()).toBe(true);
+    expect(getWorkshopFromHash(`#data=${damaged}`)).toBeNull();
+  });
+});
+
+describe('buildSnapshotUrl', () => {
+  it('points to /snapshot on this origin, carrying the plan in the hash', () => {
+    const data = makeWorkshop({ version: 'Ä $ + : test' });
+    const url = new URL(buildSnapshotUrl(data));
+    expect(url.origin).toBe(window.location.origin);
+    expect(url.pathname).toBe('/snapshot');
+    expect(url.search).toBe('');
+    expect(getWorkshopFromHash(url.hash)).toEqual(data);
   });
 
-  it('writes the hash when items are present', () => {
+  it('leaves out the links of persons to accounts (snapshots are anonymous)', () => {
     const data = makeWorkshop({
-      items: [
-        {
-          id: 'x',
-          type: 'block',
-          blockTypeId: null,
-          title: 'X',
-          duration: 5,
-          notes: '',
-          material: '',
-        },
+      persons: [
+        { id: 'p1', name: 'Ada', color: '#123456', userId: 4, teamId: 't' },
+        { id: 'p2', name: 'Bo', color: '#654321' },
       ],
     });
-    setWorkshopToHash(data);
-    expect(window.location.hash).toMatch(/^#data=v2:/);
+    const decoded = getWorkshopFromHash(new URL(buildSnapshotUrl(data)).hash);
+    expect(decoded?.persons).toEqual([
+      { id: 'p1', name: 'Ada', color: '#123456', teamId: 't' },
+      { id: 'p2', name: 'Bo', color: '#654321' },
+    ]);
+    expect(data.persons[0].userId).toBe(4);
   });
 
-  it('clears the hash when the workshop has no items', () => {
-    window.history.replaceState(null, '', `${window.location.pathname}#data=v2:leftover`);
-    setWorkshopToHash(makeWorkshop());
-    expect(window.location.hash).toBe('');
+  it('keeps „Breite Ansicht“ (layout.wide), so the snapshot looks like the session', () => {
+    const data = makeWorkshop({ layout: { wide: true } });
+    const decoded = getWorkshopFromHash(new URL(buildSnapshotUrl(data)).hash);
+    expect(decoded?.layout).toEqual({ wide: true });
+  });
+
+  it('opens a multi-day plan on the given day, keeping the hash byte for byte', () => {
+    const data = makeWorkshop();
+    const url = buildSnapshotUrl(data, '2');
+    expect(new URL(url).searchParams.get('day')).toBe('2');
+    expect(url.endsWith(`#data=${encodeWorkshopToUrl(data)}`)).toBe(true);
   });
 });
 
@@ -170,7 +201,6 @@ describe('hasAnyItems', () => {
               title: 'X',
               duration: 1,
               notes: '',
-              material: '',
             },
           ],
         }),
@@ -179,20 +209,6 @@ describe('hasAnyItems', () => {
   });
   it('returns false when items is not an array', () => {
     expect(hasAnyItems({ ...makeWorkshop(), items: undefined as never })).toBe(false);
-  });
-});
-
-describe('toReadOnlyShareUrl', () => {
-  it('leaves a local v2 link untouched (no %3A for the colon)', () => {
-    const encoded = encodeWorkshopToUrl(makeWorkshop({ version: 'Ä $ + : test' }));
-    const url = `https://sessionplan.de/?day=2#data=${encoded}`;
-    expect(toReadOnlyShareUrl(url)).toBe(url);
-  });
-
-  it('removes only the write capability from a Dynamic Link', () => {
-    expect(toReadOnlyShareUrl('https://sessionplan.de/?id=abc#k=key-1&w=secret')).toBe(
-      'https://sessionplan.de/?id=abc#k=key-1',
-    );
   });
 });
 
@@ -206,22 +222,21 @@ describe('getWorkshopFromHash with a percent-encoded colon', () => {
   });
 });
 
-describe('copyShareLink', () => {
-  it('writes the share URL to the clipboard and returns true', async () => {
-    const writeText = installClipboardMock();
-    const data = makeWorkshop();
-    const ok = await copyShareLink(data);
-    expect(ok).toBe(true);
-    expect(writeText).toHaveBeenCalledTimes(1);
-    const url = writeText.mock.calls[0][0] as string;
-    expect(url).toMatch(/#data=v2:/);
-  });
-
-  it('returns false when the clipboard write rejects', async () => {
-    installClipboardMock(async () => {
-      throw new Error('clipboard blocked');
-    });
-    const ok = await copyShareLink(makeWorkshop());
-    expect(ok).toBe(false);
+describe('snapshot links from before wave 6', () => {
+  it('show the material as the own field „Material“ and the one-line type as text', () => {
+    const legacy = {
+      ...makeWorkshop(),
+      builtinFields: { material: { enabled: true } },
+      fields: [{ id: 'f1', name: 'Raum', type: 'text' }],
+      items: [{ id: 'b1', type: 'block', blockTypeId: null, title: 'Wahl', duration: 10, notes: '', material: 'Stimmzettel, Urne' }],
+    };
+    const decoded = decodeWorkshopFromUrl(encodeWorkshopToUrl(legacy as never))!;
+    expect(decoded.items[0]).not.toHaveProperty('material');
+    expect(decoded.items[0].fieldValues).toEqual({ 'material-field': 'Stimmzettel, Urne' });
+    expect(decoded.fields).toEqual([
+      { id: 'f1', name: 'Raum', type: 'longtext', width: 'half' },
+      { id: 'material-field', name: 'Material', type: 'longtext', width: 'half' },
+    ]);
+    expect(decoded.builtinFields).toEqual({ notes: { width: 'half' } });
   });
 });

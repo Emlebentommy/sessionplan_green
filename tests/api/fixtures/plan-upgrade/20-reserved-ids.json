@@ -1,0 +1,42 @@
+{
+    "name": "20-reserved-ids",
+    "description": "reservedIds (für die schreibende Person unsichtbare Felder): nie Ziel und nie neu vergeben – Material landet in material-field-3.",
+    "options": {
+        "reservedIds": ["material-field", "material-field-2"]
+    },
+    "input": {
+        "version": "1.0",
+        "workshop": { "title": "Test", "description": "", "date": null, "startTime": "09:00" },
+        "blockTypes": [],
+        "persons": [],
+        "fields": [
+            { "id": "x", "name": "X", "type": "longtext" }
+        ],
+        "items": [
+            { "id": "a", "type": "block", "blockTypeId": null, "title": "a", "duration": 10, "notes": "", "material": "Beamer" }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": { "title": "Test", "description": "", "date": null, "startTime": "09:00" },
+        "blockTypes": [],
+        "persons": [],
+        "fields": [
+            { "id": "x", "name": "X", "type": "longtext" },
+            { "id": "material-field-3", "name": "Material", "type": "longtext", "width": "half" }
+        ],
+        "items": [
+            { "id": "a", "type": "block", "blockTypeId": null, "title": "a", "duration": 10, "notes": "", "fieldValues": { "material-field-3": "Beamer" } }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 1,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": "field",
+        "materialFieldId": "material-field-3",
+        "builtinMaterialRemoved": false,
+        "textFields": []
+    }
+}

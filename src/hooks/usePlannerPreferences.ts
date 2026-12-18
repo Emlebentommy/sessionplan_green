@@ -1,71 +1,79 @@
 /**
- * usePlannerPreferences — The planner's persisted UI preferences as React state.
+ * usePlannerPreferences — the planner's UI preferences as React state.
+ *
+ * The switches (description preview, sounds, time strip) belong to the
+ * person: they live in `prefs.planner` (userPrefsStore, saved to the server
+ * when logged in). Which tool panel was open last and whether the tool bar is
+ * collapsed depend on the screen, so they stay on the device (`plannerPanel`,
+ * `plannerToolsCollapsed` in `workshopLocalStorage`, read and written by
+ * src/modules/tools/useToolsState.ts). „Breite Ansicht“ is no
+ * preference: it is a setting of the session for everyone who views it
+ * (`layout.wide`, `src/lib/plan-layout.ts`).
  */
-import { useState } from 'react';
-import {
-  getDefaultPrefs,
-  getPlayModeSounds,
-  getShowFullPreviewText,
-  getSidebarCollapsed,
-  getTimeVisualizationStrip,
-  hasSidebarPreference,
-  setPlayModeSounds as persistPlayModeSounds,
-  setShowFullPreviewText as persistShowFullPreviewText,
-  setSidebarCollapsed as persistSidebarCollapsed,
-  setTimeVisualizationStrip as persistTimeVisualizationStrip,
-} from '@/lib/workshopLocalStorage';
+import { useCallback } from 'react';
+import { setPrefs, useUserPrefs } from '@/lib/userPrefsStore';
+import type { UserPrefs } from '@/lib/api/types';
+import { setPlannerPanel, setPlannerToolsCollapsed } from '@/lib/workshopLocalStorage';
+
+export type PlannerPrefs = Required<NonNullable<UserPrefs['planner']>>;
+
+/** Values used while the person has not chosen otherwise. */
+export const PLANNER_DEFAULTS: PlannerPrefs = {
+  showFullPreviewText: true,
+  playModeSounds: false,
+  timeVisualizationStrip: false,
+  keyboardShortcutsEnabled: true,
+};
+
+/** Stores one planner preference for the person. */
+export const setPlannerPref = <K extends keyof PlannerPrefs>(key: K, value: PlannerPrefs[K]): void =>
+  setPrefs({ planner: { [key]: value } });
+
+/** Reactive read of one planner preference with its default applied. */
+export const usePlannerPref = <K extends keyof PlannerPrefs>(key: K): PlannerPrefs[K] =>
+  useUserPrefs((prefs) => prefs.planner?.[key] ?? PLANNER_DEFAULTS[key]);
+
+/** Removes all stored planner preferences (back to {@link PLANNER_DEFAULTS}), also the tool panel and the collapsed tool bar remembered on this device. */
+export const resetPlannerPrefs = (): void => {
+  setPlannerPanel(null);
+  setPlannerToolsCollapsed(false);
+  setPrefs({
+    planner: {
+      showFullPreviewText: undefined,
+      playModeSounds: undefined,
+      timeVisualizationStrip: undefined,
+      keyboardShortcutsEnabled: undefined,
+    },
+  });
+};
 
 interface PlannerPreferences {
-  sidebarCollapsed: boolean;
   showFullPreviewText: boolean;
   playModeSounds: boolean;
   timeVisualizationStrip: boolean;
-  setSidebarCollapsed: (collapsed: boolean) => void;
-  /** Expands the sidebar for a first block, unless the user chose a state. Not persisted. */
-  expandSidebarByDefault: () => void;
   setShowFullPreviewText: (value: boolean) => void;
   setPlayModeSounds: (value: boolean) => void;
   setTimeVisualizationStrip: (value: boolean) => void;
-  /** Back to the defaults, for after the stored preferences were cleared. */
+  /** Planner switches back to their defaults (and no tool panel remembered on this device). */
   resetToDefaults: () => void;
 }
 
 export const usePlannerPreferences = (): PlannerPreferences => {
-  const [sidebarCollapsed, setSidebarCollapsedState] = useState(getSidebarCollapsed);
-  const [showFullPreviewText, setShowFullPreviewTextState] = useState(getShowFullPreviewText);
-  const [playModeSounds, setPlayModeSoundsState] = useState(getPlayModeSounds);
-  const [timeVisualizationStrip, setTimeVisualizationStripState] = useState(getTimeVisualizationStrip);
+  const showFullPreviewText = usePlannerPref('showFullPreviewText');
+  const playModeSounds = usePlannerPref('playModeSounds');
+  const timeVisualizationStrip = usePlannerPref('timeVisualizationStrip');
+
+  const setShowFullPreviewText = useCallback((value: boolean) => setPlannerPref('showFullPreviewText', value), []);
+  const setPlayModeSounds = useCallback((value: boolean) => setPlannerPref('playModeSounds', value), []);
+  const setTimeVisualizationStrip = useCallback((value: boolean) => setPlannerPref('timeVisualizationStrip', value), []);
 
   return {
-    sidebarCollapsed,
     showFullPreviewText,
     playModeSounds,
     timeVisualizationStrip,
-    setSidebarCollapsed: (collapsed) => {
-      setSidebarCollapsedState(collapsed);
-      persistSidebarCollapsed(collapsed);
-    },
-    expandSidebarByDefault: () => {
-      if (!hasSidebarPreference()) setSidebarCollapsedState(false);
-    },
-    setShowFullPreviewText: (value) => {
-      setShowFullPreviewTextState(value);
-      persistShowFullPreviewText(value);
-    },
-    setPlayModeSounds: (value) => {
-      setPlayModeSoundsState(value);
-      persistPlayModeSounds(value);
-    },
-    setTimeVisualizationStrip: (value) => {
-      setTimeVisualizationStripState(value);
-      persistTimeVisualizationStrip(value);
-    },
-    resetToDefaults: () => {
-      const defaults = getDefaultPrefs();
-      setSidebarCollapsedState(defaults.sidebarCollapsed);
-      setShowFullPreviewTextState(defaults.showFullPreviewText);
-      setPlayModeSoundsState(defaults.playModeSounds);
-      setTimeVisualizationStripState(defaults.timeVisualizationStrip);
-    },
+    setShowFullPreviewText,
+    setPlayModeSounds,
+    setTimeVisualizationStrip,
+    resetToDefaults: resetPlannerPrefs,
   };
 };

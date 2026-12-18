@@ -19,7 +19,7 @@
  *  - `initialSelection` opens the field with the given range already
  *    selected (selection carried from a formatted preview click).
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, createEvent, act } from '@testing-library/react';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
@@ -574,5 +574,78 @@ describe('FormattedTextField — double-click word selection emulation', () => {
     expect(textarea.selectionStart).toBe(6);
     expect(textarea.selectionEnd).toBe(10);
     expect(screen.getByTitle(/Fett/)).toBeTruthy();
+  });
+});
+
+describe('FormattedTextField — fields on cards (wave 6)', () => {
+  it('reports the focus and limits the length', () => {
+    const onFocus = vi.fn();
+    render(<FormattedTextField value="" onChange={() => {}} onFocus={onFocus} maxLength={12} autoGrow />);
+    const textarea = screen.getByRole('textbox');
+    expect(textarea).toHaveAttribute('maxlength', '12');
+    fireEvent.focus(textarea);
+    expect(onFocus).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the caret when the value changes elsewhere while it has the focus', () => {
+    const Remote = () => {
+      const [value, setValue] = useState('Hallo Welt');
+      return (
+        <>
+          <FormattedTextField value={value} onChange={setValue} multiline autoGrow />
+          <button type="button" onClick={() => setValue('Hallo schöne Welt, wie geht es?')}>remote</button>
+        </>
+      );
+    };
+    render(<Remote />);
+    const textarea = screen.getByRole<HTMLTextAreaElement>('textbox');
+    act(() => textarea.focus());
+    textarea.setSelectionRange(5, 5);
+    fireEvent.select(textarea);
+    fireEvent.click(screen.getByRole('button', { name: 'remote' }));
+    expect(textarea.value).toBe('Hallo schöne Welt, wie geht es?');
+    expect(textarea.selectionStart).toBe(5);
+    expect(textarea.selectionEnd).toBe(5);
+  });
+
+  it('does not move the caret for its own typing', () => {
+    render(<Harness initialValue="abc" />);
+    const textarea = screen.getByRole<HTMLTextAreaElement>('textbox');
+    act(() => textarea.focus());
+    textarea.setSelectionRange(1, 1);
+    fireEvent.select(textarea);
+    textarea.value = 'abcd';
+    textarea.setSelectionRange(4, 4);
+    fireEvent.change(textarea, { target: { value: 'abcd' } });
+    expect(textarea.selectionStart).toBe(4);
+  });
+
+  it('observes its size only while it has the focus, and an empty auto-growing field is not measured', () => {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    } as unknown as typeof ResizeObserver;
+    try {
+      const { rerender } = render(<FormattedTextField value="" onChange={() => {}} autoGrow />);
+      const textarea = screen.getByRole<HTMLTextAreaElement>('textbox');
+      expect(observe).not.toHaveBeenCalled();
+      expect(textarea.style.height).toBe('');
+      fireEvent.focus(textarea);
+      expect(observe).toHaveBeenCalledTimes(1);
+      fireEvent.blur(textarea);
+      expect(disconnect).toHaveBeenCalled();
+
+      // Filled: measured; emptied again: back to one row (no stale height).
+      rerender(<FormattedTextField value={'eins\nzwei\ndrei'} onChange={() => {}} autoGrow />);
+      expect(textarea.style.height).not.toBe('');
+      rerender(<FormattedTextField value="" onChange={() => {}} autoGrow />);
+      expect(textarea.style.height).toBe('');
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
   });
 });

@@ -1,0 +1,123 @@
+{
+    "name": "18-whitespace",
+    "description": "Nur ASCII-Leerraum gilt als leer; ein geschütztes Leerzeichen bleibt erhalten; Werte bleiben ungetrimmt.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "material": {
+                "enabled": true,
+                "width": "half"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": " \t\n\r\f\u000b "
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "material": " "
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": "",
+                "material": "  Mikro  "
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": ""
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": " "
+                }
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "  Mikro  "
+                }
+            }
+        ],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Material",
+                "type": "longtext",
+                "width": "half"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 2,
+        "materialDropped": 0,
+        "materialEnabled": true,
+        "materialTarget": "field",
+        "materialFieldId": "material-field",
+        "builtinMaterialRemoved": true,
+        "textFields": []
+    }
+}

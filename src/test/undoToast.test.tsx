@@ -7,11 +7,12 @@ import { useEffect } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Toaster } from 'sonner';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useWorkshop } from '@/hooks/useWorkshop';
 import { useUndoToast } from '@/hooks/useUndoToast';
 import type { WorkshopData } from '@/types/workshop';
 import { clearAllStorage, makeBlock, makeBreakout, makeWorkshop } from './test-helpers';
+import { serveSession, stopServing } from './planner-session';
 
 type Workshop = ReturnType<typeof useWorkshop>;
 interface Probe {
@@ -19,15 +20,9 @@ interface Probe {
   showUndoToast: ReturnType<typeof useUndoToast>;
 }
 
-function Harness({ seed, onReady }: { seed: WorkshopData; onReady: (probe: Probe) => void }) {
-  const workshop = useWorkshop();
+function Harness({ source, onReady }: { source: { kind: 'session'; id: string }; onReady: (probe: Probe) => void }) {
+  const workshop = useWorkshop(source);
   const showUndoToast = useUndoToast(workshop.latestUndoKey, workshop.undoStep);
-
-  useEffect(() => {
-    workshop.loadWorkshop(seed);
-    // Seed once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     onReady({ workshop, showUndoToast });
@@ -36,14 +31,17 @@ function Harness({ seed, onReady }: { seed: WorkshopData; onReady: (probe: Probe
   return null;
 }
 
-const renderHarness = (seed: WorkshopData) => {
+/** Renders the plan, served as an own session, once it has loaded. */
+const renderHarness = async (seed: WorkshopData) => {
+  const { source } = serveSession(seed);
   const probe: { current: Probe } = { current: null as unknown as Probe };
   render(
     <MemoryRouter initialEntries={['/']}>
       <Toaster />
-      <Harness seed={seed} onReady={(next) => { probe.current = next; }} />
+      <Harness source={source} onReady={(next) => { probe.current = next; }} />
     </MemoryRouter>,
   );
+  await waitFor(() => expect(probe.current.workshop.canEdit).toBe(true));
   return probe;
 };
 
@@ -54,9 +52,10 @@ describe('undo of a single change', () => {
     clearAllStorage();
     window.history.replaceState(null, '', '/');
   });
+  afterEach(stopServing);
 
-  it('keeps quick deletions apart and undoes each only while it is the latest change', () => {
-    const probe = renderHarness(makeWorkshop({ items: [makeBlock({ title: 'A' }), makeBlock({ title: 'B' })] }));
+  it('keeps quick deletions apart and undoes each only while it is the latest change', async () => {
+    const probe = await renderHarness(makeWorkshop({ items: [makeBlock({ title: 'A' }), makeBlock({ title: 'B' })] }));
     const [a, b] = probe.current.workshop.workshop.items;
 
     let keyA = '';
@@ -75,12 +74,12 @@ describe('undo of a single change', () => {
     expect(titles(probe)).toEqual(['A', 'B']);
   });
 
-  it('removes a breakout room with its blocks as one step', () => {
+  it('removes a breakout room with its blocks as one step', async () => {
     const breakout = makeBreakout(
       [makeBlock({ title: 'Room 1', laneIndex: 0 }), makeBlock({ title: 'Room 2', laneIndex: 1 })],
       { lanes: 3, lanePersons: { 1: ['p'] } },
     );
-    const probe = renderHarness(makeWorkshop({ items: [breakout] }));
+    const probe = await renderHarness(makeWorkshop({ items: [breakout] }));
 
     let key: string | null = null;
     act(() => { key = probe.current.workshop.removeBreakoutRoom(breakout.id, 0); });
@@ -93,11 +92,11 @@ describe('undo of a single change', () => {
     expect(probe.current.workshop.workshop.items[0]).toEqual(breakout);
   });
 
-  it('deletes a category or a person as its own step, and Undo restores it with its assignments', () => {
+  it('deletes a category or a person as its own step, and Undo restores it with its assignments', async () => {
     const person = { id: 'p1', name: 'Ada', color: '#123456' };
     const blockType = { id: 't1', name: 'Input', color: '#654321' };
     const block = makeBlock({ title: 'A', blockTypeId: 't1', personIds: ['p1'] });
-    const probe = renderHarness(makeWorkshop({ items: [block], persons: [person], blockTypes: [blockType] }));
+    const probe = await renderHarness(makeWorkshop({ items: [block], persons: [person], blockTypes: [blockType] }));
 
     let typeKey = '';
     let personKey = '';
@@ -116,8 +115,62 @@ describe('undo of a single change', () => {
     expect(probe.current.workshop.workshop.items[0]).toEqual(block);
   });
 
+  it('deletes a team as its own step: members stay without a team, Undo restores team and memberships', async () => {
+    const teams = [
+      { id: 'tech', name: 'Technik', color: '#0891B2' },
+      { id: 'mod', name: 'Moderation', color: '#C2410C' },
+    ];
+    const persons = [
+      { id: 'p1', name: 'Ada', color: '#123456', teamId: 'tech' },
+      { id: 'p2', name: 'Bo', color: '#654321', teamId: 'mod' },
+    ];
+    const probe = await renderHarness(makeWorkshop({ persons, teams }));
+
+    let key = '';
+    act(() => { key = probe.current.workshop.deleteTeam('tech'); });
+    expect(probe.current.workshop.workshop.teams).toEqual([teams[1]]);
+    expect(probe.current.workshop.workshop.persons).toEqual([{ id: 'p1', name: 'Ada', color: '#123456' }, persons[1]]);
+
+    act(() => { expect(probe.current.workshop.undoStep(key)).toBe(true); });
+    expect(probe.current.workshop.workshop.teams).toEqual(teams);
+    expect(probe.current.workshop.workshop.persons).toEqual(persons);
+  });
+
+  it('drops the teams key with the last team, and keeps plans without teams free of it', async () => {
+    const probe = await renderHarness(makeWorkshop({ persons: [{ id: 'p1', name: 'Ada', color: '#123456' }] }));
+    expect(probe.current.workshop.workshop).not.toHaveProperty('teams');
+
+    let teamId = '';
+    act(() => { teamId = probe.current.workshop.addTeam({ name: 'Technik', color: '#0891B2' }); });
+    expect(probe.current.workshop.workshop.teams).toEqual([{ id: teamId, name: 'Technik', color: '#0891B2' }]);
+
+    act(() => probe.current.workshop.updateTeam(teamId, { name: 'Ton & Licht' }));
+    expect(probe.current.workshop.workshop.teams![0]).toMatchObject({ id: teamId, name: 'Ton & Licht', color: '#0891B2' });
+
+    act(() => probe.current.workshop.updatePerson('p1', { teamId }));
+    expect(probe.current.workshop.workshop.persons[0].teamId).toBe(teamId);
+
+    act(() => { probe.current.workshop.deleteTeam(teamId); });
+    expect(probe.current.workshop.workshop).not.toHaveProperty('teams');
+    expect(probe.current.workshop.workshop.persons[0]).not.toHaveProperty('teamId');
+  });
+
+  it('stores a person without a team without the teamId key', async () => {
+    const teams = [{ id: 'tech', name: 'Technik', color: '#0891B2' }];
+    const probe = await renderHarness(makeWorkshop({ persons: [{ id: 'p1', name: 'Ada', color: '#123456', teamId: 'tech' }], teams }));
+
+    act(() => probe.current.workshop.updatePerson('p1', { teamId: undefined }));
+    expect(probe.current.workshop.workshop.persons[0]).toEqual({ id: 'p1', name: 'Ada', color: '#123456' });
+
+    let id = '';
+    act(() => { id = probe.current.workshop.addPerson({ name: 'Bo', color: '#000000', teamId: '' }); });
+    expect(probe.current.workshop.workshop.persons[1]).toEqual({ id, name: 'Bo', color: '#000000' });
+    act(() => { id = probe.current.workshop.addPerson({ name: 'Cy', color: '#000000', teamId: 'tech' }); });
+    expect(probe.current.workshop.workshop.persons[2]).toEqual({ id, name: 'Cy', color: '#000000', teamId: 'tech' });
+  });
+
   it('undoes from the toast, and drops the toast once another change follows', async () => {
-    const probe = renderHarness(makeWorkshop({ items: [makeBlock({ title: 'A' }), makeBlock({ title: 'B' })] }));
+    const probe = await renderHarness(makeWorkshop({ items: [makeBlock({ title: 'A' }), makeBlock({ title: 'B' })] }));
     const [a, b] = probe.current.workshop.workshop.items;
 
     act(() => {

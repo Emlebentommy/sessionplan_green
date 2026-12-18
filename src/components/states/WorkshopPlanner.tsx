@@ -1,74 +1,125 @@
 /**
  * WorkshopPlanner — Top-level planner container component.
  *
- * Role: Orchestrates the entire workshop planning UI. Owns the DndContext
- *       (drag handling, reordering, imports from sidebar), renders the timeline,
- *       sidebar, and block edit dialog, and wires useWorkshop + usePlayMode
- *       together. Accepts optional prefillData to bootstrap from a landing page.
- * Used by: Index, LandingPage
+ * Role: Shows one plan from its source (a stored session, the public read
+ *       link or a snapshot link) and orchestrates the planning UI: owns the
+ *       DndContext (drag handling, reordering, blocks, templates, persons and
+ *       teams dragged from the tool panels onto cards, rooms and teams),
+ *       renders header, timeline, the tools (tool bar and panels, src/modules/tools),
+ *       share dialog and banners, and wires useWorkshop + Live Mode together (bar,
+ *       presenter view, the cards' live context, follow/auto-scroll, its keys).
+ *       Live keeps the tools as they are. Without edit permission it renders
+ *       a read-only planner: no tools, drag and drop, inline editing or
+ *       editing shortcuts; Live Mode, day switching, print and export stay.
+ *       Editors of a stored session get „Verlauf und Versionen“ (activity log
+ *       and saved versions, usePlannerHistory). A saved version is previewed
+ *       read-only through the `version` source (VersionPreviewPage): its banner,
+ *       no Live Mode, the close button leads back to the current version.
+ * Used by: SessionPage, PublicSessionPage, SnapshotPage, VersionPreviewPage — keyed by their source.
  */
-import { useState, useCallback, useEffect, useMemo, useRef, useContext, useLayoutEffect, lazy, Suspense } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { useFirstBlockAdded } from '@/hooks/useFirstBlockAdded';
 import { useMobileHeaderHidden } from '@/hooks/useMobileHeaderHidden';
 import { useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router-dom';
-import { useTheme } from 'next-themes';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { CopyPlus, Loader2, LogIn } from 'lucide-react';
+import { toast } from 'sonner';
 import { useLocale } from '@/contexts/LocaleContext';
-import { Helmet } from 'react-helmet-async';
-import { formatTitle } from '@/lib/metaConfig';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { usePageTitle } from '@/hooks/usePageTitle';
 import { useIsLg } from '@/hooks/use-lg';
 import { useIsMobile } from '@/hooks/use-mobile';
 import {
   DndContext,
-  PointerSensor,
   TouchSensor,
   KeyboardSensor,
   useSensor,
   useSensors,
   DragOverlay,
+  defaultAnnouncements,
 } from '@dnd-kit/core';
+import { PlannerPointerSensor } from '@/lib/plannerSensors';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useWorkshop } from '@/hooks/useWorkshop';
-import { useLibrary } from '@/contexts/LibraryContext';
 import { DragDropProvider } from '@/hooks/useDragDropContext';
 import { useDragHandlers } from '@/hooks/useDragHandlers';
 import { usePlannerDataActions } from '@/hooks/usePlannerDataActions';
-import { useJsonFileDrop } from '@/hooks/useJsonFileDrop';
-import { FileDropOverlay } from '@/components/atoms/FileDropOverlay';
+import { useCreateSessionFromPlan } from '@/hooks/useCreateSessionFromPlan';
+import { Button } from '@/components/primitives/button';
 import { usePlannerPreferences } from '@/hooks/usePlannerPreferences';
 import { usePlannerShortcuts } from '@/hooks/usePlannerShortcuts';
 import { useUndoToast } from '@/hooks/useUndoToast';
-import { useServerLinkActions } from '@/hooks/useServerLinkActions';
 import { useSessionCloseFlow } from '@/hooks/useSessionCloseFlow';
-import { refreshKeyboardShortcutsEnabled } from '@/hooks/useKeyboardShortcutsEnabled';
 import { KeyboardShortcutHints } from '@/components/sections/KeyboardShortcutHints';
-import { useFeedbackPrompt } from '@/hooks/useFeedbackPrompt';
-import { FEEDBACK_API_URL } from '@/lib/feedback-api';
-import { calculateEffectiveDuration, clearAllData } from '@/lib/workshopStorage';
-import { WorkshopPageContext } from '@/contexts/WorkshopPageContext';
-import type { WorkshopItem, WorkshopPrefillData } from '@/types/workshop';
+import { calculateEffectiveDuration } from '@/lib/workshopStorage';
+import { parseWorkshopJson } from '@/lib/workshopLocalStorage';
+import { generateId, type FieldVisibility, type Person, type PlanField, type WorkshopItem } from '@/types/workshop';
 import { WorkshopHeader } from '@/modules/planner/WorkshopHeader';
 import { Timeline } from '@/modules/timeline/Timeline';
-import { Sidebar } from '@/modules/sidebar/Sidebar';
+import { PlannerTools } from '@/modules/tools/PlannerTools';
+import { useToolsState } from '@/modules/tools/useToolsState';
+import { chromeInset, contentInset, CSS_VARS } from '@/modules/tools/toolsLayout';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { DragOverlayContent } from '@/modules/timeline/DragOverlayContent';
 import { PageFooter } from '../layout/PageFooter';
 import { useLiveDay } from '@/hooks/useLiveDay';
-import { getAllItems, getDayLabel, hasAnyItems } from '@/lib/workshop-days';
+import { useLiveFollow } from '@/hooks/useLiveFollow';
+import { PlannerLiveContext, type PlannerLive } from '@/modules/planner/plannerLive';
+import { LiveTabTitle } from '@/modules/planner/LiveTabTitle';
+import type { LiveShortcutHandlers } from '@/hooks/useKeyboardShortcuts';
+import { MINUTE_MS } from '@/lib/liveSchedule';
+import { getAllItems, getDay, getDayLabel, getDayParamValue, hasAnyItems } from '@/lib/workshop-days';
 import { DayBoxes } from '@/modules/planner/DayBoxes';
 import { DayStrip } from '@/modules/planner/DayStrip';
 import { DayControls } from '@/modules/planner/DayControls';
 import { focusLastBlockTitleInput, scrollToLastBlock } from '@/lib/domUtils';
-import { createBlockOfType, createItemFromLibrary, createNewBreakout, createNewGroup, findItemById, getWorkshopTitle, isBlankItem, isBreakoutLaneFilled } from '@/lib/workshopUtils';
-import type { ItemConversionKind, ItemConversionSource } from '@/lib/item-conversions';
+import { createBlockOfType, createItemFromLibrary, createNewBlock, createNewBreakout, createNewGroup, droppedLibraryMaterial, findItemById, getWorkshopTitle, isBlankItem, isBreakoutLaneFilled } from '@/lib/workshopUtils';
+import type { ItemConversionKind } from '@/lib/item-conversions';
 import { conversionLabelKey } from '@/modules/timeline/conversionDisplay';
 import { HeaderActionButtons } from '@/modules/planner/HeaderActionButtons';
 import { PlannerLoadingScreen } from '@/modules/planner/PlannerLoadingScreen';
 import { SyncStatusBanners } from '@/modules/planner/SyncStatusBanners';
-import { toast } from 'sonner';
-import { hasUnreadableWorkshopHash } from '@/lib/workshopUrl';
-import type { LinkErrorKind } from '@/lib/workshopServer';
-import { findStoredDynamicLink, hasSessionHistory } from '@/lib/link-error-recovery';
+import { ReadOnlyNotice } from '@/modules/planner/ReadOnlyNotice';
+import { LinkRevokedBanner } from '@/modules/planner/SessionBanners';
+import type { ReadOnlyNoticeContent } from '@/modules/planner/readOnlyNotice';
+import { useReadOnlyNotice } from '@/hooks/useReadOnlyNotice';
+import { noticeKeyOf } from '@/lib/readOnlyNoticeStore';
+import { PlannerReadOnlyContext } from '@/modules/planner/plannerReadOnly';
+import { PlannerWideContext } from '@/modules/planner/plannerLayout';
+import { isWideView } from '@/lib/plan-layout';
+import { PlanTeamsContext } from '@/modules/planner/planTeams';
+import { NO_MEMBERS, PlanMembersContext, planMembersOf } from '@/modules/planner/planMembers';
+import { PlanPeopleActionsContext, type PlanPeopleActions } from '@/modules/planner/planPeople';
+import { PlannerTextBurstContext, type PlannerTextBurst } from '@/modules/planner/plannerTextBurst';
+import { useSessionMembers } from '@/hooks/useSessionMembers';
+import {
+  personLinkErrorMessage,
+  personLinkFailedText,
+  personLinkSuccessMessage,
+  type PersonLinkFeedback,
+  type PersonLinkRequest,
+  type PersonMergeEnv,
+} from '@/lib/personMerge';
+import { PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
+import {
+  collectAttachmentIds,
+  fieldAudienceNames,
+  getBuiltinFieldWidth,
+  getPlanFields,
+  isRestrictedField,
+  personTeamViolation,
+} from '@/lib/plan-fields';
+import type { PeopleDrop } from '@/lib/peopleDrop';
+import { peopleAnnouncements, peopleDropMessage, safePeopleT, type PeopleNames } from '@/modules/planner/peopleDropText';
+import { publicAttachmentUrl, sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
+import { versionAttachmentUrl } from '@/lib/api/history';
+import { usePlannerHistory } from '@/modules/history/usePlannerHistory';
+import { safeT, versionSentenceLabel, type HistoryT } from '@/modules/history/historyFormat';
+import { getTeams, isAccountId } from '@/lib/people';
+import type { WorkshopSource } from '@/lib/workshopServer';
+import { encodeWorkshopToUrl } from '@/lib/workshopUrl';
+import { savePendingSnapshotImport } from '@/lib/pendingSnapshotImport';
+import { loginPath, ROUTES } from '@/lib/routes';
 import { isStartPlanState } from '@/lib/start-plan';
 import { DynamicLinkErrorPage } from '@/components/sections/DynamicLinkErrorPage';
 import { PlannerDialogs } from '@/modules/planner/PlannerDialogs';
@@ -96,29 +147,45 @@ const TimeVisualizationStrip = lazy(() =>
 
 // Surfaces that only some sessions ever show: loaded when they first open.
 const keyboardShortcutsDialogLoader = createModuleLoader(() => import('@/components/sections/KeyboardShortcutsDialog'));
-const feedbackPromptLayerLoader = createModuleLoader(() => import('@/modules/planner/FeedbackPromptLayer'));
 const playModeBarLoader = createModuleLoader(() => import('@/modules/planner/PlayModeBar'));
+const livePresenterLoader = createModuleLoader(() => import('@/modules/planner/LivePresenterView'));
+const shareDialogLoader = createModuleLoader(() => import('@/modules/planner/ShareDialog'));
 
 const POINTER_DRAG_ACTIVATION_DISTANCE_PX = 8;
 const TOUCH_DRAG_ACTIVATION_DELAY_MS = 250;
 const TOUCH_DRAG_ACTIVATION_TOLERANCE_PX = 5;
-const LIVE_MODE_EXTENSION_MINUTES = 5;
+/** No fields hidden from this person (stable reference for memoised checks). */
+const NO_AUDIENCES: FieldVisibility[] = [];
+const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
 
-interface WorkshopPlannerProps {
-  prefillData?: WorkshopPrefillData;
-  renderEmptyState?: (props: EmptyStateRenderProps) => ReactNode;
-  onReset?: () => void;
+interface SharingState {
+  isPublic: boolean;
+  hasAgendaLink?: boolean;
+  hasEditLink: boolean;
+  shareCount: number;
 }
 
-interface EmptyStateRenderProps {
-  onAddBlock: () => void;
-  onReopenSession: ReturnType<typeof useWorkshop>['loadSessionFromHistory'];
+export interface WorkshopPlannerProps {
+  /** The plan to show. Read on mount: render the planner with a `key` per source. */
+  source: WorkshopSource;
+  /** Version preview: its banner („Vorschau.“), in the sticky chrome where sync banners go. */
+  previewBanner?: ReactNode;
+  /** Version preview: the close button (and Esc) lead back to the current version. */
+  onBackToCurrent?: () => void;
+  /** Name of that close button („Zur aktuellen Fassung“). */
+  backLabel?: string;
 }
 
-export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: WorkshopPlannerProps = {}) => {
+export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent, backLabel }: WorkshopPlannerProps) => {
   const { t } = useTranslation('common');
-  const { setTheme } = useTheme();
-  const { locale } = useLocale();
+  const { dateLocale } = useLocale();
+  const navigate = useNavigate();
+  const { t: tFields } = useTranslation('fields');
+  const { t: tShare } = useTranslation('share');
+  const auth = useOptionalAuth();
+  const isLoggedIn = !!auth?.user;
+  // Largest upload the server takes (auth state); 0 = uploads off.
+  const attachmentMaxBytes = auth?.limits?.attachmentMaxBytes ?? 0;
   const {
     // `plan` is the full document; `activeDay` is the shown day as a regular
     // single-day plan, so day-agnostic components keep working unchanged.
@@ -147,55 +214,71 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     addPerson,
     updatePerson,
     deletePerson,
-    loadWorkshop,
-    resetWorkshop,
-    clearWorkshopCompletely,
-    loadSessionFromHistory,
-    sessionNotFound,
-    clearSessionNotFound,
-    sessionUnavailable,
-    clearSessionUnavailable,
-    linkError,
-    clearLinkError,
-    serverKey,
-    canEditServerSession,
-    isLegacyServerSession,
-    isLoadingFromServer,
-    isServerSessionLoaded,
-    isEnablingServerMode,
-    enableServerMode,
-    disableServerMode,
+    assignPersons,
+    unassignPersons,
+    assignTeam,
+    createPersonOnItem,
+    setPersonTeam,
+    addTeam,
+    updateTeam,
+    deleteTeam,
+    addField,
+    updateField,
+    updateBuiltinField,
+    addLibraryMaterial,
+    setWideView,
+    moveField,
+    deleteField,
+    canEdit,
+    isLoading,
+    loadError,
+    retryLoad,
+    sessionInfo,
     pollNow,
     incomingUpdate,
     hasUnsyncedChanges,
     syncFailureReason,
+    syncFailureDetail,
+    fieldLimit,
+    restoredEdits,
     acceptIncomingUpdate,
+    discardUnsavedChanges,
+    reloadServerState,
     setHasPendingFormEdits,
-    migrateLegacySession,
-    legacyMigrationStatus,
-    createLocalCopy,
-    resetSyncState,
     getHasUnsavedCloseRisk,
+    liveChannel,
     undo,
     undoStep,
     redo,
+    beginTextBurst,
+    endTextBurst,
     canUndo,
+    canRedo,
     latestUndoKey,
-  } = useWorkshop(prefillData);
+    flushPendingSave,
+    restoreVersion,
+    linkPersonToAccount,
+    isReplacing,
+    subscribeServerVersion,
+    restoreNotice,
+    clearRestoreNotice,
+  } = useWorkshop(source);
   const showUndoToast = useUndoToast(latestUndoKey, undoStep);
+  const readOnly = !canEdit;
+  const sessionId = source.kind === 'session' ? source.id : null;
+  // A saved version's preview: read-only, no Live Mode, its own banner and way back.
+  const isVersionPreview = source.kind === 'version';
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [emptyStateRevision, setEmptyStateRevision] = useState(0);
   const [startTimePopoverOpen, setStartTimePopoverOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<WorkshopItem | null>(null);
-  // Mirrors HeaderActionButtons' share popover open state so the feedback
-  // prompt can suppress itself while the user is interacting with it.
-  const [sharePopoverOpen, setSharePopoverOpen] = useState(false);
-  const dateLocale = locale === 'en' ? 'en-GB' : 'de-DE';
+  const [shareOpen, setShareOpen] = useState(false);
+  // Sharing changed in the share dialog since the session was loaded.
+  const [sharing, setSharing] = useState<SharingState | null>(null);
+  // Bumped when the share dialog closes: a changed permission does not change `sharing`.
+  const [shareDialogCloses, setShareDialogCloses] = useState(0);
 
   const preferences = usePlannerPreferences();
   const {
-    sidebarCollapsed,
     showFullPreviewText,
     playModeSounds,
     timeVisualizationStrip,
@@ -203,26 +286,31 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
 
   const closeFlow = useSessionCloseFlow({
     getHasUnsavedCloseRisk,
-    planHasItems: hasAnyItems(plan),
-    resetSyncState,
-    resetWorkshop,
-    onReset,
-    legacyMigrationStatus,
-    migrateLegacySession,
+    onClose: useCallback(() => navigate(ROUTES.dashboard), [navigate]),
   });
 
-  const workshopPageRef = useContext(WorkshopPageContext);
-  useLayoutEffect(() => {
-    if (workshopPageRef) workshopPageRef.current = true;
-  }, [workshopPageRef]);
-
-  const { refreshAll } = useLibrary();
   const isLg = useIsLg();
   const isMobile = useIsMobile();
+  const isMd = useMediaQuery('(min-width: 768px)');
+  const isXl = useMediaQuery('(min-width: 1280px)');
 
   const totalDuration = calculateEffectiveDuration(activeDay.items, activeDay.workshop.startTime);
+  // „Breite Ansicht“: a setting of the session (plan root, not per day), for everyone who views it.
+  // The CSS applies it from lg on (`.timeline-column`); the context tells components that adapt beyond CSS.
+  const wideView = isWideView(plan);
   const planHasItems = hasAnyItems(plan);
   const multiDay = days.length > 1;
+  const displayTitle = getWorkshopTitle(plan.workshop.title, t);
+  // An error page names its error; it is a child, so its own title would be overwritten.
+  usePageTitle(
+    isLoading
+      ? null
+      : loadError
+        ? t(`errors.link.${loadError}.title`)
+        : isVersionPreview
+          ? t('history:preview.pageTitle', { title: displayTitle || t('planner.titlePlaceholder') })
+          : displayTitle || t('planner.titlePlaceholder'),
+  );
 
   // Ref + observed height of the sticky planner chrome. The TimeVisualizationStrip
   // positions itself just below this element so it never collides with the
@@ -235,21 +323,39 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
   // On mobile the day tabs sit at the top, a day switch starts reading there too.
   const mobileHeaderHidden = useMobileHeaderHidden(plannerControlsRef, actionBarHeight, activeDayId);
 
+  // The note of a read-only view: below the sticky chrome, collapses after a while or on the
+  // first interaction, remembered per link. An alert banner (sync problem) replaces it.
+  // Called before the early returns below (rules of hooks).
+  const hasSyncBanner = !!incomingUpdate || (syncFailureReason !== null && syncFailureReason !== 'unauthenticated');
+  // Once per mount (the planner is keyed per source): a snapshot's key hashes the whole plan.
+  const [noticeKey] = useState(() => noticeKeyOf(source));
+  const readOnlyNoticeState = useReadOnlyNotice({
+    storageKey: !isLoading && !loadError && readOnly && !hasSyncBanner ? noticeKey : null,
+    chromeRef: plannerHeaderRef,
+  });
+
+  // Adding the first further day replaces the pressed button by the day tabs: the focus goes to the new day.
+  const [focusNewDay, setFocusNewDay] = useState(false);
+  const addFirstExtraDay = useCallback(() => {
+    if (addDay()) setFocusNewDay(true);
+  }, [addDay]);
+  useEffect(() => {
+    if (focusNewDay && multiDay) setFocusNewDay(false);
+  }, [focusNewDay, multiDay]);
+
   // Ref to the timeline content root (the wrapper around <Timeline />). The
   // TimeVisualizationStrip reads block card positions inside this container
   // to compute the viewport indicator.
   const timelineContentRef = useRef<HTMLDivElement | null>(null);
 
-  const serverLink = useServerLinkActions({
-    plan,
-    activeDayId,
-    serverKey,
-    enableServerMode,
-    disableServerMode,
-    clearSessionNotFound,
+  const { playMode, liveDayId } = useLiveDay(plan, activeDayId, {
+    soundsEnabled: playModeSounds,
+    source,
+    canEdit,
+    liveChannel,
+    // A preview of today's plan would otherwise start its scheduled run by itself.
+    enabled: !isVersionPreview,
   });
-
-  const { playMode, liveDayId } = useLiveDay(plan, activeDayId, playModeSounds);
   const liveDayLabel = multiDay && playMode.isActive
     ? getDayLabel(days, liveDayId, t)
     : null;
@@ -264,95 +370,436 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     onRemove: removeDay,
     onMove: moveDay,
     onUpdate: updateDay,
+    focusActiveOnMount: focusNewDay,
   };
 
   // Live Mode's current minute, fed into the strip's "now" marker. null when
   // Live Mode is off or the elapsed value isn't determinable.
+  const liveOnShownDay = playMode.isActive && liveDayId === activeDayId;
   const liveCurrentMinute = computeLiveCurrentMinute({
-    isActive: playMode.isActive && liveDayId === activeDayId,
-    elapsedMinutes: playMode.elapsedMinutes,
+    isActive: liveOnShownDay,
+    planPositionMin: playMode.planPositionMin,
   });
 
-  // Auto-expand sidebar when first block is added, but only if the user hasn't
-  // explicitly set a sidebar preference yet (don't persist this expansion).
-  useFirstBlockAdded(activeDay.items.length, activeDayId, preferences.expandSidebarByDefault);
+  // The cards' view of Live Mode: changes when their content does, not every tick.
+  const liveCurrent = liveOnShownDay ? playMode.current : null;
+  const liveCurrentId = liveCurrent?.step.id ?? null;
+  const liveCurrentEnd = liveCurrent?.endMs ?? 0;
+  const liveCurrentHeld = (liveCurrent?.overrunMs ?? 0) > 0;
+  const livePaused = !!playMode.schedule?.paused;
+  const plannerLive = useMemo<PlannerLive>(() => ({
+    active: liveOnShownDay,
+    canControl: playMode.canControl,
+    items: playMode.itemInfo,
+    current: liveCurrentId ? { id: liveCurrentId, endMs: liveCurrentEnd, held: liveCurrentHeld, paused: livePaused } : null,
+    skewMs: playMode.skewMs,
+    jumpTo: playMode.jumpTo,
+  }), [liveOnShownDay, playMode.canControl, playMode.itemInfo, liveCurrentId, liveCurrentEnd, liveCurrentHeld, livePaused, playMode.skewMs, playMode.jumpTo]);
 
-  // Checked at mount, before the debounced hash write replaces the broken hash.
-  const [unreadableLink, setUnreadableLink] = useState(hasUnreadableWorkshopHash);
-  // A link from the address bar that cannot be shown gets a full error page.
-  // Errors while a plan is already open stay toasts and banners.
-  const shownLinkError: LinkErrorKind | null = linkError ?? (unreadableLink ? 'unreadable' : null);
-  const storedLink = useMemo(
-    () => (linkError === 'missingKey' || linkError === 'invalidKey' ? findStoredDynamicLink(serverKey) : null),
-    [linkError, serverKey],
-  );
+  // Presenter view (`?present=1` opens it, e.g. for a projector), jump menu, follow.
+  const { search: locationSearch } = useLocation();
+  const [presenterOpen, setPresenterOpen] = useState(() => new URLSearchParams(locationSearch).get('present') === '1');
+  const [jumpMenuOpen, setJumpMenuOpen] = useState(false);
+  const liveFollow = useLiveFollow({
+    active: playMode.isActive,
+    defaultFollow: readOnly,
+    currentItemId: (playMode.current ?? playMode.upcoming)?.step.id ?? null,
+    liveDayId,
+    activeDayId,
+    selectDay,
+  });
+  const { isActive: liveActive, canControl: liveCanControl, next: liveNext, previousStep: livePrevious, extend: liveExtend, togglePause: liveTogglePause } = playMode;
+  const liveShortcuts = useMemo<LiveShortcutHandlers | null>(() => {
+    if (!liveActive) return null;
+    const ignore = () => {};
+    const control = <T,>(action: T): T | typeof ignore => (liveCanControl ? action : ignore);
+    return {
+      onNext: control(liveNext),
+      onPrevious: control(livePrevious),
+      onExtend1: control(() => liveExtend(MINUTE_MS)),
+      onShorten1: control(() => liveExtend(-MINUTE_MS)),
+      onExtend5: control(() => liveExtend(5 * MINUTE_MS)),
+      onTogglePause: control(liveTogglePause),
+      onOpenJump: control(() => setJumpMenuOpen(true)),
+      onTogglePresenter: () => setPresenterOpen((open) => !open),
+    };
+  }, [liveActive, liveCanControl, liveNext, livePrevious, liveExtend, liveTogglePause]);
 
-  // "Create plan" from an error page: either router state from a page outside
-  // the planner, or a click on the link error page below. Runs once the empty
-  // start page is rendered, like "Add block" in the empty state.
+  // "New session" from the overview: start with a first block, as if the user
+  // had pressed "Add block". Router state, so reload or Back adds no other.
   const location = useLocation();
   const [pendingStartPlan, setPendingStartPlan] = useState(() => isStartPlanState(location.state));
   useEffect(() => {
     if (!isStartPlanState(window.history.state?.usr)) return;
-    // Drop the request from the history entry, so reload or Back does not add another block.
     const { usr: _usr, ...state } = window.history.state ?? {};
     window.history.replaceState(state, '', window.location.href);
   }, []);
 
-  const leaveLinkError = useCallback(() => {
-    clearLinkError();
-    setUnreadableLink(false);
-    resetSyncState();
-    resetWorkshop({ navigatesAway: true });
-  }, [clearLinkError, resetSyncState, resetWorkshop]);
-
-  // Show toast when a dynamic link points to a non-existent session
   useEffect(() => {
-    if (sessionNotFound) {
-      toast.error(t('planner.sessionNotFound'));
-      clearSessionNotFound();
-    }
-  }, [sessionNotFound, clearSessionNotFound, t]);
+    if (restoredEdits === 'applied') toast.info(t('planner.restoredEdits'));
+  }, [restoredEdits, t]);
 
-  // Show toast when the shared session can't be reached (offline / network /
-  // server / timeout). The key is kept in the URL so the user can retry.
-  useEffect(() => {
-    if (sessionUnavailable) {
-      toast.error(t(`planner.sessionUnavailable.${sessionUnavailable}`));
-      clearSessionUnavailable();
-    }
-  }, [sessionUnavailable, clearSessionUnavailable, t]);
-
-  // Update page title when session title changes (only when workshop has content)
-  useEffect(() => {
-    if (planHasItems) {
-      document.title = formatTitle(activeDay.workshop.title);
-    }
-  }, [activeDay.workshop.title, planHasItems]);
-
-  const hasTrackedRef = useRef(false);
-  useEffect(() => {
-    if (isLoadingFromServer) return;
-    if (hasTrackedRef.current) return;
-    hasTrackedRef.current = true;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoadingFromServer]);
-
+  // Nothing can be dragged in a read-only plan: its drags never get far enough
+  // to start (and it renders no drag handles for the keyboard). The sensors
+  // themselves stay, DndContext expects the same ones on every render.
+  // Options memoized: new sensors would give every draggable card a new dnd-kit context
+  // (all cards render again on each keystroke).
+  const pointerSensorOptions = useMemo(
+    () => ({ activationConstraint: { distance: readOnly ? Infinity : POINTER_DRAG_ACTIVATION_DISTANCE_PX } }),
+    [readOnly],
+  );
+  const touchSensorOptions = useMemo(() => ({
+    activationConstraint: readOnly
+      ? { distance: Infinity }
+      : { delay: TOUCH_DRAG_ACTIVATION_DELAY_MS, tolerance: TOUCH_DRAG_ACTIVATION_TOLERANCE_PX },
+  }), [readOnly]);
   const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: POINTER_DRAG_ACTIVATION_DISTANCE_PX,
+    // A PointerSensor (also for touch) that asks a sideways swipe of person/team rows on touch.
+    useSensor(PlannerPointerSensor, pointerSensorOptions),
+    useSensor(TouchSensor, touchSensorOptions),
+    useSensor(KeyboardSensor, KEYBOARD_SENSOR_OPTIONS),
+  );
+
+  // A library entry with material (the own field „Material“ since wave 6) in a plan without that
+  // field: the values are not taken over; the toast offers to add the field with them (one undo
+  // step; at the field limit they go to the notes). False when there is nothing to say.
+  const activeDayFields = activeDay.fields;
+  const handleLibraryItemAdded = useCallback((created: WorkshopItem, libraryItem: WorkshopItem): boolean => {
+    const material = droppedLibraryMaterial(libraryItem, created, getPlanFields({ fields: activeDayFields }));
+    if (Object.keys(material).length === 0) return false;
+    toast.info(tFields('material.libraryHint'), {
+      duration: 8000,
+      // An open details dialog disables pointer events on the page; the action must stay clickable.
+      style: { pointerEvents: 'auto' },
+      action: {
+        label: tFields('material.addField'),
+        onClick: () => {
+          if (addLibraryMaterial(material) === 'notes') toast.info(tFields('material.toNotes'));
+        },
       },
-    }),
-    useSensor(TouchSensor, {
-      activationConstraint: {
-        delay: TOUCH_DRAG_ACTIVATION_DELAY_MS,
-        tolerance: TOUCH_DRAG_ACTIVATION_TOLERANCE_PX,
-      },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
+    });
+    return true;
+  }, [activeDayFields, tFields, addLibraryMaterial]);
+
+  const dataActions = usePlannerDataActions({ plan });
+
+  const { createSessionFromPlan, isCreating: isSavingCopy } = useCreateSessionFromPlan();
+  /** The shown plan becomes a new session of the logged-in person (and is opened). */
+  const handleSaveCopy = () => {
+    if (source.kind === 'snapshot') {
+      // A snapshot link may have been edited by hand: it gets the checks of a file import.
+      let checked;
+      try {
+        checked = parseWorkshopJson(JSON.stringify(plan));
+      } catch {
+        toast.error(t('planner.importFailed'));
+        return;
+      }
+      void createSessionFromPlan(checked, { successMessage: t('planner.snapshotTakenOver'), origin: 'copy' });
+      return;
+    }
+    if (source.kind === 'version') {
+      // The preview holds what this person may read; files come from the session (the server checks access).
+      void createSessionFromPlan(plan, {
+        title: t('planner.copyTitle', { title: displayTitle }),
+        successMessage: t('planner.copySaved'),
+        origin: 'copy',
+        ...(collectAttachmentIds(plan).length > 0 && { attachmentsFrom: { sessionId: source.sessionId } }),
+      });
+      return;
+    }
+    void createSessionFromPlan(plan, {
+      title: t('planner.copyTitle', { title: displayTitle }),
+      successMessage: t('planner.copySaved'),
+      origin: 'copy',
+      // Local edits of a session live on in the copy: closing must not keep them for this one.
+      onCreated: discardUnsavedChanges,
+      // The files the plan refers to are copied on the server (same IDs in the copy).
+      ...(collectAttachmentIds(plan).length > 0 && {
+        attachmentsFrom: source.kind === 'session' ? { sessionId: source.id } : { publicToken: source.token },
+      }),
+    });
+  };
+  /** Logged out on a public page: log in first, then come back. */
+  const handleLoginToCopy = () => {
+    if (source.kind === 'snapshot') {
+      savePendingSnapshotImport({ encoded: encodeWorkshopToUrl(plan), day: getDayParamValue(plan, activeDayId) });
+    }
+    navigate(loginPath(source.kind === 'snapshot' ? ROUTES.snapshot : `${location.pathname}${location.search}`));
+  };
+
+  // „Hinzufügen“ (and the keys 1–9): appends at the end of the shown day; the panel stays open and
+  // shows the new item (each returns it).
+  const appendItem = useCallback((item: Omit<WorkshopItem, 'id'>): WorkshopItem => {
+    const added: WorkshopItem = { ...item, id: generateId() };
+    addItem(added, undefined, 'end', added.id);
+    return added;
+  }, [addItem]);
+
+  const handleAddBlock = useCallback((blockTypeId: string): WorkshopItem | null => {
+    const blockType = activeDay.blockTypes.find(bt => bt.id === blockTypeId);
+    if (!blockType) return null;
+    return appendItem(createBlockOfType(blockType, t));
+  }, [appendItem, activeDay.blockTypes, t]);
+
+  const handleAddBlockWithoutCategory = () => appendItem(createNewBlock(t));
+  const handleAddGroup = () => appendItem(createNewGroup(t));
+  const handleAddBreakout = () => appendItem(createNewBreakout(t));
+
+  // A library entry with material in a plan without that field shows its toast (no success toast otherwise).
+  const handleAddFromLibrary = (item: WorkshopItem): WorkshopItem => {
+    const added: WorkshopItem = { ...createItemFromLibrary(item, planFields), id: generateId() };
+    addItem(added, undefined, 'end', added.id);
+    handleLibraryItemAdded(added, item);
+    return added;
+  };
+
+  const handleConvertItem = (id: string, kind: ItemConversionKind) => {
+    const item = findItemById(activeDay.items, id);
+    const stepKey = item ? convertItem(id, kind) : null;
+    if (!item || !stepKey) return;
+    // e.g. "dissolve_breakout": dissolving is named after the item type.
+    const conversion = conversionLabelKey({ kind, from: item.type });
+    showUndoToast(t(`actions.converted.${conversion}`), stepKey);
+  };
+
+  // Fields hidden from this person (fields[].visibleTo; never for the owner).
+  const hasHiddenFields = sessionInfo?.permission !== 'owner' && (sessionInfo?.hiddenFieldCount ?? 0) > 0;
+
+  /**
+   * An item with something in it offers Undo; an empty one is just gone. With fields hidden
+   * from this person, an item that looks empty may hold their values: it offers Undo, too.
+   */
+  const handleDeleteItem = (id: string) => {
+    const item = findItemById(activeDay.items, id);
+    const stepKey = deleteItem(id);
+    if (!item || (isBlankItem(item) && !hasHiddenFields)) return;
+    showUndoToast(t(`actions.deleted.${item.type}`), stepKey);
+  };
+
+  const handleRemoveBreakoutRoom = (id: string, laneIndex: number) => {
+    const breakout = findItemById(activeDay.items, id);
+    const stepKey = removeBreakoutRoom(id, laneIndex);
+    if (!breakout || !stepKey || !isBreakoutLaneFilled(breakout, laneIndex)) return;
+    showUndoToast(t('actions.deleted.room'), stepKey);
+  };
+
+  // Categories and persons are deleted without asking: Undo brings them back with their assignments.
+  const handleDeleteBlockType = (id: string) => {
+    showUndoToast(t('actions.deleted.blockType'), deleteBlockType(id));
+  };
+
+  const handleDeletePerson = (id: string) => {
+    showUndoToast(t('actions.deleted.person'), deletePerson(id));
+  };
+
+  // A team goes the same way; its members stay, without a team (Undo restores both).
+  const handleDeleteTeam = (id: string) => {
+    showUndoToast(t('actions.deleted.team'), deleteTeam(id));
+  };
+
+  // Plan-wide like the persons; the context reaches avatars and pickers deep in the timeline.
+  const planTeams = activeDay.teams;
+  const teams = useMemo(() => getTeams({ teams: planTeams }), [planTeams]);
+
+  // Accounts with access (pictures of linked persons, the dialog's person picker). Stored
+  // sessions (and their version previews) only: public and snapshot links never request or show account data.
+  const membersSessionId = sessionId ?? (source.kind === 'version' ? source.sessionId : null);
+  // A person linked to an account appears or goes (the server added it for a share, a join, a
+  // transfer, or someone merged): the list of who has access may have changed too.
+  const linkedAccountsKey = useMemo(
+    () => (plan.persons ?? []).map((person) => person?.userId).filter(isAccountId).sort((a, b) => a - b).join(','),
+    [plan.persons],
+  );
+  const sessionMembers = useSessionMembers(membersSessionId, {
+    enabled: !isLoading && !loadError,
+    refreshKey: `${sharing ? `${sharing.isPublic}|${sharing.hasEditLink}|${sharing.shareCount}` : ''}|${shareDialogCloses}|${linkedAccountsKey}`,
+  });
+  const currentUserId = auth?.user?.id ?? null;
+  const planMembers = useMemo(
+    () => (membersSessionId ? planMembersOf(sessionMembers, currentUserId) : NO_MEMBERS),
+    [membersSessionId, sessionMembers, currentUserId],
+  );
+
+  // Field visibility (fields[].visibleTo): only the owner restricts fields or changes who reads them.
+  const isOwner = sessionInfo?.permission === 'owner';
+  const ownerId = sessionInfo?.owner?.id ?? null;
+  const hiddenFieldAudiences = sessionInfo?.hiddenFieldAudiences ?? NO_AUDIENCES;
+
+  // „Hinzufügen“ / „Zusammenlegen“ of a person with an account (wave 6, R5): on the server, as ONE
+  // undo step; the toast offers Undo. Owner and editors (the server refuses an editor's merge that
+  // would change who reads a restricted field).
+  const handleLinkPerson = useCallback(async (request: PersonLinkRequest): Promise<PersonLinkFeedback> => {
+    const outcome = await linkPersonToAccount({
+      userId: request.userId,
+      ...(request.personId !== undefined && { personId: request.personId, useAccountName: request.useAccountName ?? false }),
+    });
+    switch (outcome.status) {
+      case 'linked': {
+        const message = personLinkSuccessMessage(request, outcome.result, tShare);
+        if (outcome.stepKey) showUndoToast(message, outcome.stepKey);
+        else toast.success(message);
+        return { ok: true };
+      }
+      case 'blocked':
+        return {
+          ok: false,
+          message: tShare(outcome.reason === 'offline' ? 'merge.blockedOffline' : outcome.reason === 'busy' ? 'merge.blockedBusy' : 'merge.blockedUnsaved'),
+        };
+      case 'notLinked':
+        return { ok: false, message: `${personLinkFailedText(request, tShare)} ${tShare('errors.network')}` };
+      default:
+        return { ok: false, message: personLinkErrorMessage(outcome.error, tShare, personLinkFailedText(request, tShare)) };
+    }
+  }, [linkPersonToAccount, showUndoToast, tShare]);
+  // „Mit Konto zusammenlegen …“ in „Mitwirkende“ (a view of the panel): owner and editors of a stored session.
+  const plannerMergeEnv = useMemo<PersonMergeEnv | null>(() => (sessionId && canEdit && planMembers.loaded
+    ? {
+      plan,
+      members: planMembers.list,
+      ownerId,
+      currentUserId,
+      isOwner,
+      hiddenAudiences: hiddenFieldAudiences,
+      link: handleLinkPerson,
+    }
+    : null), [sessionId, canEdit, planMembers, plan, ownerId, currentUserId, isOwner, hiddenFieldAudiences, handleLinkPerson]);
+
+  // A field goes with its values on every day; Undo brings both back. A restricted field deleted by
+  // someone else cannot come back: re-adding it would change who sees it, which only the owner may.
+  const handleDeleteField = (id: string) => {
+    const field = planFields.find((candidate) => candidate.id === id);
+    if (sessionId && !isOwner && field && isRestrictedField(field)) {
+      deleteField(id);
+      toast(tFields('visibility.deletedRestricted', { name: field.name }));
+      return;
+    }
+    showUndoToast(tFields('deleted'), deleteField(id));
+  };
+
+  // Own fields, plan-wide as well; cards and the details dialog read them (and file access) from the context.
+  const planFieldList = activeDay.fields;
+  const planFields = useMemo(() => getPlanFields({ fields: planFieldList }), [planFieldList]);
+  // Notes (plan-wide): their width.
+  const planBuiltinFields = activeDay.builtinFields;
+  const builtins = useMemo<PlanFieldsContextValue['builtins']>(() => ({
+    notes: { width: getBuiltinFieldWidth({ builtinFields: planBuiltinFields }, 'notes') },
+  }), [planBuiltinFields]);
+  // The lock of a restricted field names who besides the owner may read it (plan persons and teams).
+  const planPersonList = activeDay.persons;
+  const fieldAudience = useCallback((field: PlanField): string | null => {
+    if (!isRestrictedField(field)) return null;
+    const names = fieldAudienceNames(field, planPersonList ?? [], teams).join(', ');
+    if (isOwner) return names ? tFields('visibility.badgeOwner', { names }) : tFields('visibility.badgeOwnerOnly');
+    return names ? tFields('visibility.badge', { names }) : tFields('visibility.badgeOnlyOwner');
+  }, [planPersonList, teams, isOwner, tFields]);
+  // Everyone but the owner: moving a person into a team that would let another account read a
+  // restricted field is refused by the server, so the person form (and dropping a person onto a
+  // team) says so before saving. Fields hidden from this person count too: the server refuses those as well.
+  const personTeamWarning = useCallback((person: Person, teamId: string | null): string | null => {
+    const violation = personTeamViolation({ fields: planFieldList, persons: planPersonList }, person.id, teamId, ownerId, hiddenFieldAudiences);
+    return violation ? tFields('visibility.teamChangeBlocked') : null;
+  }, [planPersonList, planFieldList, ownerId, hiddenFieldAudiences, tFields]);
+  const planFieldsValue = useMemo<PlanFieldsContextValue>(() => ({
+    fields: planFields,
+    builtins,
+    // Snapshot links carry no files: their chips show the names only. A version preview
+    // asks for the files that version mentions (they stay while a version holds them).
+    attachmentHref: source.kind === 'session'
+      ? (ref) => sessionAttachmentUrl(source.id, ref.attachmentId)
+      : source.kind === 'public'
+        ? (ref) => publicAttachmentUrl(source.token, ref.attachmentId)
+        : source.kind === 'version'
+          ? (ref) => versionAttachmentUrl(source.sessionId, source.version.id, ref.attachmentId)
+          : () => null,
+    upload: canEdit && source.kind === 'session' && attachmentMaxBytes > 0
+      ? (file, options) => uploadAttachment(source.id, file, options)
+      : undefined,
+    maxUploadBytes: attachmentMaxBytes,
+    addField: canEdit ? addField : undefined,
+    maxFields: fieldLimit,
+    fieldAudience,
+    hasHiddenFields,
+  }), [planFields, builtins, source, canEdit, attachmentMaxBytes, addField, fieldLimit, fieldAudience, hasHiddenFields]);
+  // The "+" on cards (and drag and drop) assign persons through these; none while read-only.
+  // Assigning never changes a team, so it needs no field-visibility check (see ARCHITECTURE.md).
+  const planPeopleActions = useMemo<PlanPeopleActions>(
+    () => (canEdit ? { assignPersons, unassignPersons, assignTeam, createPersonOnItem } : {}),
+    [canEdit, assignPersons, unassignPersons, assignTeam, createPersonOnItem],
+  );
+  // Typing into a text field of an item (card fields, titles) is one undo step per burst.
+  const textBurst = useMemo<PlannerTextBurst>(() => ({ begin: beginTextBurst, end: endTextBurst }), [beginTextBurst, endTextBurst]);
+
+  const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
+  const dayIds = useMemo(() => days.map((day) => day.id), [days]);
+
+  // „Verlauf und Versionen“: editors of a stored session, on a server that has it.
+  const plannerHistory = usePlannerHistory({
+    sessionId,
+    canEdit,
+    enabled: auth?.features?.history === true,
+    isLoading,
+    plan,
+    dayIds,
+    activeDayId,
+    selectDay,
+    ownerName: sessionInfo?.owner?.name ?? null,
+    currentUserId,
+    hiddenFieldCount: hasHiddenFields ? sessionInfo?.hiddenFieldCount ?? 0 : 0,
+    liveRunning: playMode.isActive,
+    incomingUpdate,
+    syncFailureReason,
+    hasUnsyncedChanges,
+    isReplacing,
+    flushPendingSave,
+    restoreVersion,
+    subscribeServerVersion,
+    pollNow,
+    restoreNotice,
+    clearRestoreNotice,
+    latestUndoKey,
+    onDownloadJson: dataActions.handleExport,
+  });
+  const { openHistory } = plannerHistory;
+  const openHistoryFromKey = useCallback(() => openHistory(), [openHistory]);
+
+  // Persons and teams dragged from „Mitwirkende“: each drop is one undo step with an undo toast;
+  // nothing to add, an empty team or a refused team change only say so.
+  const tPeople = useMemo(() => safePeopleT(((key: string, options?: Record<string, unknown>) => t(key, options)) as (key: string, options?: Record<string, unknown>) => string), [t]);
+  const peopleNames: PeopleNames = { items: activeDay.items, persons: planPersonList ?? [], teams };
+  const peopleNamesRef = useRef(peopleNames);
+  peopleNamesRef.current = peopleNames;
+  const handlePeopleDrop = useCallback((drop: PeopleDrop) => {
+    if (readOnly) return;
+    const names = peopleNamesRef.current;
+    let stepKey: string | null = null;
+    if (drop.kind === 'assign') {
+      stepKey = drop.personId
+        ? assignPersons(drop.itemId, [drop.personId], drop.laneIndex)
+        : drop.teamId ? assignTeam(drop.itemId, drop.teamId, drop.laneIndex) : null;
+      // Gone or assigned meanwhile (a change from elsewhere): nothing happened, nothing to say.
+      if (!stepKey) return;
+    } else if (drop.kind === 'move') {
+      stepKey = setPersonTeam(drop.personId, drop.teamId);
+      if (!stepKey) {
+        // Refused by the field-visibility check against the last saved state (someone who is
+        // not the owner, person and team still there); else gone meanwhile: nothing to say.
+        const refused = !!sessionId && !isOwner
+          && names.persons.some((person) => person.id === drop.personId)
+          && (drop.teamId === null || names.teams.some((team) => team.id === drop.teamId));
+        if (refused) toast(tFields('visibility.teamChangeBlocked'));
+        return;
+      }
+    }
+    const message = peopleDropMessage(drop, names, tPeople);
+    if (!message) return;
+    if (stepKey) showUndoToast(message, stepKey);
+    else toast(message);
+  }, [readOnly, sessionId, isOwner, assignPersons, assignTeam, setPersonTeam, showUndoToast, tPeople, tFields]);
+  // Screen readers hear person/team drags in German, by name (other drags keep dnd-kit's own).
+  const dndAccessibility = useMemo(
+    () => ({ announcements: peopleAnnouncements(() => peopleNamesRef.current, tPeople, defaultAnnouncements) }),
+    [tPeople],
   );
 
   const {
@@ -361,6 +808,9 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     activeParentId,
     dropIndicator,
     isDuplicating,
+    peopleDropPreview,
+    overlay: dragOverlay,
+    autoScroll: dndAutoScroll,
     customCollisionDetection,
     handleDragStart,
     handleDragOver,
@@ -373,205 +823,209 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     moveItem,
     reorderItems,
     t,
+    planFields: activeDay.fields,
+    onLibraryItemAdded: handleLibraryItemAdded,
+    persons: planPersonList,
+    teams,
+    personTeamWarning: sessionId && !isOwner ? personTeamWarning : undefined,
+    onPeopleDrop: handlePeopleDrop,
   });
+  // Memoized: the cards read it, and a new object would render all of them on each keystroke.
+  const dragDropValue = useMemo(
+    () => ({ activeId, activeData, activeParentId, dropIndicator, isDuplicating }),
+    [activeId, activeData, activeParentId, dropIndicator, isDuplicating],
+  );
 
-  // Optional in-app feedback prompt. We always call the hook — when
-  // FEEDBACK_API_URL is not configured the hook returns the inert `hidden`
-  // variant and zero-cost controls, so self-hosted deployments without the
-  // ingest endpoint pay nothing.
-  const feedbackPrompt = useFeedbackPrompt({
-    workshop: plan,
-    playModeActive: playMode.isActive,
-    // No separate "share dialog" exists; the share popover is the only share
-    // UI, so leave the dialog flag false and forward the popover state below.
-    shareDialogOpen: false,
-    sharePopoverOpen,
+  // The tool bar and its panels (editors of a loaded plan); Live changes nothing about them.
+  const tools = useToolsState({
+    available: canEdit && !isLoading && !loadError,
+    loaded: !isLoading && !loadError,
+    isLg,
+    isMd,
+    emptySession: !!sessionId && !planHasItems,
+    startPlan: pendingStartPlan,
   });
-
-  const dataActions = usePlannerDataActions({ plan, loadWorkshop });
-  // Dropping an exported JSON anywhere on the planner imports it like the menu entry.
-  const { isDraggingJson } = useJsonFileDrop({
-    enabled: !isLoadingFromServer,
-    onDropFile: dataActions.handleImport,
-  });
-
-  const handleAddBlock = useCallback((blockTypeId: string) => {
-    const blockType = activeDay.blockTypes.find(bt => bt.id === blockTypeId);
-    if (!blockType) return;
-    addItem(createBlockOfType(blockType, t));
-    setSidebarOpen(false);
-  }, [addItem, activeDay.blockTypes, t]);
-
-  const handleAddGroup = () => {
-    addItem(createNewGroup(t));
-    setSidebarOpen(false);
-  };
-
-  const handleAddBreakout = () => {
-    addItem(createNewBreakout(t));
-    setSidebarOpen(false);
-  };
-
-  const handleAddFromLibrary = (item: WorkshopItem) => {
-    addItem(createItemFromLibrary(item));
-    setSidebarOpen(false);
-    toast.success(t('dialog.addedFromLibrary'));
-  };
-
-  const handleClearAll = async () => {
-    await clearAllData();
-    resetSyncState();
-    clearWorkshopCompletely();
-    refreshAll();
-    preferences.resetToDefaults();
-    refreshKeyboardShortcutsEnabled();
-    setTheme('system');
-    setEmptyStateRevision((revision) => revision + 1);
-    toast.success(t('settings.clearAllSuccess'));
-    onReset?.();
-  };
-
-  const handleMenuClick = () => {
-    if (sidebarCollapsed && isLg) {
-      preferences.setSidebarCollapsed(false);
-    } else {
-      setSidebarOpen(true);
-    }
-  };
-
-  const handleConvertItem = (id: string, kind: ItemConversionKind, source: ItemConversionSource) => {
-    const item = findItemById(activeDay.items, id);
-    const stepKey = item ? convertItem(id, kind) : null;
-    if (!item || !stepKey) return;
-    // e.g. "dissolve_breakout": dissolving is named after the item type.
-    const conversion = conversionLabelKey({ kind, from: item.type });
-    // Undo callbacks keep the analytics call as its own statement so the public
-    // export can strip it; an inline arrow expression would fail the export scan.
-    showUndoToast(t(`actions.converted.${conversion}`), stepKey, () => {
-    });
-  };
-
-  /** An item with something in it offers Undo; an empty one is just gone. */
-  const handleDeleteItem = (id: string) => {
-    const item = findItemById(activeDay.items, id);
-    const stepKey = deleteItem(id);
-    if (!item || isBlankItem(item)) return;
-    showUndoToast(t(`actions.deleted.${item.type}`), stepKey, () => {
-    });
-  };
-
-  const handleRemoveBreakoutRoom = (id: string, laneIndex: number) => {
-    const breakout = findItemById(activeDay.items, id);
-    const stepKey = removeBreakoutRoom(id, laneIndex);
-    if (!breakout || !stepKey || !isBreakoutLaneFilled(breakout, laneIndex)) return;
-    showUndoToast(t('actions.deleted.room'), stepKey, () => {
-    });
-  };
-
-  // Categories and persons are deleted without asking: Undo brings them back with their assignments.
-  const handleDeleteBlockType = (id: string) => {
-    const stepKey = deleteBlockType(id);
-    showUndoToast(t('actions.deleted.blockType'), stepKey, () => {
-    });
-  };
-
-  const handleDeletePerson = (id: string) => {
-    const stepKey = deletePerson(id);
-    showUndoToast(t('actions.deleted.person'), stepKey, () => {
-    });
-  };
-
-  const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
-  const dayIds = useMemo(() => days.map((day) => day.id), [days]);
 
   const shortcuts = usePlannerShortcuts({
     blockTypes: activeDay.blockTypes,
     dayIds,
     planHasItems,
     // Off while dragging: Alt then means "drop a copy", not the shortcut hints.
-    isAvailable: !editingItem && !isLoadingFromServer && !activeId,
+    isAvailable: !editingItem && !isLoading && !loadError && !activeId,
+    readOnly,
     isPlayModeActive: playMode.isActive,
+    isPlayModeSharedControl: playMode.isShared && playMode.canControl,
     activatePlayMode: playMode.activate,
     deactivatePlayMode: playMode.deactivate,
+    liveShortcuts,
     addItem,
     addBlockOfType: handleAddBlock,
     addDay,
     selectDay,
-    closeSession: closeFlow.handleCloseSessionShortcut,
+    openTool: tools.visible ? tools.shortcut : undefined,
     openStartTime: handleOpenStartTime,
+    openHistory: plannerHistory.available ? openHistoryFromKey : undefined,
     undo,
     redo,
   });
 
   const KeyboardShortcutsDialog = useLoadedModule(keyboardShortcutsDialogLoader, shortcuts.shortcutsHelpOpen)?.KeyboardShortcutsDialog;
-  const FeedbackPromptLayer = useLoadedModule(feedbackPromptLayerLoader, feedbackPrompt.state !== 'hidden')?.FeedbackPromptLayer;
   const PlayModeBar = useLoadedModule(playModeBarLoader, playMode.isActive)?.PlayModeBar;
+  const LivePresenterView = useLoadedModule(livePresenterLoader, presenterOpen)?.LivePresenterView;
+  const ShareDialog = useLoadedModule(shareDialogLoader, shareOpen)?.ShareDialog;
 
-  const handleAddEmptyStateBlock = () => {
+  // The panel starts below the sticky chrome (its height changes with banners and the Live bar).
+  useEffect(() => {
+    if (!plannerHeaderHeight) return;
+    document.documentElement.style.setProperty(CSS_VARS.chromeHeight, `${plannerHeaderHeight}px`);
+  }, [plannerHeaderHeight]);
+  useEffect(() => () => {
+    document.documentElement.style.removeProperty(CSS_VARS.chromeHeight);
+  }, []);
+
+  // Blocks of a category on every day (Kategorie bearbeiten: their durations stay).
+  const categoryUsage = useCallback((blockTypeId: string): number => {
+    let count = 0;
+    const visit = (items: readonly WorkshopItem[]) => {
+      for (const item of items) {
+        if (item.blockTypeId === blockTypeId) count += 1;
+        if (item.children?.length) visit(item.children);
+      }
+    };
+    visit(getAllItems(plan));
+    return count;
+  }, [plan]);
+
+  // Read by the effect below: it must not re-run for each new shortcuts object.
+  const addFirstBlockRef = useRef<() => void>(() => {});
+  addFirstBlockRef.current = () => {
     shortcuts.addBlock();
     focusLastBlockTitleInput();
     scrollToLastBlock();
   };
-
-  const handleAddEmptyStateBlockRef = useRef(handleAddEmptyStateBlock);
-  handleAddEmptyStateBlockRef.current = handleAddEmptyStateBlock;
   useEffect(() => {
-    if (!pendingStartPlan || isLoadingFromServer || shownLinkError) return;
+    if (!pendingStartPlan || isLoading || loadError) return;
     setPendingStartPlan(false);
-    if (!planHasItems) handleAddEmptyStateBlockRef.current();
-  }, [pendingStartPlan, isLoadingFromServer, shownLinkError, planHasItems]);
+    if (!planHasItems && canEdit) addFirstBlockRef.current();
+  }, [pendingStartPlan, isLoading, loadError, planHasItems, canEdit]);
+
+  if (isLoading) return <PlannerLoadingScreen />;
+  if (loadError) return <DynamicLinkErrorPage kind={loadError} onRetry={retryLoad} />;
+
+  const currentSharing = sharing ?? sessionInfo;
+  // Teilen shows how many people it is shared with (owner and editors) or that a link is out.
+  const sharedByLink = !!currentSharing && (currentSharing.isPublic || !!currentSharing.hasAgendaLink || currentSharing.hasEditLink);
+  const shareCount = currentSharing && sessionInfo?.permission !== 'view' ? currentSharing.shareCount : null;
+
+  // Room for the tools from lg: the chrome starts right of the bar; the spacer pushes the plan by the bar and an open panel.
+  const toolsShown = tools.visible;
+  const chromePadding = isLg ? chromeInset({ toolBar: toolsShown, collapsed: tools.collapsed }) : 0;
+  const planInset = contentInset({
+    toolBar: toolsShown,
+    collapsed: tools.collapsed,
+    panelOpen: tools.placement === 'side',
+    width: isXl ? 1280 : 1024,
+  });
+
+  // The conflict comes from someone's restore of a saved version: say so (editors only get `restore`).
+  const incomingRestore = incomingUpdate?.restore ?? null;
+  // Names and version labels go in as plain text (safeT), never read by i18next.
+  const tHistory = safeT(((key: string, options?: Record<string, unknown>) => t(`history:${key}`, options)) as HistoryT);
+  const incomingRestoreLabel = incomingRestore ? versionSentenceLabel(incomingRestore.version, dateLocale, tHistory) : '';
+  const incomingRestoreText = incomingRestore ? {
+    title: tHistory('restore.conflictTitle'),
+    hint: incomingRestore.by
+      ? tHistory('restore.conflictHint', { name: incomingRestore.by.name, label: incomingRestoreLabel })
+      : tHistory('restore.conflictHintUnknown', { label: incomingRestoreLabel }),
+    accept: tHistory('restore.conflictAccept'),
+  } : null;
+
+  const syncBanner = isVersionPreview ? previewBanner : sessionId ? (
+    <SyncStatusBanners
+      incomingUpdate={!!incomingUpdate}
+      incomingRestoreText={incomingRestoreText}
+      restoredConflict={restoredEdits === 'conflict'}
+      hasUnsyncedChanges={hasUnsyncedChanges}
+      syncFailureReason={syncFailureReason}
+      syncFailureDetail={syncFailureDetail}
+      onAcceptIncomingUpdate={acceptIncomingUpdate}
+      onSaveCopy={handleSaveCopy}
+      isSavingCopy={isSavingCopy}
+      onDownload={dataActions.handleExport}
+      onUndo={canUndo ? undo : undefined}
+      onReloadServerState={() => void reloadServerState()}
+    />
+  ) : source.kind === 'public' && syncFailureReason === 'deleted' ? (
+    // The public link was turned off or replaced while open: say so instead of going stale silently.
+    <LinkRevokedBanner />
+  ) : null;
+
+  const copyAction = isLoggedIn ? (
+    <Button type="button" variant="outline" size="sm" className="gap-2" onClick={handleSaveCopy} disabled={isSavingCopy}>
+      {isSavingCopy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <CopyPlus className="h-3.5 w-3.5" aria-hidden />}
+      {t(source.kind === 'snapshot' ? 'planner.takeOverSnapshot' : 'planner.saveAsCopy')}
+    </Button>
+  ) : (
+    <Button type="button" variant="outline" size="sm" className="gap-2" onClick={handleLoginToCopy}>
+      <LogIn className="h-3.5 w-3.5" aria-hidden />
+      {t(source.kind === 'snapshot' ? 'planner.loginToTakeOver' : 'planner.loginToCopy')}
+    </Button>
+  );
+  // One descriptor for the note and the badge's (i), so its text and action outlast the note.
+  // A version preview has its own banner instead.
+  const readOnlyNotice: ReadOnlyNoticeContent | null = readOnly && !hasSyncBanner && !isVersionPreview ? (
+    source.kind === 'snapshot'
+      ? { title: t('planner.readOnlyView.snapshotTitle'), hint: t('planner.readOnlyView.snapshotHint'), action: copyAction }
+      : source.kind === 'public'
+        ? { title: t('planner.readOnlyView.publicTitle'), hint: t('planner.readOnlyView.publicHint'), action: copyAction }
+        : {
+          title: t('planner.readOnlyView.sharedTitle'),
+          hint: t('planner.readOnlyView.sharedHint', { owner: sessionInfo?.owner?.name ?? '' }),
+          action: copyAction,
+        }
+  ) : null;
 
   return (
-    <>
-      {isLoadingFromServer ? (
-        <PlannerLoadingScreen />
-      ) : shownLinkError ? (
-        <DynamicLinkErrorPage
-          kind={shownLinkError}
-          onCreatePlan={() => {
-            leaveLinkError();
-            setPendingStartPlan(true);
-          }}
-          onShowStart={leaveLinkError}
-          hasPlans={hasSessionHistory()}
-          onOpenStoredLink={storedLink ? () => {
-            clearLinkError();
-            loadSessionFromHistory(storedLink);
-          } : undefined}
-        />
-      ) : (
+    <PlannerReadOnlyContext.Provider value={readOnly}>
+    <PlannerWideContext.Provider value={wideView && isLg}>
+    <PlanTeamsContext.Provider value={teams}>
+    <PlanMembersContext.Provider value={planMembers}>
+    <PlanFieldsContext.Provider value={planFieldsValue}>
+    <PlanPeopleActionsContext.Provider value={planPeopleActions}>
+    <PlannerTextBurstContext.Provider value={textBurst}>
     <DndContext
       sensors={sensors}
       collisionDetection={customCollisionDetection}
+      autoScroll={dndAutoScroll}
+      accessibility={dndAccessibility}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      {planHasItems && (
-        <Helmet><title>{formatTitle(getWorkshopTitle(activeDay.workshop.title, t))}</title></Helmet>
-      )}
-      <DragDropProvider value={{ activeId, activeData, activeParentId, dropIndicator, isDuplicating }}>
-        {/* Planner chrome stays at the top; page-provided empty content follows it. */}
+      <DragDropProvider value={dragDropValue}>
+        {/* Planner chrome stays at the top. */}
         <div
           ref={plannerHeaderRef}
-          style={{ '--planner-header-top': mobileHeaderHidden ? `-${actionBarHeight}px` : '0px' } as CSSProperties}
-          className={`sticky top-[var(--planner-header-top)] md:top-0 z-30 print:static print:px-0 print:pt-0 transition-[top,padding-left] duration-200 ease-out motion-reduce:transition-none ${sidebarCollapsed ? '' : 'lg:pl-72'}`}
+          data-planner-chrome=""
+          style={{
+            '--planner-header-top': mobileHeaderHidden ? `-${actionBarHeight}px` : '0px',
+            ...(chromePadding > 0 && { paddingLeft: `${chromePadding}px` }),
+          } as CSSProperties}
+          className="sticky top-[var(--planner-header-top)] md:top-0 z-30 print:static print:!pl-0 print:px-0 print:pt-0 transition-[top,padding-left] duration-200 ease-out motion-reduce:transition-none"
         >
           <div ref={plannerControlsRef} className="planner-chrome-row flex flex-col items-stretch gap-0 md:flex-row md:items-start md:gap-3 md:px-4 bg-card/95 backdrop-blur-sm supports-[backdrop-filter]:bg-card/80 md:bg-transparent md:backdrop-blur-none md:border-0">
             <WorkshopHeader
               metadata={activeDay.workshop}
               totalDuration={totalDuration}
               onUpdate={updateMetadata}
-              isSidebarCollapsed={sidebarCollapsed}
               startTimePopoverOpen={startTimePopoverOpen}
               onStartTimePopoverOpenChange={setStartTimePopoverOpen}
-              asHeading={planHasItems}
+              asHeading
               titleOnly={multiDay && !isMobile}
               dayTabs={multiDay && isMobile ? <DayStrip {...dayTabsProps} /> : null}
-              onAddDay={planHasItems && !multiDay ? addDay : undefined}
+              onAddDay={canEdit && planHasItems && !multiDay ? addFirstExtraDay : undefined}
               printDayLabel={multiDay ? getDayLabel(days, activeDayId, t) : undefined}
-              onMenuClick={handleMenuClick}
             />
             {multiDay && !isMobile && (
               <DayBoxes
@@ -590,165 +1044,166 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
             )}
             <HeaderActionButtons
               actionBarRef={actionBarRef}
-              isReadOnly={!!serverKey && isServerSessionLoaded && !canEditServerSession}
+              isReadOnly={readOnly}
+              readOnlyNotice={readOnlyNotice}
+              readOnlyPulse={readOnlyNoticeState.justCollapsed}
               playMode={playMode}
-              onReset={closeFlow.handleReset}
-              serverKey={serverKey}
-              isEnablingServerMode={isEnablingServerMode}
-              onToggleServerMode={serverLink.handleToggleServerMode}
-              getEditorShareUrl={serverLink.getEditorShareUrl}
-              getReadOnlyShareUrl={serverLink.getReadOnlyShareUrl}
-              canEditServerSession={canEditServerSession}
-              isLegacyServerSession={isLegacyServerSession}
-              onMigrateLegacyLink={closeFlow.handleMigrateLegacyLink}
-              legacyMigrationStatus={legacyMigrationStatus}
-              snapshotUrl={serverLink.snapshotUrl}
-              lastModified={activeDay.workshop.lastModified}
-              dateLocale={dateLocale}
               canUndo={canUndo}
               onUndo={undo}
-              onMenuClick={handleMenuClick}
-              isSidebarCollapsed={sidebarCollapsed}
-              hasActions={planHasItems}
-              onSharePopoverOpenChange={setSharePopoverOpen}
+              canRedo={canRedo}
+              onRedo={redo}
+              onAddDay={canEdit && planHasItems && !multiDay ? addFirstExtraDay : undefined}
+              onOpenShare={sessionId ? () => setShareOpen(true) : undefined}
+              shareCount={shareCount}
+              sharedByLink={sharedByLink}
+              onClose={sessionId ? closeFlow.handleClose : onBackToCurrent}
+              closeLabel={isVersionPreview ? backLabel : undefined}
+              showLive={!isVersionPreview}
+              moreMenu={{
+                onOpenHistory: plannerHistory.available ? () => openHistory(undefined, { fromMenu: true }) : undefined,
+                onExportCsv: dataActions.handleExportCsv,
+                onExportJson: dataActions.handleExport,
+                onSaveTemplate: canEdit && isLoggedIn && planHasItems ? () => dataActions.setSaveTemplateDialogOpen(true) : undefined,
+                saveAsSession: isVersionPreview && isLoggedIn
+                  ? { label: t('history:preview.saveAsSession'), onClick: handleSaveCopy, disabled: isSavingCopy }
+                  : undefined,
+                timeStrip: { checked: timeVisualizationStrip, onChange: preferences.setTimeVisualizationStrip },
+                truncate: { checked: !showFullPreviewText, onChange: (checked) => preferences.setShowFullPreviewText(!checked) },
+                aiSession: sessionId && canEdit ? { id: sessionId, title: displayTitle || t('planner.titlePlaceholder') } : null,
+                onOpenShortcuts: shortcuts.showShortcutsHelpFromSettings,
+              }}
             />
           </div>
           {playMode.isActive && PlayModeBar && (
             <PlayModeBar
+              playMode={playMode}
               dayLabel={liveDayLabel}
-              label={playMode.currentDisplay?.label ?? null}
-              prevLabel={playMode.currentDisplay?.prevLabel ?? null}
-              nextLabel={playMode.currentDisplay?.nextLabel ?? null}
-              elapsedInCurrentBlock={playMode.elapsedInCurrentBlock}
-              currentBlockDuration={playMode.currentBlockEffectiveDuration}
-              soundPulse={playMode.soundPulse}
-              onExtendBlock={() => {
-                const currentBlock = playMode.currentDisplay?.current;
-                if (currentBlock) {
-                  updateItem(currentBlock.id, { duration: currentBlock.endMin - currentBlock.startMin + LIVE_MODE_EXTENSION_MINUTES });
-                }
-              }}
               soundsEnabled={playModeSounds}
               onToggleSounds={() => preferences.setPlayModeSounds(!playModeSounds)}
-              onDeactivate={playMode.deactivate}
+              follow={liveFollow.follow}
+              onFollowChange={liveFollow.setFollow}
+              onBackToCurrent={liveFollow.backToCurrent}
+              onOpenPresenter={() => setPresenterOpen(true)}
+              jumpMenuOpen={jumpMenuOpen}
+              onJumpMenuOpenChange={setJumpMenuOpen}
             />
           )}
-          <SyncStatusBanners
-            serverKey={serverKey}
-            incomingUpdate={!!incomingUpdate}
-            canEditServerSession={canEditServerSession}
-            hasUnsyncedChanges={hasUnsyncedChanges}
-            syncFailureReason={syncFailureReason}
-            onAcceptIncomingUpdate={acceptIncomingUpdate}
-            onCreateLocalCopy={createLocalCopy}
-            onDownload={dataActions.handleExport}
-          />
+          {playMode.isActive && <LiveTabTitle playMode={playMode} title={displayTitle || t('planner.titlePlaceholder')} />}
+          {syncBanner}
         </div>
-        {!planHasItems && renderEmptyState && (
-          <main className={`w-full ${sidebarCollapsed ? '' : 'lg:pl-72'}`}>
-            <div key={emptyStateRevision} className="contents">
-              {renderEmptyState({
-                onAddBlock: handleAddEmptyStateBlock,
-                onReopenSession: loadSessionFromHistory,
-              })}
-            </div>
-          </main>
-        )}
-        <div className={`flex w-full bg-background ${planHasItems ? 'min-h-screen' : ''}`}>
-      {/* Spacer: reserves horizontal space for the fixed sidebar on desktop */}
-      <div className={`hidden lg:block flex-shrink-0 transition-all duration-200 ease-out ${sidebarCollapsed ? 'w-0' : 'w-72'}`} />
-      {/* Sidebar */}
-      <Sidebar
-        blockTypes={activeDay.blockTypes}
-        persons={activeDay.persons || []}
-        onAddBlock={handleAddBlock}
-        onAddGroup={handleAddGroup}
-        onAddBreakout={handleAddBreakout}
-        onAddFromLibrary={handleAddFromLibrary}
-        onLoadTemplate={dataActions.handleLoadTemplate}
-        onAddBlockType={addBlockType}
-        onUpdateBlockType={updateBlockType}
-        onDeleteBlockType={handleDeleteBlockType}
-        onAddPerson={addPerson}
-        onUpdatePerson={updatePerson}
-        onDeletePerson={handleDeletePerson}
-        showFullPreviewText={showFullPreviewText}
-        onSetShowFullPreviewText={preferences.setShowFullPreviewText}
-        playModeSounds={playModeSounds}
-        onSetPlayModeSounds={preferences.setPlayModeSounds}
-        timeVisualizationStrip={timeVisualizationStrip}
-        onSetTimeVisualizationStrip={preferences.setTimeVisualizationStrip}
-        onExport={dataActions.handleExport}
-        onExportCsv={dataActions.handleExportCsv}
-        onImport={dataActions.handleImport}
-        onImportText={dataActions.handleImportText}
-        onReset={closeFlow.handleReset}
-        onClearAll={handleClearAll}
-        onSaveAsTemplate={planHasItems ? () => dataActions.setSaveTemplateDialogOpen(true) : undefined}
-        itemsCount={getAllItems(plan).length}
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        isCollapsed={sidebarCollapsed}
-        onToggleCollapse={() => preferences.setSidebarCollapsed(!sidebarCollapsed)}
-        onOpenFeedback={FEEDBACK_API_URL ? () => feedbackPrompt.controls.openFromMenu() : undefined}
-        onOpenKeyboardShortcuts={shortcuts.showShortcutsHelpFromSettings}
-      />
-      {KeyboardShortcutsDialog && (
-        <KeyboardShortcutsDialog open={shortcuts.shortcutsHelpOpen} onOpenChange={shortcuts.setShortcutsHelpOpen} />
-      )}
-      {shortcuts.altHintsVisible && <KeyboardShortcutHints />}
+        {/* Not in the sticky chrome: the note scrolls away with the page and never covers the plan. */}
+        {readOnlyNotice && <ReadOnlyNotice notice={readOnlyNoticeState} content={readOnlyNotice} />}
+        <div className="flex w-full bg-background min-h-screen">
+          {/* Spacer (from lg): the tool bar and an open panel push the plan; the header never moves. */}
+          <div
+            aria-hidden="true"
+            className="hidden lg:block flex-shrink-0 transition-[width] duration-200 ease-out motion-reduce:transition-none print:!hidden"
+            style={{ width: `${planInset}px` }}
+            data-tools-spacer=""
+          />
+          <PlannerTools
+            tools={tools}
+            isLg={isLg}
+            isPhone={isMobile}
+            dayLabel={multiDay ? getDayLabel(days, activeDayId, t) : null}
+            add={{
+              blockTypes: activeDay.blockTypes,
+              onAddBlockOfType: handleAddBlock,
+              onAddBlock: handleAddBlockWithoutCategory,
+              onAddGroup: handleAddGroup,
+              onAddBreakout: handleAddBreakout,
+              onAddFromLibrary: handleAddFromLibrary,
+            }}
+            people={{
+              persons: activeDay.persons || [],
+              teams,
+              onAddPerson: addPerson,
+              onUpdatePerson: updatePerson,
+              onDeletePerson: handleDeletePerson,
+              onAddTeam: addTeam,
+              onUpdateTeam: updateTeam,
+              onDeleteTeam: handleDeleteTeam,
+              personTeamWarning: sessionId && !isOwner ? personTeamWarning : undefined,
+              mergeEnv: plannerMergeEnv,
+            }}
+            setup={{
+              blockTypes: activeDay.blockTypes,
+              categoryUsage,
+              fields: planFields,
+              notesWidth: builtins.notes.width,
+              onAddBlockType: addBlockType,
+              onUpdateBlockType: updateBlockType,
+              onDeleteBlockType: handleDeleteBlockType,
+              onAddField: addField,
+              onUpdateField: updateField,
+              onMoveField: moveField,
+              onDeleteField: handleDeleteField,
+              onUpdateNotes: (updates) => updateBuiltinField('notes', updates),
+              canUploadFiles: attachmentMaxBytes > 0,
+              maxFields: fieldLimit,
+              visibility: isOwner ? { persons: activeDay.persons || [], teams } : undefined,
+              fieldAudience,
+              wideView,
+              onSetWideView: setWideView,
+            }}
+          />
+          {KeyboardShortcutsDialog && (
+            <KeyboardShortcutsDialog open={shortcuts.shortcutsHelpOpen} onOpenChange={shortcuts.setShortcutsHelpOpen} />
+          )}
+          {shortcuts.altHintsVisible && <KeyboardShortcutHints />}
           {/* Main content */}
           <div className="flex-1 min-w-0">
-        {/* Timeline */}
-        <div
-          ref={timelineContentRef}
-          data-testid="timeline-content"
-          className="mx-auto px-4 sm:px-6 md:px-0 overflow-x-clip lg:overflow-x-visible"
-        >
-          <Timeline
-            key={multiDay ? activeDayId : undefined}
-            renderWhenEmpty={multiDay}
-            items={activeDay.items}
-            blockTypes={activeDay.blockTypes}
-            persons={activeDay.persons || []}
-            showFullPreviewText={showFullPreviewText}
-            startTime={activeDay.workshop.startTime}
-            targetDuration={activeDay.workshop.targetDuration}
-            durationLocked={activeDay.workshop.durationLocked}
-            onUpdateItem={updateItem}
-            onAddPerson={addPerson}
-            onDeleteItem={handleDeleteItem}
-            onRemoveBreakoutRoom={handleRemoveBreakoutRoom}
-            onConvertItem={handleConvertItem}
-            onAddItem={addItem}
-            onInsertItemAfter={insertItemAfter}
-            onSaveToLibrary={dataActions.handleSaveToLibrary}
-            dropIndicator={dropIndicator}
-            blockPlayStates={playMode.blockPlayStates}
-            onOpenDialog={serverKey ? pollNow : undefined}
-            date={activeDay.workshop.date}
-            description={activeDay.workshop.description}
-            onUpdateDescription={(desc) => updateMetadata({ description: desc })}
-            onAddStartTimeClick={handleOpenStartTime}
-            onStartTimePick={(startTime) => updateMetadata({ startTime })}
-            editingItem={editingItem}
-            onEditingItemChange={setEditingItem}
-            onEditFormUnsavedChange={setHasPendingFormEdits}
-          />
+            <div
+              ref={timelineContentRef}
+              data-testid="timeline-content"
+              // Layout hooks for `src/index.css` (screens from lg): „Breite Ansicht“ widens the timeline column;
+              // the time strip (always) gets room reserved so it never covers cards.
+              data-wide-view={wideView ? '' : undefined}
+              data-time-strip={timeVisualizationStrip && isLg ? '' : undefined}
+              className="timeline-content mx-auto px-4 sm:px-6 md:px-0 overflow-x-clip lg:overflow-x-visible"
+            >
+              <PlannerLiveContext.Provider value={plannerLive}>
+              <Timeline
+                key={multiDay ? activeDayId : undefined}
+                renderWhenEmpty
+                items={activeDay.items}
+                blockTypes={activeDay.blockTypes}
+                persons={activeDay.persons || []}
+                showFullPreviewText={showFullPreviewText}
+                startTime={activeDay.workshop.startTime}
+                targetDuration={activeDay.workshop.targetDuration}
+                durationLocked={activeDay.workshop.durationLocked}
+                onUpdateItem={updateItem}
+                onAddPerson={addPerson}
+                onDeleteItem={handleDeleteItem}
+                onRemoveBreakoutRoom={handleRemoveBreakoutRoom}
+                onConvertItem={handleConvertItem}
+                onAddItem={addItem}
+                onInsertItemAfter={insertItemAfter}
+                onSaveToLibrary={dataActions.handleSaveToLibrary}
+                dropIndicator={dropIndicator}
+                blockPlayStates={playMode.blockPlayStates}
+                onOpenDialog={pollNow}
+                date={activeDay.workshop.date}
+                description={activeDay.workshop.description}
+                onUpdateDescription={readOnly ? undefined : (desc) => updateMetadata({ description: desc })}
+                onAddStartTimeClick={handleOpenStartTime}
+                onStartTimePick={(startTime) => updateMetadata({ startTime })}
+                editingItem={editingItem}
+                onEditingItemChange={setEditingItem}
+                onEditFormUnsavedChange={setHasPendingFormEdits}
+              />
+              </PlannerLiveContext.Provider>
 
-          {/* Footer */}
-          <PageFooter
-            className="mt-12"
-            leadingContent={serverKey ? undefined : t('planner.savedToBrowser')}
-          />
+              <PageFooter className="mt-12" />
+            </div>
+          </div>
         </div>
-      </div>
-
-      </div>
       </DragDropProvider>
 
       {/* Drag Overlay */}
-      <DragOverlay>
+      {/* Persons and teams: no drop animation (it would fly back into the panel), never hit by the pointer. */}
+      <DragOverlay dropAnimation={dragOverlay.dropAnimation} className={dragOverlay.className}>
         {activeId && (
           <DragOverlayContent
             activeId={activeId}
@@ -756,9 +1211,23 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
             items={activeDay.items}
             blockTypes={activeDay.blockTypes}
             isDuplicating={isDuplicating}
+            persons={planPersonList}
+            teams={teams}
+            peopleDropPreview={peopleDropPreview}
           />
         )}
       </DragOverlay>
+
+      {LivePresenterView && (
+        <LivePresenterView
+          open={presenterOpen}
+          onOpenChange={setPresenterOpen}
+          playMode={playMode}
+          items={playMode.isActive ? getDay(plan, liveDayId).items : activeDay.items}
+          persons={activeDay.persons || []}
+          sessionTitle={displayTitle || t('planner.titlePlaceholder')}
+        />
+      )}
 
       <PlannerDialogs
         saveTemplateDialog={dataActions.saveTemplateDialogOpen}
@@ -766,27 +1235,36 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
         templateName={dataActions.templateName}
         onTemplateNameChange={dataActions.setTemplateName}
         onSaveTemplate={dataActions.handleSaveAsTemplate}
-        showDisableServerDialog={serverLink.showDisableServerDialog}
-        onShowDisableServerDialogChange={serverLink.setShowDisableServerDialog}
-        onConfirmDisableServer={serverLink.handleConfirmDisableServer}
-        isOpeningMigratedSession={closeFlow.isOpeningMigratedSession}
-        isEscapeCloseConfirm={closeFlow.isEscapeCloseConfirm}
         showCloseConfirmDialog={closeFlow.showCloseConfirmDialog}
         onShowCloseConfirmDialogChange={closeFlow.handleCloseConfirmOpenChange}
         onConfirmCloseSession={closeFlow.handleConfirmCloseSession}
       />
 
-      {/* Optional in-app feedback prompt (card + dialog). Rendered last so
-          its fixed-position layer sits above every planner surface; the hook
-          keeps the variant `hidden` when FEEDBACK_API_URL is not configured. */}
-      {FeedbackPromptLayer && (
-        <FeedbackPromptLayer
-          variant={feedbackPrompt.state}
-          cardCountdownMs={feedbackPrompt.cardCountdownMs}
-          onOpenDialogFromCard={() => feedbackPrompt.controls.openDialogFromCard()}
-          controls={feedbackPrompt.controls}
+      {sessionId && sessionInfo && ShareDialog && (
+        <ShareDialog
+          open={shareOpen}
+          onOpenChange={(open) => {
+            setShareOpen(open);
+            if (!open) setShareDialogCloses((count) => count + 1);
+          }}
+          sessionId={sessionId}
+          title={displayTitle}
+          permission={sessionInfo.permission}
+          owner={sessionInfo.owner}
+          plan={plan}
+          activeDayId={activeDayId}
+          onExportJson={dataActions.handleExport}
+          onExportCsv={dataActions.handleExportCsv}
+          onSharingChanged={setSharing}
+          onLinkPerson={handleLinkPerson}
+          hiddenFieldAudiences={hiddenFieldAudiences}
+          // A share added or removed, a transfer: the server changed the persons – show it now.
+          onSessionDataChanged={() => void pollNow()}
+          // The planner has its exports in the header's „…“.
+          showExports={false}
         />
       )}
+      {plannerHistory.sheet}
 
       {/* Slim time-distribution visualization anchored to the bottom of the
           sticky planner chrome. Opt-in (settings toggle, default OFF) AND
@@ -806,9 +1284,13 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
           />
         </Suspense>
       )}
-      </DndContext>
-      )}
-      {isDraggingJson && <FileDropOverlay label={t('planner.dropJsonToImport')} />}
-    </>
+    </DndContext>
+    </PlannerTextBurstContext.Provider>
+    </PlanPeopleActionsContext.Provider>
+    </PlanFieldsContext.Provider>
+    </PlanMembersContext.Provider>
+    </PlanTeamsContext.Provider>
+    </PlannerWideContext.Provider>
+    </PlannerReadOnlyContext.Provider>
   );
 };

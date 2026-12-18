@@ -1,10 +1,13 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
-import { WorkshopItem, BlockType } from '@/types/workshop';
-import { findItemById, getBlockTypeName } from '@/lib/workshopUtils';
+import { WorkshopItem, BlockType, type Person, type Team } from '@/types/workshop';
+import { findItemById, getBlockTypeName, getDefaultDuration } from '@/lib/workshopUtils';
 import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, GROUP_OVERLAY_COLOR, BREAKOUT_OVERLAY_COLOR } from '@/lib/workshopDefaults';
 import type { ActiveData } from '@/types/dnd';
+import { containerColorOf } from '@/lib/theme/containerColor';
+import { isPeopleDragData, type PeopleDrop } from '@/lib/peopleDrop';
+import { PeopleDragOverlay } from './PeopleDragOverlay';
 
 interface DragOverlayContentProps {
   activeId: string;
@@ -13,7 +16,14 @@ interface DragOverlayContentProps {
   blockTypes: BlockType[];
   /** Alt/Option is held: the drop copies the item instead of moving it. */
   isDuplicating?: boolean;
+  /** Persons and teams dragged from „Mitwirkende“, and what dropping where the pointer is would do. */
+  persons?: readonly Person[];
+  teams?: readonly Team[];
+  peopleDropPreview?: PeopleDrop | null;
 }
+
+const NO_PERSONS: readonly Person[] = [];
+const NO_TEAMS: readonly Team[] = [];
 
 const OverlayCard = ({
   color,
@@ -55,17 +65,24 @@ export const DragOverlayContent = ({
   items,
   blockTypes,
   isDuplicating = false,
+  persons = NO_PERSONS,
+  teams = NO_TEAMS,
+  peopleDropPreview = null,
 }: DragOverlayContentProps) => {
   const { t } = useTranslation('common');
 
   const overlayContent = useMemo(() => {
+    if (isPeopleDragData(activeData)) {
+      return <PeopleDragOverlay drag={activeData} persons={persons} teams={teams} preview={peopleDropPreview} />;
+    }
+
     if (activeData?.type === 'blocktype') {
       const blockType = activeData.blockType;
       return (
         <OverlayCard color={blockType.color} width="w-full min-w-[200px] max-w-3xl">
           <div className="font-medium">{getBlockTypeName(blockType, t)}</div>
           <div className="text-sm text-muted-foreground mt-1">
-            {t('units.minutes', { count: DEFAULT_BLOCK_DURATION })}
+            {t('units.minutes', { count: getDefaultDuration(blockType) })}
           </div>
         </OverlayCard>
       );
@@ -74,8 +91,9 @@ export const DragOverlayContent = ({
     if (activeData?.type === 'library') {
       const item = activeData.item;
       const blockType = blockTypes.find((bt) => bt.id === item.blockTypeId);
+      const ownColor = item.type === 'block' ? null : containerColorOf(item.color);
       return (
-        <OverlayCard color={blockType?.color} width="w-full max-w-3xl">
+        <OverlayCard color={ownColor ?? blockType?.color} width="w-full max-w-3xl">
           <div className="font-medium">{item.title}</div>
           <div className="text-sm text-muted-foreground mt-1">
             {t('units.minutes', { count: item.duration })}
@@ -121,18 +139,14 @@ export const DragOverlayContent = ({
 
     const blockType = blockTypes.find((bt) => bt.id === item.blockTypeId);
     const isContainer = item.type === 'group' || item.type === 'breakout';
+    // A group or breakout shows its own colour (only a valid one), else its default.
+    const containerColor = isContainer
+      ? containerColorOf(item.color) ?? (item.type === 'group' ? GROUP_OVERLAY_COLOR : BREAKOUT_OVERLAY_COLOR)
+      : undefined;
 
     return (
       <OverlayCard
-        color={
-          blockType && item.type === 'block'
-            ? blockType.color
-            : isContainer
-              ? item.type === 'group'
-                ? GROUP_OVERLAY_COLOR
-                : BREAKOUT_OVERLAY_COLOR
-              : undefined
-        }
+        color={blockType && item.type === 'block' ? blockType.color : containerColor}
         icon={isContainer ? (item.type === 'group' ? '📁' : '🔀') : undefined}
         isDuplicating={isDuplicating}
       >
@@ -142,7 +156,7 @@ export const DragOverlayContent = ({
         </div>
       </OverlayCard>
     );
-  }, [activeId, activeData, items, blockTypes, t, isDuplicating]);
+  }, [activeId, activeData, items, blockTypes, t, isDuplicating, persons, teams, peopleDropPreview]);
 
   return <>{overlayContent}</>;
 };

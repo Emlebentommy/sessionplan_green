@@ -1,0 +1,33 @@
+{
+  "loading": "Lädt …",
+  "language": {
+    "label": "Sprache"
+  },
+  "nav": {
+    "label": "Hauptnavigation",
+    "sessions": "Sessions",
+    "settings": "Einstellungen",
+    "skipToContent": "Zum Inhalt springen"
+  },
+  "account": {
+    "menu": "Kontomenü von {{name}}",
+    "logout": "Abmelden",
+    "logoutFailed": "Abmelden hat nicht geklappt. Bitte prüfe deine Verbindung und versuche es noch einmal."
+  },
+  "errors": {
+    "notFound": "Diese Seite gibt es nicht",
+    "notFoundDesc": "Vielleicht hat sich ein Tippfehler in die Adresse geschlichen, oder die Seite ist umgezogen.",
+    "somethingWrong": "Da ist etwas schiefgelaufen",
+    "somethingWrongDesc": "Ein unerwarteter Fehler hat die Seite gestoppt. Lade sie neu, meistens ist danach alles wieder da.",
+    "reload": "Seite neu laden",
+    "toOverview": "Zur Übersicht",
+    "stackTrace": "Stack Trace (nur in der Entwicklungsumgebung)",
+    "hintsTitle": "Woran es liegen kann",
+    "unavailable": "Server nicht erreichbar",
+    "unavailableDesc": "Gerade besteht keine Verbindung zum Server. Sobald du wieder online bist, versuchen wir es automatisch erneut.",
+    "retry": "Erneut versuchen"
+  },
+  "prefs": {
+    "saveFailed": "Deine Einstellungen konnten nicht gespeichert werden. Wir versuchen es weiter."
+  }
+}

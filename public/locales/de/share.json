@@ -1,0 +1,253 @@
+{
+  "heading": "„{{title}}“ teilen",
+  "description": {
+    "owner": "Lege fest, wer diese Session sehen und bearbeiten kann.",
+    "shared": "Gib den aktuellen Stand weiter oder lade die Session herunter."
+  },
+  "retry": "Erneut versuchen",
+  "cancel": "Abbrechen",
+  "sessionLoading": "Session wird geladen …",
+  "sessionLoadFailed": "Die Session konnte nicht geladen werden.",
+  "sharesLoading": "Freigaben werden geladen …",
+  "sharesLoadFailed": "Die Freigaben konnten nicht geladen werden.",
+  "permission": {
+    "view": "Kann ansehen",
+    "edit": "Kann bearbeiten",
+    "owner": "Eigentümer*in",
+    "viewHint": "Sieht die Session, kann aber nichts ändern.",
+    "editHint": "Kann die Session ändern, aber nicht teilen oder löschen."
+  },
+  "people": {
+    "title": "Personen",
+    "add": "Person hinzufügen",
+    "newPermission": "Recht für neue Personen: {{permission}}",
+    "listLabel": "Personen mit Zugriff",
+    "you": "{{name}} (du)",
+    "hasAccess": "hat Zugriff",
+    "isOwner": "Eigentümer*in",
+    "saving": "Wird gespeichert …",
+    "access": "Zugriff von {{name}}: {{permission}}",
+    "remove": "Zugriff entfernen",
+    "empty": "Noch mit niemandem geteilt.",
+    "added": "{{name}} hat jetzt Zugriff.",
+    "addFailed": "{{name}} konnte nicht hinzugefügt werden.",
+    "changeFailed": "Das Recht von {{name}} konnte nicht geändert werden.",
+    "removed": "{{name}} hat keinen Zugriff mehr.",
+    "removedRejoinHint": "{{name}} hat keinen Zugriff mehr. Solange der Bearbeiten-Link aktiv ist, kann {{name}} über ihn wieder beitreten – erzeuge ihn neu oder deaktiviere ihn, um das zu verhindern.",
+    "removeFailed": "Der Zugriff von {{name}} konnte nicht entfernt werden."
+  },
+  "persons": {
+    "title": "Bei den Mitwirkenden",
+    "intro": "Wer Zugriff hat, steht automatisch bei den Mitwirkenden. Hast du jemanden vorher schon ohne Konto eingetragen, legst du beide Einträge hier zusammen.",
+    "listLabel": "Personen mit Zugriff und ihr Eintrag bei den Mitwirkenden",
+    "as": "Bei den Mitwirkenden als „{{name}}“",
+    "missing": "Nicht bei den Mitwirkenden",
+    "add": "Hinzufügen",
+    "addLabel": "{{name}} zu den Mitwirkenden hinzufügen",
+    "added": "„{{name}}“ steht jetzt bei den Mitwirkenden.",
+    "suggest": "„{{person}}“ steht schon ohne Konto bei den Mitwirkenden.",
+    "merge": "Zusammenlegen …",
+    "mergeLabel": "„{{person}}“ aus den Mitwirkenden mit dem Konto von {{account}} zusammenlegen",
+    "mergeAnyLabel": "Eintrag bei den Mitwirkenden mit dem Konto von {{account}} zusammenlegen",
+    "loading": "Personen mit Zugriff werden geladen …",
+    "loadFailed": "Die Personen mit Zugriff konnten nicht geladen werden."
+  },
+  "merge": {
+    "title": "Mit mitwirkender Person zusammenlegen",
+    "titleAccount": "Mit Konto zusammenlegen",
+    "question": "Wer aus den Mitwirkenden ist {{account}}?",
+    "questionPerson": "Wer ist „{{name}}“?",
+    "questionPersonHint": "Wähle das Konto mit Zugriff auf diese Session.",
+    "explain": "Beide Einträge werden zu einer Person. Sie behält ihre Zuordnungen und ihr Team; Bild und Zugriff kommen vom Konto.",
+    "sameName": "Gleicher Name",
+    "assignments_one": "{{count}} Zuordnung",
+    "assignments_other": "{{count}} Zuordnungen",
+    "alreadyListed": "Steht schon als „{{name}}“ bei den Mitwirkenden – wird darin aufgenommen",
+    "you": "{{name}} (du)",
+    "absorb_zero": "Der Eintrag „{{name}}“, der schon zum Konto gehört, wird darin aufgenommen.",
+    "absorb_one": "Der Eintrag „{{name}}“, der schon zum Konto gehört, wird darin aufgenommen ({{count}} Zuordnung geht über).",
+    "absorb_other": "Der Eintrag „{{name}}“, der schon zum Konto gehört, wird darin aufgenommen ({{count}} Zuordnungen gehen über).",
+    "nameLabel": "Name bei den Mitwirkenden",
+    "keepName": "„{{name}}“ behalten",
+    "accountName": "Kontonamen „{{name}}“ verwenden",
+    "teamAfter": "Team danach: „{{team}}“",
+    "teamDropped": "„{{team}}“ entfällt für {{account}}.",
+    "widen": "{{account}} sieht danach auch: {{fields}}",
+    "narrow": "{{account}} sieht danach nicht mehr: {{fields}}",
+    "ownerOnly": "Diese Person ist für eingeschränkte Felder freigegeben. Zusammenlegen kann hier nur die Eigentümer*in.",
+    "confirm": "Zusammenlegen",
+    "cancel": "Abbrechen",
+    "done": "„{{person}}“ ist jetzt mit dem Konto von {{account}} verknüpft.",
+    "unchanged": "„{{person}}“ ist schon mit dem Konto von {{account}} verknüpft.",
+    "failed": "Zusammenlegen hat nicht geklappt.",
+    "addFailed": "„{{name}}“ konnte nicht zu den Mitwirkenden hinzugefügt werden.",
+    "blockedOffline": "Ohne Verbindung kann nichts zusammengelegt werden.",
+    "blockedUnsaved": "Erst die offenen Änderungen klären, dann zusammenlegen.",
+    "blockedBusy": "Gerade läuft noch eine andere Änderung. Versuch es gleich noch einmal.",
+    "none": "Es gibt keine Mitwirkenden ohne Konto.",
+    "noAccounts": "Niemand mit Zugriff auf diese Session kann gewählt werden.",
+    "unknownPerson": "Diese Person gibt es in der Session nicht (mehr).",
+    "linkedElsewhere": "Diese Person ist schon mit einem anderen Konto verknüpft.",
+    "malformed": "Die Mitwirkenden dieser Session lassen sich nicht ändern."
+  },
+  "search": {
+    "placeholder": "Name oder E-Mail-Adresse",
+    "searching": "Suche läuft …",
+    "noResults": "Niemand gefunden.",
+    "failed": "Die Suche hat nicht geklappt. Bitte versuche es noch einmal.",
+    "resultCount_one": "{{count}} Person gefunden",
+    "resultCount_other": "{{count}} Personen gefunden"
+  },
+  "links": {
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "copyFailed": "Der Link konnte nicht kopiert werden. Bitte versuche es erneut.",
+    "creating": "Link wird erstellt …",
+    "regenerate": "Neu erzeugen",
+    "preview": "Vorschau",
+    "previewLabel": "{{title}}: Vorschau in neuem Tab öffnen",
+    "public": {
+      "title": "Öffentlicher Lese-Link",
+      "toggle": "Öffentlichen Lese-Link aktivieren",
+      "description": "Wer den Link hat, sieht immer den aktuellen Stand – ohne Anmeldung und ohne etwas ändern zu können.",
+      "label": "Öffentlicher Lese-Link",
+      "enableFailed": "Der öffentliche Link konnte nicht erstellt werden.",
+      "disableDone": "Der öffentliche Link ist deaktiviert.",
+      "disableFailed": "Der öffentliche Link konnte nicht deaktiviert werden.",
+      "regenerateDone": "Neuer öffentlicher Link erstellt. Der bisherige funktioniert nicht mehr.",
+      "regenerateFailed": "Es konnte kein neuer öffentlicher Link erstellt werden.",
+      "disableConfirm": {
+        "title": "Öffentlichen Link deaktivieren?",
+        "description": "Wer den Link hat, kann die Session danach nicht mehr ansehen. Aktivierst du ihn später wieder, entsteht ein neuer Link.",
+        "confirm": "Deaktivieren"
+      },
+      "regenerateConfirm": {
+        "title": "Neuen öffentlichen Link erzeugen?",
+        "description": "Der bisherige Link funktioniert danach nicht mehr. Gib den neuen Link an alle weiter, die die Session weiter ansehen sollen.",
+        "confirm": "Neu erzeugen"
+      }
+    },
+    "agenda": {
+      "title": "Ablauf-Link",
+      "toggle": "Ablauf-Link aktivieren",
+      "description": "Zeigt nur Blöcke, Uhrzeiten, Dauer und Kategorie – keine Notizen, keine eigenen Felder, keine Mitwirkenden.",
+      "audience": "Wer den Link hat, sieht ohne Anmeldung immer den aktuellen Ablauf, auch im Live-Modus. Gut für Teilnehmende und Publikum.",
+      "noStartTime": "Diese Session hat noch keine Startzeit – der Ablauf zeigt dann nur Reihenfolge und Dauer.",
+      "label": "Ablauf-Link",
+      "enableFailed": "Der Ablauf-Link konnte nicht erstellt werden.",
+      "disableDone": "Der Ablauf-Link ist deaktiviert.",
+      "disableFailed": "Der Ablauf-Link konnte nicht deaktiviert werden.",
+      "regenerateDone": "Neuer Ablauf-Link erstellt. Der bisherige funktioniert nicht mehr.",
+      "regenerateFailed": "Es konnte kein neuer Ablauf-Link erstellt werden.",
+      "disableConfirm": {
+        "title": "Ablauf-Link deaktivieren?",
+        "description": "Wer den Link hat, sieht den Ablauf danach nicht mehr. Aktivierst du ihn später wieder, entsteht ein neuer Link.",
+        "confirm": "Deaktivieren"
+      },
+      "regenerateConfirm": {
+        "title": "Neuen Ablauf-Link erzeugen?",
+        "description": "Der bisherige Link funktioniert danach nicht mehr. Gib den neuen Link an alle weiter, die den Ablauf weiter sehen sollen.",
+        "confirm": "Neu erzeugen"
+      }
+    },
+    "edit": {
+      "title": "Bearbeiten per Link",
+      "toggle": "Bearbeiten per Link aktivieren",
+      "description": "Wer angemeldet ist und den Link öffnet, kann die Session dauerhaft bearbeiten und erscheint unter „Personen“.",
+      "label": "Bearbeiten-Link",
+      "warning": "Gib diesen Link nur an Personen weiter, denen du vertraust: Jede Person mit Konto kann damit die Session bearbeiten.",
+      "keepsAccess": "Wer schon beigetreten ist, behält den Zugriff, auch wenn du den Link deaktivierst oder neu erzeugst. Entziehe ihn dafür unter „Personen“.",
+      "enableFailed": "Der Bearbeiten-Link konnte nicht erstellt werden.",
+      "disableDone": "Bearbeiten per Link ist deaktiviert.",
+      "disableFailed": "Bearbeiten per Link konnte nicht deaktiviert werden.",
+      "regenerateDone": "Neuer Bearbeiten-Link erstellt. Der bisherige funktioniert nicht mehr.",
+      "regenerateFailed": "Es konnte kein neuer Bearbeiten-Link erstellt werden.",
+      "disableConfirm": {
+        "title": "Bearbeiten per Link deaktivieren?",
+        "description": "Über den Link kann danach niemand mehr beitreten. Wer schon beigetreten ist, behält den Zugriff. Aktivierst du ihn später wieder, entsteht ein neuer Link.",
+        "confirm": "Deaktivieren"
+      },
+      "regenerateConfirm": {
+        "title": "Neuen Bearbeiten-Link erzeugen?",
+        "description": "Über den bisherigen Link kann danach niemand mehr beitreten. Wer schon beigetreten ist, behält den Zugriff.",
+        "confirm": "Neu erzeugen"
+      }
+    }
+  },
+  "snapshot": {
+    "title": "Snapshot-Link",
+    "description": "Enthält den aktuellen Stand direkt im Link. Wer ihn öffnet, braucht kein Konto; spätere Änderungen sind nicht enthalten.",
+    "copy": "Snapshot-Link kopieren",
+    "copied": "Snapshot-Link kopiert",
+    "stand": "Stand: {{date}}",
+    "standToday": "Stand: heute, {{time}} Uhr"
+  },
+  "export": {
+    "title": "Exportieren",
+    "print": "Drucken",
+    "json": "JSON herunterladen",
+    "csv": "CSV herunterladen"
+  },
+  "transfer": {
+    "title": "Eigentum übertragen",
+    "description": "Wer die Session übernimmt, verwaltet danach Freigaben und Links und kann sie löschen. Du behältst Bearbeitungsrechte.",
+    "start": "Person auswählen …",
+    "pick": "Wer soll die Session übernehmen?",
+    "otherPerson": "Andere Person wählen",
+    "submit": "An {{name}} übertragen",
+    "confirm": {
+      "title": "„{{session}}“ an {{name}} übertragen?",
+      "description": "Die Session gehört danach {{name}}. Du kannst sie weiter bearbeiten, aber keine Freigaben und Links mehr verwalten und sie nicht mehr löschen. Zurückübertragen kann nur {{name}}.",
+      "confirm": "Übertragen"
+    },
+    "done": "Die Session gehört jetzt {{name}}.",
+    "failed": "Die Session konnte nicht an {{name}} übertragen werden."
+  },
+  "shared": {
+    "title": "Dein Zugriff",
+    "ownedBy": "Diese Session gehört {{name}}.",
+    "sharedWithYou": "Diese Session wurde mit dir geteilt.",
+    "yourPermission": {
+      "view": "Du kannst sie ansehen.",
+      "edit": "Du kannst sie bearbeiten."
+    },
+    "ownerManages": "Nur {{name}} kann Personen hinzufügen und Links verwalten.",
+    "ownerManagesUnknown": "Nur die Person, der die Session gehört, kann Personen hinzufügen und Links verwalten.",
+    "leave": "Aus meiner Liste entfernen",
+    "leaveConfirm": {
+      "title": "„{{session}}“ aus deiner Liste entfernen?",
+      "description": "Du hast danach keinen Zugriff mehr, bis {{name}} die Session wieder mit dir teilt.",
+      "descriptionUnknown": "Du hast danach keinen Zugriff mehr, bis die Session wieder mit dir geteilt wird.",
+      "confirm": "Entfernen"
+    },
+    "left": "Die Session ist nicht mehr in deiner Liste.",
+    "leaveFailed": "Die Session konnte nicht aus deiner Liste entfernt werden."
+  },
+  "errors": {
+    "unknown": "Bitte versuche es noch einmal.",
+    "offline": "Du bist offline. Bitte prüfe deine Verbindung.",
+    "network": "Der Server ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.",
+    "notFound": "Die Session gibt es nicht mehr, oder du hast keinen Zugriff mehr.",
+    "forbidden": "Das darf nur die Person, der die Session gehört.",
+    "rateLimited": "Zu viele Anfragen. Bitte warte einen Moment.",
+    "server": "Auf dem Server ist ein Fehler aufgetreten. Bitte versuche es später noch einmal.",
+    "personUnavailable": "Diese Person gibt es nicht mehr, oder ihr Konto ist deaktiviert."
+  },
+  "join": {
+    "title": "Bearbeiten-Link",
+    "joining": "Link wird eingelöst …",
+    "toOverview": "Zur Übersicht",
+    "notFound": {
+      "title": "Dieser Link funktioniert nicht",
+      "description": "Der Bearbeiten-Link ist ungültig, wurde deaktiviert oder durch einen neuen ersetzt. Bitte die Person, die ihn dir geschickt hat, um einen aktuellen Link."
+    },
+    "offline": {
+      "title": "Keine Verbindung",
+      "description": "Du bist offline. Sobald du wieder online bist, versuchen wir es automatisch erneut."
+    },
+    "failed": {
+      "title": "Das hat nicht geklappt",
+      "description": "Der Link konnte gerade nicht eingelöst werden."
+    }
+  }
+}

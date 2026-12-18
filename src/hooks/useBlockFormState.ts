@@ -8,11 +8,12 @@ const toFormData = (item: WorkshopItem): Partial<WorkshopItem> => ({
   durationLocked: item.durationLocked,
   blockTypeId: item.blockTypeId,
   notes: item.notes,
-  material: item.material,
   lanes: item.lanes,
   sameInAllBreakouts: item.sameInAllBreakouts,
   personIds: item.personIds || [],
   fixedStartTime: item.fixedStartTime,
+  color: item.color,
+  fieldValues: item.fieldValues,
 });
 
 /**
@@ -38,7 +39,7 @@ export const useBlockFormState = (item: WorkshopItem | null, onSave: (updates: P
     onSave(formData);
   }, [formData, onSave]);
 
-  const handleTextareaBlur = useCallback((field: 'notes' | 'material', value: string) => {
+  const handleTextareaBlur = useCallback((field: 'notes', value: string) => {
     const newValue = autoLinkUrls(value);
     if (newValue !== value) {
       setFormData(prev => ({ ...prev, [field]: newValue }));

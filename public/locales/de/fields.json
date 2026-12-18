@@ -1,0 +1,118 @@
+{
+  "types": {
+    "longtext": "Text",
+    "link": "Links",
+    "file": "Dateien"
+  },
+  "actions": {
+    "cancel": "Abbrechen"
+  },
+  "deleted": "Feld gelöscht",
+  "panel": {
+    "moveUp": "„{{name}}“ nach oben",
+    "moveDown": "„{{name}}“ nach unten",
+    "delete": "Feld „{{name}}“ löschen",
+    "limit": "Höchstens {{count}} Felder je Session."
+  },
+  "form": {
+    "name": "Name des Feldes",
+    "namePlaceholder": "z. B. Ansprechperson",
+    "type": "Typ",
+    "add": "Hinzufügen",
+    "uploadsOff": "Dateien: Uploads sind auf diesem Server ausgeschaltet.",
+    "width": "Breite auf der Karte",
+    "widthHint": "Felder mit halber Breite oder einem Drittel stehen nebeneinander, auf schmalen Karten und Bildschirmen untereinander."
+  },
+  "dialog": {
+    "addForAll": "Feld für alle Blöcke hinzufügen",
+    "addForAllHint": "Neue Felder gibt es bei jedem Block, jeder Gruppe und jedem Breakout dieser Session."
+  },
+  "slot": {
+    "group": "Leere Felder",
+    "addLink": "Link zu „{{name}}“ hinzufügen",
+    "addFile": "Datei zu „{{name}}“ hinzufügen",
+    "groupFor": "Leere Felder von „{{title}}“"
+  },
+  "inline": {
+    "placeholder": "{{name}} …",
+    "fieldLabel": "{{field}} – „{{title}}“"
+  },
+  "link": {
+    "addTo": "Link zu „{{name}}“ hinzufügen",
+    "urlLabel": "Adresse",
+    "urlPlaceholder": "https://…",
+    "labelLabel": "Bezeichnung (optional)",
+    "invalid": "Bitte gib eine Webadresse an, z. B. https://beispiel.de.",
+    "add": "Hinzufügen",
+    "open": "„{{name}}“ in neuem Tab öffnen",
+    "remove": "Link „{{name}}“ entfernen"
+  },
+  "file": {
+    "addTo": "Datei zu „{{name}}“ hinzufügen",
+    "download": "„{{name}}“ herunterladen ({{size}})",
+    "remove": "Datei „{{name}}“ entfernen",
+    "uploading": "„{{name}}“ wird hochgeladen …",
+    "snapshotOnly": "Dateien gibt es nur in der Session selbst, nicht im Snapshot-Link.",
+    "missing": "„{{name}}“ ist nicht mehr vorhanden.",
+    "limit": "Höchstens {{count}} Dateien je Feld."
+  },
+  "upload": {
+    "off": "Uploads sind auf diesem Server ausgeschaltet.",
+    "tooLarge": "„{{name}}“ ist zu groß (höchstens {{max}}).",
+    "typeNotAllowed": "„{{name}}“: Diese Dateiart ist nicht erlaubt.",
+    "allowedTypes": "Erlaubt sind PDF, Bilder (PNG, JPG, GIF, WebP), Text (TXT, CSV, MD), Office- und OpenDocument-Dateien sowie ZIP.",
+    "empty": "„{{name}}“ ist leer.",
+    "rejected": "„{{name}}“ wurde nicht angenommen.",
+    "network": "„{{name}}“ konnte nicht hochgeladen werden: keine Verbindung zum Server.",
+    "failed": "„{{name}}“ konnte nicht hochgeladen werden."
+  },
+  "copy": {
+    "attachmentsFailed": "Die Kopie konnte nicht mit ihren Dateien gespeichert werden.",
+    "withoutAttachments": "Ohne Dateien speichern"
+  },
+  "share": {
+    "publicLinkAttachments": "Über den Link lassen sich auch die Dateien dieser Session herunterladen.",
+    "snapshotWithoutFiles": "Der Snapshot enthält nur die Namen der Dateien, nicht die Dateien selbst.",
+    "snapshotRestricted": "Felder mit eingeschränkter Sichtbarkeit sind im Snapshot nicht enthalten.",
+    "publicLinkRestricted": "Felder mit eingeschränkter Sichtbarkeit erscheinen nicht im öffentlichen Link.",
+    "editLinkRestricted": "Wer über den Link beitritt, sieht eingeschränkte Felder nur, wenn du die Person unter Mitwirkende mit ihrem Konto verknüpfst und auswählst."
+  },
+  "widths": {
+    "auto": "Automatisch",
+    "full": "Ganze Breite",
+    "half": "Halbe Breite",
+    "third": "Drittel"
+  },
+  "material": {
+    "libraryHint": "Dieser Baustein enthält Material.",
+    "addField": "Feld „Material“ anlegen",
+    "toNotes": "Die Session hat schon 20 Felder: Das Material steht jetzt in den Notizen."
+  },
+  "defaults": {
+    "textFieldName": "Regie"
+  },
+  "visibility": {
+    "legend": "Sichtbar für",
+    "everyone": "Alle mit Zugriff auf die Session",
+    "selected": "Nur du und ausgewählte Mitwirkende",
+    "groupLabel": "Wer das Feld sieht",
+    "teams": "Teams",
+    "persons": "Mitwirkende",
+    "teamOption": "{{name}} ({{members}})",
+    "noAccount": "ohne Konto",
+    "noAccountHint": "{{names}}: sieht das Feld erst, wenn der Eintrag mit einem Konto verknüpft ist.",
+    "onlyOwner": "Niemand ausgewählt – nur du siehst das Feld.",
+    "noPeople": "Noch keine Mitwirkenden oder Teams. Lege sie unter „Mitwirkende“ an – bis dahin siehst nur du das Feld.",
+    "hint": "Alle anderen – auch Bearbeitende – sehen das Feld und seine Inhalte nicht. Im öffentlichen Link, im Ablauf-Link und in Snapshot-Links fehlt es immer.",
+    "badge": "Eingeschränkt sichtbar: {{names}} und die Eigentümer*in",
+    "badgeOnlyOwner": "Eingeschränkt sichtbar",
+    "badgeOwner": "Sichtbar nur für dich und {{names}}",
+    "badgeOwnerOnly": "Sichtbar nur für dich",
+    "teamChangeBlocked": "In dieses Team kann nur die Eigentümer*in die Person verschieben: Dann sähe ein weiteres Konto eingeschränkte Felder.",
+    "deletedRestricted": "„{{name}}“ gelöscht. Ein eingeschränktes Feld kann nur die Eigentümer*in wieder anlegen.",
+    "limitHidden_one": "Ein Feld davon ist nur für andere sichtbar.",
+    "limitHidden_other": "{{count}} Felder davon sind nur für andere sichtbar.",
+    "undoRefused": "Das lässt sich nicht rückgängig machen: Nur die Eigentümer*in kann ändern, wer eingeschränkte Felder sieht.",
+    "redoRefused": "Das lässt sich nicht wiederherstellen: Nur die Eigentümer*in kann ändern, wer eingeschränkte Felder sieht."
+  }
+}

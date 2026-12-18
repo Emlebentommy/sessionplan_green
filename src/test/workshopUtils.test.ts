@@ -16,6 +16,12 @@ import {
   removeBreakoutLane,
   renameBreakoutLane,
   getRoomName,
+  changeBlockTypeUpdate,
+  createBlockOfType,
+  createNewBlock,
+  findBlockType,
+  getDefaultDuration,
+  isValidDefaultDuration,
 } from '@/lib/workshopUtils';
 import { WorkshopItem, BlockType, DEFAULT_BLOCK_TYPES, createEmptyWorkshop } from '@/types/workshop';
 import { makeBlock, makeGroup, makeBreakout } from './test-helpers';
@@ -95,6 +101,13 @@ describe('updateItemInTree', () => {
     expect(a.title).toBe('old'); // not mutated
   });
 
+  it('applies a function update to the item as it is (late uploads build on the latest state)', () => {
+    const a = makeBlock({ id: 'a', fieldValues: { f1: 'x' } });
+    const once = updateItemInTree([a], 'a', (item) => ({ fieldValues: { ...item.fieldValues, f2: 'y' } }));
+    const twice = updateItemInTree(once, 'a', (item) => ({ fieldValues: { ...item.fieldValues, f3: 'z' } }));
+    expect(twice[0].fieldValues).toEqual({ f1: 'x', f2: 'y', f3: 'z' });
+  });
+
   it('updates a nested item', () => {
     const leaf = makeBlock({ id: 'leaf', title: 'old' });
     const parent = makeGroup([leaf], { id: 'parent' });
@@ -106,8 +119,24 @@ describe('updateItemInTree', () => {
 
   it('returns the original structure unchanged when id is not found', () => {
     const a = makeBlock({ id: 'a' });
-    const updated = updateItemInTree([a], 'missing', { title: 'x' });
+    const items = [a];
+    const updated = updateItemInTree(items, 'missing', { title: 'x' });
     expect(updated).toEqual([a]);
+    expect(updated).toBe(items);
+  });
+
+  it('copies only the path to the item: every other item keeps its identity (memoized cards)', () => {
+    const a = makeBlock({ id: 'a' });
+    const leaf = makeBlock({ id: 'leaf' });
+    const sibling = makeBlock({ id: 'sibling' });
+    const group = makeGroup([leaf, sibling], { id: 'g' });
+    const other = makeGroup([makeBlock({ id: 'x' })], { id: 'other' });
+    const updated = updateItemInTree([a, group, other], 'leaf', { notes: 'neu' });
+    expect(updated[0]).toBe(a);
+    expect(updated[2]).toBe(other);
+    expect(updated[1]).not.toBe(group);
+    expect(updated[1].children?.[1]).toBe(sibling);
+    expect(updated[1].children?.[0]).toMatchObject({ id: 'leaf', notes: 'neu' });
   });
 });
 
@@ -182,6 +211,20 @@ describe('calculateBreakoutDuration', () => {
 });
 
 describe('updateGroupDurations', () => {
+  it('keeps items whose durations stay the same (and the list when nothing changes)', () => {
+    const block = makeBlock({ id: 'a', duration: 5 });
+    const group = makeGroup([makeBlock({ duration: 5 }), makeBlock({ duration: 7 })], { id: 'g', duration: 12 });
+    const breakout = makeBreakout([makeBlock({ duration: 4, laneIndex: 0 })], { id: 'bo', lanes: 1, duration: 4 });
+    const items = [block, group, breakout];
+    expect(updateGroupDurations(items)).toBe(items);
+
+    const stale = makeGroup([makeBlock({ duration: 5 })], { id: 'stale', duration: 1 });
+    const mixed = updateGroupDurations([block, stale, group]);
+    expect(mixed[0]).toBe(block);
+    expect(mixed[2]).toBe(group);
+    expect(mixed[1]).toMatchObject({ id: 'stale', duration: 5 });
+  });
+
   it('recomputes group durations from children when not locked', () => {
     const a = makeBlock({ duration: 5 });
     const b = makeBlock({ duration: 7 });
@@ -248,8 +291,33 @@ describe('getBlockTypeName', () => {
     ['break', '☕ Pause'],
     ['break', '☕ Break'],
     ['energizer', '⚡ Energizer'],
+    ['break', 'Pause'],
+    ['break', 'Break'],
+    ['motion', 'Antrag'],
+    ['motion', 'Motion'],
+    ['election', 'Wahl'],
+    ['election', 'Election'],
+    ['vote', 'Abstimmung'],
+    ['vote', 'Vote'],
+    ['introduction', 'Einbringung'],
+    ['introduction', 'Introduction'],
+    ['counter-speech', 'Gegenrede'],
+    ['counter-speech', 'Counter-speech'],
+    ['staging', 'Inszenierung'],
+    ['staging', 'Staging'],
+    ['instruction', 'Anweisung'],
+    ['instruction', 'Instruction'],
   ])('translates the built-in type %s stored as %s', (id, name) => {
     expect(getBlockTypeName({ id, name, color: '' }, fakeT)).toBe(`t:blockTypes.${id}`);
+  });
+
+  it('has the assembly categories as defaults, in sidebar order', () => {
+    expect(DEFAULT_BLOCK_TYPES.map((type) => type.id)).toEqual([
+      'motion', 'election', 'vote', 'introduction', 'counter-speech', 'break', 'staging', 'instruction',
+    ]);
+    expect(DEFAULT_BLOCK_TYPES.map((type) => type.name)).toEqual([
+      'Antrag', 'Wahl', 'Abstimmung', 'Einbringung', 'Gegenrede', 'Pause', 'Inszenierung', 'Anweisung',
+    ]);
   });
 
   it('translates every default block type', () => {
@@ -364,5 +432,73 @@ describe('renameBreakoutLane', () => {
 
   it('has no name for rooms of plans without names', () => {
     expect(getRoomName(makeBreakout([]), 0)).toBeUndefined();
+  });
+});
+
+describe('default duration of categories', () => {
+  const talk: BlockType = { id: 'talk', name: 'Vortrag', color: '#123456', defaultDuration: 30 };
+  const pause: BlockType = { id: 'pause', name: 'Pause', color: '#654321', defaultDuration: 10 };
+  const plain: BlockType = { id: 'plain', name: 'Frei', color: '#111111' };
+  const types = [talk, pause, plain];
+
+  it('accepts whole minutes from 1 to 1440 only', () => {
+    expect(isValidDefaultDuration(1)).toBe(true);
+    expect(isValidDefaultDuration(1440)).toBe(true);
+    for (const bad of [0, 1441, 2.5, '10', null, undefined, Number.NaN, -5]) expect(isValidDefaultDuration(bad), String(bad)).toBe(false);
+  });
+
+  it('reads the default of a category; absent or invalid values mean 15', () => {
+    expect(getDefaultDuration(talk)).toBe(30);
+    expect(getDefaultDuration(plain)).toBe(15);
+    expect(getDefaultDuration(null)).toBe(15);
+    expect(getDefaultDuration(undefined)).toBe(15);
+    for (const bad of [0, 1441, 2.5, '10'] as unknown as number[]) {
+      expect(getDefaultDuration({ ...plain, defaultDuration: bad }), String(bad)).toBe(15);
+    }
+  });
+
+  it('creates a block of a category with its default; untyped blocks stay at 15', () => {
+    expect(createBlockOfType(talk, fakeT).duration).toBe(30);
+    expect(createBlockOfType(plain, fakeT).duration).toBe(15);
+    expect(createNewBlock(fakeT).duration).toBe(15);
+  });
+
+  describe('changeBlockTypeUpdate (rule A-2)', () => {
+    it('moves an untouched duration to the new default', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'talk', duration: 30 }, 'pause', types)).toEqual({ blockTypeId: 'pause', duration: 10 });
+      expect(changeBlockTypeUpdate({ blockTypeId: null, duration: 15 }, 'talk', types)).toEqual({ blockTypeId: 'talk', duration: 30 });
+    });
+
+    it('keeps a duration set by hand', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'talk', duration: 45 }, 'pause', types)).toEqual({ blockTypeId: 'pause' });
+    });
+
+    it('goes back to 15 when the category is removed', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'talk', duration: 30 }, null, types)).toEqual({ blockTypeId: null, duration: 15 });
+    });
+
+    it('compares with 15 when the old category no longer exists', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'deleted', duration: 15 }, 'pause', types)).toEqual({ blockTypeId: 'pause', duration: 10 });
+      expect(changeBlockTypeUpdate({ blockTypeId: 'deleted', duration: 30 }, 'pause', types)).toEqual({ blockTypeId: 'pause' });
+    });
+
+    it('leaves out the duration when both defaults are the same (plans without defaults behave as before)', () => {
+      expect(changeBlockTypeUpdate({ blockTypeId: 'plain', duration: 15 }, null, types)).toEqual({ blockTypeId: null });
+      expect(changeBlockTypeUpdate({ blockTypeId: 'motion', duration: 15 }, 'vote', DEFAULT_BLOCK_TYPES)).toEqual({ blockTypeId: 'vote' });
+    });
+  });
+
+  describe('findBlockType (R6: a deleted category counts as none)', () => {
+    it('finds the category of an id', () => {
+      expect(findBlockType(types, 'pause')).toBe(pause);
+    });
+
+    it('gives null for no id and for an id whose category was deleted', () => {
+      expect(findBlockType(types, null)).toBeNull();
+      expect(findBlockType(types, undefined)).toBeNull();
+      expect(findBlockType(types, '')).toBeNull();
+      expect(findBlockType(types, 'deleted')).toBeNull();
+      expect(findBlockType([], 'talk')).toBeNull();
+    });
   });
 });

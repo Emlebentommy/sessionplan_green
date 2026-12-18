@@ -1,0 +1,118 @@
+{
+  "types": {
+    "longtext": "Text",
+    "link": "Links",
+    "file": "Files"
+  },
+  "actions": {
+    "cancel": "Cancel"
+  },
+  "deleted": "Field deleted",
+  "panel": {
+    "moveUp": "Move “{{name}}” up",
+    "moveDown": "Move “{{name}}” down",
+    "delete": "Delete field “{{name}}”",
+    "limit": "At most {{count}} fields per session."
+  },
+  "form": {
+    "name": "Field name",
+    "namePlaceholder": "e.g. Contact person",
+    "type": "Type",
+    "add": "Add",
+    "uploadsOff": "Files: uploads are turned off on this server.",
+    "width": "Width on the card",
+    "widthHint": "Fields with half or a third of the width stand side by side, below each other on narrow cards and screens."
+  },
+  "dialog": {
+    "addForAll": "Add a field for all blocks",
+    "addForAllHint": "New fields appear on every block, group and breakout of this session."
+  },
+  "slot": {
+    "group": "Empty fields",
+    "addLink": "Add a link to “{{name}}”",
+    "addFile": "Add a file to “{{name}}”",
+    "groupFor": "Empty fields of “{{title}}”"
+  },
+  "inline": {
+    "placeholder": "{{name}} …",
+    "fieldLabel": "{{field}} – “{{title}}”"
+  },
+  "link": {
+    "addTo": "Add a link to “{{name}}”",
+    "urlLabel": "Address",
+    "urlPlaceholder": "https://…",
+    "labelLabel": "Label (optional)",
+    "invalid": "Please enter a web address, e.g. https://example.org.",
+    "add": "Add",
+    "open": "Open “{{name}}” in a new tab",
+    "remove": "Remove link “{{name}}”"
+  },
+  "file": {
+    "addTo": "Add a file to “{{name}}”",
+    "download": "Download “{{name}}” ({{size}})",
+    "remove": "Remove file “{{name}}”",
+    "uploading": "Uploading “{{name}}” …",
+    "snapshotOnly": "Files are only available in the session itself, not in the snapshot link.",
+    "missing": "“{{name}}” no longer exists.",
+    "limit": "At most {{count}} files per field."
+  },
+  "upload": {
+    "off": "Uploads are turned off on this server.",
+    "tooLarge": "“{{name}}” is too large (at most {{max}}).",
+    "typeNotAllowed": "“{{name}}”: this kind of file is not allowed.",
+    "allowedTypes": "Allowed are PDF, images (PNG, JPG, GIF, WebP), text (TXT, CSV, MD), Office and OpenDocument files and ZIP.",
+    "empty": "“{{name}}” is empty.",
+    "rejected": "“{{name}}” was not accepted.",
+    "network": "“{{name}}” could not be uploaded: no connection to the server.",
+    "failed": "“{{name}}” could not be uploaded."
+  },
+  "copy": {
+    "attachmentsFailed": "The copy could not be saved with its files.",
+    "withoutAttachments": "Save without files"
+  },
+  "share": {
+    "publicLinkAttachments": "The link also lets people download the files of this session.",
+    "snapshotWithoutFiles": "The snapshot contains only the names of the files, not the files themselves.",
+    "snapshotRestricted": "Fields with restricted visibility are not included in the snapshot.",
+    "publicLinkRestricted": "Fields with restricted visibility do not appear in the public link.",
+    "editLinkRestricted": "People who join via the link only see restricted fields once you link them to their account under Cast and select them."
+  },
+  "widths": {
+    "auto": "Automatic",
+    "full": "Full width",
+    "half": "Half width",
+    "third": "Third"
+  },
+  "material": {
+    "libraryHint": "This block has material.",
+    "addField": "Add field “Material”",
+    "toNotes": "The session already has 20 fields: the material was added to the notes."
+  },
+  "defaults": {
+    "textFieldName": "Direction"
+  },
+  "visibility": {
+    "legend": "Visible to",
+    "everyone": "Everyone with access to the session",
+    "selected": "Only you and selected people from the cast",
+    "groupLabel": "Who sees the field",
+    "teams": "Teams",
+    "persons": "Cast",
+    "teamOption": "{{name}} ({{members}})",
+    "noAccount": "no account",
+    "noAccountHint": "{{names}}: sees the field only once the entry is linked to an account.",
+    "onlyOwner": "Nobody selected – only you see the field.",
+    "noPeople": "No cast members or teams yet. Add them under “Cast” – until then only you see the field.",
+    "hint": "Everyone else – editors included – does not see the field or its contents. It never appears in the public link, the agenda link or snapshot links.",
+    "badge": "Restricted: {{names}} and the owner",
+    "badgeOnlyOwner": "Restricted",
+    "badgeOwner": "Visible only to you and {{names}}",
+    "badgeOwnerOnly": "Visible only to you",
+    "teamChangeBlocked": "Only the owner can move this person into this team: another account would then see restricted fields.",
+    "deletedRestricted": "“{{name}}” deleted. Only the owner can create a restricted field again.",
+    "limitHidden_one": "One of them is visible to others only.",
+    "limitHidden_other": "{{count}} of them are visible to others only.",
+    "undoRefused": "This can't be undone: only the owner can change who sees restricted fields.",
+    "redoRefused": "This can't be redone: only the owner can change who sees restricted fields."
+  }
+}

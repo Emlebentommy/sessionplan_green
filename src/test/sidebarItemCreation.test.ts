@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import type { DragEndEvent } from '@dnd-kit/core';
 import type { TFunction } from 'i18next';
-import { BlockType, WorkshopItem } from '@/types/workshop';
+import { BlockType, WorkshopItem, type PlanField } from '@/types/workshop';
 import { useDragHandlers } from '@/hooks/useDragHandlers';
 import { createBlockOfType, createItemFromLibrary } from '@/lib/workshopUtils';
 import { DEFAULT_BLOCK_DURATION } from '@/lib/workshopDefaults';
@@ -12,7 +12,7 @@ import { makeBlock, makeBreakout, makeGroup } from './test-helpers';
 const t = ((key: string) => key) as unknown as TFunction;
 const customType: BlockType = { id: 'custom', name: 'Check-in', color: '#000000' };
 
-const dropAtEnd = (data: ActiveData) => {
+const dropAtEnd = (data: ActiveData, planFields?: PlanField[]) => {
   const addItem = vi.fn();
   const { result } = renderHook(() =>
     useDragHandlers({
@@ -22,6 +22,7 @@ const dropAtEnd = (data: ActiveData) => {
       moveItem: vi.fn(),
       reorderItems: vi.fn(),
       t,
+      planFields,
     }),
   );
   result.current.handleDragEnd({
@@ -44,7 +45,6 @@ describe('createBlockOfType', () => {
       title: 'Check-in',
       duration: DEFAULT_BLOCK_DURATION,
       notes: '',
-      material: '',
     });
   });
 
@@ -111,5 +111,79 @@ describe('createItemFromLibrary', () => {
 
     expect({ ...dropped, children: undefined }).toEqual({ ...createItemFromLibrary(breakout), children: undefined });
     expect(dropped.children?.[0].id).not.toBe('lane-child');
+  });
+
+  describe('own field values', () => {
+    const fields: PlanField[] = [
+      { id: 'f-text', name: 'Ansprechperson', type: 'longtext' },
+      { id: 'f-file', name: 'Anhänge', type: 'file' },
+    ];
+    const pdf = { attachmentId: 'a1B2c3D4e5F6g7H8', name: 'A1.pdf', size: 1, mime: 'application/pdf' };
+    const entry = makeGroup([makeBlock({ fieldValues: { 'f-text': 'Kind', other: 'x' } })], {
+      fieldValues: { 'f-text': 'Alex', 'f-file': [pdf], 'from-elsewhere': 'y' },
+    });
+
+    it('keeps values of the target plan\'s fields, never files', () => {
+      const item = createItemFromLibrary(entry, fields);
+      expect(item.fieldValues).toEqual({ 'f-text': 'Alex' });
+      expect(item.children?.[0].fieldValues).toEqual({ 'f-text': 'Kind' });
+    });
+
+    it('drops all values in a plan without fields', () => {
+      const item = createItemFromLibrary(entry);
+      expect(item).not.toHaveProperty('fieldValues');
+      expect(item.children?.[0]).not.toHaveProperty('fieldValues');
+    });
+
+    it('filters dragged entries the same way', () => {
+      expect(dropAtEnd({ type: 'library', item: entry }, fields).fieldValues).toEqual({ 'f-text': 'Alex' });
+    });
+  });
+});
+
+describe('library entries dropped into the plan', () => {
+  const drop = (data: ActiveData, over: { id: string; data?: object }, workshopItems: WorkshopItem[] = []) => {
+    const addItem = vi.fn();
+    const onLibraryItemAdded = vi.fn();
+    const { result } = renderHook(() =>
+      useDragHandlers({
+        workshopItems,
+        addItem,
+        updateItem: vi.fn(),
+        moveItem: vi.fn(),
+        reorderItems: vi.fn(),
+        t,
+        onLibraryItemAdded,
+      }),
+    );
+    result.current.handleDragEnd({
+      active: { id: 'sidebar', data: { current: data } },
+      over: { ...over, data: { current: over.data } },
+    } as unknown as DragEndEvent);
+    return { addItem, onLibraryItemAdded };
+  };
+
+  it('reports the added entry with the ID it got and the library entry (the planner then offers its material)', () => {
+    const entry = makeBlock({ id: 'lib', title: 'Abstimmung', fieldValues: { 'material-field': 'Stimmkarten' } });
+    const { addItem, onLibraryItemAdded } = drop({ type: 'library', item: entry }, { id: 'drop-zone-bottom' });
+    expect(onLibraryItemAdded).toHaveBeenCalledTimes(1);
+    const [added, ...rest] = addItem.mock.calls[0];
+    // addItem(item, parentId, position, id): the ID is chosen before, so the planner can find the item.
+    const id = rest[2] as string;
+    expect(typeof id).toBe('string');
+    expect(onLibraryItemAdded).toHaveBeenCalledWith({ ...added, id }, entry);
+    expect(onLibraryItemAdded.mock.calls[0][0]).toMatchObject({ title: 'Abstimmung', id });
+    // The plan has no field "material-field": its value is not taken over.
+    expect(onLibraryItemAdded.mock.calls[0][0].fieldValues).toBeUndefined();
+  });
+
+  it('reports nothing for other sidebar items or a drop that does not add anything', () => {
+    expect(drop({ type: 'blocktype', blockType: customType }, { id: 'drop-zone-bottom' }).onLibraryItemAdded).not.toHaveBeenCalled();
+    // A group cannot go into a room.
+    const group = makeGroup([], { id: 'lib-group' });
+    const breakout = makeBreakout([], { id: 'br' });
+    const refused = drop({ type: 'library', item: group }, { id: 'br', data: { type: 'breakout-lane', parentId: 'br', laneIndex: 0 } }, [breakout]);
+    expect(refused.addItem).not.toHaveBeenCalled();
+    expect(refused.onLibraryItemAdded).not.toHaveBeenCalled();
   });
 });

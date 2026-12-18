@@ -1,0 +1,597 @@
+{
+  "settings": {
+    "title": "Einstellungen",
+    "navLabel": "Bereiche der Einstellungen",
+    "groups": {
+      "personal": "Persönlich",
+      "admin": "Administration"
+    },
+    "tabs": {
+      "profile": "Profil",
+      "design": "Darstellung",
+      "planner": "Planer",
+      "library": "Bibliothek",
+      "ai": "KI & MCP",
+      "users": "Nutzer*innen",
+      "invites": "Einladungen",
+      "registration": "Registrierung",
+      "branding": "Branding",
+      "mail": "E-Mail-Versand"
+    }
+  },
+  "common": {
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "copyFailed": "Kopieren hat nicht geklappt. Bitte markiere den Text und kopiere ihn selbst.",
+    "loading": "Lädt …",
+    "loadFailed": "Die Daten konnten nicht geladen werden.",
+    "retry": "Erneut versuchen"
+  },
+  "roles": {
+    "admin": "Admin",
+    "user": "Nutzer*in"
+  },
+  "profile": {
+    "title": "Profil",
+    "description": "Dein Konto, dein Passwort und die Sprache der Oberfläche.",
+    "saved": "Profil gespeichert.",
+    "account": {
+      "title": "Konto",
+      "name": "Name",
+      "email": "E-Mail-Adresse",
+      "roleInfo": "Rolle: {{role}}",
+      "save": "Profil speichern"
+    },
+    "password": {
+      "title": "Passwort ändern",
+      "description": "Nach der Änderung wirst du auf allen anderen Geräten abgemeldet. Verbundene KI-Apps und Zugriffstoken werden widerrufen.",
+      "current": "Aktuelles Passwort",
+      "new": "Neues Passwort",
+      "repeat": "Neues Passwort wiederholen",
+      "hint": "Mindestens {{min}} Zeichen.",
+      "currentRequired": "Bitte gib dein aktuelles Passwort ein.",
+      "mismatch": "Die beiden Passwörter stimmen nicht überein.",
+      "submit": "Passwort ändern",
+      "changed": "Passwort geändert. Andere Geräte wurden abgemeldet, KI-Verbindungen und Zugriffstoken widerrufen."
+    },
+    "language": {
+      "label": "Sprache",
+      "description": "Wird mit deinem Konto gespeichert und gilt auf allen Geräten."
+    }
+  },
+  "design": {
+    "title": "Darstellung",
+    "description": "Farben, Schrift und Abstände für dein Konto, auf allen Geräten.",
+    "savedAutomatically": "Änderungen werden sofort übernommen und automatisch gespeichert.",
+    "reset": "Auf Standard zurücksetzen",
+    "resetDone": "Darstellung zurückgesetzt.",
+    "theme": {
+      "label": "Farbschema",
+      "light": "Hell",
+      "dark": "Dunkel",
+      "system": "Wie Gerät",
+      "switchToLight": "Helles Farbschema verwenden",
+      "switchToDark": "Dunkles Farbschema verwenden"
+    },
+    "accent": {
+      "label": "Akzentfarbe",
+      "description": "Für Schaltflächen, Links und Markierungen.",
+      "organisation": "Standard der Organisation",
+      "default": "Standardfarbe",
+      "pick": "Farbe wählen",
+      "hex": "Hex-Wert",
+      "invalid": "Bitte gib eine Farbe im Format #RRGGBB ein.",
+      "adjusted": "Damit Texte und Bedienelemente gut lesbar bleiben, wird diese Farbe im hellen oder dunklen Farbschema deutlich angepasst.",
+      "colors": {
+        "blue": "Blau",
+        "indigo": "Indigo",
+        "violet": "Violett",
+        "fuchsia": "Fuchsia",
+        "pink": "Pink",
+        "red": "Rot",
+        "orange": "Orange",
+        "gold": "Gold",
+        "green": "Grün",
+        "teal": "Petrol",
+        "cyan": "Cyan",
+        "slate": "Schiefergrau"
+      }
+    },
+    "fontScale": {
+      "label": "Schriftgröße",
+      "sm": "Klein",
+      "md": "Normal",
+      "lg": "Groß",
+      "xl": "Sehr groß"
+    },
+    "density": {
+      "label": "Dichte",
+      "description": "Kompakt zeigt mehr Blöcke auf einmal.",
+      "comfortable": "Großzügig",
+      "compact": "Kompakt"
+    },
+    "radius": {
+      "label": "Ecken",
+      "none": "Eckig",
+      "sm": "Leicht gerundet",
+      "md": "Gerundet",
+      "lg": "Stark gerundet"
+    },
+    "fontFamily": {
+      "label": "Schrift",
+      "archivo": "Archivo",
+      "system": "Systemschrift",
+      "ptsans": "PT Sans",
+      "builtInDefault": "Standard",
+      "organisationDefault": "Standard deiner Organisation",
+      "organisationHint": "Solange du keine eigene Schrift wählst, gilt die Standardschrift deiner Organisation."
+    },
+    "preview": {
+      "title": "Vorschau",
+      "blockTitle": "Begrüßung und Check-in",
+      "blockNotes": "Kurze Runde: Wer ist da, was bringt ihr mit?",
+      "blockDuration": "15 Min.",
+      "primary": "Speichern",
+      "secondary": "Abbrechen",
+      "focus": "Fokus",
+      "textBefore": "Text mit",
+      "link": "Link",
+      "switch": "Schalter"
+    }
+  },
+  "planner": {
+    "title": "Planer",
+    "description": "Ansicht und Bedienung beim Planen. Wird mit deinem Konto gespeichert.",
+    "reset": "Planer-Einstellungen zurücksetzen",
+    "resetDone": "Planer-Einstellungen zurückgesetzt.",
+    "timeStrip": {
+      "label": "Zeitleiste anzeigen",
+      "description": "Schmale Leiste am Rand, die zeigt, wie sich die Zeit auf die Blöcke verteilt."
+    },
+    "truncate": {
+      "label": "Beschreibungen kürzen",
+      "description": "Zeigt in der Übersicht nur den Anfang längerer Notizen."
+    },
+    "sounds": {
+      "label": "Audio-Benachrichtigungen",
+      "description": "Kurzer Ton im Live-Modus, wenn ein Block endet."
+    },
+    "shortcuts": {
+      "label": "Tastenkürzel mit einzelnen Tasten",
+      "description": "Schalte sie aus, wenn du Spracheingabe oder Bedienhilfen nutzt, die Tasten senden."
+    }
+  },
+  "library": {
+    "title": "Bibliothek",
+    "description": "Deine Block- und Session-Vorlagen. Neue Vorlagen speicherst du im Planer.",
+    "blocks": "Block-Vorlagen",
+    "templates": "Session-Vorlagen",
+    "empty": "Noch keine Einträge.",
+    "createdAt": "Angelegt am {{date}}",
+    "rename": "„{{name}}“ umbenennen",
+    "renameLabel": "Neuer Name für „{{name}}“",
+    "delete": "„{{name}}“ löschen",
+    "deleted": "„{{name}}“ gelöscht",
+    "undo": "Rückgängig",
+    "export": "Exportieren",
+    "import": "Importieren",
+    "importInvalid": "Diese Datei enthält keine Bibliothek.",
+    "imported_one": "{{count}} Vorlage übernommen.",
+    "imported_other": "{{count}} Vorlagen übernommen.",
+    "reset": "Auf Standard zurücksetzen",
+    "resetTitle": "Bibliothek zurücksetzen?",
+    "resetDescription": "Alle Block- und Session-Vorlagen werden durch die Standardvorlagen ersetzt. Eigene Vorlagen gehen dabei verloren. Exportiere sie vorher, wenn du sie behalten möchtest.",
+    "resetConfirm": "Zurücksetzen",
+    "resetDone": "Bibliothek zurückgesetzt.",
+    "loadFailed": "Deine Bibliothek konnte nicht geladen werden.",
+    "saveFailed": "Die Bibliothek konnte nicht gespeichert werden. Die Änderung wurde zurückgenommen.",
+    "full": "Die Bibliothek ist voll (höchstens 1 MB). Lösche zuerst Vorlagen, die du nicht mehr brauchst.",
+    "legacy": {
+      "text": "Auf diesem Gerät liegt noch eine Bibliothek aus einer früheren Version: {{blocks}} Block-Vorlagen und {{templates}} Session-Vorlagen, die in deinem Konto fehlen.",
+      "import": "In mein Konto übernehmen",
+      "dismiss": "Verwerfen",
+      "imported_one": "{{count}} Vorlage in dein Konto übernommen.",
+      "imported_other": "{{count}} Vorlagen in dein Konto übernommen."
+    }
+  },
+  "users": {
+    "title": "Nutzer*innen",
+    "description": "Konten anlegen, Rollen vergeben, Zugänge sperren und Links zum Zurücksetzen des Passworts erstellen.",
+    "listLabel": "Konten",
+    "you": "du",
+    "inactive": "Deaktiviert",
+    "sessionCount_one": "{{count}} Session",
+    "sessionCount_other": "{{count}} Sessions",
+    "lastLogin": "Zuletzt angemeldet am {{date}}",
+    "neverLoggedIn": "Noch nie angemeldet",
+    "actions": "Aktionen für {{name}}",
+    "create": "Person anlegen",
+    "createTitle": "Person anlegen",
+    "createDescription": "Das Konto ist sofort aktiv. Gib das Passwort auf einem sicheren Weg weiter.",
+    "created": "{{name}} wurde angelegt.",
+    "edit": "Bearbeiten",
+    "editTitle": "{{name}} bearbeiten",
+    "editDescription": "Name, E-Mail-Adresse und Rolle des Kontos.",
+    "saved": "Änderungen an {{name}} gespeichert.",
+    "name": "Name",
+    "email": "E-Mail-Adresse",
+    "role": "Rolle",
+    "ownRoleHint": "Deine eigene Rolle kannst du nicht ändern.",
+    "password": "Passwort",
+    "passwordHint": "Mindestens {{min}} Zeichen.",
+    "activate": "Aktivieren",
+    "deactivate": "Deaktivieren",
+    "activated": "{{name}} ist wieder aktiv.",
+    "deactivated": "{{name}} ist deaktiviert und wurde überall abgemeldet.",
+    "resetLink": "Link zum Zurücksetzen des Passworts",
+    "resetLinkTitle": "Passwort-Link für {{name}}",
+    "resetLinkDescription": "Gib diesen Link an die Person weiter. Er funktioniert einmal; ältere Links verlieren damit ihre Gültigkeit.",
+    "resetLinkLabel": "Link",
+    "resetLinkExpires": "Gültig bis {{date}}.",
+    "delete": "Löschen",
+    "deleteTitle": "{{name}} löschen?",
+    "deleteDescription_zero": "Das Konto wird endgültig gelöscht. Es besitzt keine Sessions.",
+    "deleteDescription_one": "Das Konto wird endgültig gelöscht. Seine {{count}} Session geht in deinen Besitz über.",
+    "deleteDescription_other": "Das Konto wird endgültig gelöscht. Seine {{count}} Sessions gehen in deinen Besitz über.",
+    "deleted_zero": "{{name}} wurde gelöscht.",
+    "deleted_one": "{{name}} wurde gelöscht. {{count}} Session gehört jetzt dir.",
+    "deleted_other": "{{name}} wurde gelöscht. {{count}} Sessions gehören jetzt dir.",
+    "resetMail": "Passwort-Link per E-Mail senden",
+    "resetMailTitle": "Passwort-Link an {{name}} senden?",
+    "resetMailDescription": "{{email}} erhält einen Link zum Festlegen eines neuen Passworts. Ältere Links verlieren ihre Gültigkeit.",
+    "resetMailConfirm": "Senden",
+    "resetMailSending": "Passwort-Link wird gesendet …",
+    "resetMailSent": "Passwort-Link an {{email}} gesendet.",
+    "resetMailFailed": "Die E-Mail konnte nicht gesendet werden: {{message}} Gib den Link selbst weiter."
+  },
+  "invites": {
+    "title": "Einladungen",
+    "description": "Mit einem Einladungslink kann sich eine Person registrieren, auch wenn die Registrierung sonst geschlossen ist.",
+    "createTitle": "Neue Einladung",
+    "createDescription": "Der Link wird nur direkt nach dem Erstellen angezeigt.",
+    "email": "E-Mail-Adresse (optional)",
+    "emailHint": "Leer lassen, damit der Link für jede E-Mail-Adresse gilt.",
+    "expiry": "Gültig für (Tage)",
+    "expiryHint": "1 bis {{max}} Tage.",
+    "expiryInvalid": "Bitte gib eine Zahl von 1 bis {{max}} ein.",
+    "role": "Rolle",
+    "create": "Einladung erstellen",
+    "linkFor": "Einladungslink für {{email}}",
+    "linkForAnyone": "Einladungslink",
+    "linkHint": "Gültig bis {{date}}. Kopiere den Link jetzt, er wird später nicht mehr angezeigt.",
+    "linkValidUntil": "Gültig bis {{date}}.",
+    "listTitle": "Alle Einladungen",
+    "empty": "Noch keine Einladungen.",
+    "anyone": "Beliebige E-Mail-Adresse",
+    "unknownPerson": "Unbekannt",
+    "status": {
+      "open": "Offen",
+      "used": "Angenommen",
+      "expired": "Abgelaufen"
+    },
+    "expiresAt": "Läuft ab am {{date}}",
+    "expiredAt": "Abgelaufen am {{date}}",
+    "usedBy": "Angenommen von {{name}} am {{date}}",
+    "createdBy": "Erstellt von {{name}} am {{date}}",
+    "revoke": "Widerrufen",
+    "revokeFor": "Einladung für {{who}} widerrufen",
+    "revokeTitle": "Einladung widerrufen?",
+    "revokeDescription": "Der Link funktioniert danach nicht mehr.",
+    "remove": "Entfernen",
+    "removeFor": "Einladung für {{who}} aus der Liste entfernen",
+    "removeTitle": "Einladung aus der Liste entfernen?",
+    "deleted": "Einladung entfernt.",
+    "sendEmail": "Einladung per E-Mail senden",
+    "sendEmailDescription": "Die Person erhält den Link direkt per E-Mail.",
+    "sendEmailNeedsAddress": "Nur mit E-Mail-Adresse möglich.",
+    "sendEmailNoUmlauts": "An Adressen mit Umlauten kann nicht gesendet werden.",
+    "createAndSend": "Einladung erstellen und senden",
+    "mailSetupHint": "Einladungen per E-Mail versenden:",
+    "mailSetupLink": "E-Mail-Versand einrichten",
+    "mailSent": "Einladung an {{email}} gesendet.",
+    "mailSentCopyHint": "Du kannst den Link zusätzlich kopieren.",
+    "mailFailed": "Die Einladung wurde erstellt, aber die E-Mail konnte nicht gesendet werden: {{message}} Kopiere den Link und gib ihn selbst weiter.",
+    "resend": "Erneut senden",
+    "resendFor": "Einladung an {{email}} erneut senden",
+    "resendTitle": "Einladung erneut senden?",
+    "resendDescription": "{{email}} erhält eine E-Mail mit einem neuen Link. Der bisherige Link funktioniert danach nicht mehr.",
+    "resendConfirm": "Senden",
+    "resending": "Einladung wird gesendet …",
+    "resent": "Einladung erneut an {{email}} gesendet.",
+    "resendFailed": "Die E-Mail konnte nicht gesendet werden: {{message}} Der bisherige Link bleibt gültig.",
+    "newLinkFor": "Neuer Einladungslink für {{email}}",
+    "mailInfoSent_one": "Per E-Mail gesendet am {{date}}",
+    "mailInfoSent_other": "Per E-Mail gesendet am {{date}} ({{count}}×)",
+    "mailInfoFailed": "E-Mail fehlgeschlagen am {{date}}: {{error}}"
+  },
+  "registration": {
+    "title": "Registrierung",
+    "description": "Wer ohne Einladung ein Konto anlegen darf.",
+    "saved": "Registrierung gespeichert.",
+    "mode": {
+      "label": "Neue Konten",
+      "invite": "Nur mit Einladung",
+      "inviteDescription": "Registrieren nur über einen Einladungslink.",
+      "open": "Offen",
+      "openDescription": "Alle mit passender E-Mail-Adresse können sich registrieren."
+    },
+    "domains": {
+      "title": "Erlaubte E-Mail-Domains",
+      "description": "Bei offener Registrierung nur Adressen dieser Domains zulassen. Ohne Eintrag ist jede Domain erlaubt.",
+      "none": "Keine Einschränkung: jede Domain ist erlaubt.",
+      "listLabel": "Erlaubte Domains",
+      "add": "Domain hinzufügen",
+      "addButton": "Hinzufügen",
+      "hint": "Zum Beispiel example.org. Subdomains müssen einzeln eingetragen werden.",
+      "remove": "{{domain}} entfernen",
+      "inviteModeNote": "Die Domains gelten erst, wenn die Registrierung offen ist. Einladungen sind davon nicht betroffen."
+    },
+    "domainInvalid": "Das ist keine gültige Domain (z. B. example.org).",
+    "domainLimit": "Es sind höchstens {{max}} Domains möglich."
+  },
+  "branding": {
+    "title": "Branding",
+    "description": "Name, Logo, Farbe und Schrift dieser Instanz. Gilt für alle, auch auf der Anmeldeseite.",
+    "appName": "Name der App",
+    "appNamePlaceholder": "Name der App",
+    "appNameRequired": "Bitte gib einen Namen ein.",
+    "logo": {
+      "label": "Logo",
+      "current": "Aktuelles Logo",
+      "default": "Standardlogo",
+      "upload": "Logo hochladen",
+      "remove": "Logo entfernen",
+      "hint": "PNG, JPEG, WebP oder SVG, höchstens {{max}} KB. Wird auch als Favicon verwendet.",
+      "wrongType": "Bitte wähle eine PNG-, JPEG-, WebP- oder SVG-Datei.",
+      "tooLarge": "Die Datei ist zu groß (höchstens {{max}} KB).",
+      "readFailed": "Die Datei konnte nicht gelesen werden."
+    },
+    "accent": {
+      "label": "Standard-Akzentfarbe",
+      "description": "Gilt für alle, die keine eigene Akzentfarbe gewählt haben."
+    },
+    "loginMessage": {
+      "label": "Hinweis auf der Anmeldeseite",
+      "hint": "{{count}} von {{max}} Zeichen. Zeilenumbrüche bleiben erhalten."
+    },
+    "discard": "Änderungen verwerfen",
+    "saved": "Branding gespeichert.",
+    "preview": {
+      "title": "Vorschau",
+      "hint": "So sehen Kopfzeile und Anmeldeseite mit diesen Einstellungen aus.",
+      "nav": "Sessions",
+      "login": "Anmelden",
+      "submit": "Anmelden",
+      "link": "Konto erstellen"
+    },
+    "fontFamily": {
+      "label": "Standardschrift",
+      "description": "Gilt für alle, die keine eigene Schrift gewählt haben – auch auf der Anmeldeseite."
+    }
+  },
+  "passkeys": {
+    "title": "Passkeys",
+    "description": "Melde dich ohne Passwort an – mit Fingerabdruck, Gesichtserkennung oder der PIN deines Geräts. Dein Passwort bleibt zusätzlich bestehen.",
+    "listLabel": "Deine Passkeys",
+    "empty": "Du hast noch keinen Passkey hinzugefügt.",
+    "disabled": "Auf diesem Server sind Passkeys nicht eingerichtet. Vorhandene Passkeys kannst du trotzdem umbenennen oder entfernen.",
+    "unsupported": "Dieser Browser unterstützt keine Passkeys. Du kannst dich weiter mit deinem Passwort anmelden.",
+    "limitReached": "Du hast die Höchstzahl von {{max}} Passkeys erreicht. Entferne einen, um einen neuen hinzuzufügen.",
+    "synced": "Synchronisiert",
+    "syncedHint": "Auf all deinen Geräten verfügbar, z. B. über iCloud-Schlüsselbund oder den Google Passwortmanager.",
+    "deviceBound": "Nur auf einem Gerät",
+    "created": "Hinzugefügt am {{date}}",
+    "lastUsed": "zuletzt verwendet am {{date}}",
+    "neverUsed": "noch nicht verwendet",
+    "add": "Passkey hinzufügen",
+    "added": "Passkey „{{name}}“ hinzugefügt.",
+    "rename": "Umbenennen",
+    "renameLabel": "Passkey „{{name}}“ umbenennen",
+    "renamed": "Passkey umbenannt.",
+    "delete": "Entfernen",
+    "deleteLabel": "Passkey „{{name}}“ entfernen",
+    "deleted": "Passkey „{{name}}“ entfernt.",
+    "addDialog": {
+      "title": "Passkey hinzufügen",
+      "description": "Gleich fragt dich dein Browser oder Passwortmanager nach Fingerabdruck, Gesichtserkennung oder der PIN deines Geräts.",
+      "name": "Name (optional)",
+      "nameHint": "Zum Beispiel „Laptop“ oder „Handy“. Ohne Namen wird der Passwortmanager genannt, sofern bekannt.",
+      "password": "Aktuelles Passwort",
+      "passwordHint": "Zur Sicherheit: Deine Anmeldung liegt mehr als 10 Minuten zurück.",
+      "passwordRequired": "Bitte gib dein aktuelles Passwort ein.",
+      "submit": "Weiter",
+      "submitting": "Wird eingerichtet …"
+    },
+    "renameDialog": {
+      "title": "Passkey umbenennen",
+      "description": "Der Name hilft dir, deine Passkeys auseinanderzuhalten.",
+      "name": "Name",
+      "nameRequired": "Bitte gib einen Namen an.",
+      "nameTooLong": "Der Name darf höchstens {{max}} Zeichen lang sein."
+    },
+    "deleteDialog": {
+      "title": "Passkey „{{name}}“ entfernen?",
+      "description": "Danach kannst du dich mit diesem Passkey nicht mehr anmelden. Entferne ihn bitte auch aus deinem Passwortmanager oder den Einstellungen deines Geräts."
+    },
+    "errors": {
+      "cancelled": "Die Einrichtung wurde abgebrochen oder hat zu lange gedauert.",
+      "exists": "Auf diesem Gerät ist bereits ein Passkey für dein Konto eingerichtet.",
+      "duplicate": "Dieser Passkey ist bereits registriert.",
+      "expired": "Die Einrichtung ist abgelaufen. Bitte starte sie erneut.",
+      "rejected": "Der Passkey konnte nicht überprüft werden. Bitte versuche es erneut.",
+      "insecure": "Passkeys sind unter dieser Adresse nicht verfügbar.",
+      "unsupported": "Dein Gerät unterstützt kein passendes Verfahren für Passkeys.",
+      "constraint": "Dein Gerät kann keine PIN- oder Biometrie-Prüfung durchführen, die für Passkeys nötig ist."
+    },
+    "admin": {
+      "count_one": "{{count}} Passkey",
+      "count_other": "{{count}} Passkeys",
+      "remove": "Passkeys entfernen",
+      "removeTitle": "Alle Passkeys von {{name}} entfernen?",
+      "removeDescription": "{{name}} kann sich danach nur noch mit dem Passwort anmelden. Sinnvoll bei verlorenen Geräten oder Verdacht auf Missbrauch.",
+      "removed_one": "{{count}} Passkey von {{name}} entfernt.",
+      "removed_other": "{{count}} Passkeys von {{name}} entfernt."
+    }
+  },
+  "avatar": {
+    "title": "Profilbild",
+    "description": "Angemeldete Personen sehen es neben deinem Namen, z. B. beim Teilen und in der Session-Übersicht. Öffentliche Links zeigen es nie.",
+    "current": "Dein Profilbild",
+    "placeholder": "Noch kein Profilbild – deine Initialen werden angezeigt",
+    "choose": "Bild auswählen …",
+    "change": "Bild ändern …",
+    "remove": "Profilbild entfernen",
+    "hint": "Du wählst danach einen quadratischen Ausschnitt. Gespeichert wird ein Bild mit 256 × 256 Pixeln – ohne Metadaten wie Kamera oder Standort.",
+    "saved": "Profilbild gespeichert.",
+    "removed": "Profilbild entfernt.",
+    "removeConfirm": {
+      "title": "Profilbild entfernen?",
+      "description": "Statt des Bildes werden wieder deine Initialen angezeigt. Du kannst jederzeit ein neues Bild hochladen."
+    },
+    "errors": {
+      "notImage": "Bitte wähle eine Bilddatei aus.",
+      "tooLarge": "Das Bild ist zu groß. Bitte wähle eine Datei mit höchstens {{max}} MB.",
+      "decodeFailed": "Dein Browser kann dieses Bild nicht öffnen. Bitte wähle ein JPEG-, PNG- oder WebP-Bild.",
+      "encodeFailed": "Das Bild konnte nicht umgewandelt werden. Bitte versuche es mit einem anderen Bild.",
+      "uploadFailed": "Das Profilbild konnte nicht gespeichert werden. Bitte versuche es erneut.",
+      "removeFailed": "Das Profilbild konnte nicht entfernt werden. Bitte versuche es erneut."
+    },
+    "crop": {
+      "title": "Bildausschnitt wählen",
+      "description": "Verschiebe und vergrößere das Bild, bis der gewünschte Ausschnitt im Kreis liegt.",
+      "stage": "Bildausschnitt",
+      "keyboardHint": "Ziehen oder Pfeiltasten verschieben das Bild, Plus und Minus zoomen.",
+      "zoom": "Zoom",
+      "apply": "Übernehmen",
+      "applying": "Wird gespeichert …",
+      "cancel": "Abbrechen"
+    },
+    "admin": {
+      "remove": "Profilbild entfernen",
+      "removeTitle": "Profilbild von {{name}} entfernen?",
+      "removeDescription": "Das Bild wird gelöscht und überall durch die Initialen ersetzt. {{name}} kann danach ein neues Bild hochladen.",
+      "removed": "Profilbild von {{name}} entfernt."
+    }
+  },
+  "mail": {
+    "title": "E-Mail-Versand",
+    "description": "Verbinde einen Mailserver (SMTP), um Einladungen und Passwort-Links direkt per E-Mail zu senden.",
+    "status": {
+      "title": "Status",
+      "ready": "Bereit",
+      "notReady": "Nicht bereit",
+      "off": "Aus",
+      "readyText": "E-Mails können gesendet werden.",
+      "lastTestOk": "Letzte Testmail am {{date}}: erfolgreich.",
+      "lastTestFailed": "Letzte Testmail am {{date}}: fehlgeschlagen.",
+      "updated": "Zuletzt geändert von {{name}} am {{date}}.",
+      "updatedUnknown": "Zuletzt geändert am {{date}}.",
+      "environment": "Diese Einstellungen stammen aus der Server-Konfiguration (SP_SMTP_…) und lassen sich hier nicht ändern."
+    },
+    "problems": {
+      "disabled_by_server": "Der E-Mail-Versand ist auf diesem Server abgeschaltet (SP_MAIL_ENABLED=0).",
+      "not_configured": "Es ist noch kein Mailserver eingerichtet.",
+      "not_enabled": "Der E-Mail-Versand ist ausgeschaltet.",
+      "incomplete": "Es fehlen Server oder Absenderadresse.",
+      "password_missing": "Für den Benutzernamen ist kein Passwort gespeichert. Bitte gib das Passwort ein.",
+      "password_unreadable": "Das gespeicherte SMTP-Passwort lässt sich nicht mehr entschlüsseln (Schlüssel geändert oder secret.key fehlt). Bitte gib es neu ein.",
+      "secret_unavailable": "Das Passwort kann nicht verschlüsselt gespeichert werden. Setze SP_SECRET_KEY oder mache SP_DATA_DIR beschreibbar.",
+      "openssl_missing": "Für verschlüsselte Verbindungen fehlt die PHP-Erweiterung openssl.",
+      "env_invalid": "Die Server-Konfiguration für den E-Mail-Versand ist ungültig.",
+      "public_url_missing": "Für Links in E-Mails muss SP_PUBLIC_URL gesetzt sein. Testmails funktionieren trotzdem."
+    },
+    "server": {
+      "title": "Mailserver (SMTP)",
+      "enabled": "E-Mail-Versand aktivieren",
+      "enabledDescription": "Wenn aus, gibt es Einladungen und Passwort-Links nur zum Kopieren.",
+      "host": "Server",
+      "encryption": "Verschlüsselung",
+      "starttls": "STARTTLS",
+      "starttlsDescription": "Empfohlen, meist Port 587",
+      "tls": "SSL/TLS",
+      "tlsDescription": "Meist Port 465",
+      "none": "Keine",
+      "noneDescription": "Nur für Server im eigenen Netz; eine Anmeldung ist dann nicht möglich.",
+      "port": "Port",
+      "portInvalid": "Bitte gib eine Zahl von 1 bis 65535 ein.",
+      "username": "Benutzername",
+      "usernameHint": "Leer lassen, wenn der Server keine Anmeldung verlangt.",
+      "password": "Passwort",
+      "passwordHint": "Wird verschlüsselt gespeichert und nie wieder angezeigt.",
+      "passwordSaved": "Gespeichert – leer lassen, um es zu behalten",
+      "passwordRemove": "Gespeichertes Passwort entfernen",
+      "passwordWillBeRemoved": "Das gespeicherte Passwort wird beim Speichern entfernt.",
+      "passwordKeep": "Doch behalten",
+      "passwordReenter": "Du hast Server, Port, Verschlüsselung oder Benutzername geändert. Bitte gib das Passwort erneut ein.",
+      "passwordRequired": "Bitte gib das Passwort erneut ein.",
+      "passwordFromEnvSet": "In der Server-Konfiguration gesetzt",
+      "passwordFromEnvMissing": "Nicht gesetzt"
+    },
+    "sender": {
+      "title": "Absender",
+      "fromAddress": "Absenderadresse",
+      "fromAddressHint": "Muss zum Mail-Konto bzw. dessen Domain passen, sonst werden E-Mails abgelehnt oder landen im Spam.",
+      "fromAddressInvalid": "Bitte gib eine gültige Adresse ohne Umlaute an.",
+      "fromName": "Absendername (optional)",
+      "fromNameHint": "Leer = {{appName}}",
+      "replyTo": "Antwortadresse (optional)",
+      "replyToHint": "Antworten auf E-Mails gehen an diese Adresse."
+    },
+    "saved": "E-Mail-Einstellungen gespeichert.",
+    "test": {
+      "title": "Testmail senden",
+      "description": "Prüft die gespeicherten Einstellungen mit einer kurzen E-Mail.",
+      "to": "Empfänger*in",
+      "send": "Testmail senden",
+      "sending": "Wird gesendet …",
+      "saveFirst": "Bitte speichere zuerst deine Änderungen.",
+      "notReady": "Sobald der E-Mail-Versand bereit ist, kannst du eine Testmail senden.",
+      "sent": "Testmail an {{to}} gesendet. Antwort des Servers: {{reply}}",
+      "spamHint": "Kommt sie nicht an, sieh auch im Spam-Ordner nach.",
+      "failed": "Die Testmail konnte nicht gesendet werden.",
+      "details": "Meldung: {{message}}",
+      "transcript": "Protokoll anzeigen",
+      "timeout": "Der Server hat nicht rechtzeitig geantwortet. Die E-Mail wurde eventuell trotzdem gesendet – siehe „Zuletzt gesendet“."
+    },
+    "errors": {
+      "config": "Der E-Mail-Versand ist nicht vollständig eingerichtet.",
+      "invalid_recipient": "An diese Adresse kann nicht gesendet werden (Sonderzeichen werden nicht unterstützt).",
+      "dns": "Der Mailserver wurde nicht gefunden (DNS). Stimmt der Servername?",
+      "refused": "Der Mailserver hat die Verbindung abgelehnt. Stimmen Server und Port?",
+      "timeout": "Keine Verbindung zum Mailserver (Zeitüberschreitung). Häufige Ursache: Der Hosting-Anbieter sperrt ausgehende Mail-Ports.",
+      "unreachable": "Der Mailserver ist nicht erreichbar (Netz nicht erreichbar).",
+      "tls_certificate": "Das TLS-Zertifikat des Mailservers ist ungültig oder passt nicht zum Servernamen.",
+      "tls_mismatch": "Der Port spricht kein direktes SSL/TLS. Für Port 587 „STARTTLS“ wählen, für 465 „SSL/TLS“.",
+      "starttls_unsupported": "Der Mailserver bietet kein STARTTLS an.",
+      "auth_failed": "Anmeldung am Mailserver fehlgeschlagen: Benutzername oder Passwort falsch.",
+      "auth_unsupported": "Der Mailserver bietet kein unterstütztes Anmeldeverfahren an (PLAIN oder LOGIN).",
+      "auth_plaintext": "Ohne Verschlüsselung ist keine Anmeldung möglich – bitte STARTTLS oder SSL/TLS wählen.",
+      "sender_rejected": "Der Mailserver lehnt die Absenderadresse ab. Darf dieses Konto mit dieser Adresse senden?",
+      "recipient_rejected": "Der Mailserver lehnt die Empfängeradresse ab.",
+      "message_rejected": "Der Mailserver hat die Nachricht nicht angenommen.",
+      "temporary": "Der Mailserver meldet einen vorübergehenden Fehler. Bitte versuche es später erneut.",
+      "not_smtp": "Unter dieser Adresse antwortet kein SMTP-Server. Stimmen Server und Port?",
+      "protocol": "Der Mailserver hat unerwartet geantwortet.",
+      "connection_lost": "Die Verbindung zum Mailserver wurde unterbrochen."
+    },
+    "recent": {
+      "title": "Zuletzt gesendet",
+      "empty": "Noch keine E-Mails gesendet.",
+      "kind": {
+        "invite": "Einladung",
+        "reset": "Passwort-Link",
+        "test": "Testmail"
+      },
+      "sent": "Gesendet",
+      "failed": "Fehlgeschlagen",
+      "by": "von {{name}}"
+    },
+    "help": {
+      "title": "Wenn keine Verbindung zustande kommt",
+      "text": "Manche Hosting-Anbieter sperren ausgehende Mail-Ports (25, 465, 587). Frag beim Anbieter nach oder nutze Port 2525, den viele Mail-Dienste zusätzlich anbieten. Gmail braucht ein App-Passwort."
+    }
+  }
+}

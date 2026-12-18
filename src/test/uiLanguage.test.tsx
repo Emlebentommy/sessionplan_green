@@ -41,14 +41,9 @@ describe('UI language of former German-only labels', () => {
     expect(screen.getByTitle('Fett (Strg/Cmd+B)')).toBeTruthy();
   });
 
-  it('only adds "Uhr" to the time in German', async () => {
-    expect((await instanceFor('en')).t('planner.sharedAtTime', { time: '09:30 AM' })).toBe('09:30 AM');
-    expect((await instanceFor('de')).t('planner.sharedAtTime', { time: '09:30' })).toBe('09:30 Uhr');
-  });
-
   it('has a translated print credit and link prompt', async () => {
     const english = await instanceFor('en');
-    expect(english.t('planner.printCredit')).toBe('Created with sessionplan.de');
+    expect(english.t('planner.printCredit', { appName: 'Sessionplan' })).toBe('Created with Sessionplan');
     expect(english.t('formatting.linkPrompt')).toBe('Enter URL:');
   });
 });

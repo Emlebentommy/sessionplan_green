@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +6,6 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/primitives/button';
 import { SiteHeaderBar } from '@/components/layout/SiteHeaderBar';
 import { PageFooter } from '@/components/layout/PageFooter';
-import { signalPrerenderReady } from '@/lib/prerender';
 
 export interface ErrorPageAction {
   label: string;
@@ -32,16 +31,11 @@ export interface ErrorPageProps {
   /** At most one in practice: error pages offer no more than two ways out. */
   secondaryActions?: ErrorPageAction[];
   children?: ReactNode;
-  /**
-   * Sets the data-error-page marker that makes the prerenderer refuse the
-   * route. Off only for pages that are meant to be prerendered, like /404.
-   */
-  blocksPrerender?: boolean;
 }
 
 const toneClasses = {
   neutral: 'bg-primary/10 text-primary-text',
-  warning: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  warning: 'bg-warning/10 text-warning-text',
 } as const;
 
 const ActionButton = ({ action, variant }: { action: ErrorPageAction; variant: 'default' | 'outline' | 'ghost' }) => {
@@ -81,17 +75,11 @@ export const ErrorPage = ({
   primaryAction,
   secondaryActions = [],
   children,
-  blocksPrerender = true,
 }: ErrorPageProps) => {
-  const { t } = useTranslation('common');
-
-  useEffect(() => {
-    // Error pages are final: let Puppeteer snapshot them instead of timing out.
-    signalPrerenderReady();
-  }, []);
+  const { t } = useTranslation('app');
 
   return (
-    <div className="flex min-h-screen flex-col bg-background" data-error-page={blocksPrerender ? 'true' : undefined}>
+    <div className="flex min-h-screen flex-col bg-background">
       <div className="mx-auto w-full max-w-3xl px-6 pt-6">
         <SiteHeaderBar />
       </div>

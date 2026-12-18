@@ -1,7 +1,9 @@
 /** @file workshopUrl — URL encoding/decoding for workshop data (LZ-string compressed hash). */
 import { WorkshopData } from '@/types/workshop';
-import { hasAnyItems } from '@/lib/workshop-days';
-import { withoutNegativeDurations } from '@/lib/workshopUtils';
+import { normalizeInboundPlan } from '@/lib/workshopUtils';
+import { withoutAccountLinks } from '@/lib/people';
+import { withoutUnassignedAccountPersons } from '@/lib/personAccounts';
+import { PUBLIC_AUDIENCE, redactPlanFields } from '@/lib/plan-fields';
 import LZString from 'lz-string';
 
 /** LZ-string compression for URL encoding (v2 format). */
@@ -43,7 +45,7 @@ const parseWorkshop = (json: string): WorkshopData => {
   if (!isObject(data) || !hasReadableItems(data.items) || !hasReadableDays(data.days)) {
     throw new Error('Unreadable plan structure');
   }
-  return withoutNegativeDurations(data as unknown as WorkshopData);
+  return normalizeInboundPlan(data as unknown as WorkshopData);
 };
 
 export const decodeWorkshopFromUrl = (encoded: string): WorkshopData | null => {
@@ -75,26 +77,17 @@ const safeDecode = (value: string): string => {
   }
 };
 
-export const getWorkshopFromHash = (): WorkshopData | null => {
-  const hash = window.location.hash;
+/** The plan of a snapshot link's hash (`#data=…`); null without one or when it cannot be read. */
+export const getWorkshopFromHash = (hash: string = window.location.hash): WorkshopData | null => {
   if (hash.startsWith('#data=')) {
     const encoded = hash.substring(6);
-    // Links copied before the toReadOnlyShareUrl fix carry `v2%3A…` (and `%24` for `$`).
-    // The LZ alphabet never contains `%`, so decoding is lossless for intact links.
+    // Some older links carry `v2%3A…` (and `%24` for `$`). The LZ alphabet
+    // never contains `%`, so decoding is lossless for intact links.
     return decodeWorkshopFromUrl(encoded.startsWith('v2%3A') ? safeDecode(encoded) : encoded);
   }
   return null;
 };
 
-/**
- * True when the URL carries a plan (`#data=…`) that cannot be read — typically
- * a link that was truncated or altered while being copied (e.g. retyped by an
- * AI assistant). Without this check such a link silently opens an empty planner.
- */
-export const hasUnreadableWorkshopHash = (): boolean =>
-  window.location.hash.length > '#data='.length
-  && window.location.hash.startsWith('#data=')
-  && getWorkshopFromHash() === null;
 
 /** Query parameter selecting the day a multi-day plan opens with (`?day=2`). */
 const DAY_URL_PARAM = 'day';
@@ -123,97 +116,16 @@ export const withDayParam = (href: string, value: string | null): string => {
 };
 
 /**
- * Dispatched on `window` whenever the session in the URL changes outside the
- * router. Lets UI outside the planner tree (e.g. LanguageHint) react to session
- * content appearing/disappearing without a prop drill.
+ * Snapshot link of a plan: `/snapshot#data=…`, carrying the whole plan in the
+ * hash (which never reaches a server). `day` (`?day=`) opens a multi-day plan
+ * on that day. Empty when the plan cannot be encoded. Snapshots are anonymous,
+ * whoever builds them: links of persons to accounts (`persons[].userId`) and
+ * restricted fields (`fields[].visibleTo`, with their values) are left out,
+ * and so are persons with an account that are assigned nowhere and in no team
+ * (like the public link: no list of everyone with access).
  */
-export const SESSION_URL_CHANGED_EVENT = 'sessionplan:session-url-changed';
-
-export const notifySessionUrlChanged = (): void => {
-  window.dispatchEvent(new Event(SESSION_URL_CHANGED_EVENT));
-};
-
-// Fields of a browser history entry. They sit next to React Router's own state,
-// which every write below has to keep.
-const SESSION_ID_FIELD = 'spSessionId';
-const OPENED_FROM_LIST_FIELD = 'spOpenedFromList';
-
-/** History state for an entry pushed by opening a session from the session list. */
-export const createOpenedFromListState = (sessionId?: string) => ({
-  [OPENED_FROM_LIST_FIELD]: true,
-  ...(sessionId ? { [SESSION_ID_FIELD]: sessionId } : {}),
-});
-
-/** The session-history entry this browser history entry belongs to. */
-export const getHistorySessionId = (): string | null => {
-  const id = window.history.state?.[SESSION_ID_FIELD];
-  return typeof id === 'string' ? id : null;
-};
-
-export const setHistorySessionId = (sessionId: string | null): void => {
-  const { [SESSION_ID_FIELD]: _previous, ...state } = window.history.state ?? {};
-  window.history.replaceState(sessionId ? { ...state, [SESSION_ID_FIELD]: sessionId } : state, '');
-};
-
-/**
- * True when the entry before this one is the empty state the session was opened
- * from. React Router keeps state passed to `navigate` under `usr`.
- */
-export const wasOpenedFromList = (): boolean => {
-  const state = window.history.state;
-  return !!(state?.[OPENED_FROM_LIST_FIELD] || state?.usr?.[OPENED_FROM_LIST_FIELD]);
-};
-
-/** Turn the current history entry into the page without any session. */
-export const clearSessionFromUrl = (): void => {
-  const {
-    [SESSION_ID_FIELD]: _sessionId,
-    [OPENED_FROM_LIST_FIELD]: _openedFromList,
-    usr: _usr,
-    ...state
-  } = window.history.state ?? {};
-  window.history.replaceState(state, '', window.location.pathname);
-  notifySessionUrlChanged();
-};
-
-export const setWorkshopToHash = (data: WorkshopData): void => {
-  if (!hasAnyItems(data)) {
-    const hadSession = window.location.hash.startsWith('#data=');
-    window.history.replaceState(window.history.state, '', window.location.pathname);
-    if (hadSession) notifySessionUrlChanged();
-    return;
-  }
-
-  const encoded = encodeWorkshopToUrl(data);
-  if (encoded) {
-    window.history.replaceState(window.history.state, '', `#data=${encoded}`);
-    notifySessionUrlChanged();
-  }
-};
-
-export const copyShareLink = async (data: WorkshopData): Promise<boolean> => {
-  const encoded = encodeWorkshopToUrl(data);
-  const url = `${window.location.origin}${window.location.pathname}#data=${encoded}`;
-
-  try {
-    await navigator.clipboard.writeText(url);
-    return true;
-  } catch (error) {
-    console.error('Failed to copy link:', error);
-    return false;
-  }
-};
-
-/**
- * The same share URL without the write capability, so that it only allows viewing.
- * Only the `w` entry is removed; the rest of the hash stays byte for byte, since
- * re-serializing it would percent-encode a local link's `data=v2:` payload.
- */
-export const toReadOnlyShareUrl = (url: string): string => {
-  const readOnlyUrl = new URL(url);
-  const entries = readOnlyUrl.hash.slice(1).split('&');
-  const kept = entries.filter((entry) => entry.split('=')[0] !== 'w');
-  if (kept.length === entries.length) return url;
-  readOnlyUrl.hash = kept.filter(Boolean).join('&');
-  return readOnlyUrl.toString();
+export const buildSnapshotUrl = (data: WorkshopData, day: string | null = null): string => {
+  const encoded = encodeWorkshopToUrl(withoutAccountLinks(withoutUnassignedAccountPersons(redactPlanFields(data, PUBLIC_AUDIENCE))));
+  if (!encoded) return '';
+  return withDayParam(`${window.location.origin}/snapshot#data=${encoded}`, day);
 };

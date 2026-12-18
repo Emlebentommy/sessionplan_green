@@ -3,9 +3,12 @@
  * planner's top-level DndContext. Encapsulates:
  *   - the 4 drag state fields (activeId, activeData, activeParentId, dropIndicator)
  *   - the lifecycle handlers (handleDragStart, handleDragOver, handleDragEnd, handleDragCancel)
- *   - the sidebar-specific drop handler (handleSidebarDrag)
+ *   - the drop handler of rows dragged from a tool panel (handlePanelDrag)
  *   - Alt/Option-drag of a timeline item, which drops a copy and keeps the original
  *   - the memoised custom collision detection
+ *   - person/team drags from „Mitwirkende“ (src/lib/peopleDrop.ts): resolved
+ *     against the plan while hovering (`peopleDropPreview`) and on drop
+ *     (`onPeopleDrop`); they never reach the block-drag code paths
  *
  */
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -15,11 +18,15 @@ import {
   DragEndEvent,
   DragOverEvent,
   DragStartEvent,
+  type AutoScrollOptions,
 } from '@dnd-kit/core';
 import { arrayMove } from '@dnd-kit/sortable';
 import {
   WorkshopItem,
   generateId,
+  type PlanField,
+  type Person,
+  type Team,
 } from '@/types/workshop';
 import {
   createBlockOfType,
@@ -32,11 +39,17 @@ import {
   findItemAndParent,
   findParentId,
   getItemIndex,
-  getBlockTypeName,
   moveItemInTree,
   updateItemInTree,
 } from '@/lib/workshopUtils';
-import { createCustomCollisionDetection } from '@/lib/collisionDetection';
+import { createCustomCollisionDetection, PEOPLE_DRAG_OVERLAY_CLASS } from '@/lib/collisionDetection';
+import {
+  isPeopleDragData,
+  peopleDropTargetOf,
+  resolvePeopleDrop,
+  type PeopleDrop,
+  type PeopleDragData,
+} from '@/lib/peopleDrop';
 import {
   DROP_ZONE_BOTTOM,
   DROP_ZONE_TOP,
@@ -49,7 +62,7 @@ import type { ActiveData, DropIndicator } from '@/types/dnd';
 
 interface UseDragHandlersArgs {
   workshopItems: WorkshopItem[];
-  addItem: (item: Omit<WorkshopItem, 'id'>, parentId?: string) => void;
+  addItem: (item: Omit<WorkshopItem, 'id'>, parentId?: string, position?: 'start' | 'end', id?: string) => void;
   updateItem: (id: string, updates: Partial<WorkshopItem>) => void;
   moveItem: (
     itemId: string,
@@ -59,6 +72,28 @@ interface UseDragHandlersArgs {
   ) => void;
   reorderItems: (items: WorkshopItem[]) => void;
   t: TFunction;
+  /** The plan's own fields: a library entry keeps only the values that fit them. */
+  planFields?: PlanField[];
+  /** A library entry (`libraryItem`) was dropped into the plan, as `item` (with the ID it got). */
+  onLibraryItemAdded?: (item: WorkshopItem, libraryItem: WorkshopItem) => void;
+  /** The plan's persons and teams: what person/team drags resolve against. */
+  persons?: readonly Person[];
+  teams?: readonly Team[];
+  /**
+   * Why a person may not move into this team (field visibility, the person
+   * form's check), or null; absent for the owner.
+   */
+  personTeamWarning?: (person: Person, teamId: string | null) => string | null;
+  /** A person or team was dropped on a target: what it does, resolved against the current plan. */
+  onPeopleDrop?: (drop: PeopleDrop) => void;
+}
+
+/** How the drag overlay behaves for the current (or last) drag. */
+export interface DragOverlaySettings {
+  /** null: no drop animation (a person/team overlay must not fly back into the panel); undefined: the default. */
+  dropAnimation: null | undefined;
+  /** A person/team overlay is never hit by the pointer (targets are found under it). */
+  className: string | undefined;
 }
 
 export interface DragHandlers {
@@ -68,6 +103,12 @@ export interface DragHandlers {
   dropIndicator: DropIndicator | null;
   /** A timeline item is being dragged with Alt/Option held: dropping copies it. */
   isDuplicating: boolean;
+  /** What dropping the dragged person or team here would do (null: not over a target, or another drag). */
+  peopleDropPreview: PeopleDrop | null;
+  /** Kept after the drop: the overlay reads it while it goes away. */
+  overlay: DragOverlaySettings;
+  /** For the DndContext: drags from a tool panel scroll its body only while the pointer is over it. */
+  autoScroll: AutoScrollOptions;
   customCollisionDetection: ReturnType<typeof createCustomCollisionDetection>;
   handleDragStart: (event: DragStartEvent) => void;
   handleDragOver: (event: DragOverEvent) => void;
@@ -75,31 +116,35 @@ export interface DragHandlers {
   handleDragCancel: (event: DragCancelEvent) => void;
 }
 
-type SidebarDragData = Exclude<ActiveData, { type: 'breakout-lane' }>;
+type PanelDragData = Extract<ActiveData, { type: 'blocktype' | 'library' | 'new-block' | 'new-group' | 'new-breakout' }>;
 
-const buildNewItem = (
-  data: SidebarDragData,
-  t: TFunction,
-): { newBlock: Omit<WorkshopItem, 'id'>; sidebarBlockTypeName?: string } => {
+const NO_FIELDS: PlanField[] = [];
+const NO_PERSONS: readonly Person[] = [];
+const NO_TEAMS: readonly Team[] = [];
+const DEFAULT_OVERLAY: DragOverlaySettings = { dropAnimation: undefined, className: undefined };
+const PEOPLE_OVERLAY: DragOverlaySettings = { dropAnimation: null, className: PEOPLE_DRAG_OVERLAY_CLASS };
+/** The open tool panel's scrolling body (src/modules/tools/PanelParts.tsx). */
+const TOOLS_SCROLL_ATTRIBUTE = 'data-tools-scroll';
+/** Autoscroll of the panel body during drags from a panel: a band of about 6 % (≈ 40 px), slow. */
+export const PANEL_AUTOSCROLL = { threshold: { x: 0.05, y: 0.06 }, acceleration: 4 } as const;
+
+const buildNewItem = (data: PanelDragData, t: TFunction, planFields: PlanField[]): Omit<WorkshopItem, 'id'> => {
   switch (data.type) {
     case 'blocktype':
-      return {
-        newBlock: createBlockOfType(data.blockType, t),
-        sidebarBlockTypeName: getBlockTypeName(data.blockType, t),
-      };
+      return createBlockOfType(data.blockType, t);
     case 'new-block':
-      return { newBlock: createNewBlock(t) };
+      return createNewBlock(t);
     case 'new-group':
-      return { newBlock: createNewGroup(t) };
+      return createNewGroup(t);
     case 'new-breakout':
-      return { newBlock: createNewBreakout(t) };
+      return createNewBreakout(t);
     default:
-      return { newBlock: createItemFromLibrary(data.item) };
+      return createItemFromLibrary(data.item, planFields);
   }
 };
 
 // Cards being sorted carry sortable data of their own, without one of these types.
-const SIDEBAR_DRAG_TYPES: ReadonlySet<string> = new Set<SidebarDragData['type']>([
+const PANEL_DRAG_TYPES: ReadonlySet<string> = new Set<PanelDragData['type']>([
   'blocktype',
   'library',
   'new-block',
@@ -107,8 +152,8 @@ const SIDEBAR_DRAG_TYPES: ReadonlySet<string> = new Set<SidebarDragData['type']>
   'new-breakout',
 ]);
 
-const isSidebarDrag = (data: ActiveData | undefined): data is SidebarDragData =>
-  !!data && SIDEBAR_DRAG_TYPES.has(data.type);
+const isPanelDrag = (data: ActiveData | undefined): data is PanelDragData =>
+  !!data && PANEL_DRAG_TYPES.has(data.type);
 
 interface DropTarget {
   id: string;
@@ -252,7 +297,8 @@ const trackItemDuplicated = (type: WorkshopItem['type']) => {
 
 /**
  * Whether Alt/Option is held during a drag: read from the pointer that started
- * it, then kept current by key and pointer events until the drag ends.
+ * it, then kept current by key and pointer events until the drag ends. Escape
+ * during a drag only cancels it (marked handled, so it never closes the session).
  */
 const useAltDuringDrag = (dragging: boolean) => {
   const [altHeld, setAltHeld] = useState(false);
@@ -266,6 +312,12 @@ const useAltDuringDrag = (dragging: boolean) => {
   useEffect(() => {
     if (!dragging) return;
     const onKey = (event: KeyboardEvent) => {
+      // Escape cancels the drag (dnd-kit's sensors); it must not also reach the planner's own
+      // Escape (close the session), which skips handled keys.
+      if (event.key === 'Escape') {
+        if (event.type === 'keydown') event.preventDefault();
+        return;
+      }
       if (event.key !== 'Alt') return;
       // Keeps Windows from focusing the browser menu on release.
       event.preventDefault();
@@ -287,6 +339,74 @@ const useAltDuringDrag = (dragging: boolean) => {
   return { altHeld, altRef, setAlt };
 };
 
+type Point = { x: number; y: number };
+
+const isInside = (point: Point, rect: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>) =>
+  point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom;
+
+/** Over the open panel's body (it scrolls itself through dnd-kit). */
+const isOverPanelBody = (point: Point) => {
+  const list = document.querySelector(`[${TOOLS_SCROLL_ATTRIBUTE}]`);
+  return !!list && isInside(point, list.getBoundingClientRect());
+};
+
+/** The page scrolls while the pointer is this close to the top or bottom of the window (px; at most 18% of its height). */
+const PAGE_SCROLL_EDGE_PX = 140;
+/** Pixels per frame at the very edge (from 2 at the zone's inner end). */
+const PAGE_SCROLL_MAX_STEP_PX = 20;
+
+/** How far to scroll the page this frame for a pointer at `y` (negative: up), 0 outside the edge zones. */
+export const pageScrollStep = (y: number, viewportHeight: number): number => {
+  const edge = Math.min(PAGE_SCROLL_EDGE_PX, viewportHeight * 0.18);
+  const depth = y > viewportHeight - edge ? y - (viewportHeight - edge) : y < edge ? -(edge - y) : 0;
+  if (depth === 0) return 0;
+  const ratio = Math.min(1, Math.abs(depth) / edge);
+  return Math.sign(depth) * Math.round(2 + (PAGE_SCROLL_MAX_STEP_PX - 2) * ratio);
+};
+
+/**
+ * While a row of a tool panel is dragged (a category, a template, a structure
+ * tile, a person or a team): the last pointer position (for the autoscroll
+ * check); the page scrolls near the top and bottom of the window wherever the
+ * pointer is over the plan (dnd-kit would scroll the panel's body instead: it
+ * checks the dragged node's scroll containers first); for touch, no page
+ * scrolling by the browser once the drag has started (the row lets vertical
+ * swipes scroll the panel until then).
+ */
+const usePanelDragPointer = (active: boolean) => {
+  const pointerRef = useRef<Point | null>(null);
+  useEffect(() => {
+    if (!active) {
+      pointerRef.current = null;
+      return;
+    }
+    const onPointer = (event: PointerEvent) => {
+      pointerRef.current = { x: event.clientX, y: event.clientY };
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault();
+    };
+    let frame = 0;
+    const scrollPage = () => {
+      const pointer = pointerRef.current;
+      if (pointer && !isOverPanelBody(pointer)) {
+        const step = pageScrollStep(pointer.y, window.innerHeight);
+        if (step !== 0) window.scrollBy(0, step);
+      }
+      frame = window.requestAnimationFrame(scrollPage);
+    };
+    window.addEventListener('pointermove', onPointer, true);
+    window.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
+    frame = window.requestAnimationFrame(scrollPage);
+    return () => {
+      window.removeEventListener('pointermove', onPointer, true);
+      window.removeEventListener('touchmove', onTouchMove, true);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [active]);
+  return pointerRef;
+};
+
 export const useDragHandlers = ({
   workshopItems,
   addItem,
@@ -294,12 +414,56 @@ export const useDragHandlers = ({
   moveItem,
   reorderItems,
   t,
+  planFields = NO_FIELDS,
+  onLibraryItemAdded,
+  persons = NO_PERSONS,
+  teams = NO_TEAMS,
+  personTeamWarning,
+  onPeopleDrop,
 }: UseDragHandlersArgs): DragHandlers => {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeData, setActiveData] = useState<ActiveData | undefined>(undefined);
   const [activeParentId, setActiveParentId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
+  const [peopleDropPreview, setPeopleDropPreview] = useState<PeopleDrop | null>(null);
+  // Set when a drag starts and kept after it ends (the overlay reads it while it goes away).
+  const [overlay, setOverlay] = useState<DragOverlaySettings>(DEFAULT_OVERLAY);
   const { altHeld, altRef, setAlt } = useAltDuringDrag(activeId !== null);
+  const panelDragActive = activeId !== null && (isPeopleDragData(activeData) || isPanelDrag(activeData));
+  const pointerRef = usePanelDragPointer(panelDragActive);
+  const panelDragRef = useRef(false);
+  panelDragRef.current = panelDragActive;
+
+  // dnd-kit scrolls the dragged node's scroll containers closest first and only checks the
+  // distance to their top/bottom edges: dragging a block or person from a long panel towards the
+  // plan's bottom would scroll the panel's body. Drags from a panel scroll it only while the
+  // pointer is over it, and the page only by usePanelDragPointer (never both). Drags of cards: unchanged.
+  const canScroll = useCallback((element: Element) => {
+    if (!panelDragRef.current) return true;
+    if (element === document.scrollingElement || element === document.documentElement || element === document.body) return false;
+    if (!element.hasAttribute(TOOLS_SCROLL_ATTRIBUTE)) return true;
+    const pointer = pointerRef.current;
+    return !!pointer && isInside(pointer, element.getBoundingClientRect());
+  }, [pointerRef]);
+  // dnd-kit's default band (20 % of the body, fast) scrolled the panel under the pointer while
+  // aiming at a team near its top or bottom, so the drop landed on the wrong team. Panel drags get a
+  // narrow, slow band (about 40 px); card drags keep the defaults.
+  const autoScroll = useMemo<AutoScrollOptions>(
+    () => (panelDragActive ? { canScroll, ...PANEL_AUTOSCROLL } : { canScroll }),
+    [canScroll, panelDragActive],
+  );
+
+  /** What dropping `data` on `over` does in the current plan. */
+  const resolvePeople = useCallback(
+    (data: PeopleDragData, over: DragOverEvent['over']): PeopleDrop | null =>
+      resolvePeopleDrop(data, peopleDropTargetOf(over), {
+        items: workshopItems,
+        persons,
+        teams,
+        teamWarning: personTeamWarning,
+      }),
+    [workshopItems, persons, teams, personTeamWarning],
+  );
 
   const customCollisionDetection = useMemo(
     () => createCustomCollisionDetection(workshopItems, activeParentId),
@@ -315,7 +479,10 @@ export const useDragHandlers = ({
       setActiveData(event.active.data.current as ActiveData | undefined);
 
       const data = event.active.data.current as ActiveData | undefined;
-      const parentId = data?.type === 'breakout-lane' ? data.parentId : findParentId(workshopItems, id);
+      const peopleDrag = isPeopleDragData(data);
+      setOverlay(peopleDrag ? PEOPLE_OVERLAY : DEFAULT_OVERLAY);
+      setPeopleDropPreview(null);
+      const parentId = peopleDrag ? null : data?.type === 'breakout-lane' ? data.parentId : findParentId(workshopItems, id);
       setActiveParentId(parentId ?? null);
     },
     [workshopItems, setAlt],
@@ -324,6 +491,14 @@ export const useDragHandlers = ({
   const handleDragOver = useCallback(
     (event: DragOverEvent) => {
       const { over } = event;
+
+      // Persons and teams: no insertion line, but what the drop would do.
+      const data = event.active.data.current;
+      if (isPeopleDragData(data)) {
+        setDropIndicator(null);
+        setPeopleDropPreview(over ? resolvePeople(data, over) : null);
+        return;
+      }
 
       if (!over || !activeId) {
         setDropIndicator(null);
@@ -338,10 +513,10 @@ export const useDragHandlers = ({
         return;
       }
 
-      // Check if we're dragging from sidebar or add buttons
-      const sidebarDrag = isSidebarDrag(activeData);
+      // Dragging a row of a tool panel (category, structure, template)
+      const panelDrag = isPanelDrag(activeData);
 
-      if (sidebarDrag) {
+      if (panelDrag) {
         const overParentId = findParentId(workshopItems, overId);
         if (overParentId === null) {
           setDropIndicator({ overId, position: 'before' });
@@ -359,71 +534,72 @@ export const useDragHandlers = ({
         setDropIndicator(null);
       }
     },
-    [activeId, activeData, activeParentId, workshopItems],
+    [activeId, activeData, activeParentId, workshopItems, resolvePeople],
   );
 
-  const handleSidebarDrag = useCallback(
-    (event: DragEndEvent, activeDataCurrent: SidebarDragData) => {
-      const { over } = event;
-      if (!over) return;
-
-      const { newBlock, sidebarBlockTypeName } = buildNewItem(activeDataCurrent, t);
-
-      const trackSidebarCreated = () => {
-        if (newBlock.type === 'block') {
-        } else if (newBlock.type === 'group') {
-        } else if (newBlock.type === 'breakout') {
-        }
-      };
-
+  /** Puts an item from a tool panel where it was dropped: the ID it got, or null when it cannot go there. */
+  const insertPanelItem = useCallback(
+    (newBlock: Omit<WorkshopItem, 'id'>, over: NonNullable<DragEndEvent['over']>): string | null => {
+      const id = generateId();
       const overData = over.data?.current as ActiveData | undefined;
       if (overData?.type === 'breakout-lane') {
-        if (newBlock.type !== 'block') return;
+        if (newBlock.type !== 'block') return null;
         addItem(
           { ...newBlock, laneIndex: overData.laneIndex },
           overData.parentId,
+          'end',
+          id,
         );
-        trackSidebarCreated();
-        return;
+        return id;
       }
 
       if (over.id === DROP_ZONE_TOP) {
         const newItems = [...workshopItems];
-        const newItemWithId = { ...newBlock, id: generateId() };
+        const newItemWithId = { ...newBlock, id };
         newItems.splice(0, 0, newItemWithId);
         reorderItems(newItems);
-        trackSidebarCreated();
-        return;
+        return id;
       }
 
       if (over.id === DROP_ZONE_BOTTOM) {
-        addItem(newBlock);
-        trackSidebarCreated();
-        return;
+        addItem(newBlock, undefined, 'end', id);
+        return id;
       }
 
       if (isContainerId(over.id)) {
         const containerId = getContainedItemId(over.id as string);
         const targetContainer = findItemById(workshopItems, containerId);
-        if (newBlock.type === 'group') return;
-        if (newBlock.type === 'breakout' && targetContainer?.type === 'breakout') return;
-        addItem(newBlock, containerId);
-        trackSidebarCreated();
-        return;
+        if (newBlock.type === 'group') return null;
+        if (newBlock.type === 'breakout' && targetContainer?.type === 'breakout') return null;
+        addItem(newBlock, containerId, 'end', id);
+        return id;
       }
 
       const targetIndex = getItemIndex(workshopItems, over.id as string);
       if (targetIndex !== -1) {
         const newItems = [...workshopItems];
-        const newItemWithId = { ...newBlock, id: generateId() };
+        const newItemWithId = { ...newBlock, id };
         newItems.splice(targetIndex, 0, newItemWithId);
         reorderItems(newItems);
       } else {
-        addItem(newBlock);
+        addItem(newBlock, undefined, 'end', id);
       }
-      trackSidebarCreated();
+      return id;
     },
-    [addItem, reorderItems, workshopItems, t],
+    [addItem, reorderItems, workshopItems],
+  );
+
+  const handlePanelDrag = useCallback(
+    (event: DragEndEvent, activeDataCurrent: PanelDragData) => {
+      const { over } = event;
+      if (!over) return;
+
+      const newBlock = buildNewItem(activeDataCurrent, t, planFields);
+      const id = insertPanelItem(newBlock, over);
+      if (id === null) return;
+      if (activeDataCurrent.type === 'library') onLibraryItemAdded?.({ ...newBlock, id }, activeDataCurrent.item);
+    },
+    [insertPanelItem, t, planFields, onLibraryItemAdded],
   );
 
   const resetDrag = useCallback(() => {
@@ -431,6 +607,7 @@ export const useDragHandlers = ({
     setActiveData(undefined);
     setActiveParentId(null);
     setDropIndicator(null);
+    setPeopleDropPreview(null);
     setAlt(false);
   }, [setAlt]);
 
@@ -446,8 +623,14 @@ export const useDragHandlers = ({
       if (!over) return;
 
       const activeDataCurrent = active.data.current as ActiveData | undefined;
-      if (isSidebarDrag(activeDataCurrent)) {
-        handleSidebarDrag(event, activeDataCurrent);
+      // A person or team never reaches the block paths below (it is no timeline item).
+      if (isPeopleDragData(activeDataCurrent)) {
+        const drop = resolvePeople(activeDataCurrent, over);
+        if (drop) onPeopleDrop?.(drop);
+        return;
+      }
+      if (isPanelDrag(activeDataCurrent)) {
+        handlePanelDrag(event, activeDataCurrent);
         return;
       }
 
@@ -478,7 +661,7 @@ export const useDragHandlers = ({
         }
       }
     },
-    [altRef, resetDrag, handleSidebarDrag, moveItem, reorderItems, updateItem, workshopItems, t],
+    [altRef, resetDrag, handlePanelDrag, moveItem, reorderItems, updateItem, workshopItems, t, resolvePeople, onPeopleDrop],
   );
 
   return {
@@ -486,7 +669,10 @@ export const useDragHandlers = ({
     activeData,
     activeParentId,
     dropIndicator,
-    isDuplicating: altHeld && activeId !== null && !isSidebarDrag(activeData),
+    isDuplicating: altHeld && activeId !== null && !isPanelDrag(activeData) && !isPeopleDragData(activeData),
+    peopleDropPreview,
+    overlay,
+    autoScroll,
     customCollisionDetection,
     handleDragStart,
     handleDragOver,

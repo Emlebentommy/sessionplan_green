@@ -1,0 +1,107 @@
+{
+    "name": "15-widens-visibility",
+    "description": "Die bleibende Person ist für ein eingeschränktes Feld freigegeben: Das Konto liest es danach (Sichtbarkeit ändert sich, nur die Eigentümer*in darf das).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "p-anna",
+                "name": "Anna",
+                "color": "#2C8DFE"
+            },
+            {
+                "id": "auto-1",
+                "name": "Anna Berg",
+                "color": "#2C8DFE",
+                "userId": 7
+            }
+        ],
+        "items": [],
+        "fields": [
+            {
+                "id": "f1",
+                "name": "Budget",
+                "type": "longtext",
+                "visibleTo": {
+                    "personIds": [
+                        "p-anna"
+                    ]
+                }
+            }
+        ]
+    },
+    "args": {
+        "userId": 7,
+        "accountName": "Anna Berg",
+        "useAccountName": false,
+        "ownerId": 1,
+        "personId": "p-anna"
+    },
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "p-anna",
+                    "name": "Anna",
+                    "color": "#2C8DFE",
+                    "userId": 7
+                }
+            ],
+            "items": [],
+            "fields": [
+                {
+                    "id": "f1",
+                    "name": "Budget",
+                    "type": "longtext",
+                    "visibleTo": {
+                        "personIds": [
+                            "p-anna"
+                        ]
+                    }
+                }
+            ]
+        },
+        "result": {
+            "personId": "p-anna",
+            "name": "Anna",
+            "absorbed": [
+                {
+                    "id": "auto-1",
+                    "name": "Anna Berg"
+                }
+            ],
+            "linked": true,
+            "renamed": null,
+            "team": null,
+            "changed": true
+        },
+        "visibilityChanged": true
+    }
+}

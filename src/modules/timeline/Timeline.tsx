@@ -1,12 +1,12 @@
-import { useCallback, useMemo, useEffect } from 'react';
+import { useCallback, useMemo, useEffect, useRef } from 'react';
 import { SortableContext } from '@dnd-kit/sortable';
-import { useSortingStrategy } from '@/hooks/useDragDropContext';
-import type { BlockType, Person, WorkshopItem } from '@/types/workshop';
+import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
+import type { BlockType, ItemUpdate, Person, WorkshopItem } from '@/types/workshop';
 import type { DropIndicator } from '@/types/dnd';
 import type { PlayState } from '@/lib/playModeUtils';
 import type { TimelineItemHandlers } from '@/lib/timelineItemProps';
 import type { ItemConversionKind, ItemConversionSource } from '@/lib/item-conversions';
-import { findItemAndParent, findItemById } from '@/lib/workshopUtils';
+import { calculateBlockTime, calculateFixedStartGap, findItemAndParent, findItemById } from '@/lib/workshopUtils';
 import { getItemConversions } from '@/lib/item-conversions';
 import { cn } from '@/lib/utils';
 import { useTimelineItemActions } from '@/hooks/useTimelineItemActions';
@@ -15,6 +15,7 @@ import { DropZone } from './DropZone';
 import { TimelineFooter } from './TimelineFooter';
 import { TimelineItemRow } from './TimelineItemRow';
 import { WorkshopDescription } from './WorkshopDescription';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 // The edit dialog (with Radix Select, its only user) is not needed for the
 // first paint: it is warmed in idle time and loaded at the latest on first edit.
@@ -30,7 +31,7 @@ interface TimelineProps {
   startTime: string | null;
   targetDuration?: number;
   durationLocked?: boolean;
-  onUpdateItem: (id: string, updates: Partial<WorkshopItem>) => void;
+  onUpdateItem: (id: string, updates: ItemUpdate) => void;
   onAddPerson?: (person: Omit<Person, 'id'>) => string;
   onDeleteItem: (id: string) => void;
   onRemoveBreakoutRoom: (breakoutId: string, laneIndex: number) => void;
@@ -81,6 +82,9 @@ export const Timeline = ({
   onEditFormUnsavedChange,
 }: TimelineProps) => {
   const sortingStrategy = useSortingStrategy();
+  // While anything is dragged the cards hide their empty-field slots (index.css).
+  const isDragActive = useDragDropContext().activeId !== null;
+  const readOnly = usePlannerReadOnly();
   // Keep editingItem in sync when server data refreshes
   useEffect(() => {
     if (!editingItem) return;
@@ -89,21 +93,23 @@ export const Timeline = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
+  // A read-only plan shows everything on the cards: there is no dialog to edit.
   const openEditDialog = useCallback((item: WorkshopItem) => {
+    if (readOnly) return;
     onOpenDialog?.();
     onEditingItemChange(item);
-  }, [onOpenDialog, onEditingItemChange]);
+  }, [readOnly, onOpenDialog, onEditingItemChange]);
 
-  // Only top-level IDs: nested items have sortable contexts of their own.
-  const topLevelItemIds = useMemo(() => items.map((item) => item.id), [items]);
+  // Only top-level IDs: nested items have sortable contexts of their own. The same array while
+  // the IDs stay (typing changes items, not their order), so the sortable cards need not render.
+  const topLevelIdsKey = items.map((item) => item.id).join('\u0000');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const topLevelItemIds = useMemo(() => items.map((item) => item.id), [topLevelIdsKey]);
 
   const BlockEditDialog = useLoadedModule(blockEditDialogLoader, !!editingItem)?.BlockEditDialog;
   useEffect(() => prefetchWhenIdle(blockEditDialogLoader.load), []);
 
   const {
-    handleAddBlock,
-    handleAddGroup,
-    handleAddBreakout,
     handleCreateBelow,
     handleCreateInside,
     handleDeleteAndFocusPrev,
@@ -112,9 +118,10 @@ export const Timeline = ({
     handleDuplicate,
   } = useTimelineItemActions({ items, onDeleteItem, onAddItem, onInsertItemAfter });
 
-  if (items.length === 0 && !renderWhenEmpty) return null;
-
-  const itemHandlers: TimelineItemHandlers = {
+  // The rows are memoized (typing into one card renders that card only): they get stable
+  // callbacks that call the latest ones, and find items in the latest list.
+  const latestHandlersRef = useRef<TimelineItemHandlers | null>(null);
+  latestHandlersRef.current = {
     onUpdateItem,
     onDeleteItem,
     onDuplicate: handleDuplicate,
@@ -128,11 +135,36 @@ export const Timeline = ({
     onCreateInside: handleCreateInside,
     onDeleteAndFocusPrev: handleDeleteAndFocusPrev,
   };
+  const itemHandlers = useMemo<TimelineItemHandlers>(() => {
+    const latest = () => latestHandlersRef.current!;
+    return {
+      onUpdateItem: (id, updates) => latest().onUpdateItem(id, updates),
+      onDeleteItem: (id) => latest().onDeleteItem(id),
+      onDuplicate: (item) => latest().onDuplicate(item),
+      onSaveToLibrary: (item) => latest().onSaveToLibrary(item),
+      openEditDialog: (item) => latest().openEditDialog(item),
+      onConvertItem: (id, kind) => latest().onConvertItem(id, kind),
+      onRemoveBreakoutRoom: (breakoutId, laneIndex) => latest().onRemoveBreakoutRoom(breakoutId, laneIndex),
+      onAddChildBlock: (parentId, laneIndex) => latest().onAddChildBlock(parentId, laneIndex),
+      onAddChildBreakout: (parentId) => latest().onAddChildBreakout(parentId),
+      onCreateBelow: (item) => latest().onCreateBelow(item),
+      onCreateInside: (item) => latest().onCreateInside(item),
+      onDeleteAndFocusPrev: (item) => latest().onDeleteAndFocusPrev(item),
+    };
+  }, []);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const findItem = useCallback((id: string) => findItemById(itemsRef.current, id), []);
+
+  if (items.length === 0 && !renderWhenEmpty) return null;
 
   return (
-    <main className='py-6 min-h-[calc(100vh_-_11rem)] md:min-h-[calc(100vh_-_7rem)]'>
+    <main
+      className='py-6 min-h-[calc(100vh_-_11rem)] md:min-h-[calc(100vh_-_7rem)]'
+      data-dnd-active={isDragActive ? '' : undefined}
+    >
       {description !== undefined && (
-        <div className="max-w-5xl mx-auto px-0 md:px-6 mb-3 print:block sm:pl-[6rem] md:pl-[8rem]">
+        <div className="timeline-description timeline-column px-0 md:px-6 mb-3 print:block sm:pl-[6rem] md:pl-[8rem]">
           <WorkshopDescription
             description={description}
             date={date}
@@ -152,15 +184,22 @@ export const Timeline = ({
             <TimelineItemRow
               key={item.id}
               item={item}
-              index={index}
-              items={items}
-              startTime={startTime}
+              timeDisplay={calculateBlockTime(startTime, items, index)}
+              gapMinutes={index === 0
+                ? calculateFixedStartGap(item.fixedStartTime, startTime)
+                : calculateFixedStartGap(
+                    item.fixedStartTime,
+                    // Also known without a global start time if the previous item has a fixed one.
+                    calculateBlockTime(startTime, items, index - 1),
+                    items[index - 1].duration,
+                  )}
               blockTypes={blockTypes}
               persons={persons}
               showFullPreviewText={showFullPreviewText}
-              dropIndicator={dropIndicator}
+              showDropBefore={dropIndicator?.overId === item.id && dropIndicator.position === 'before'}
               blockPlayStates={blockPlayStates}
               handlers={itemHandlers}
+              findItem={findItem}
             />
           ))}
 
@@ -169,9 +208,6 @@ export const Timeline = ({
             startTime={startTime}
             targetDuration={targetDuration}
             durationLocked={durationLocked}
-            onAddBlock={handleAddBlock}
-            onAddGroup={handleAddGroup}
-            onAddBreakout={handleAddBreakout}
           />
         </div>
       </SortableContext>

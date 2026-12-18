@@ -1,0 +1,293 @@
+{
+    "name": "02-absorb-and-remap",
+    "description": "Der automatisch angelegte Eintrag geht auf: personIds (verschachtelt, Tag 2), lanePersons und visibleTo zeigen auf die bleibende Person; Name, Farbe und Platz bleiben.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "p-anna",
+                "name": "Anna B.",
+                "color": "#2C8DFE"
+            },
+            {
+                "id": "p-tom",
+                "name": "Tom",
+                "color": "#2C8DFE"
+            },
+            {
+                "id": "auto-1",
+                "name": "Anna Berg",
+                "color": "#047857",
+                "userId": 7
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "title": "a",
+                "duration": 10,
+                "blockTypeId": null,
+                "notes": "",
+                "personIds": [
+                    "auto-1"
+                ]
+            },
+            {
+                "id": "g",
+                "type": "group",
+                "title": "G",
+                "duration": 20,
+                "blockTypeId": null,
+                "notes": "",
+                "children": [
+                    {
+                        "id": "g1",
+                        "type": "block",
+                        "title": "g1",
+                        "duration": 10,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "personIds": [
+                            "p-tom",
+                            "auto-1"
+                        ]
+                    }
+                ]
+            },
+            {
+                "id": "br",
+                "type": "breakout",
+                "title": "R",
+                "duration": 30,
+                "blockTypeId": null,
+                "notes": "",
+                "lanes": 2,
+                "personIds": [
+                    "auto-1"
+                ],
+                "lanePersons": {
+                    "0": [
+                        "auto-1"
+                    ],
+                    "1": [
+                        "p-tom"
+                    ]
+                },
+                "children": [
+                    {
+                        "id": "b1",
+                        "type": "block",
+                        "title": "b1",
+                        "duration": 10,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "personIds": [
+                            "auto-1"
+                        ],
+                        "laneIndex": 0
+                    }
+                ]
+            }
+        ],
+        "fields": [
+            {
+                "id": "f1",
+                "name": "Budget",
+                "type": "longtext",
+                "visibleTo": {
+                    "personIds": [
+                        "auto-1"
+                    ]
+                }
+            }
+        ],
+        "days": [
+            {
+                "id": "d2",
+                "title": "Tag 2",
+                "items": [
+                    {
+                        "id": "d2a",
+                        "type": "block",
+                        "title": "d2a",
+                        "duration": 10,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "personIds": [
+                            "auto-1",
+                            "p-tom"
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "args": {
+        "userId": 7,
+        "accountName": "Anna Berg",
+        "useAccountName": false,
+        "ownerId": 1,
+        "personId": "p-anna"
+    },
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "p-anna",
+                    "name": "Anna B.",
+                    "color": "#2C8DFE",
+                    "userId": 7
+                },
+                {
+                    "id": "p-tom",
+                    "name": "Tom",
+                    "color": "#2C8DFE"
+                }
+            ],
+            "items": [
+                {
+                    "id": "a",
+                    "type": "block",
+                    "title": "a",
+                    "duration": 10,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "personIds": [
+                        "p-anna"
+                    ]
+                },
+                {
+                    "id": "g",
+                    "type": "group",
+                    "title": "G",
+                    "duration": 20,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "children": [
+                        {
+                            "id": "g1",
+                            "type": "block",
+                            "title": "g1",
+                            "duration": 10,
+                            "blockTypeId": null,
+                            "notes": "",
+                            "personIds": [
+                                "p-tom",
+                                "p-anna"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "br",
+                    "type": "breakout",
+                    "title": "R",
+                    "duration": 30,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "lanes": 2,
+                    "personIds": [
+                        "p-anna"
+                    ],
+                    "lanePersons": {
+                        "0": [
+                            "p-anna"
+                        ],
+                        "1": [
+                            "p-tom"
+                        ]
+                    },
+                    "children": [
+                        {
+                            "id": "b1",
+                            "type": "block",
+                            "title": "b1",
+                            "duration": 10,
+                            "blockTypeId": null,
+                            "notes": "",
+                            "personIds": [
+                                "p-anna"
+                            ],
+                            "laneIndex": 0
+                        }
+                    ]
+                }
+            ],
+            "fields": [
+                {
+                    "id": "f1",
+                    "name": "Budget",
+                    "type": "longtext",
+                    "visibleTo": {
+                        "personIds": [
+                            "p-anna"
+                        ]
+                    }
+                }
+            ],
+            "days": [
+                {
+                    "id": "d2",
+                    "title": "Tag 2",
+                    "items": [
+                        {
+                            "id": "d2a",
+                            "type": "block",
+                            "title": "d2a",
+                            "duration": 10,
+                            "blockTypeId": null,
+                            "notes": "",
+                            "personIds": [
+                                "p-anna",
+                                "p-tom"
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        "result": {
+            "personId": "p-anna",
+            "name": "Anna B.",
+            "absorbed": [
+                {
+                    "id": "auto-1",
+                    "name": "Anna Berg"
+                }
+            ],
+            "linked": true,
+            "renamed": null,
+            "team": null,
+            "changed": true
+        },
+        "visibilityChanged": false
+    }
+}

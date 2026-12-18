@@ -1,40 +1,40 @@
 import { useTranslation } from 'react-i18next';
-import { FolderPlus, Plus, SquareSplitHorizontal } from 'lucide-react';
 import { calculateEffectiveDuration, calculateEndTime } from '@/lib/workshopUtils';
 import type { WorkshopItem } from '@/types/workshop';
+import { useIsLg } from '@/hooks/use-lg';
 import { DropZone } from './DropZone';
-import { DraggableAddButton } from './atoms/DraggableAddButton';
 import { GapIndicator } from './atoms/GapIndicator';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface TimelineFooterProps {
   items: WorkshopItem[];
   startTime: string | null;
   targetDuration?: number;
   durationLocked?: boolean;
-  onAddBlock: () => void;
-  onAddGroup: () => void;
-  onAddBreakout: () => void;
 }
 
-/** End of the timeline: bottom drop zone, end time, target difference and the add buttons. */
+/**
+ * End of the timeline: bottom drop zone, end time and target difference. An
+ * empty day points to „Hinzufügen“ (left from lg, in the bottom bar below):
+ * adding at the end lives there and in the keys N, G, B and Enter.
+ */
 export const TimelineFooter = ({
   items,
   startTime,
   targetDuration,
   durationLocked,
-  onAddBlock,
-  onAddGroup,
-  onAddBreakout,
 }: TimelineFooterProps) => {
   const { t } = useTranslation('common');
+  const readOnly = usePlannerReadOnly();
+  const isLg = useIsLg();
   const endTime = calculateEndTime(startTime, items);
 
   return (
     <>
-      <div className="max-w-5xl mx-auto px-0 md:px-6">
+      <div className="timeline-column px-0 md:px-6">
         {items.length === 0 && (
           <p className="mt-12 rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground sm:ml-24">
-            {t('days.emptyDay')}
+            {t(readOnly ? 'days.emptyDayReadOnly' : isLg ? 'days.emptyDay' : 'days.emptyDayNarrow')}
           </p>
         )}
         <DropZone id="drop-zone-bottom" position="bottom" />
@@ -62,31 +62,6 @@ export const TimelineFooter = ({
         </div>
       </div>
 
-      <div className="sticky bottom-6 -mx-4 sm:mx-0 bottom-4 z-10 flex justify-center mt-2 print:hidden">
-        <div className="flex items-center gap-2 overflow-auto pl-0">
-          <DraggableAddButton
-            type="new-block"
-            icon={Plus}
-            label={t('block.newBlock').split(' ').at(-1)!}
-            shortcutId="addBlock"
-            onClick={onAddBlock}
-          />
-          <DraggableAddButton
-            type="new-group"
-            icon={FolderPlus}
-            label={t('sidebar.group')}
-            shortcutId="addGroup"
-            onClick={onAddGroup}
-          />
-          <DraggableAddButton
-            type="new-breakout"
-            icon={SquareSplitHorizontal}
-            label={t('sidebar.breakout')}
-            shortcutId="addBreakout"
-            onClick={onAddBreakout}
-          />
-        </div>
-      </div>
     </>
   );
 };

@@ -1,0 +1,751 @@
+{
+    "blocks": [
+        {
+            "id": "default-block-v2-1",
+            "name": "Eröffnung & Begrüßung",
+            "item": {
+                "id": "default-item-v2-1",
+                "type": "block",
+                "title": "Eröffnung & Begrüßung",
+                "duration": 10,
+                "blockTypeId": "staging",
+                "notes": "Begrüßung durch den Vorstand, Hinweis auf Awareness-Team und Hausordnung",
+                "material": "Mikrofon, Musik, Präsentation"
+            }
+        },
+        {
+            "id": "default-block-v2-2",
+            "name": "Organisatorische Hinweise",
+            "item": {
+                "id": "default-item-v2-2",
+                "type": "block",
+                "title": "Organisatorische Hinweise",
+                "duration": 5,
+                "blockTypeId": "instruction",
+                "notes": "Ablauf, Pausen, WLAN, Abstimmungsverfahren und Redeliste erklären",
+                "material": ""
+            }
+        },
+        {
+            "id": "default-block-v2-3",
+            "name": "Antrag aufrufen",
+            "item": {
+                "id": "default-item-v2-3",
+                "type": "block",
+                "title": "Antrag aufrufen",
+                "duration": 2,
+                "blockTypeId": "motion",
+                "notes": "Antragsnummer und Titel nennen, Änderungsanträge und Verfahrensvorschlag vorstellen",
+                "material": ""
+            }
+        },
+        {
+            "id": "default-block-v2-4",
+            "name": "Einbringung",
+            "item": {
+                "id": "default-item-v2-4",
+                "type": "block",
+                "title": "Einbringung",
+                "duration": 5,
+                "blockTypeId": "introduction",
+                "notes": "Antragstellende bringen den Antrag ein (in der Regel bis zu 3 Minuten Redezeit).",
+                "material": ""
+            }
+        },
+        {
+            "id": "default-block-v2-5",
+            "name": "Gegenrede",
+            "item": {
+                "id": "default-item-v2-5",
+                "type": "block",
+                "title": "Gegenrede",
+                "duration": 3,
+                "blockTypeId": "counter-speech",
+                "notes": "Gegenrede, bei Bedarf auch Fürrede (je bis zu 3 Minuten). Gibt es keine Gegenrede, weiter zur Abstimmung.",
+                "material": ""
+            }
+        },
+        {
+            "id": "default-block-v2-6",
+            "name": "Abstimmung",
+            "item": {
+                "id": "default-item-v2-6",
+                "type": "block",
+                "title": "Abstimmung",
+                "duration": 5,
+                "blockTypeId": "vote",
+                "notes": "Abstimmung mit Stimmkarten: Ja, Nein, Enthaltung. Ergebnis ins Protokoll aufnehmen.",
+                "material": "Stimmkarten"
+            }
+        },
+        {
+            "id": "default-block-v2-7",
+            "name": "Wahlgang",
+            "item": {
+                "id": "default-item-v2-7",
+                "type": "block",
+                "title": "Wahlgang",
+                "duration": 20,
+                "blockTypeId": "election",
+                "notes": "Vorstellung der Kandidierenden, Fragen, geheime Wahl, Auszählung und Bekanntgabe",
+                "material": "Stimmzettel, Wahlurne, Zählkommission"
+            }
+        },
+        {
+            "id": "default-block-v2-8",
+            "name": "Pause",
+            "item": {
+                "id": "default-item-v2-8",
+                "type": "block",
+                "title": "Pause",
+                "duration": 15,
+                "blockTypeId": "break",
+                "notes": "Kaffeepause",
+                "material": "Kaffee, Tee, Wasser"
+            }
+        },
+        {
+            "id": "default-block-v2-9",
+            "name": "Antragsberatung",
+            "item": {
+                "id": "default-item-v2-9",
+                "type": "group",
+                "title": "Antragsberatung",
+                "duration": 15,
+                "blockTypeId": null,
+                "notes": "",
+                "material": "",
+                "durationLocked": false,
+                "color": "#3B82F6",
+                "children": [
+                    {
+                        "id": "default-item-v2-9-1",
+                        "type": "block",
+                        "title": "Antrag aufrufen",
+                        "duration": 2,
+                        "blockTypeId": "motion",
+                        "notes": "",
+                        "material": ""
+                    },
+                    {
+                        "id": "default-item-v2-9-2",
+                        "type": "block",
+                        "title": "Einbringung",
+                        "duration": 5,
+                        "blockTypeId": "introduction",
+                        "notes": "Antragstellende bringen den Antrag ein (in der Regel bis zu 3 Minuten Redezeit).",
+                        "material": ""
+                    },
+                    {
+                        "id": "default-item-v2-9-3",
+                        "type": "block",
+                        "title": "Gegenrede",
+                        "duration": 3,
+                        "blockTypeId": "counter-speech",
+                        "notes": "Gegenrede, bei Bedarf auch Fürrede (je bis zu 3 Minuten). Gibt es keine Gegenrede, weiter zur Abstimmung.",
+                        "material": ""
+                    },
+                    {
+                        "id": "default-item-v2-9-4",
+                        "type": "block",
+                        "title": "Abstimmung",
+                        "duration": 5,
+                        "blockTypeId": "vote",
+                        "notes": "Abstimmung mit Stimmkarten: Ja, Nein, Enthaltung. Ergebnis ins Protokoll aufnehmen.",
+                        "material": "Stimmkarten"
+                    }
+                ]
+            }
+        }
+    ],
+    "templates": [
+        {
+            "id": "default-template-v2-1",
+            "name": "Mitgliederversammlung (2 Stunden)",
+            "data": {
+                "version": "1.0",
+                "workshop": {
+                    "title": "Mitgliederversammlung",
+                    "description": "",
+                    "date": null,
+                    "startTime": "19:00"
+                },
+                "blockTypes": [
+                    {
+                        "id": "motion",
+                        "name": "Antrag",
+                        "color": "#3B82F6"
+                    },
+                    {
+                        "id": "election",
+                        "name": "Wahl",
+                        "color": "#C026D3"
+                    },
+                    {
+                        "id": "vote",
+                        "name": "Abstimmung",
+                        "color": "#059669"
+                    },
+                    {
+                        "id": "introduction",
+                        "name": "Einbringung",
+                        "color": "#0891B2"
+                    },
+                    {
+                        "id": "counter-speech",
+                        "name": "Gegenrede",
+                        "color": "#E11D48"
+                    },
+                    {
+                        "id": "break",
+                        "name": "Pause",
+                        "color": "#6B7280"
+                    },
+                    {
+                        "id": "staging",
+                        "name": "Inszenierung",
+                        "color": "#D97706"
+                    },
+                    {
+                        "id": "instruction",
+                        "name": "Anweisung",
+                        "color": "#C2410C"
+                    }
+                ],
+                "persons": [],
+                "items": [
+                    {
+                        "id": "t1-1",
+                        "type": "block",
+                        "title": "Eröffnung & Begrüßung",
+                        "duration": 10,
+                        "blockTypeId": "staging",
+                        "notes": "Begrüßung durch den Vorstand",
+                        "material": ""
+                    },
+                    {
+                        "id": "t1-2",
+                        "type": "group",
+                        "title": "TOP 1: Formalia",
+                        "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "children": [
+                            {
+                                "id": "t1-2-1",
+                                "type": "block",
+                                "title": "Wahl der Versammlungsleitung",
+                                "duration": 5,
+                                "blockTypeId": "election",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-2-2",
+                                "type": "block",
+                                "title": "Beschluss der Tagesordnung",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "",
+                                "material": "Stimmkarten"
+                            },
+                            {
+                                "id": "t1-2-3",
+                                "type": "block",
+                                "title": "Organisatorische Hinweise",
+                                "duration": 5,
+                                "blockTypeId": "instruction",
+                                "notes": "Abstimmungsverfahren, Redeliste, Pausen",
+                                "material": ""
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t1-3",
+                        "type": "group",
+                        "title": "TOP 2: Bericht des Vorstands",
+                        "duration": 25,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "children": [
+                            {
+                                "id": "t1-3-1",
+                                "type": "block",
+                                "title": "Bericht",
+                                "duration": 15,
+                                "blockTypeId": "introduction",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-3-2",
+                                "type": "block",
+                                "title": "Aussprache",
+                                "duration": 10,
+                                "blockTypeId": null,
+                                "notes": "",
+                                "material": ""
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t1-4",
+                        "type": "group",
+                        "title": "TOP 3: Antrag A1",
+                        "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "children": [
+                            {
+                                "id": "t1-4-1",
+                                "type": "block",
+                                "title": "Antrag aufrufen",
+                                "duration": 2,
+                                "blockTypeId": "motion",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-4-2",
+                                "type": "block",
+                                "title": "Einbringung",
+                                "duration": 5,
+                                "blockTypeId": "introduction",
+                                "notes": "Antragstellende bringen den Antrag ein (in der Regel bis zu 3 Minuten Redezeit).",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-4-3",
+                                "type": "block",
+                                "title": "Gegenrede",
+                                "duration": 3,
+                                "blockTypeId": "counter-speech",
+                                "notes": "Gegenrede, bei Bedarf auch Fürrede (je bis zu 3 Minuten). Gibt es keine Gegenrede, weiter zur Abstimmung.",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-4-4",
+                                "type": "block",
+                                "title": "Abstimmung",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "Abstimmung mit Stimmkarten: Ja, Nein, Enthaltung. Ergebnis ins Protokoll aufnehmen.",
+                                "material": "Stimmkarten"
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t1-5",
+                        "type": "block",
+                        "title": "Pause",
+                        "duration": 10,
+                        "blockTypeId": "break",
+                        "notes": "",
+                        "material": ""
+                    },
+                    {
+                        "id": "t1-6",
+                        "type": "group",
+                        "title": "TOP 4: Wahlen",
+                        "duration": 35,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "children": [
+                            {
+                                "id": "t1-6-1",
+                                "type": "block",
+                                "title": "Vorstellung der Kandidierenden",
+                                "duration": 15,
+                                "blockTypeId": "introduction",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t1-6-2",
+                                "type": "block",
+                                "title": "Wahlgang",
+                                "duration": 15,
+                                "blockTypeId": "election",
+                                "notes": "",
+                                "material": "Stimmzettel, Wahlurne"
+                            },
+                            {
+                                "id": "t1-6-3",
+                                "type": "block",
+                                "title": "Bekanntgabe des Ergebnisses",
+                                "duration": 5,
+                                "blockTypeId": "instruction",
+                                "notes": "",
+                                "material": ""
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t1-7",
+                        "type": "block",
+                        "title": "TOP 5: Verschiedenes",
+                        "duration": 10,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": ""
+                    },
+                    {
+                        "id": "t1-8",
+                        "type": "block",
+                        "title": "Abschluss",
+                        "duration": 5,
+                        "blockTypeId": "staging",
+                        "notes": "",
+                        "material": ""
+                    }
+                ]
+            }
+        },
+        {
+            "id": "default-template-v2-2",
+            "name": "Parteitag mit Antragsberatung",
+            "data": {
+                "version": "1.0",
+                "workshop": {
+                    "title": "Parteitag",
+                    "description": "",
+                    "date": null,
+                    "startTime": "10:00"
+                },
+                "blockTypes": [
+                    {
+                        "id": "motion",
+                        "name": "Antrag",
+                        "color": "#3B82F6"
+                    },
+                    {
+                        "id": "election",
+                        "name": "Wahl",
+                        "color": "#C026D3"
+                    },
+                    {
+                        "id": "vote",
+                        "name": "Abstimmung",
+                        "color": "#059669"
+                    },
+                    {
+                        "id": "introduction",
+                        "name": "Einbringung",
+                        "color": "#0891B2"
+                    },
+                    {
+                        "id": "counter-speech",
+                        "name": "Gegenrede",
+                        "color": "#E11D48"
+                    },
+                    {
+                        "id": "break",
+                        "name": "Pause",
+                        "color": "#6B7280"
+                    },
+                    {
+                        "id": "staging",
+                        "name": "Inszenierung",
+                        "color": "#D97706"
+                    },
+                    {
+                        "id": "instruction",
+                        "name": "Anweisung",
+                        "color": "#C2410C"
+                    }
+                ],
+                "persons": [],
+                "items": [
+                    {
+                        "id": "t2-1",
+                        "type": "block",
+                        "title": "Einlass & Akkreditierung",
+                        "duration": 30,
+                        "blockTypeId": "instruction",
+                        "notes": "Stimmkarten an Delegierte ausgeben",
+                        "material": "Stimmkarten"
+                    },
+                    {
+                        "id": "t2-2",
+                        "type": "block",
+                        "title": "Eröffnung mit Musik & Begrüßung",
+                        "duration": 15,
+                        "blockTypeId": "staging",
+                        "notes": "Einlaufmusik, Licht auf die Bühne, Begrüßung durch das Präsidium",
+                        "material": "Musik, Licht, Mikrofone"
+                    },
+                    {
+                        "id": "t2-3",
+                        "type": "group",
+                        "title": "TOP 1: Konstituierung",
+                        "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "children": [
+                            {
+                                "id": "t2-3-1",
+                                "type": "block",
+                                "title": "Wahl des Präsidiums",
+                                "duration": 5,
+                                "blockTypeId": "election",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-3-2",
+                                "type": "block",
+                                "title": "Beschluss von Tages- und Geschäftsordnung",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "",
+                                "material": "Stimmkarten"
+                            },
+                            {
+                                "id": "t2-3-3",
+                                "type": "block",
+                                "title": "Hinweise zum Ablauf",
+                                "duration": 5,
+                                "blockTypeId": "instruction",
+                                "notes": "",
+                                "material": ""
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t2-4",
+                        "type": "block",
+                        "title": "Grußworte",
+                        "duration": 20,
+                        "blockTypeId": "staging",
+                        "notes": "",
+                        "material": ""
+                    },
+                    {
+                        "id": "t2-5",
+                        "type": "group",
+                        "title": "TOP 2: Antrag A1",
+                        "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "color": "#3B82F6",
+                        "children": [
+                            {
+                                "id": "t2-5-1",
+                                "type": "block",
+                                "title": "Antrag aufrufen",
+                                "duration": 2,
+                                "blockTypeId": "motion",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-5-2",
+                                "type": "block",
+                                "title": "Einbringung",
+                                "duration": 5,
+                                "blockTypeId": "introduction",
+                                "notes": "Antragstellende bringen den Antrag ein (in der Regel bis zu 3 Minuten Redezeit).",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-5-3",
+                                "type": "block",
+                                "title": "Gegenrede",
+                                "duration": 3,
+                                "blockTypeId": "counter-speech",
+                                "notes": "Gegenrede, bei Bedarf auch Fürrede (je bis zu 3 Minuten). Gibt es keine Gegenrede, weiter zur Abstimmung.",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-5-4",
+                                "type": "block",
+                                "title": "Abstimmung",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "Abstimmung mit Stimmkarten: Ja, Nein, Enthaltung. Ergebnis ins Protokoll aufnehmen.",
+                                "material": "Stimmkarten"
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t2-6",
+                        "type": "group",
+                        "title": "TOP 3: Antrag A2",
+                        "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "color": "#3B82F6",
+                        "children": [
+                            {
+                                "id": "t2-6-1",
+                                "type": "block",
+                                "title": "Antrag aufrufen",
+                                "duration": 2,
+                                "blockTypeId": "motion",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-6-2",
+                                "type": "block",
+                                "title": "Einbringung",
+                                "duration": 5,
+                                "blockTypeId": "introduction",
+                                "notes": "Antragstellende bringen den Antrag ein (in der Regel bis zu 3 Minuten Redezeit).",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-6-3",
+                                "type": "block",
+                                "title": "Gegenrede",
+                                "duration": 3,
+                                "blockTypeId": "counter-speech",
+                                "notes": "Gegenrede, bei Bedarf auch Fürrede (je bis zu 3 Minuten). Gibt es keine Gegenrede, weiter zur Abstimmung.",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-6-4",
+                                "type": "block",
+                                "title": "Abstimmung",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "Abstimmung mit Stimmkarten: Ja, Nein, Enthaltung. Ergebnis ins Protokoll aufnehmen.",
+                                "material": "Stimmkarten"
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t2-7",
+                        "type": "block",
+                        "title": "Mittagspause",
+                        "duration": 60,
+                        "blockTypeId": "break",
+                        "notes": "",
+                        "material": ""
+                    },
+                    {
+                        "id": "t2-8",
+                        "type": "group",
+                        "title": "TOP 4: Wahlen",
+                        "duration": 45,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "color": "#C026D3",
+                        "children": [
+                            {
+                                "id": "t2-8-1",
+                                "type": "block",
+                                "title": "Vorstellung der Kandidierenden",
+                                "duration": 20,
+                                "blockTypeId": "introduction",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-8-2",
+                                "type": "block",
+                                "title": "Wahlgang",
+                                "duration": 20,
+                                "blockTypeId": "election",
+                                "notes": "",
+                                "material": "Stimmzettel, Wahlurne"
+                            },
+                            {
+                                "id": "t2-8-3",
+                                "type": "block",
+                                "title": "Bekanntgabe des Ergebnisses",
+                                "duration": 5,
+                                "blockTypeId": "instruction",
+                                "notes": "",
+                                "material": ""
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t2-9",
+                        "type": "block",
+                        "title": "Kaffeepause",
+                        "duration": 15,
+                        "blockTypeId": "break",
+                        "notes": "",
+                        "material": ""
+                    },
+                    {
+                        "id": "t2-10",
+                        "type": "group",
+                        "title": "TOP 5: Dringlichkeitsanträge",
+                        "duration": 15,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "material": "",
+                        "durationLocked": false,
+                        "color": "#16A34A",
+                        "children": [
+                            {
+                                "id": "t2-10-1",
+                                "type": "block",
+                                "title": "Antrag aufrufen",
+                                "duration": 2,
+                                "blockTypeId": "motion",
+                                "notes": "",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-10-2",
+                                "type": "block",
+                                "title": "Einbringung",
+                                "duration": 5,
+                                "blockTypeId": "introduction",
+                                "notes": "Antragstellende bringen den Antrag ein (in der Regel bis zu 3 Minuten Redezeit).",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-10-3",
+                                "type": "block",
+                                "title": "Gegenrede",
+                                "duration": 3,
+                                "blockTypeId": "counter-speech",
+                                "notes": "Gegenrede, bei Bedarf auch Fürrede (je bis zu 3 Minuten). Gibt es keine Gegenrede, weiter zur Abstimmung.",
+                                "material": ""
+                            },
+                            {
+                                "id": "t2-10-4",
+                                "type": "block",
+                                "title": "Abstimmung",
+                                "duration": 5,
+                                "blockTypeId": "vote",
+                                "notes": "Abstimmung mit Stimmkarten: Ja, Nein, Enthaltung. Ergebnis ins Protokoll aufnehmen.",
+                                "material": "Stimmkarten"
+                            }
+                        ]
+                    },
+                    {
+                        "id": "t2-11",
+                        "type": "block",
+                        "title": "Schlusswort & Ausklang",
+                        "duration": 10,
+                        "blockTypeId": "staging",
+                        "notes": "",
+                        "material": ""
+                    }
+                ]
+            }
+        }
+    ]
+}

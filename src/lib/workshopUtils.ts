@@ -6,8 +6,10 @@
  *       add actions create. No React, no side effects.
  * Used by: useWorkshop, useDragHandlers, the planner and timeline
  */
-import { WorkshopData, WorkshopItem, BlockType, DEFAULT_WORKSHOP_TITLE, generateId } from '@/types/workshop';
-import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, DEFAULT_LANES } from '@/lib/workshopDefaults';
+import { WorkshopData, WorkshopItem, BlockType, DEFAULT_WORKSHOP_TITLE, generateId, type ItemUpdate, type PlanField } from '@/types/workshop';
+import { filterFieldValuesForPlan, hasAnyFieldValue } from '@/lib/plan-fields';
+import { MATERIAL_FIELD_ID, upgradePlanData, type PlanUpgradeOptions } from '@/lib/plan-upgrade';
+import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, DEFAULT_LANES, MAX_DEFAULT_DURATION, MIN_DEFAULT_DURATION } from '@/lib/workshopDefaults';
 import { minutesToTime, timeToMinutes } from '@/lib/clock-time';
 import type { TFunction } from 'i18next';
 
@@ -15,12 +17,23 @@ import type { TFunction } from 'i18next';
 // existing plans and share links. These are not translations (those live in
 // public/locales), so changing a translation or adding a language leaves this
 // list untouched. Never change or remove existing entries.
+// English names are listed too, so templates and AI-generated plans in
+// English count as unchanged as well.
 const UNCUSTOMIZED_BLOCK_TYPE_NAMES = new Map<string, readonly string[]>([
+  // Defaults until 2026 (kept for older plans).
   ['input', ['🎤 Vortrag/Input', '🎤 Lecture/Input']],
   ['activity', ['🏃 Übung/Aktivität', '🏃 Exercise/Activity']],
   ['discussion', ['💬 Diskussion', '💬 Discussion']],
-  ['break', ['☕ Pause', '☕ Break']],
+  ['break', ['☕ Pause', '☕ Break', 'Pause', 'Break']],
   ['energizer', ['⚡ Energizer']],
+  // Current defaults (`DEFAULT_BLOCK_TYPES`).
+  ['motion', ['Antrag', 'Motion']],
+  ['election', ['Wahl', 'Election']],
+  ['vote', ['Abstimmung', 'Vote']],
+  ['introduction', ['Einbringung', 'Introduction']],
+  ['counter-speech', ['Gegenrede', 'Counter-speech']],
+  ['staging', ['Inszenierung', 'Staging']],
+  ['instruction', ['Anweisung', 'Instruction']],
 ]);
 
 /**
@@ -33,6 +46,14 @@ export const getBlockTypeName = (type: BlockType, t: TFunction): string => {
     ? t(`blockTypes.${type.id}`)
     : type.name;
 };
+
+/**
+ * The category a block points to, or `null` for none. A deleted category
+ * leaves its id on the blocks (undo can bring it back); such a dangling id
+ * also gives `null`, so the UI treats the block as uncategorised.
+ */
+export const findBlockType = (blockTypes: readonly BlockType[], id: string | null | undefined): BlockType | null =>
+  id ? blockTypes.find((type) => type.id === id) ?? null : null;
 
 /**
  * Returns the display title for a workshop. The built-in default is translated,
@@ -113,17 +134,26 @@ export const findParentId = (
 export const updateItemInTree = (
   items: WorkshopItem[],
   id: string,
-  updates: Partial<WorkshopItem>
+  updates: ItemUpdate
 ): WorkshopItem[] => {
-  return items.map(item => {
+  // Only the path to the item is copied: every other item (and list) stays the same object,
+  // so the cards of untouched items need not render again (memoized timeline rows).
+  let changed = false;
+  const next = items.map(item => {
     if (item.id === id) {
-      return { ...item, ...updates };
+      changed = true;
+      return { ...item, ...(typeof updates === 'function' ? updates(item) : updates) };
     }
     if (item.children) {
-      return { ...item, children: updateItemInTree(item.children, id, updates) };
+      const children = updateItemInTree(item.children, id, updates);
+      if (children !== item.children) {
+        changed = true;
+        return { ...item, children };
+      }
     }
     return item;
   });
+  return changed ? next : items;
 };
 
 /**
@@ -234,11 +264,11 @@ export const calculateBreakoutDuration = (item: WorkshopItem): number => {
   return Math.max(...laneDurations, 0);
 };
 
-/** Nothing would be lost without it: no title, notes, material, people or content. */
+/** Nothing would be lost without it: no title, notes, field values, people or content. */
 export const isBlankItem = (item: WorkshopItem): boolean =>
   !item.title.trim() &&
   !item.notes?.trim() &&
-  !item.material?.trim() &&
+  !hasAnyFieldValue(item) &&
   !item.personIds?.length &&
   !item.children?.length;
 
@@ -305,36 +335,70 @@ export const removeBreakoutLane = (
  * Updates group and breakout duration based on children, if not locked
  */
 export const updateGroupDurations = (items: WorkshopItem[]): WorkshopItem[] => {
-  return items.map(item => {
+  // Items whose duration and children stay as they are keep their identity (see updateItemInTree).
+  let changed = false;
+  const next = items.map(item => {
     // Update children first (recursive)
-    const updatedItem = item.children 
-      ? { ...item, children: updateGroupDurations(item.children) }
-      : item;
-    
+    let updatedItem = item;
+    if (item.children) {
+      const children = updateGroupDurations(item.children);
+      if (children !== item.children) updatedItem = { ...item, children };
+    }
+
     // Update duration if it's a group and not locked
     if (updatedItem.type === 'group' && !updatedItem.durationLocked && updatedItem.children) {
       const childrenDuration = calculateChildrenDuration(updatedItem.children);
-      return { ...updatedItem, duration: childrenDuration };
+      if (childrenDuration !== updatedItem.duration) updatedItem = { ...updatedItem, duration: childrenDuration };
     }
-    
+
     // Update duration if it's a breakout and not locked
     if (updatedItem.type === 'breakout' && !updatedItem.durationLocked && updatedItem.children) {
       const maxLaneDuration = calculateBreakoutDuration(updatedItem);
-      return { ...updatedItem, duration: maxLaneDuration };
+      if (maxLaneDuration !== updatedItem.duration) updatedItem = { ...updatedItem, duration: maxLaneDuration };
     }
-    
+
+    if (updatedItem !== item) changed = true;
     return updatedItem;
   });
+  return changed ? next : items;
 };
 
-/** The block a sidebar block type creates, whether it is clicked, dragged or added by shortcut. */
+/** A valid default duration of a category: a whole number of minutes from 1 to 1440. */
+export const isValidDefaultDuration = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= MIN_DEFAULT_DURATION && value <= MAX_DEFAULT_DURATION;
+
+/** Minutes a new block of this category (or an untyped block) starts with; invalid values count as none. */
+export const getDefaultDuration = (type: BlockType | null | undefined): number =>
+  type && isValidDefaultDuration(type.defaultDuration) ? type.defaultDuration : DEFAULT_BLOCK_DURATION;
+
+/**
+ * The update that gives a block another category (`null` = none). While the
+ * block still has the default duration of its current category (nobody
+ * changed it), the duration follows to the new category's default; a
+ * duration set by hand stays. One update, so one undo step restores both.
+ */
+export const changeBlockTypeUpdate = (
+  item: Pick<WorkshopItem, 'blockTypeId' | 'duration'>,
+  nextTypeId: string | null,
+  blockTypes: readonly BlockType[],
+): Pick<WorkshopItem, 'blockTypeId'> & Partial<Pick<WorkshopItem, 'duration'>> => {
+  const before = getDefaultDuration(findBlockType(blockTypes, item.blockTypeId));
+  const after = getDefaultDuration(findBlockType(blockTypes, nextTypeId));
+  return item.duration === before && after !== before
+    ? { blockTypeId: nextTypeId, duration: after }
+    : { blockTypeId: nextTypeId };
+};
+
+/**
+ * The block a sidebar block type creates, whether it is clicked, dragged or
+ * added by shortcut: titled after the category, with its default duration.
+ */
 export const createBlockOfType = (blockType: BlockType, t: TFunction): Omit<WorkshopItem, 'id'> => ({
   type: 'block',
   blockTypeId: blockType.id,
   title: getBlockTypeName(blockType, t),
-  duration: DEFAULT_BLOCK_DURATION,
+  duration: getDefaultDuration(blockType),
   notes: '',
-  material: '',
 });
 
 /** A new untyped block with its default title and duration. */
@@ -344,7 +408,6 @@ export const createNewBlock = (t: TFunction): Omit<WorkshopItem, 'id'> => ({
   title: t('block.newBlock'),
   duration: DEFAULT_BLOCK_DURATION,
   notes: '',
-  material: '',
 });
 
 /** A new empty group, its duration following its children. */
@@ -354,7 +417,6 @@ export const createNewGroup = (t: TFunction): Omit<WorkshopItem, 'id'> => ({
   title: t('block.newGroup'),
   duration: 0,
   notes: '',
-  material: '',
   children: [],
   durationLocked: false,
 });
@@ -366,7 +428,6 @@ export const createNewBreakout = (t: TFunction): Omit<WorkshopItem, 'id'> => ({
   title: t('block.newBreakout'),
   duration: DEFAULT_BREAKOUT_DURATION,
   notes: '',
-  material: '',
   children: [],
   parallel: true,
   lanes: DEFAULT_LANES,
@@ -389,12 +450,49 @@ const withoutPersons = ({ personIds: _personIds, lanePersons: _lanePersons, ...i
  * of its settings, gives every nested item its own ID so that an entry can be
  * added repeatedly, and leaves the room to the place it is dropped in. Persons
  * belong to the plan the entry was saved from, so their assignments are dropped
- * at every depth.
+ * at every depth. Field values are kept only for fields of the target plan
+ * (`planFields`, same ID and a fitting type), files never.
  */
-export const createItemFromLibrary = (libraryItem: WorkshopItem): Omit<WorkshopItem, 'id'> => {
-  const { id: _id, laneIndex: _laneIndex, ...item } = copyWithNewIds(withoutPersons(libraryItem));
+export const createItemFromLibrary = (libraryItem: WorkshopItem, planFields: PlanField[] = []): Omit<WorkshopItem, 'id'> => {
+  const { id: _id, laneIndex: _laneIndex, ...item } = copyWithNewIds(
+    filterFieldValuesForPlan(withoutPersons(libraryItem), planFields),
+  );
   return item;
 };
+
+/**
+ * The material of a library entry that the item it created (`created`, with
+ * the IDs it got in the plan) lost because the plan has no text field
+ * `material-field` (the former built-in „Material“, see plan-upgrade.ts):
+ * value per created item ID, for the toast action „Feld „Material“ anlegen“.
+ * Empty when the plan keeps it or the entry has none.
+ */
+export const droppedLibraryMaterial = (
+  libraryItem: WorkshopItem,
+  created: WorkshopItem,
+  planFields: PlanField[] = [],
+): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (planFields.some((field) => field.id === MATERIAL_FIELD_ID && field.type === 'longtext')) return out;
+  // createItemFromLibrary keeps the shape: children correspond one to one, in order.
+  const walk = (source: WorkshopItem, target: WorkshopItem) => {
+    const value = source.fieldValues?.[MATERIAL_FIELD_ID];
+    if (typeof value === 'string' && value.trim() !== '' && target.id) out[target.id] = value;
+    const children = source.children ?? [];
+    const targets = target.children ?? [];
+    children.forEach((child, index) => targets[index] && walk(child, targets[index]));
+  };
+  walk(libraryItem, created);
+  return out;
+};
+
+/**
+ * Every inbound plan (server, links, previews): brought into today's format
+ * (`upgradePlanData`, src/lib/plan-upgrade.ts), negative durations repaired.
+ * `maxFields` = 20 minus the fields hidden from the reader.
+ */
+export const normalizeInboundPlan = (data: WorkshopData, options: PlanUpgradeOptions = {}): WorkshopData =>
+  withoutNegativeDurations(upgradePlanData(data, options));
 
 const withoutFixedStartTimes = ({ fixedStartTime: _fixedStartTime, ...item }: WorkshopItem): WorkshopItem => ({
   ...item,

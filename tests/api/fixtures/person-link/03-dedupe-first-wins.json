@@ -1,0 +1,194 @@
+{
+    "name": "03-dedupe-first-wins",
+    "description": "Stehen beide Personen in einer Liste, bleibt die bleibende Person einmal an der Stelle des ersten Vorkommens; Listen ohne aufgehende Person bleiben unverändert (auch mit Doppelten).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "p-anna",
+                "name": "Anna",
+                "color": "#2C8DFE"
+            },
+            {
+                "id": "x",
+                "name": "X",
+                "color": "#2C8DFE"
+            },
+            {
+                "id": "auto-1",
+                "name": "Anna Berg",
+                "color": "#2C8DFE",
+                "userId": 7
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "title": "a",
+                "duration": 10,
+                "blockTypeId": null,
+                "notes": "",
+                "personIds": [
+                    "auto-1",
+                    "x",
+                    "p-anna"
+                ]
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "title": "b",
+                "duration": 10,
+                "blockTypeId": null,
+                "notes": "",
+                "personIds": [
+                    "p-anna",
+                    "auto-1"
+                ]
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "title": "c",
+                "duration": 10,
+                "blockTypeId": null,
+                "notes": "",
+                "personIds": [
+                    "x",
+                    "x"
+                ]
+            }
+        ],
+        "fields": [
+            {
+                "id": "f1",
+                "name": "F",
+                "type": "longtext",
+                "visibleTo": {
+                    "personIds": [
+                        "p-anna",
+                        "auto-1"
+                    ],
+                    "teamIds": []
+                }
+            }
+        ]
+    },
+    "args": {
+        "userId": 7,
+        "accountName": "Anna Berg",
+        "useAccountName": false,
+        "ownerId": 1,
+        "personId": "p-anna"
+    },
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "p-anna",
+                    "name": "Anna",
+                    "color": "#2C8DFE",
+                    "userId": 7
+                },
+                {
+                    "id": "x",
+                    "name": "X",
+                    "color": "#2C8DFE"
+                }
+            ],
+            "items": [
+                {
+                    "id": "a",
+                    "type": "block",
+                    "title": "a",
+                    "duration": 10,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "personIds": [
+                        "p-anna",
+                        "x"
+                    ]
+                },
+                {
+                    "id": "b",
+                    "type": "block",
+                    "title": "b",
+                    "duration": 10,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "personIds": [
+                        "p-anna"
+                    ]
+                },
+                {
+                    "id": "c",
+                    "type": "block",
+                    "title": "c",
+                    "duration": 10,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "personIds": [
+                        "x",
+                        "x"
+                    ]
+                }
+            ],
+            "fields": [
+                {
+                    "id": "f1",
+                    "name": "F",
+                    "type": "longtext",
+                    "visibleTo": {
+                        "personIds": [
+                            "p-anna"
+                        ],
+                        "teamIds": []
+                    }
+                }
+            ]
+        },
+        "result": {
+            "personId": "p-anna",
+            "name": "Anna",
+            "absorbed": [
+                {
+                    "id": "auto-1",
+                    "name": "Anna Berg"
+                }
+            ],
+            "linked": true,
+            "renamed": null,
+            "team": null,
+            "changed": true
+        },
+        "visibilityChanged": false
+    }
+}

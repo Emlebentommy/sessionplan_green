@@ -1,0 +1,307 @@
+{
+    "name": "06-twenty-fields-to-notes",
+    "description": "20 eigene Felder: Material wird an die Notizen angehängt (mit und ohne vorhandene Notizen; Notizen als Zahl werden Text wie in JavaScript).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "f1",
+                "name": "Feld 1",
+                "type": "longtext"
+            },
+            {
+                "id": "f2",
+                "name": "Feld 2",
+                "type": "longtext"
+            },
+            {
+                "id": "f3",
+                "name": "Feld 3",
+                "type": "longtext"
+            },
+            {
+                "id": "f4",
+                "name": "Feld 4",
+                "type": "longtext"
+            },
+            {
+                "id": "f5",
+                "name": "Feld 5",
+                "type": "longtext"
+            },
+            {
+                "id": "f6",
+                "name": "Feld 6",
+                "type": "longtext"
+            },
+            {
+                "id": "f7",
+                "name": "Feld 7",
+                "type": "longtext"
+            },
+            {
+                "id": "f8",
+                "name": "Feld 8",
+                "type": "longtext"
+            },
+            {
+                "id": "f9",
+                "name": "Feld 9",
+                "type": "longtext"
+            },
+            {
+                "id": "f10",
+                "name": "Feld 10",
+                "type": "longtext"
+            },
+            {
+                "id": "f11",
+                "name": "Feld 11",
+                "type": "longtext"
+            },
+            {
+                "id": "f12",
+                "name": "Feld 12",
+                "type": "longtext"
+            },
+            {
+                "id": "f13",
+                "name": "Feld 13",
+                "type": "longtext"
+            },
+            {
+                "id": "f14",
+                "name": "Feld 14",
+                "type": "longtext"
+            },
+            {
+                "id": "f15",
+                "name": "Feld 15",
+                "type": "longtext"
+            },
+            {
+                "id": "f16",
+                "name": "Feld 16",
+                "type": "longtext"
+            },
+            {
+                "id": "f17",
+                "name": "Feld 17",
+                "type": "longtext"
+            },
+            {
+                "id": "f18",
+                "name": "Feld 18",
+                "type": "longtext"
+            },
+            {
+                "id": "f19",
+                "name": "Feld 19",
+                "type": "longtext"
+            },
+            {
+                "id": "f20",
+                "name": "Feld 20",
+                "type": "longtext"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "Begrüßung",
+                "material": "Laptop"
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "material": "Beamer"
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": 5,
+                "material": "Kabel"
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "f1",
+                "name": "Feld 1",
+                "type": "longtext"
+            },
+            {
+                "id": "f2",
+                "name": "Feld 2",
+                "type": "longtext"
+            },
+            {
+                "id": "f3",
+                "name": "Feld 3",
+                "type": "longtext"
+            },
+            {
+                "id": "f4",
+                "name": "Feld 4",
+                "type": "longtext"
+            },
+            {
+                "id": "f5",
+                "name": "Feld 5",
+                "type": "longtext"
+            },
+            {
+                "id": "f6",
+                "name": "Feld 6",
+                "type": "longtext"
+            },
+            {
+                "id": "f7",
+                "name": "Feld 7",
+                "type": "longtext"
+            },
+            {
+                "id": "f8",
+                "name": "Feld 8",
+                "type": "longtext"
+            },
+            {
+                "id": "f9",
+                "name": "Feld 9",
+                "type": "longtext"
+            },
+            {
+                "id": "f10",
+                "name": "Feld 10",
+                "type": "longtext"
+            },
+            {
+                "id": "f11",
+                "name": "Feld 11",
+                "type": "longtext"
+            },
+            {
+                "id": "f12",
+                "name": "Feld 12",
+                "type": "longtext"
+            },
+            {
+                "id": "f13",
+                "name": "Feld 13",
+                "type": "longtext"
+            },
+            {
+                "id": "f14",
+                "name": "Feld 14",
+                "type": "longtext"
+            },
+            {
+                "id": "f15",
+                "name": "Feld 15",
+                "type": "longtext"
+            },
+            {
+                "id": "f16",
+                "name": "Feld 16",
+                "type": "longtext"
+            },
+            {
+                "id": "f17",
+                "name": "Feld 17",
+                "type": "longtext"
+            },
+            {
+                "id": "f18",
+                "name": "Feld 18",
+                "type": "longtext"
+            },
+            {
+                "id": "f19",
+                "name": "Feld 19",
+                "type": "longtext"
+            },
+            {
+                "id": "f20",
+                "name": "Feld 20",
+                "type": "longtext"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "Begrüßung\n\nMaterial: Laptop"
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "Material: Beamer"
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": "5\n\nMaterial: Kabel"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 3,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": "notes",
+        "materialFieldId": null,
+        "builtinMaterialRemoved": false,
+        "textFields": []
+    }
+}

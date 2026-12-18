@@ -1,0 +1,137 @@
+{
+    "name": "07-several-absorbed",
+    "description": "Mehrere Einträge mit demselben Konto (REST/MCP) gehen alle auf; das erste Team aus ihnen wird übernommen.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "auto-1",
+                "name": "Anna Berg",
+                "color": "#2C8DFE",
+                "userId": 7
+            },
+            {
+                "id": "p-anna",
+                "name": "Anna",
+                "color": "#2C8DFE"
+            },
+            {
+                "id": "auto-2",
+                "name": "A. Berg",
+                "color": "#2C8DFE",
+                "userId": 7,
+                "teamId": "t1"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "title": "a",
+                "duration": 10,
+                "blockTypeId": null,
+                "notes": "",
+                "personIds": [
+                    "auto-2",
+                    "auto-1"
+                ]
+            }
+        ],
+        "teams": [
+            {
+                "id": "t1",
+                "name": "T1",
+                "color": "#333333"
+            }
+        ]
+    },
+    "args": {
+        "userId": 7,
+        "accountName": "Anna Berg",
+        "useAccountName": false,
+        "ownerId": 1,
+        "personId": "p-anna"
+    },
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "p-anna",
+                    "name": "Anna",
+                    "color": "#2C8DFE",
+                    "teamId": "t1",
+                    "userId": 7
+                }
+            ],
+            "items": [
+                {
+                    "id": "a",
+                    "type": "block",
+                    "title": "a",
+                    "duration": 10,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "personIds": [
+                        "p-anna"
+                    ]
+                }
+            ],
+            "teams": [
+                {
+                    "id": "t1",
+                    "name": "T1",
+                    "color": "#333333"
+                }
+            ]
+        },
+        "result": {
+            "personId": "p-anna",
+            "name": "Anna",
+            "absorbed": [
+                {
+                    "id": "auto-1",
+                    "name": "Anna Berg"
+                },
+                {
+                    "id": "auto-2",
+                    "name": "A. Berg"
+                }
+            ],
+            "linked": true,
+            "renamed": null,
+            "team": {
+                "from": null,
+                "to": "t1"
+            },
+            "changed": true
+        },
+        "visibilityChanged": false
+    }
+}

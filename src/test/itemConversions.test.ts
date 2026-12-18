@@ -48,7 +48,7 @@ describe('applyItemConversion', () => {
       duration: 20,
       fixedStartTime: '09:30',
       notes: 'n',
-      material: 'm',
+      fieldValues: { f1: 'm' },
       personIds: ['p1'],
     });
     const result = applyItemConversion([makeBlock({ id: 'a' }), block], 'b', 'block-to-group')!;

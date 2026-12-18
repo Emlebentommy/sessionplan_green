@@ -4,12 +4,15 @@ import { WorkshopItem, BlockType, Person } from '@/types/workshop';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { BlockCard } from './BlockCard';
+import { AddChildEdge } from './atoms/AddChildEdge';
 import { GapIndicator } from './atoms/GapIndicator';
 import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
 import { useIsLg } from '@/hooks/use-lg';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
 import type { PlayState } from '@/lib/playModeUtils';
 import { bindChildBlockActions, type ChildItemCallbacks } from '@/lib/timelineItemProps';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface SameInAllLanesViewProps extends ChildItemCallbacks {
   item: WorkshopItem;
@@ -33,6 +36,8 @@ export const SameInAllLanesView = ({
   const { activeId } = useDragDropContext();
   const sortingStrategy = useSortingStrategy();
   const isLg = useIsLg();
+  const canHover = useMediaQuery('(hover: hover)');
+  const readOnly = usePlannerReadOnly();
 
   const isAnyBlockBeingDragged = activeId !== null;
   const lane0Children =
@@ -43,11 +48,18 @@ export const SameInAllLanesView = ({
   const diff = item.duration - lane0Duration;
   // Empty: the whole room adds a block on click; the hover shows on its add button.
   const addOnRoomClick = onAddChild && lane0Children.length === 0;
+  // With blocks, from lg on with a pointer that can hover: a "+ Block" pill at the bottom of the
+  // rooms (inside them, the card clips overflow); otherwise the add button below the blocks.
+  const showAddEdge = !!onAddChild && lane0Children.length > 0 && isLg && canHover;
 
   return (
     <div
       onClick={addOnRoomClick ? () => onAddChild('block', 0) : undefined}
-      className={cn('-m-4 p-4 rounded-b-lg', addOnRoomClick && 'group/room cursor-pointer')}
+      className={cn(
+        'group/lane relative -m-4 p-4 rounded-b-lg',
+        addOnRoomClick && 'group/room cursor-pointer',
+        showAddEdge && 'pb-9',
+      )}
     >
       {item.children && item.children.length > 0 ? (
         <SortableContext
@@ -105,7 +117,7 @@ export const SameInAllLanesView = ({
       ) : (
         <div className="text-center py-8 text-muted-foreground text-sm flex flex-col items-center justify-center min-h-[80px]">
           <p>{t('block.noBlocksInBreakout')}</p>
-          <p className="text-xs mt-1 opacity-70">{t('block.dragHereOrClick')}</p>
+          {!readOnly && <p className="text-xs mt-1 opacity-70">{t('block.dragHereOrClick')}</p>}
         </div>
       )}
 
@@ -115,7 +127,7 @@ export const SameInAllLanesView = ({
         </div>
       )}
 
-      {onAddChild && (!isLg || !item.children || item.children.length === 0) && (
+      {onAddChild && !showAddEdge && (
         <div className="mt-3 pt-3 border-t border-dashed print:hidden">
           <Button
             variant="ghost"
@@ -134,6 +146,15 @@ export const SameInAllLanesView = ({
             {t('block.addBlock')}
           </Button>
         </div>
+      )}
+      {showAddEdge && (
+        <AddChildEdge
+          scope="lane"
+          placement="inside"
+          label={t('block.addBlock')}
+          text={t('block.addBlockShort')}
+          onAdd={() => onAddChild('block', 0)}
+        />
       )}
     </div>
   );

@@ -13,10 +13,10 @@
  *   2. The "Add block" button calls onAddChild when clicked
  *   3. Toggling from sameInAllBreakouts=false → true does not throw
  */
+import { useState } from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { HelmetProvider } from 'react-helmet-async';
 import { DndContext } from '@dnd-kit/core';
 import { LocaleProvider } from '@/contexts/LocaleContext';
 import { LibraryProvider } from '@/contexts/LibraryContext';
@@ -31,7 +31,6 @@ const makeBreakout = (overrides: Partial<WorkshopItem> = {}): WorkshopItem => ({
   title: 'Test Breakout',
   duration: 30,
   notes: '',
-  material: '',
   children: [],
   parallel: true,
   lanes: 2,
@@ -46,32 +45,29 @@ const makeBlock = (id: string, laneIndex: number): WorkshopItem => ({
   title: `Block ${id}`,
   duration: 10,
   notes: '',
-  material: '',
   laneIndex,
 });
 
 function wrap(node: React.ReactNode) {
   return render(
-    <HelmetProvider>
-      <MemoryRouter>
-        <LocaleProvider>
-          <LibraryProvider>
-            <DndContext>
-              <DragDropProvider
-                value={{
-                  activeId: null,
-                  activeData: undefined,
-                  activeParentId: null,
-                  dropIndicator: null,
-                }}
-              >
-                {node}
-              </DragDropProvider>
-            </DndContext>
-          </LibraryProvider>
-        </LocaleProvider>
-      </MemoryRouter>
-    </HelmetProvider>,
+    <MemoryRouter>
+      <LocaleProvider>
+        <LibraryProvider>
+          <DndContext>
+            <DragDropProvider
+              value={{
+                activeId: null,
+                activeData: undefined,
+                activeParentId: null,
+                dropIndicator: null,
+              }}
+            >
+              {node}
+            </DragDropProvider>
+          </DndContext>
+        </LibraryProvider>
+      </LocaleProvider>
+    </MemoryRouter>,
   );
 }
 
@@ -142,7 +138,6 @@ describe('BreakoutCard sameInAllBreakouts toggle — onAddChild fix', () => {
     // Use a state-driven harness so we can re-render SameInAllLanesView
     // *inside* the same provider tree (not via React Testing Library's
     // top-level rerender, which would lose the DragDropProvider).
-    const { useState } = require('react');
     const Harness = () => {
       const [enabled, setEnabled] = useState(false);
       const breakout = makeBreakout({

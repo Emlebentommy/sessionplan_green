@@ -1,313 +1,100 @@
 import { Toaster as Sonner } from "@/components/primitives/sonner";
 import { TooltipProvider } from "@/components/primitives/tooltip";
-import { createBrowserRouter, RouterProvider, useLocation, Outlet, useNavigation } from "react-router-dom";
-import { HelmetProvider } from "react-helmet-async";
-import { Suspense, useEffect, useRef } from "react";
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router-dom";
+import { Suspense, useEffect } from "react";
 import { lazyPage } from "./lib/lazyRoute";
-import { resetPrerenderReady, signalPrerenderReadyAfterPaint, isPrerendering } from "./lib/prerender";
+import { ROUTES } from "./lib/routes";
+import { AuthProvider } from "./contexts/AuthContext";
 import { LibraryProvider } from "./contexts/LibraryContext";
 import { LocaleProvider } from "./contexts/LocaleContext";
 import { LoadingScreen } from "./components/states/LoadingScreen";
 import { ErrorBoundary } from "./components/states/ErrorBoundary";
-import { LanguageHint } from "./components/atoms/LanguageHint";
-import { WorkshopPageContext } from "./contexts/WorkshopPageContext";
-import {
-  blogArticleLoader,
-  blogIndexLoader,
-  blogCategoryLoader,
-  homePageLoader,
-  templateArticleLoader,
-  templateCategoryLoader,
-  templatesIndexLoader,
-  landingPageLoader,
-  landingPagesLoader,
-  landingPageHubLoader,
-} from "./lib/routeLoaders";
+import { RequireAuth } from "./components/auth/RequireAuth";
+import { AppShell } from "./components/layout/AppShell";
+import { PreferencesSync } from "./components/settings/PreferencesSync";
 
-import { siteRoutes, SiteFeedback } from '@/integrations/site';
-
-// Layout component that wires page chrome and document title handling
+/** Root of every route: scroll reset on page change and the redirect of old snapshot links. */
 function RootLayout() {
   const location = useLocation();
-  const navigation = useNavigation();
-  const workshopPageRef = useRef(false);
-  workshopPageRef.current = false;
 
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [location]);
-
-  useEffect(() => {
-    resetPrerenderReady();
   }, [location.pathname]);
 
-  useEffect(() => {
-    let fired = false;
+  // Snapshot links used to be `/#data=…`; they now live under /snapshot.
+  if (location.pathname === ROUTES.dashboard && location.hash.startsWith("#data=")) {
+    return <Navigate to={{ pathname: ROUTES.snapshot, search: location.search, hash: location.hash }} replace />;
+  }
 
-    const handleScroll = () => {
-      if (!fired && window.scrollY > window.innerHeight) {
-        fired = true;
-      }
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-    };
-  }, [location.pathname]);
-
-  useEffect(() => {
-    if (!isPrerendering()) {
-      return;
-    }
-
-    if (location.pathname === "/landing-pages" || location.pathname === "/en/landing-pages") {
-      return;
-    }
-
-    if (navigation.state !== "idle") {
-      return;
-    }
-
-    return signalPrerenderReadyAfterPaint();
-  }, [location.pathname, navigation.state]);
-  
-  return (
-    <>
-      <WorkshopPageContext.Provider value={workshopPageRef}>
-        <LocaleProvider>
-          <Outlet />
-          {/* Voluntary language suggestion — rendered once here so it behaves
-              uniformly on every page as a floating bubble (bottom-right). */}
-          <LanguageHint />
-        </LocaleProvider>
-      </WorkshopPageContext.Provider>
-      <SiteFeedback key={location.pathname} />
-    </>
-  );
+  return <Outlet />;
 }
 
-// Router configuration with data loaders
 const router = createBrowserRouter([
   {
     element: <RootLayout />,
-    errorElement: <LocaleProvider><ErrorBoundary /></LocaleProvider>,
+    errorElement: <ErrorBoundary />,
     children: [
-      ...siteRoutes,
-      // ── DE routes (no prefix) ─────────────────────────────────────────────
+      // ── Public ──────────────────────────────────────────────────────────
+      { path: "/login", lazy: lazyPage(() => import("./pages/LoginPage")) },
+      { path: "/register", lazy: lazyPage(() => import("./pages/RegisterPage")) },
+      { path: "/setup", lazy: lazyPage(() => import("./pages/SetupPage")) },
+      { path: "/reset/:token", lazy: lazyPage(() => import("./pages/ResetPasswordPage")) },
+      { path: "/p/:token", lazy: lazyPage(() => import("./pages/PublicSessionPage")) },
+      { path: "/a/:token", lazy: lazyPage(() => import("./pages/AgendaSessionPage")) },
+      { path: "/snapshot", lazy: lazyPage(() => import("./pages/SnapshotPage")) },
+
+      // ── Login required ──────────────────────────────────────────────────
       {
-        path: "/",
-        lazy: lazyPage(() => import("./pages/Index")),
-        loader: homePageLoader,
-      },
-      {
-        path: "/blog",
-        lazy: lazyPage(() => import("./pages/Blog")),
-        loader: blogIndexLoader,
-      },
-      {
-        path: "/blog/workshop-methoden",
-        lazy: lazyPage(() => import("./pages/BlogCategory")),
-        loader: (args) => blogCategoryLoader(args, 'workshop-methoden'),
-      },
-      {
-        path: "/blog/sessionplan-neuigkeiten",
-        lazy: lazyPage(() => import("./pages/BlogCategory")),
-        loader: (args) => blogCategoryLoader(args, 'sessionplan-neuigkeiten'),
-      },
-      {
-        path: "/blog/tool-tipps",
-        lazy: lazyPage(() => import("./pages/BlogCategory")),
-        loader: (args) => blogCategoryLoader(args, 'tool-tipps'),
-      },
-      {
-        path: "/blog/ki-im-workshop",
-        lazy: lazyPage(() => import("./pages/BlogCategory")),
-        loader: (args) => blogCategoryLoader(args, 'ki-im-workshop'),
-      },
-      {
-        path: "/blog/:slug",
-        lazy: lazyPage(() => import("./pages/BlogArticle")),
-        loader: blogArticleLoader,
-      },
-      {
-        path: "/templates",
-        lazy: lazyPage(() => import("./pages/Templates")),
-        loader: templatesIndexLoader,
-      },
-      {
-        path: "/templates/retrospektive",
-        lazy: lazyPage(() => import("./pages/TemplateCategory")),
-        loader: (args) => templateCategoryLoader(args, 'retrospektive'),
-      },
-      {
-        path: "/templates/liberating-structures",
-        lazy: lazyPage(() => import("./pages/TemplateCategory")),
-        loader: (args) => templateCategoryLoader(args, 'liberating-structures'),
-      },
-      {
-        path: "/templates/workshop",
-        lazy: lazyPage(() => import("./pages/TemplateCategory")),
-        loader: (args) => templateCategoryLoader(args, 'workshop'),
-      },
-      {
-        path: "/templates/entscheidung",
-        lazy: lazyPage(() => import("./pages/TemplateCategory")),
-        loader: (args) => templateCategoryLoader(args, 'entscheidung'),
-      },
-      {
-        path: "/templates/:slug",
-        lazy: lazyPage(() => import("./pages/LandingPage")),
-        loader: templateArticleLoader,
-      },
-      {
-        path: "/landing-pages",
-        lazy: lazyPage(() => import("./pages/LandingPages")),
-        loader: landingPagesLoader,
-      },
-      {
-        path: "/landing-pages/workshops",
-        lazy: lazyPage(() => import("./pages/LandingPageHub")),
-        loader: (args) => landingPageHubLoader(args, 'workshops'),
-      },
-      {
-        path: "/landing-pages/events",
-        lazy: lazyPage(() => import("./pages/LandingPageHub")),
-        loader: (args) => landingPageHubLoader(args, 'events'),
-      },
-      {
-        path: "/landing-pages/feiern-feste",
-        lazy: lazyPage(() => import("./pages/LandingPageHub")),
-        loader: (args) => landingPageHubLoader(args, 'feiern-feste'),
-      },
-      {
-        path: "/landing-pages/bildung-unterricht",
-        lazy: lazyPage(() => import("./pages/LandingPageHub")),
-        loader: (args) => landingPageHubLoader(args, 'bildung-unterricht'),
-      },
-      {
-        path: "/404",
-        lazy: lazyPage(() => import("./pages/NotFound")),
-      },
-      {
-        path: "/:slug",
-        lazy: lazyPage(() => import("./pages/LandingPage")),
-        loader: landingPageLoader,
+        // The library belongs to the logged-in person: loaded once per login.
+        element: (
+          <RequireAuth>
+            <LibraryProvider>
+              <Outlet />
+            </LibraryProvider>
+          </RequireAuth>
+        ),
+        children: [
+          // The planner keeps its own full-screen layout.
+          { path: "/s/:sessionId", lazy: lazyPage(() => import("./pages/SessionPage")) },
+          // Preview of a saved version: a read-only planner of its own (editors; the API decides).
+          { path: "/s/:sessionId/versions/:versionId", lazy: lazyPage(() => import("./pages/VersionPreviewPage")) },
+          {
+            element: <AppShell />,
+            children: [
+              { path: "/", lazy: lazyPage(() => import("./pages/DashboardPage")) },
+              { path: "/settings/:tab?", lazy: lazyPage(() => import("./pages/SettingsPage")) },
+              { path: "/join/:token", lazy: lazyPage(() => import("./pages/JoinPage")) },
+            ],
+          },
+        ],
       },
 
-      // ── EN routes (/en prefix) ────────────────────────────────────────────
+      // ── Login required, without the app frame ─────────────────────────
+      // OAuth consent of the AI connection (authorization endpoint). A login
+      // that is missing sends the person to /login?next=<path+query> and back.
       {
-        path: "/en",
-        lazy: lazyPage(() => import("./pages/Index")),
-        loader: homePageLoader,
-      },
-      {
-        path: "/en/blog",
-        lazy: lazyPage(() => import("./pages/Blog")),
-        loader: blogIndexLoader,
-      },
-      {
-        path: "/en/blog/workshop-methods",
-        lazy: lazyPage(() => import("./pages/BlogCategory")),
-        loader: (args) => blogCategoryLoader(args, 'workshop-methods'),
-      },
-      {
-        path: "/en/blog/sessionplan-news",
-        lazy: lazyPage(() => import("./pages/BlogCategory")),
-        loader: (args) => blogCategoryLoader(args, 'sessionplan-news'),
-      },
-      {
-        path: "/en/blog/tool-tips",
-        lazy: lazyPage(() => import("./pages/BlogCategory")),
-        loader: (args) => blogCategoryLoader(args, 'tool-tips'),
-      },
-      {
-        path: "/en/blog/ai-in-workshops",
-        lazy: lazyPage(() => import("./pages/BlogCategory")),
-        loader: (args) => blogCategoryLoader(args, 'ai-in-workshops'),
-      },
-      {
-        path: "/en/blog/:slug",
-        lazy: lazyPage(() => import("./pages/BlogArticle")),
-        loader: blogArticleLoader,
-      },
-      {
-        path: "/en/templates",
-        lazy: lazyPage(() => import("./pages/Templates")),
-        loader: templatesIndexLoader,
-      },
-      {
-        path: "/en/templates/retrospective",
-        lazy: lazyPage(() => import("./pages/TemplateCategory")),
-        loader: (args) => templateCategoryLoader(args, 'retrospective'),
-      },
-      {
-        path: "/en/templates/liberating-structures",
-        lazy: lazyPage(() => import("./pages/TemplateCategory")),
-        loader: (args) => templateCategoryLoader(args, 'liberating-structures'),
-      },
-      {
-        path: "/en/templates/workshop",
-        lazy: lazyPage(() => import("./pages/TemplateCategory")),
-        loader: (args) => templateCategoryLoader(args, 'workshop'),
-      },
-      {
-        path: "/en/templates/decision",
-        lazy: lazyPage(() => import("./pages/TemplateCategory")),
-        loader: (args) => templateCategoryLoader(args, 'decision'),
-      },
-      {
-        path: "/en/templates/:slug",
-        lazy: lazyPage(() => import("./pages/LandingPage")),
-        loader: templateArticleLoader,
-      },
-      {
-        path: "/en/landing-pages",
-        lazy: lazyPage(() => import("./pages/LandingPages")),
-        loader: landingPagesLoader,
-      },
-      {
-        path: "/en/landing-pages/workshops",
-        lazy: lazyPage(() => import("./pages/LandingPageHub")),
-        loader: (args) => landingPageHubLoader(args, 'workshops'),
-      },
-      {
-        path: "/en/landing-pages/events",
-        lazy: lazyPage(() => import("./pages/LandingPageHub")),
-        loader: (args) => landingPageHubLoader(args, 'events'),
-      },
-      {
-        path: "/en/landing-pages/creative-production",
-        lazy: lazyPage(() => import("./pages/LandingPageHub")),
-        loader: (args) => landingPageHubLoader(args, 'creative-production'),
-      },
-      {
-        path: "/en/:slug",
-        lazy: lazyPage(() => import("./pages/LandingPage")),
-        loader: landingPageLoader,
+        element: <RequireAuth />,
+        children: [{ path: ROUTES.oauthAuthorize, lazy: lazyPage(() => import("./pages/OAuthAuthorizePage")) }],
       },
 
-      // ── Fallback ──────────────────────────────────────────────────────────
-      {
-        path: "*",
-        lazy: lazyPage(() => import("./pages/NotFound")),
-      },
+      // ── Fallback ────────────────────────────────────────────────────────
+      { path: "*", lazy: lazyPage(() => import("./pages/NotFound")) },
     ],
   },
 ]);
 
 const App = () => (
-  <HelmetProvider>
-    <LibraryProvider>
+  <AuthProvider>
+    <LocaleProvider>
+      <PreferencesSync />
       <TooltipProvider>
         <Sonner />
         <Suspense fallback={<LoadingScreen />}>
           <RouterProvider router={router} />
         </Suspense>
       </TooltipProvider>
-    </LibraryProvider>
-  </HelmetProvider>
+    </LocaleProvider>
+  </AuthProvider>
 );
 
 export default App;

@@ -279,6 +279,28 @@ describe('computeSegments', () => {
     expect(group.endMin).toBe(30); // 25 (b's start) + 5 (b's duration)
   });
 
+  it('advances by a locked group\'s own duration, like the clock times on the cards', () => {
+    // Children add up to 10 min, the locked group keeps 30 min: the next item starts at 30.
+    const items = [
+      makeGroup([withType('a', null, { duration: 10 })], { id: 'g', duration: 30, durationLocked: true }),
+      withType('next', null, { duration: 5 }),
+    ];
+    const segs = computeSegments(items, '10:00', BLOCK_TYPES);
+    expect(segs.find((s) => s.id === 'g')).toMatchObject({ startMin: 0, endMin: 30 });
+    expect(segs.find((s) => s.id === 'next')).toMatchObject({ startMin: 30, endMin: 35 });
+  });
+
+  it('lets children that overrun a locked group overlap the next item, as on the cards', () => {
+    const items = [
+      makeGroup([withType('a', null, { duration: 20 })], { id: 'g', duration: 15, durationLocked: true }),
+      withType('next', null, { duration: 5 }),
+    ];
+    const segs = computeSegments(items, '10:00', BLOCK_TYPES);
+    expect(segs.find((s) => s.id === 'a')).toMatchObject({ startMin: 0, endMin: 20 });
+    expect(segs.find((s) => s.id === 'g')).toMatchObject({ startMin: 0, endMin: 20 });
+    expect(segs.find((s) => s.id === 'next')).toMatchObject({ startMin: 15, endMin: 20 });
+  });
+
   it('skips zero-duration group segments', () => {
     // Empty group (no children) → no positive-duration group segment emitted.
     const items = [makeGroup([], { id: 'g' })];
@@ -286,7 +308,7 @@ describe('computeSegments', () => {
     expect(segs).toEqual([]);
   });
 
-  it('groups carry a neutral color (groups are rendered as decorative lines)', () => {
+  it('groups without an own colour carry the theme group colour (groups are rendered as decorative lines)', () => {
     const items = [
       makeGroup(
         [withType('a', null, { duration: 5 })],
@@ -295,7 +317,29 @@ describe('computeSegments', () => {
     ];
     const segs = computeSegments(items, '10:00', BLOCK_TYPES);
     const group = segs.find((s) => s.kind === 'group')!;
-    expect(group.color).toBe('#9CA3AF');
+    expect(group.color).toBe('hsl(var(--block-group))');
+  });
+
+  it('uses the own colour of a group or breakout before any other', () => {
+    const items = [
+      makeGroup([withType('a', 'input', { duration: 5 })], { id: 'g', color: '#16A34A' }),
+      makeBreakout([], { id: 'br', duration: 10, blockTypeId: 'input', color: '#C2410C' }),
+    ];
+    const segs = computeSegments(items, '10:00', BLOCK_TYPES);
+    expect(segs.find((s) => s.id === 'g')!.color).toBe('#16a34a');
+    expect(segs.find((s) => s.id === 'br')!.color).toBe('#c2410c');
+    // Its blocks keep their category colour.
+    expect(segs.find((s) => s.id === 'a')!.color).toBe('#2C8DFE');
+  });
+
+  it('ignores an invalid own colour and a colour on a block', () => {
+    const items = [
+      makeBreakout([], { id: 'br', duration: 10, color: 'url(evil)' }),
+      withType('b', 'input', { duration: 5, color: '#16A34A' }),
+    ];
+    const segs = computeSegments(items, '10:00', BLOCK_TYPES);
+    expect(segs.find((s) => s.id === 'br')!.color).toBe('hsl(330 81% 60%)');
+    expect(segs.find((s) => s.id === 'b')!.color).toBe('#2C8DFE');
   });
 });
 
@@ -342,33 +386,31 @@ describe('formatMinAsHHMM', () => {
 
 describe('computeLiveCurrentMinute', () => {
   it('returns null when Live Mode is off', () => {
-    expect(computeLiveCurrentMinute({ isActive: false, elapsedMinutes: 30 })).toBeNull();
+    expect(computeLiveCurrentMinute({ isActive: false, planPositionMin: 30 })).toBeNull();
   });
 
-  it('returns null when Live Mode is on but elapsed is unknown (null)', () => {
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: null })).toBeNull();
+  it('returns null when Live Mode is on but the position is unknown (null)', () => {
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: null })).toBeNull();
   });
 
-  it('returns the elapsed minute when Live Mode is active', () => {
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: 12.5 })).toBe(12.5);
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: 0 })).toBe(0);
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: 90 })).toBe(90);
+  it('returns the plan position when Live Mode is active', () => {
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: 12.5 })).toBe(12.5);
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: 0 })).toBe(0);
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: 90 })).toBe(90);
   });
 
-  it('clamps negative elapsed values to 0', () => {
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: -5 })).toBe(0);
+  it('clamps negative positions to 0', () => {
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: -5 })).toBe(0);
   });
 
-  it('returns null for non-finite elapsed values', () => {
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: NaN })).toBeNull();
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: Infinity })).toBeNull();
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: -Infinity })).toBeNull();
+  it('returns null for non-finite positions', () => {
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: NaN })).toBeNull();
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: Infinity })).toBeNull();
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: -Infinity })).toBeNull();
   });
 
   it('does not clamp values above the planned span — caller decides that', () => {
-    // Live Mode can run past the planned end (extend +5 min button).
-    // The helper surfaces the raw value; the strip component clamps visually.
-    expect(computeLiveCurrentMinute({ isActive: true, elapsedMinutes: 500 })).toBe(500);
+    expect(computeLiveCurrentMinute({ isActive: true, planPositionMin: 500 })).toBe(500);
   });
 });
 

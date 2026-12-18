@@ -1,0 +1,74 @@
+{
+    "name": "16-builtin-fields-only-material",
+    "description": "builtinFields nur mit material: fällt ganz weg; leere Werte erzeugen kein Feld.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "material": {
+                "enabled": true
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": ""
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": ""
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 0,
+        "materialDropped": 0,
+        "materialEnabled": true,
+        "materialTarget": null,
+        "materialFieldId": null,
+        "builtinMaterialRemoved": true,
+        "textFields": []
+    }
+}

@@ -1,6 +1,6 @@
 /**
  * textFormattingActions — DOM-level text manipulation shared by keyboard shortcuts
- * and toolbar buttons for the notes/material formatting syntax (*bold*, _italic_, [text](url)).
+ * and toolbar buttons for the formatting syntax of notes and text fields (*bold*, _italic_, [text](url)).
  *
  * Native undo integration
  * ------------------------

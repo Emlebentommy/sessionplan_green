@@ -1,348 +1,209 @@
-import { Button } from '@/components/primitives/button';
-import { useEffect, useRef, useState } from 'react';
-import { Package, Plus } from 'lucide-react';
+/**
+ * BlockPreview — The fields of an item on its card: notes and the plan's own
+ * fields, the same for blocks, groups, breakouts and blocks in rooms.
+ *
+ * - One wrapping row of cells, in panel order: notes, then the own fields,
+ *   each with its name as a small label above a value („Notizen“ too as soon
+ *   as the plan has own fields, so side-by-side columns line up). Each cell
+ *   has a width (`data-width`, see `ownCellWidth` / `notesCellWidth`):
+ *   content, full, half or third. The root is a CSS container: halves and
+ *   thirds stand side by side on wide cards and below each other on narrow
+ *   ones (phones, nested cards, print; `src/index.css`). Narrow rooms
+ *   (`stackFields`) use one column for values; empty text fields there are
+ *   short placeholders that share a line.
+ * - Editable cards (not on phones): every text field (notes and own text
+ *   fields) is written to in place (CardTextField). An empty one is an empty
+ *   editor with its placeholder („Notizen …“), invisible until the card is
+ *   hovered or focused but keeping its space, so nothing moves under the
+ *   pointer; touch screens always show it.
+ * - Below (editable cards only): empty link and file fields as slots
+ *   („Links…“). The row keeps its place and fades in with the card's hover or
+ *   focus (`group/item`); a link slot opens the link form, a file slot the
+ *   file picker.
+ *
+ * Read-only views and phones show only filled fields (phones edit everything
+ * in the details drawer). (The former built-in „Material“ is an own field
+ * since wave 6.)
+ */
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import { parseFormatting } from '@/lib/textFormatting';
-import { FormattedTextField } from '@/components/atoms/FormattedTextField';
-import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { useClickToEdit } from '@/hooks/useClickToEdit';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { usePlanFields } from '@/modules/planner/planFields';
+import {
+  MAX_LONGTEXT_LENGTH,
+  getFieldValue,
+  getFileValues,
+  getLinkValues,
+  getTextValue,
+  hasFieldValue,
+  notesCellWidth,
+  ownCellWidth,
+  setFieldValue,
+} from '@/lib/plan-fields';
+import type { FieldValue, ItemUpdate, PlanField, WorkshopItem } from '@/types/workshop';
+import { FieldText } from './fields/InlineEditableField';
+import { CardTextField } from './fields/CardTextField';
+import { CustomFieldValue } from './fields/CustomFieldValue';
+import { FieldSlotRow, type FieldSlot } from './fields/FieldSlotRow';
+import { FIELD_TYPE_ICONS } from './fields/fieldIcons';
+import { useFieldUploads } from './fields/useFieldUploads';
 
 interface BlockPreviewProps {
-  notes?: string;
-  material?: string;
+  item: WorkshopItem;
   showFullText?: boolean;
+  /** Narrow rooms: all fields in one column. */
   stackFields?: boolean;
-  showEmptyPlaceholders?: boolean;
-  onUpdate?: (updates: { notes?: string; material?: string }) => void;
+  /** Narrow rooms: the empty-field slots as icons only. */
+  compactSlots?: boolean;
+  onUpdate?: (updates: ItemUpdate) => void;
 }
 
-const InlineEditableField = ({
-  value,
-  onChange,
-  showFullText,
-  multiline = false,
-  startFocused = false,
-  onEmptyBlur,
-  align = 'left',
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  showFullText: boolean;
-  multiline?: boolean;
-  startFocused?: boolean;
-  onEmptyBlur?: () => void;
-  align?: 'left' | 'right';
-}) => {
-  const {
-    previewRef,
-    editing,
-    startEditing,
-    stopEditing,
-    caretPoint,
-    initialSelection,
-  } = useClickToEdit<HTMLParagraphElement>({ value, initiallyEditing: startFocused });
-
-  if (!editing) {
-    return (
-      <p
-        ref={previewRef}
-        className={cn(
-          'editable-field editable-field-no-fill cursor-text px-1 -mx-1',
-          showFullText ? 'whitespace-pre-wrap break-words' : 'line-clamp-2',
-          align === 'right' && 'text-right',
-        )}
-        onClick={(e) => {
-          e.stopPropagation();
-          startEditing(e);
-        }}
-      >
-        {/* Pencil cue: before the text when right-aligned, after it when
-            left-aligned, so its reserved space always lands in whitespace and
-            the text itself never shifts. */}
-        {align === 'right' && <EditableFieldPencil className="mr-1" />}
-        {parseFormatting(value)}
-        {align !== 'right' && <EditableFieldPencil className="ml-1" />}
-      </p>
-    );
-  }
-
-  return (
-    <FormattedTextField
-      value={value}
-      onChange={onChange}
-      onBlur={(v) => {
-        stopEditing();
-        if (!v) onEmptyBlur?.();
-      }}
-      multiline={multiline}
-      autoGrow
-      autoFocus
-      toolbarSize="xs"
-      align={align}
-      initialCaretPoint={caretPoint}
-      initialSelection={initialSelection}
-      className="w-full"
-    />
-  );
-};
-
-// Small hover-intent delay before an empty-fields placeholder reveals itself, so quickly passing
-// the mouse over it (on the way to somewhere else) doesn't flash it open.
-const HOVER_REVEAL_DELAY_MS = 200;
-
-// Marks where a not-yet-revealed placeholder will appear - a small strip in that spot's corner,
-// not a highlight over the whole hoverable area. Shows on any card-level hover; once this specific
-// spot has actually been hovered long enough to reveal the real "+ label", the strip is dropped in
-// favor of that (the caller only renders this while its own `visible`/`revealed` state is false).
-const HoverIndicator = ({ align }: { align: 'left' | 'right' }) => (
-  <span
-    aria-hidden
-    className={cn(
-      'absolute top-2 w-6 h-1 rounded-full bg-muted-foreground/20 opacity-0 transition-opacity delay-0 group-hover:opacity-100 group-hover:delay-300',
-      align === 'right' ? 'right-1' : 'left-1',
-    )}
-  />
-);
-
-const FieldPlaceholder = ({
-  variant,
-  align = 'left',
-  label,
-  onActivate,
-}: {
-  variant: 'row' | 'compact';
-  align?: 'left' | 'right';
-  label: string;
-  onActivate: () => void;
-}) => {
-  if (variant === 'compact') {
-    return (
-      <Button variant="plain" size="none"
-        type="button"
-        title={label}
-        onClick={(e) => { e.stopPropagation(); onActivate(); }}
-        className="w-8 h-5 shrink-0 flex items-center justify-center text-muted-foreground rounded hover:bg-transparent active:bg-transparent"
-      >
-        <Plus className="h-3.5 w-3.5 opacity-0 transition-opacity delay-0 group-hover:opacity-100 group-hover:delay-300" />
-      </Button>
-    );
-  }
-
-  return (
-    <Button variant="plain" size="none"
-      type="button"
-      onClick={(e) => { e.stopPropagation(); onActivate(); }}
-      className={cn(
-        'relative h-7 flex-1 flex items-center gap-1 hover:bg-transparent active:bg-transparent',
-        align === 'right' ? 'justify-end' : 'justify-start',
-      )}
-    >
-      <span
-        className={cn(
-          'flex items-center gap-1 text-xs text-muted-foreground transition-opacity',
-          align === 'right' && 'text-right',
-          'opacity-0 delay-0 group-hover:opacity-100 group-hover:delay-300',
-        )}
-      >
-        <Plus className="h-3 w-3 shrink-0" />
-        <span className="truncate">{label}</span>
-      </span>
-    </Button>
-  );
-};
-
-// Only used while BOTH fields are empty: unlike FieldPlaceholder above, the reserved row here only
-// exists once hovered (height 0 at rest, so an empty block isn't taller than a filled one). This is
-// safe from the earlier flicker bug because only the wrapper's HEIGHT grows (extending its bottom
-// edge), never its top-margin/position - the absolutely positioned buttons inside stay anchored to
-// that unmoving top edge the whole time, so hovering one can never shift it out from under the cursor.
-const EmptyFieldsPlaceholders = ({
-  notesLabel,
-  materialLabel,
-  onActivateNotes,
-  onActivateMaterial,
-}: {
-  notesLabel: string;
-  materialLabel: string;
-  onActivateNotes: () => void;
-  onActivateMaterial: () => void;
-}) => {
-  const [notesRevealed, setNotesRevealed] = useState(false);
-  const [materialRevealed, setMaterialRevealed] = useState(false);
-  const notesTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const materialTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => () => {
-    if (notesTimeoutRef.current) clearTimeout(notesTimeoutRef.current);
-    if (materialTimeoutRef.current) clearTimeout(materialTimeoutRef.current);
-  }, []);
-
-  const revealAfterDelay = (
-    setRevealed: (v: boolean) => void,
-    timeoutRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>,
-  ) => () => {
-    timeoutRef.current = setTimeout(() => setRevealed(true), HOVER_REVEAL_DELAY_MS);
-  };
-
-  const hideNow = (
-    setRevealed: (v: boolean) => void,
-    timeoutRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>,
-  ) => () => {
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
-    setRevealed(false);
-  };
-
-  // Hovering the block anywhere only reveals a small marker showing where to hover next. Only
-  // hovering that marked spot grows the wrapper and reserves real space for the add action.
-  const wrapperHeight = notesRevealed || materialRevealed ? 'h-4' : 'h-0';
-
-  return (
-    <div className={cn('relative transition-[height] duration-150', wrapperHeight)}>
-      <Button variant="plain" size="none"
-        type="button"
-        onMouseEnter={revealAfterDelay(setNotesRevealed, notesTimeoutRef)}
-        onMouseLeave={hideNow(setNotesRevealed, notesTimeoutRef)}
-        onClick={(e) => { e.stopPropagation(); onActivateNotes(); }}
-        className="absolute -top-1 left-0 h-7 w-1/2 flex items-center justify-start gap-1 hover:bg-transparent active:bg-transparent"
-      >
-        {!notesRevealed && <HoverIndicator align="left" />}
-        <span className={cn('flex items-center gap-1 text-xs text-muted-foreground transition-opacity', notesRevealed ? 'opacity-100' : 'opacity-0')}>
-          <Plus className="h-3 w-3 shrink-0" />
-          <span className="truncate">{notesLabel}</span>
-        </span>
-      </Button>
-      <Button variant="plain" size="none"
-        type="button"
-        onMouseEnter={revealAfterDelay(setMaterialRevealed, materialTimeoutRef)}
-        onMouseLeave={hideNow(setMaterialRevealed, materialTimeoutRef)}
-        onClick={(e) => { e.stopPropagation(); onActivateMaterial(); }}
-        className="absolute -top-1 right-0 h-7 w-1/2 flex items-center justify-end hover:bg-transparent active:bg-transparent"
-      >
-        {!materialRevealed && <HoverIndicator align="right" />}
-        <span className={cn('flex items-center gap-1 text-xs text-muted-foreground text-right transition-opacity', materialRevealed ? 'opacity-100' : 'opacity-0')}>
-          <Plus className="h-3 w-3 shrink-0" />
-          <span className="truncate">{materialLabel}</span>
-        </span>
-      </Button>
-    </div>
-  );
-};
+/** Own fields holding text (written to in place on editable cards). */
+const isTextField = (field: PlanField) => field.type === 'longtext';
 
 export const BlockPreview = ({
-  notes,
-  material,
+  item,
   showFullText = false,
   stackFields = false,
-  showEmptyPlaceholders = true,
+  compactSlots = false,
   onUpdate,
 }: BlockPreviewProps) => {
   const isMobile = useIsMobile();
-  const canEdit = !!onUpdate && !isMobile;
-  const { t } = useTranslation('common');
-  const [forceEditNotes, setForceEditNotes] = useState(false);
-  const [forceEditMaterial, setForceEditMaterial] = useState(false);
+  const readOnly = usePlannerReadOnly();
+  const { fields, builtins, fieldAudience } = usePlanFields();
+  const canEdit = !!onUpdate && !isMobile && !readOnly;
+  const { t } = useTranslation(['fields', 'common']);
 
-  if (!notes && !material && !canEdit) return null;
+  // Typing, uploads and added links are applied as functions of the item as it is then
+  // (ItemUpdate), so edits finishing before the next render all stay.
+  const itemRef = useRef(item);
+  itemRef.current = item;
+  const onUpdateRef = useRef(onUpdate);
+  onUpdateRef.current = onUpdate;
+  const fieldsRef = useRef(fields);
+  fieldsRef.current = fields;
+  const appendValue = (fieldId: string, append: (current: WorkshopItem, field: PlanField) => FieldValue) =>
+    onUpdateRef.current?.((current) => {
+      const field = fieldsRef.current.find((f) => f.id === fieldId);
+      return field ? setFieldValue(current, fieldId, append(current, field)) : {};
+    });
+  const uploads = useFieldUploads({
+    getFiles: (fieldId) => {
+      const field = fields.find((f) => f.id === fieldId);
+      return field ? getFileValues(itemRef.current, field) : [];
+    },
+    addFile: (fieldId, file) => appendValue(fieldId, (current, field) => [...getFileValues(current, field), file]),
+  });
 
-  const notesActive = !!notes || forceEditNotes;
-  const materialActive = !!material || forceEditMaterial;
-  const bothActive = notesActive && materialActive;
-  const neitherActive = !notesActive && !materialActive;
+  const notes = item.notes || '';
+  const notesName = t('common:dialog.notes');
+  // „Notizen“ gets its label as soon as there are own fields: the columns line up.
+  const notesLabelled = fields.length > 0;
+  const notesWidth = notesCellWidth(builtins.notes.width);
+  const hasNotes = notes.trim() !== '';
 
-  if (neitherActive && !showEmptyPlaceholders) return null;
+  const isFilled = (field: PlanField) =>
+    hasFieldValue(getFieldValue(item, field)) || (uploads.pending[field.id]?.length ?? 0) > 0;
+  // Editors write to every text field in place; links and files show when filled (else a slot).
+  const shownFields = fields.filter((field) => (canEdit && isTextField(field)) || isFilled(field));
 
-  const notesField = (
-    canEdit ? (
-      <InlineEditableField
-        value={notes || ''}
-        onChange={(v) => onUpdate!({ notes: v })}
-        showFullText={showFullText}
-        multiline
-        startFocused={forceEditNotes}
-        onEmptyBlur={() => setForceEditNotes(false)}
-      />
-    ) : (
-      <p className={showFullText ? 'whitespace-pre-wrap break-words' : 'line-clamp-2'}>{parseFormatting(notes || '')}</p>
-    )
+  // Many empty text fields (more than the two of a new session): the empty ones share lines as
+  // short placeholders, so a card at rest is not mostly empty space (nothing moves on hover).
+  const emptyTextCount = canEdit
+    ? (hasNotes ? 0 : 1) + shownFields.filter((field) => isTextField(field) && getTextValue(item, field).trim() === '').length
+    : 0;
+  const compactEmpty = stackFields || emptyTextCount > 2;
+
+  const slots: FieldSlot[] = [];
+  if (canEdit) {
+    for (const field of fields) {
+      if (isTextField(field) || isFilled(field)) continue;
+      // Without uploads there is nothing a file slot could do.
+      if (field.type === 'file' && !uploads.canUpload) continue;
+      slots.push({ key: field.id, name: field.name, type: field.type, icon: FIELD_TYPE_ICONS[field.type] });
+    }
+  }
+
+  const showNotes = canEdit || hasNotes;
+  const hasCells = showNotes || shownFields.length > 0;
+  if (!hasCells && slots.length === 0) return null;
+
+  const readOnlyNotes = (
+    <div className="field-cell text-sm text-muted-foreground" data-width={notesWidth} data-builtin-field="notes">
+      {notesLabelled && (
+        <span className="block truncate text-xs font-medium text-muted-foreground/90" aria-hidden="true">{notesName}</span>
+      )}
+      <div role="group" aria-label={notesName} className="min-w-0">
+        <FieldText value={notes} showFullText={showFullText} />
+      </div>
+    </div>
   );
 
-  const materialField = (align: 'left' | 'right') => (
-    <div className={cn('flex items-start gap-1.5', align === 'right' && 'sm:text-right sm:justify-end')}>
-      {!!material && isMobile && <Package className="h-3.5 w-3.5 mt-1 shrink-0" />}
-      {canEdit ? (
-        <InlineEditableField
-          value={material || ''}
-          onChange={(v) => onUpdate!({ material: v })}
+  const cellsRow = hasCells && (
+    <div className={cn(
+      'field-cells-row flex flex-wrap gap-x-4 gap-y-1.5',
+      stackFields && 'field-cells-row--stacked',
+      !stackFields && compactEmpty && 'field-cells-row--compact-ghosts',
+    )}>
+      {showNotes && (canEdit ? (
+        <CardTextField
+          itemId={item.id}
+          fieldKey="notes"
+          name={notesName}
+          itemTitle={item.title}
+          value={notes}
+          width={notesWidth}
+          labelled={notesLabelled}
           showFullText={showFullText}
-          multiline
-          startFocused={forceEditMaterial}
-          onEmptyBlur={() => setForceEditMaterial(false)}
-          align={align}
+          compactGhost={compactEmpty}
+          onChange={(value) => onUpdateRef.current?.({ notes: value })}
+        />
+      ) : readOnlyNotes)}
+      {shownFields.map((field) => (canEdit && isTextField(field) ? (
+        <CardTextField
+          key={field.id}
+          itemId={item.id}
+          fieldKey={field.id}
+          name={field.name}
+          itemTitle={item.title}
+          value={getTextValue(item, field)}
+          width={ownCellWidth(field)}
+          labelled
+          restriction={fieldAudience?.(field) ?? null}
+          showFullText={showFullText}
+          compactGhost={compactEmpty}
+          maxLength={MAX_LONGTEXT_LENGTH}
+          onChange={(value) => onUpdateRef.current?.((current) => setFieldValue(current, field.id, value))}
         />
       ) : (
-        <p className={showFullText ? 'whitespace-pre-wrap break-words' : 'line-clamp-2'}>{parseFormatting(material || '')}</p>
-      )}
-      {!!material && !isMobile && <Package className="h-3.5 w-3.5 mt-1 -mr-1.5 ml-1 shrink-0" />}
+        <CustomFieldValue
+          key={field.id}
+          field={field}
+          item={item}
+          width={ownCellWidth(field)}
+          showFullText={showFullText}
+          onChange={canEdit ? (value) => onUpdateRef.current?.((current) => setFieldValue(current, field.id, value)) : undefined}
+          uploads={canEdit ? uploads : undefined}
+        />
+      )))}
     </div>
   );
 
   return (
-    <div className="mr-4 mt-2">
-      {bothActive ? (
-        <div className={cn('grid grid-cols-1', !stackFields ? 'sm:grid-cols-2 gap-4' : 'gap-1')}>
-          <div className="text-sm text-muted-foreground">
-            <div className="flex items-start gap-1.5">{notesField}</div>
-          </div>
-          <div className="text-sm text-muted-foreground">
-            {materialField(!stackFields ? 'right' : 'left')}
-          </div>
-        </div>
-      ) : neitherActive ? (
-        showEmptyPlaceholders && (
-          <EmptyFieldsPlaceholders
-            notesLabel={t('dialog.notes')}
-            materialLabel={t('dialog.material')}
-            onActivateNotes={() => setForceEditNotes(true)}
-            onActivateMaterial={() => setForceEditMaterial(true)}
-          />
-        )
-      ) : stackFields ? (
-        <div className="flex flex-col gap-1">
-          {notesActive ? (
-            <div className="text-sm text-muted-foreground">{notesField}</div>
-          ) : (
-            canEdit && showEmptyPlaceholders && <FieldPlaceholder variant="row" align="left" label={t('dialog.addNotes')} onActivate={() => setForceEditNotes(true)} />
-          )}
-          {materialActive ? (
-            <div className="text-sm text-muted-foreground">{materialField('left')}</div>
-          ) : (
-            canEdit && showEmptyPlaceholders && <FieldPlaceholder variant="row" align="left" label={t('dialog.addMaterial')} onActivate={() => setForceEditMaterial(true)} />
-          )}
-        </div>
-      ) : (
-        <div className="flex items-center gap-1">
-          {notesActive ? (
-            <>
-              <div className="flex-1 min-w-0 text-sm text-muted-foreground">{notesField}</div>
-              {canEdit && showEmptyPlaceholders && (
-                <FieldPlaceholder variant="compact" label={t('dialog.addMaterial')} onActivate={() => setForceEditMaterial(true)} />
-              )}
-            </>
-          ) : (
-            <>
-              {canEdit && showEmptyPlaceholders && (
-                <FieldPlaceholder variant="compact" label={t('dialog.addNotes')} onActivate={() => setForceEditNotes(true)} />
-              )}
-              <div className="flex-1 min-w-0 text-sm text-muted-foreground">{materialField('right')}</div>
-            </>
-          )}
-        </div>
+    <div className={cn('field-cells mr-4', hasCells ? 'mt-2' : 'mt-0.5')}>
+      {cellsRow}
+      {canEdit && (
+        <FieldSlotRow
+          slots={slots}
+          itemTitle={item.title}
+          iconOnly={compactSlots}
+          onAddLink={(key, link) => appendValue(key, (current, field) => [...getLinkValues(current, field), link])}
+          onPickFiles={uploads.pickFiles}
+        />
       )}
+      {canEdit && uploads.input}
     </div>
   );
 };

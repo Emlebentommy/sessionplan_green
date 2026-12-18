@@ -1,0 +1,114 @@
+{
+    "name": "13-current-shape-unchanged",
+    "description": "Daten im aktuellen Format: nichts ändert sich (auch nicht mit einem Feld „Material“).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Material",
+                "type": "longtext",
+                "width": "half"
+            },
+            {
+                "id": "text-field",
+                "name": "Regie",
+                "type": "longtext",
+                "width": "half"
+            }
+        ],
+        "builtinFields": {
+            "notes": {
+                "width": "half"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Beamer",
+                    "text-field": "Licht aus"
+                }
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Material",
+                "type": "longtext",
+                "width": "half"
+            },
+            {
+                "id": "text-field",
+                "name": "Regie",
+                "type": "longtext",
+                "width": "half"
+            }
+        ],
+        "builtinFields": {
+            "notes": {
+                "width": "half"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Beamer",
+                    "text-field": "Licht aus"
+                }
+            }
+        ]
+    },
+    "report": {
+        "changed": false,
+        "materialItems": 0,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": null,
+        "materialFieldId": null,
+        "builtinMaterialRemoved": false,
+        "textFields": []
+    }
+}

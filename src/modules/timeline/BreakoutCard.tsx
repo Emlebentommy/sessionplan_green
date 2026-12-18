@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState, type CSSProperties } from 'react';
+import { useRevealExpand } from '@/lib/itemReveal';
 import { useTranslation } from 'react-i18next';
 import { useSortable } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { WorkshopItem, BlockType, Person } from '@/types/workshop';
+import { WorkshopItem, BlockType, Person, type ItemUpdate } from '@/types/workshop';
 import { SquareSplitHorizontal } from 'lucide-react';
 import { ContainerDurationInput } from './atoms/ContainerDurationInput';
 import { DragHandle } from './atoms/DragHandle';
@@ -21,7 +22,13 @@ import { ItemActionsMenu } from './ItemActionsMenu';
 import { AddRoomCell, AddRoomEdge } from './atoms/AddRoomEdge';
 import { getItemConversions, type ItemConversionKind } from '@/lib/item-conversions';
 import { BlockTitleInput } from './BlockTitleInput';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { useCardPersonAssign } from '@/hooks/useCardPersonAssign';
+import { AssignPersonsButton } from './atoms/AssignPersonsButton';
+import { PeopleDropChip } from './atoms/PeopleDropChip';
+import { usePeopleDropTarget } from '@/hooks/usePeopleDropTarget';
 import { ItemHeader } from './atoms/ItemHeader';
+import { LiveCardStatus } from './atoms/LiveCardStatus';
 import {
   DEFAULT_LANES,
   MIN_LANES,
@@ -34,6 +41,10 @@ import { SameInAllLanesView } from './SameInAllLanesView';
 import { ParallelLanesView } from './ParallelLanesView';
 import { useIsStripHighlighted, useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { containerColorAttributes } from '@/lib/theme/containerColor';
+import { usePlannerWide } from '@/modules/planner/plannerLayout';
+import { useElementWidth } from '@/hooks/useElementWidth';
+import { defaultRoomColumns, isWideRoom, roomColumns, roomWidthPx } from '@/lib/plan-layout';
 
 interface BreakoutCardProps extends ChildItemCallbacks {
   item: WorkshopItem;
@@ -41,7 +52,7 @@ interface BreakoutCardProps extends ChildItemCallbacks {
   persons: Person[];
   showFullPreviewText?: boolean;
   timeDisplay: string | null;
-  onUpdate: (updates: Partial<WorkshopItem>) => void;
+  onUpdate: (updates: ItemUpdate) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
@@ -80,6 +91,8 @@ export const BreakoutCard = ({
 }: BreakoutCardProps) => {
   const { t } = useTranslation('common');
   const [isExpanded, setIsExpanded] = useState(true);
+  // „Im Plan zeigen“ (activity log) opens the breakout around a shown block.
+  useRevealExpand(item.id, setIsExpanded);
   const { activeParentId: contextActiveParentId, isDuplicating = false } = useDragDropContext();
 
   // Cross-highlight with the time-visualization strip. The breakout root
@@ -89,6 +102,8 @@ export const BreakoutCard = ({
   // hovers get the card's normal CSS hover affordance.
   const isHighlighted = useIsStripHighlighted(item.id);
   const hoverHandlers = useHoverHighlightHandlers(item.id);
+  // Persons and teams are dropped on the header (the breakout's own persons) or on a room (BreakoutLane).
+  const peopleTarget = usePeopleDropTarget(item, persons);
 
   const isSmUp = useMediaQuery(`(min-width: ${SM_BREAKPOINT}px)`);
 
@@ -137,27 +152,61 @@ export const BreakoutCard = ({
     onChange: (time: string) => onUpdate({ fixedStartTime: time }),
   };
   // Rooms side by side (sm+): 1–3 share one row, more wrap into two columns.
+  // „Breite Ansicht“ (lg+): as many as fit with at least 18rem each, in balanced rows (measured).
   const lanes = item.lanes || DEFAULT_LANES;
-  const canAddRoomFromEdge = !item.sameInAllBreakouts && lanes < MAX_LANES;
-  const roomsWrap = lanes > 3;
-  const lastRoomRow = Math.ceil(lanes / 2);
-  // An odd number of wrapped rooms leaves an empty cell in the last row: it takes the add action instead of the strip.
-  const hasEmptyRoomCell = roomsWrap && lanes % 2 === 1;
+  const readOnly = usePlannerReadOnly();
+  const assignMode = useCardPersonAssign();
+  const canAddRoomFromEdge = !readOnly && !item.sameInAllBreakouts && lanes < MAX_LANES;
+  // Rooms of a read-only plan add nothing.
+  const addChild = readOnly ? undefined : onAddChild;
+  const wide = usePlannerWide();
+  const measureRooms = wide && isExpanded && !item.sameInAllBreakouts;
+  const roomsElementRef = useRef<HTMLDivElement | null>(null);
+  const setRoomsRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      roomsElementRef.current = node;
+      setDroppableRef(node);
+    },
+    [setDroppableRef],
+  );
+  const roomsBox = useElementWidth(roomsElementRef, measureRooms);
+  const defaultCols = defaultRoomColumns(lanes);
+  const roomCols = measureRooms ? roomColumns(lanes, roomsBox.px, true, roomsBox.remPx) : defaultCols;
+  const customRoomCols = roomCols !== defaultCols;
+  // Wide rooms show their fields side by side (and empty fields with their names) like a regular card.
+  const wideRooms = measureRooms && isWideRoom(roomWidthPx(roomsBox.px, roomCols, roomsBox.remPx), roomsBox.remPx);
+  const roomsWrap = lanes > roomCols;
+  const lastRoomRow = Math.ceil(lanes / roomCols);
+  // A last row with fewer rooms leaves an empty cell: it takes the add action instead of the strip.
+  const hasEmptyRoomCell = roomsWrap && lanes % roomCols !== 0;
+  const roomsStyle: CSSProperties | undefined = item.sameInAllBreakouts || (!roomsWrap && !customRoomCols) ? undefined : {
+    // Explicit rows: the strip's grid placement then ends at the last row, not at the padding edge.
+    ...(roomsWrap && { gridTemplateRows: `repeat(${lastRoomRow}, auto)` }),
+    // Wide view: more columns on screen; paper keeps the usual ones (`.breakout-rooms` in index.css).
+    ...(customRoomCols && {
+      gridTemplateColumns: `repeat(${roomCols}, minmax(0, 1fr))`,
+      ['--room-cols-print' as string]: String(defaultCols),
+    }),
+  };
   const handleAddRoom = () => {
     onUpdate({ lanes: lanes + 1 });
   };
 
   const handleToggleDurationLock = () => onUpdate({ durationLocked: !item.durationLocked });
+  // Own colour: on the root, so the card, its rooms and pills all follow it.
+  const colorAttributes = containerColorAttributes(item.color, 'breakout');
 
   return (
     <div
+      {...colorAttributes}
       className={cn(
         'flex gap-4',
         playState === 'past' && 'is-past',
       )}
     >
       {/* Time column - left side */}
-      <div className="hidden sm:flex flex-col items-end w-20 print:w-10 shrink-0 pt-4 print:flex">
+      {/* group/live: hovering the time column reveals Live Mode's "continue here" (the header has its own scope) */}
+      <div className="group/live hidden sm:flex flex-col items-end w-20 print:w-10 shrink-0 pt-4 print:flex">
         {timeDisplay && (
           <ItemStartTime
             {...startTimeProps}
@@ -178,6 +227,7 @@ export const BreakoutCard = ({
           <ContainerDurationInput item={item} onUpdate={onUpdate} className="duration-input w-8 h-7 print:pb-0" />
           <span className="text-xs text-muted-foreground">{t('units.min')}</span>
         </div>
+        <LiveCardStatus itemId={item.id} title={item.title} variant="column" />
       </div>
 
       {/* Breakout card - right side */}
@@ -191,19 +241,25 @@ export const BreakoutCard = ({
         }}
         className={cn(
           // No `.block-card` here: its hover outline would cover the rooms; only the header reacts.
-          'relative overflow-hidden bg-block-breakout-bg rounded-lg border-2 border-dashed border-block-breakout/60 fade-in flex-1 transition-shadow',
+          'breakout-card relative overflow-hidden bg-block-breakout-bg rounded-lg border-2 border-dashed border-block-breakout fade-in flex-1 transition-shadow',
           'print:border-solid print:border-gray-300 print:shadow-none',
           isDragging && 'shadow-xl ring-2 ring-primary/20 opacity-50',
-          playState === 'current' && 'border-primary',
+          // Live Mode: a ring, not the border colour (a breakout may have that colour itself).
+          playState === 'current' && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
           isHighlighted && 'time-card-highlight',
         )}
       >
         {/* Header: the only part that opens the details and shows the hover state */}
         <div
+          ref={peopleTarget.setNodeRef}
+          // Inset (the card clips anything outside it).
+          data-people-drop-inset={peopleTarget.state === 'add' || peopleTarget.state === 'already' ? peopleTarget.state : undefined}
           onClick={onEditDetails}
           {...hoverHandlers}
           className={cn(
-            'group flex items-start gap-3 p-4 pl-5 cursor-pointer hover:bg-block-breakout/10 transition-colors',
+            // group/item: hovering or focusing the header reveals its empty-field slots (BlockPreview).
+            'relative group group/item flex items-start gap-3 p-4 pl-5 hover:bg-block-breakout/10 transition-colors',
+            !readOnly && 'cursor-pointer',
             isExpanded && 'border-b border-b-block-breakout/20',
           )}
         >
@@ -219,7 +275,8 @@ export const BreakoutCard = ({
             <ExpandToggle isExpanded={isExpanded} onToggle={() => setIsExpanded(!isExpanded)} stacked />
           </div>
 
-          <div className="flex-1 min-w-0">
+          {/* A size container: from lg the room controls move to their own row by the card's width (index.css). */}
+          <div className="item-header-container flex-1 min-w-0">
             <ItemHeader
               meta={
                 <div className="flex items-center gap-2 text-xs">
@@ -243,6 +300,7 @@ export const BreakoutCard = ({
                       iconClassName="h-3.5 w-3.5"
                     />
                   </div>
+                  <LiveCardStatus itemId={item.id} title={item.title} variant="inline" />
                 </div>
               }
               title={
@@ -257,35 +315,37 @@ export const BreakoutCard = ({
               }
               extra={
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-2 print:hidden" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center gap-1">
-                      <SquareSplitHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
-                      <NumberStepper
-                        value={item.lanes || DEFAULT_LANES}
-                        onValueChange={(lanes) => onUpdate({ lanes })}
-                        min={MIN_LANES}
-                        max={MAX_LANES}
-                        label={t('dialog.rooms')}
-                        decrementLabel={t('dialog.removeRoom')}
-                        incrementLabel={t('dialog.addRoom')}
-                      />
+                  {!readOnly && (
+                    <div className="flex items-center gap-2 print:hidden" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center gap-1">
+                        <SquareSplitHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
+                        <NumberStepper
+                          value={item.lanes || DEFAULT_LANES}
+                          onValueChange={(lanes) => onUpdate({ lanes })}
+                          min={MIN_LANES}
+                          max={MAX_LANES}
+                          label={t('dialog.rooms')}
+                          decrementLabel={t('dialog.removeRoom')}
+                          incrementLabel={t('dialog.addRoom')}
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 pl-2 border-l">
+                        <label
+                          htmlFor={`same-${item.id}`}
+                          className="text-xs text-muted-foreground cursor-pointer select-none -mr-1"
+                        >
+                          <span className="hidden sm:inline">{t('dialog.sameInAllRooms')}</span>
+                          <span className="sm:hidden">{t('dialog.sameInAllRoomsShort')}</span>
+                        </label>
+                        <Switch
+                          id={`same-${item.id}`}
+                          checked={item.sameInAllBreakouts || false}
+                          onCheckedChange={(checked) => onUpdate({ sameInAllBreakouts: checked })}
+                          className="scale-75"
+                        />
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5 pl-2 border-l">
-                      <label
-                        htmlFor={`same-${item.id}`}
-                        className="text-xs text-muted-foreground cursor-pointer select-none -mr-1"
-                      >
-                        <span className="hidden sm:inline">{t('dialog.sameInAllRooms')}</span>
-                        <span className="sm:hidden">{t('dialog.sameInAllRoomsShort')}</span>
-                      </label>
-                      <Switch
-                        id={`same-${item.id}`}
-                        checked={item.sameInAllBreakouts || false}
-                        onCheckedChange={(checked) => onUpdate({ sameInAllBreakouts: checked })}
-                        className="scale-75"
-                      />
-                    </div>
-                  </div>
+                  )}
 
                   <span className="inline-block text-xs px-2 py-0.5 rounded-full font-medium bg-block-breakout-bg text-block-breakout-foreground">
                     Breakout
@@ -303,6 +363,10 @@ export const BreakoutCard = ({
                 </div>
               }
               persons={<PersonAvatarList personIds={item.personIds || []} persons={persons} />}
+              // Persons of the breakout are the ones its rooms can be assigned.
+              assign={assignMode !== 'off' && (
+                <AssignPersonsButton item={item} persons={persons} held={assignMode === 'held'} />
+              )}
               actions={
                 <ItemActionsMenu
                   onEditDetails={onEditDetails}
@@ -311,22 +375,26 @@ export const BreakoutCard = ({
                   conversions={onConvert ? getItemConversions(item, parentId !== null) : []}
                   onConvert={onConvert}
                   onDelete={onDelete}
+                  colorOptions={{ kind: 'breakout', value: item.color, onChange: (color) => onUpdate({ color }) }}
                 />
               }
+              // The room controls need a row of their own on narrow cards, or the title shrinks to nothing.
+              extraRow={!readOnly}
               classNames={{ meta: 'sm:hidden' }}
             />
 
-            <BlockPreview notes={item.notes} material={item.material} showFullText={showFullPreviewText} onUpdate={onUpdate} />
+            <BlockPreview item={item} showFullText={showFullPreviewText} onUpdate={onUpdate} />
           </div>
+          <PeopleDropChip drop={peopleTarget.drop} persons={persons} />
         </div>
 
         {isExpanded && (
           <div
-            ref={setDroppableRef}
-            // Explicit rows: the strip's grid placement then ends at the last row, not at the padding edge.
-            style={roomsWrap && !item.sameInAllBreakouts ? { gridTemplateRows: `repeat(${lastRoomRow}, auto)` } : undefined}
+            ref={setRoomsRef}
+            data-room-cols={!item.sameInAllBreakouts && customRoomCols ? roomCols : undefined}
+            style={roomsStyle}
             className={cn(
-              'group/rooms relative bg-block-breakout-bg rounded-b-lg',
+              'breakout-rooms group/rooms relative bg-block-breakout-bg rounded-b-lg',
               item.sameInAllBreakouts && `p-4`,
               !item.sameInAllBreakouts && `sm:p-4 grid grid-cols-2 gap-0 sm:gap-4 pt-1`,
               // Small screens: never more than 2 rooms side by side, extra rooms wrap
@@ -353,7 +421,7 @@ export const BreakoutCard = ({
                   blockTypes={blockTypes}
                   persons={persons}
                   showFullPreviewText={showFullPreviewText}
-                  onAddChild={onAddChild}
+                  onAddChild={addChild}
                   childPlayStates={childPlayStates}
                 />
               </div>
@@ -365,8 +433,9 @@ export const BreakoutCard = ({
                 persons={persons}
                 showFullPreviewText={showFullPreviewText}
                 timeDisplay={timeDisplay}
-                onAddChild={onAddChild}
+                onAddChild={addChild}
                 childPlayStates={childPlayStates}
+                wideRooms={wideRooms}
               />
             )}
             {canAddRoomFromEdge && hasEmptyRoomCell && (

@@ -613,14 +613,12 @@ export const TimeVisualizationStrip = ({
                     role="listitem"
                     data-testid="time-visualization-group-line"
                     aria-hidden
-                    className={cn(
-                      'absolute right-0 -mx-1 w-4 rounded-full pointer-events-none -z-10',
-                      'bg-block-group/30 transition-colors',
-                      isGroupHighlighted && 'bg-block-group/70',
-                    )}
+                    className="absolute right-0 -mx-1 w-4 rounded-full pointer-events-none -z-10 transition-colors"
                     style={{
                       top: `${topPct}%`,
                       height: `${heightPct}%`,
+                      // The group's own colour (or the theme's group colour), faint; stronger while highlighted.
+                      backgroundColor: `color-mix(in srgb, ${seg.color} ${isGroupHighlighted ? 70 : 30}%, transparent)`,
                     }}
                   />
                 );

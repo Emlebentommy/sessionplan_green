@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+dist
+.dev-data
+sessions_data
+tests
+api/tests
+**/.env
+**/.env.*
+!.env.example
+*.log
+.DS_Store
+docker-compose.yml
+Dockerfile

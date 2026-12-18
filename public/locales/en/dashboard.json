@@ -1,0 +1,210 @@
+{
+  "title": "Sessions",
+  "new": {
+    "button": "New session",
+    "more": "More ways to create a session",
+    "empty": "Empty session",
+    "fromTemplate": "From template …",
+    "importFile": "Import JSON file …",
+    "aiConnect": "Create with AI …"
+  },
+  "toolbar": {
+    "search": "Search sessions",
+    "searchPlaceholder": "Search title or person …",
+    "clearSearch": "Clear search",
+    "filter": "Show",
+    "sort": "Sort by",
+    "sortBy": "Sort by: {{order}}"
+  },
+  "filter": {
+    "all": "All",
+    "mine": "Mine",
+    "shared": "Shared with me",
+    "archived": "Archive"
+  },
+  "sort": {
+    "updated": "Last changed",
+    "title": "Title",
+    "date": "Event date"
+  },
+  "list": {
+    "label": "Your sessions",
+    "loading": "Loading sessions …",
+    "resultCount_one": "{{count}} session found",
+    "resultCount_other": "{{count}} sessions found",
+    "favorites": "Favourites",
+    "others": "Other sessions",
+    "archivedMatches_one": "{{count}} matching session in the archive",
+    "archivedMatches_other": "{{count}} matching sessions in the archive",
+    "showArchived": "Show in archive"
+  },
+  "row": {
+    "actions": "Actions for “{{title}}”",
+    "eventDate": "Event date",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "items_one": "{{count}} block",
+    "items_other": "{{count}} blocks",
+    "ownedBy": "Owned by {{name}}",
+    "changed": "Changed {{when}}",
+    "changedBy": "Changed {{when}} by {{name}}",
+    "changedByYou": "Changed {{when}} by you",
+    "duplicating": "Creating copy …",
+    "favorite": "“{{title}}” as favourite",
+    "restore": "Restore “{{title}}” from the archive",
+    "archivedAt": "Archived {{when}}"
+  },
+  "when": {
+    "justNow": "just now",
+    "onDate": "on {{date}}"
+  },
+  "permission": {
+    "edit": "Can edit",
+    "view": "View only"
+  },
+  "sharing": {
+    "public": "Public link",
+    "editLink": "Edit link",
+    "people_one": "Shared with {{count}} person",
+    "people_other": "Shared with {{count}} people",
+    "agendaLink": "Agenda link"
+  },
+  "actions": {
+    "open": "Open",
+    "rename": "Rename …",
+    "duplicate": "Duplicate",
+    "share": "Share …",
+    "delete": "Delete …",
+    "leave": "Remove from my list …",
+    "copyTitle": "{{title}} (copy)",
+    "duplicated": "“{{title}}” created",
+    "deleted": "“{{title}}” deleted",
+    "left": "“{{title}}” removed from your list",
+    "favorite": "Mark as favourite",
+    "unfavorite": "Remove from favourites",
+    "favorited": "“{{title}}” is now a favourite.",
+    "unfavorited": "“{{title}}” is no longer a favourite.",
+    "archive": "Archive",
+    "unarchive": "Restore from archive",
+    "archived": "“{{title}}” archived",
+    "unarchived": "“{{title}}” is back in your overview",
+    "undo": "Undo"
+  },
+  "archive": {
+    "hint": "Only you see these sessions as archived. Nothing changes for anyone else, and they still count towards your sessions."
+  },
+  "rename": {
+    "title": "Rename session",
+    "description": "The new title applies for everyone who can see the session.",
+    "label": "Title",
+    "required": "Please enter a title.",
+    "tooLong": "The title can be at most {{max}} characters long.",
+    "submit": "Rename"
+  },
+  "delete": {
+    "title": "Delete session?",
+    "text": "“{{title}}” will be deleted permanently. This cannot be undone.",
+    "textShared": "“{{title}}” will be deleted permanently – also for everyone you share it with, and its links stop working. This cannot be undone.",
+    "confirm": "Delete"
+  },
+  "leave": {
+    "title": "Remove from your list?",
+    "text": "“{{title}}” disappears from your sessions and you lose access until {{owner}} shares it with you again. The session itself stays with {{owner}}.",
+    "confirm": "Remove"
+  },
+  "empty": {
+    "none": {
+      "title": "No sessions yet",
+      "text": "Create a new session, start from a template in your library or import a JSON file – you can also simply drop it onto this page."
+    },
+    "noMine": {
+      "title": "No sessions of your own yet",
+      "text": "Sessions you create, import or copy belong to you and appear here."
+    },
+    "noShared": {
+      "title": "Nothing shared with you yet",
+      "text": "Sessions others share with you, or that you join through an edit link, appear here."
+    },
+    "noMatches": {
+      "title": "No matching sessions",
+      "text": "Nothing found for “{{query}}”.",
+      "reset": "Reset search and filter"
+    },
+    "noArchived": {
+      "title": "No archived sessions",
+      "text": "Archiving a session only removes it from your overview. You can restore it here at any time."
+    },
+    "allArchived": {
+      "all": "All sessions are archived",
+      "mine": "All your own sessions are archived",
+      "shared": "All sessions shared with you are archived",
+      "text": "You find archived sessions in the archive. You can restore them there at any time.",
+      "show": "Show archive"
+    }
+  },
+  "templates": {
+    "title": "Session from template",
+    "description": "The template is created as a new session and opened. The template itself stays unchanged.",
+    "listLabel": "Templates",
+    "loading": "Loading templates …",
+    "loadFailed": "Your library could not be loaded.",
+    "empty": "Your library has no templates yet. In the planner you can keep a session in your library with “Save as template”.",
+    "manage": "Manage library"
+  },
+  "import": {
+    "imported": "Session imported",
+    "invalidFile": "“{{name}}” is not a valid Sessionplan JSON file.",
+    "dropHint": "Drop the JSON file to import it as a new session"
+  },
+  "legacy": {
+    "title": "Sessions from the previous version",
+    "text_one": "This browser still holds {{count}} session created before accounts were introduced. Take it over into your sessions to have it on all your devices.",
+    "text_other": "This browser still holds {{count}} sessions created before accounts were introduced. Take them over into your sessions to have them on all your devices.",
+    "choose": "Choose and take over",
+    "discard": "Discard",
+    "dialogTitle": "Take over sessions",
+    "dialogText": "The selected sessions are created as new sessions in your account and then removed from this browser.",
+    "listLabel": "Sessions in this browser",
+    "selectedCount": "{{count}} of {{total}} selected",
+    "selectAll": "Select all",
+    "selectNone": "Clear selection",
+    "untitled": "Untitled",
+    "changedOn": "changed on {{date}}",
+    "progress": "{{done}} of {{total}} taken over …",
+    "import_one": "Take over {{count}} session",
+    "import_other": "Take over {{count}} sessions",
+    "imported_one": "{{count}} session taken over",
+    "imported_other": "{{count}} sessions taken over",
+    "failed_one": "{{count}} session could not be taken over.",
+    "failed_other": "{{count}} sessions could not be taken over.",
+    "discardTitle": "Delete sessions from this browser?",
+    "discardText_one": "The {{count}} session from the previous version will be deleted from this browser without taking it over. This cannot be undone.",
+    "discardText_other": "The {{count}} sessions from the previous version will be deleted from this browser without taking them over. This cannot be undone.",
+    "discardConfirm": "Delete",
+    "discarded": "The sessions from the previous version were removed from this browser."
+  },
+  "common": {
+    "cancel": "Cancel"
+  },
+  "errors": {
+    "loadFailed": "The sessions could not be loaded.",
+    "createFailed": "The session could not be created.",
+    "renameFailed": "The session could not be renamed.",
+    "duplicateFailed": "The session could not be duplicated.",
+    "deleteFailed": "The session could not be deleted.",
+    "leaveFailed": "The session could not be removed from your list.",
+    "retry": "Try again",
+    "offline": "You are offline. Please check your internet connection.",
+    "network": "The server cannot be reached right now. Please try again in a moment.",
+    "unauthenticated": "Your login has expired. Please log in again.",
+    "forbidden": "You don't have permission for this – the sharing may have changed.",
+    "notFound": "This session no longer exists.",
+    "tooLarge": "The plan is too large.",
+    "limitReached": "You have reached the maximum number of sessions. Delete sessions you no longer need.",
+    "rateLimited": "Too many requests. Please wait a moment.",
+    "server": "Something went wrong on the server. Please try again later.",
+    "favoriteFailed": "The favourite could not be saved.",
+    "archiveFailed": "The session could not be archived.",
+    "unarchiveFailed": "The session could not be restored from the archive."
+  }
+}

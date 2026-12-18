@@ -1,0 +1,149 @@
+{
+    "name": "10-text-fields",
+    "description": "Feldtyp text wird longtext: ohne Breite → half, third bleibt, ungültige Breite → half; Werte unverändert.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "a",
+                "name": "Kurz",
+                "type": "text"
+            },
+            {
+                "id": "b",
+                "name": "Lang",
+                "type": "longtext"
+            },
+            {
+                "id": "c",
+                "name": "Drittel",
+                "type": "text",
+                "width": "third"
+            },
+            {
+                "id": "d",
+                "name": "Kaputt",
+                "type": "text",
+                "width": "auto",
+                "visibleTo": {
+                    "personIds": [
+                        "p1"
+                    ]
+                }
+            },
+            {
+                "id": "e",
+                "name": "Links",
+                "type": "link"
+            }
+        ],
+        "items": [
+            {
+                "id": "x",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "x",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "a": "eins",
+                    "c": "drei"
+                }
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "a",
+                "name": "Kurz",
+                "type": "longtext",
+                "width": "half"
+            },
+            {
+                "id": "b",
+                "name": "Lang",
+                "type": "longtext"
+            },
+            {
+                "id": "c",
+                "name": "Drittel",
+                "type": "longtext",
+                "width": "third"
+            },
+            {
+                "id": "d",
+                "name": "Kaputt",
+                "type": "longtext",
+                "width": "half",
+                "visibleTo": {
+                    "personIds": [
+                        "p1"
+                    ]
+                }
+            },
+            {
+                "id": "e",
+                "name": "Links",
+                "type": "link"
+            }
+        ],
+        "items": [
+            {
+                "id": "x",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "x",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "a": "eins",
+                    "c": "drei"
+                }
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 0,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": null,
+        "materialFieldId": null,
+        "builtinMaterialRemoved": false,
+        "textFields": [
+            0,
+            2,
+            3
+        ]
+    }
+}

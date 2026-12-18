@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import { WorkshopItem, BlockType, Person } from '@/types/workshop';
+import { CSS, useCombinedRefs } from '@dnd-kit/utilities';
+import { WorkshopItem, BlockType, Person, type ItemUpdate } from '@/types/workshop';
 import { useTranslation } from 'react-i18next';
 import { DurationInput } from './atoms/DurationInput';
 import { ItemStartTime } from './atoms/ItemStartTime';
@@ -13,9 +13,15 @@ import { BlockTitleInput } from './BlockTitleInput';
 import { BlockTypeSelector } from './BlockTypeSelector';
 import { cn } from '@/lib/utils';
 import { BlockPreview } from './BlockPreview';
+import { LiveCardStatus } from './atoms/LiveCardStatus';
 import { PlayState } from '@/lib/playModeUtils';
 import { useIsStripHighlighted, useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
 import { useIsDuplicatingDrag } from '@/hooks/useDragDropContext';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { useCardPersonAssign } from '@/hooks/useCardPersonAssign';
+import { AssignPersonsButton } from './atoms/AssignPersonsButton';
+import { PeopleDropChip } from './atoms/PeopleDropChip';
+import { usePeopleDropTarget } from '@/hooks/usePeopleDropTarget';
 
 interface BlockCardProps {
   item: WorkshopItem;
@@ -27,7 +33,7 @@ interface BlockCardProps {
   /** Render time & duration in one row above the title instead of a side column (narrow breakout lanes). */
   stackTimeAboveTitle?: boolean;
   timeDisplay: string | null;
-  onUpdate: (updates: Partial<WorkshopItem>) => void;
+  onUpdate: (updates: ItemUpdate) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
@@ -71,6 +77,8 @@ export const BlockCard = ({
   const isHighlighted = useIsStripHighlighted(item.id);
   const hoverHandlers = useHoverHighlightHandlers(item.id);
   const isDuplicating = useIsDuplicatingDrag();
+  const readOnly = usePlannerReadOnly();
+  const assignMode = useCardPersonAssign();
   const {
     attributes,
     listeners,
@@ -87,6 +95,11 @@ export const BlockCard = ({
   });
   // A copying (Alt) drag leaves the original in place, so it stays visible.
   const isDragging = isDragSource && !isDuplicating;
+  // Persons and teams dragged from „Mitwirkende“ are dropped on the card itself (both layouts).
+  const peopleTarget = usePeopleDropTarget(item, persons);
+  const setCardRef = useCombinedRefs(setNodeRef, peopleTarget.setNodeRef);
+  const peopleDropAttribute = peopleTarget.state === 'add' || peopleTarget.state === 'already' ? peopleTarget.state : undefined;
+  const peopleDropChip = <PeopleDropChip drop={peopleTarget.drop} persons={persons} />;
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -100,7 +113,7 @@ export const BlockCard = ({
     onChange: (time: string) => onUpdate({ fixedStartTime: time }),
   };
   const blockTypeSelector = (
-    <BlockTypeSelector blockTypes={blockTypes} selectedId={item.blockTypeId} onUpdate={onUpdate} />
+    <BlockTypeSelector blockTypes={blockTypes} selectedId={item.blockTypeId} duration={item.duration} onUpdate={onUpdate} />
   );
   const actionsMenu = (
     <ItemActionsMenu
@@ -114,11 +127,11 @@ export const BlockCard = ({
   );
   const preview = (
     <BlockPreview
-      notes={item.notes}
-      material={item.material}
+      item={item}
       showFullText={showFullPreviewText}
       stackFields={stackPreviewFields}
-      showEmptyPlaceholders={parentType !== 'breakout'}
+      // Narrow rooms: the empty-field slots as icons.
+      compactSlots={stackPreviewFields}
       onUpdate={onUpdate}
     />
   );
@@ -165,6 +178,8 @@ export const BlockCard = ({
         {/* Unit dropped on phones so time & duration fit one line in a half-width lane */}
         <span className={cn('text-muted-foreground', stackTimeAboveTitle && 'hidden sm:inline print:inline')}>{t('units.min')}</span>
       </div>
+      {/* Live Mode: "now", projected start, "continue here" */}
+      <LiveCardStatus itemId={item.id} title={item.title} variant="inline" />
     </div>
   );
   const header = (
@@ -177,6 +192,10 @@ export const BlockCard = ({
       )}
       persons={<PersonAvatarList personIds={item.personIds || []} persons={persons} />}
       actions={actionsMenu}
+      // Right of the category selector (in rooms without one: right of the title; narrow rooms: in the time row).
+      assign={assignMode !== 'off' && (
+        <AssignPersonsButton item={item} persons={persons} held={assignMode === 'held'} />
+      )}
       classNames={{
         // Where a side time column takes over: nested blocks from xl, top-level blocks from sm.
         meta: stackTimeAboveTitle ? undefined : isNested ? 'xl:hidden print:block' : 'sm:hidden',
@@ -197,18 +216,22 @@ export const BlockCard = ({
         style={style}
         {...hoverHandlers}
         className={cn(
-          'relative',
+          // group/item: hovering or focusing anywhere in the card reveals its empty-field slots (BlockPreview).
+          'relative group/item',
           isDragging && 'opacity-50',
           isHighlighted && 'time-card-highlight',
         )}
       >
         <div
+          ref={peopleTarget.setNodeRef}
+          data-people-drop={peopleDropAttribute}
           onClick={(e) => {
             e.stopPropagation();
             onEditDetails();
           }}
           className={cn(
-            'block-card group shadow-none fade-in cursor-pointer',
+            'block-card group shadow-none fade-in',
+            !readOnly && 'cursor-pointer',
             playState === 'current' && 'ring-2 ring-primary',
             playState === 'past' && 'is-past',
           )}
@@ -253,6 +276,7 @@ export const BlockCard = ({
               />
               <span className="text-xs text-muted-foreground">{t('units.min')}</span>
             </div>
+            <LiveCardStatus itemId={item.id} title={item.title} variant="column" />
           </div>
           )}
 
@@ -263,6 +287,7 @@ export const BlockCard = ({
             {preview}
           </div>
         </div>
+        {peopleDropChip}
         </div>
       </div>
     );
@@ -273,7 +298,8 @@ export const BlockCard = ({
       data-item-id={item.id}
       {...hoverHandlers}
       className={cn(
-      'flex gap-4',
+      // group/item: the whole row (time column too) reveals the card's empty-field slots (BlockPreview).
+      'flex gap-4 group/item',
       playState === 'past' && 'is-past',
       isHighlighted && 'time-card-highlight',
     )}>
@@ -303,15 +329,18 @@ export const BlockCard = ({
             <span className="text-xs text-muted-foreground">{t('units.min')}</span>
           </div>
         </div>
+        <LiveCardStatus itemId={item.id} title={item.title} variant="column" />
       </div>
 
       {/* Block card - right side */}
       <div
-        ref={setNodeRef}
+        ref={setCardRef}
+        data-people-drop={peopleDropAttribute}
         style={style}
         onClick={onEditDetails}
           className={cn(
-            'block-card group shadow-none fade-in flex-1 cursor-pointer',
+            'block-card group shadow-none fade-in flex-1',
+            !readOnly && 'cursor-pointer',
             isDragging && 'dragging opacity-50',
             playState === 'current' && 'ring-2 ring-primary rounded-lg',
           )}
@@ -329,6 +358,7 @@ export const BlockCard = ({
             {preview}
           </div>
         </div>
+        {peopleDropChip}
       </div>
     </div>
   );

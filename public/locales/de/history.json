@@ -1,0 +1,383 @@
+{
+  "open": "Verlauf und Versionen",
+  "title": "Verlauf",
+  "description": "Wer was geändert hat, und festgehaltene Versionen dieser Session.",
+  "tabs": {
+    "label": "Verlauf",
+    "activity": "Aktivität",
+    "versions": "Versionen"
+  },
+  "you": "{{name}} (du)",
+  "deletedAccount": "Gelöschtes Konto",
+  "system": "Automatisch",
+  "via": "über {{app}}",
+  "viaToken": "über ein Zugriffstoken",
+  "viaUnknownApp": "über eine KI-Verbindung",
+  "time": {
+    "justNow": "gerade eben",
+    "today": "Heute",
+    "yesterday": "Gestern",
+    "range": "{{from}}–{{to}}",
+    "todayAt": "heute, {{time}}",
+    "yesterdayAt": "gestern, {{time}}"
+  },
+  "activity": {
+    "filterLabel": "Person",
+    "filterAll": "Alle Personen",
+    "loading": "Verlauf wird geladen …",
+    "loadFailed": "Der Verlauf konnte nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "empty": "Noch keine Änderungen aufgezeichnet.",
+    "emptyFiltered": "Keine Änderungen von dieser Person.",
+    "loadMore": "Ältere Einträge laden",
+    "loadingMore": "Ältere Einträge werden geladen …",
+    "end": "Aufgezeichnet seit {{date}}.",
+    "endUnknown": "Ältere Änderungen sind nicht aufgezeichnet.",
+    "more_one": "+ {{count}} weitere Änderung",
+    "more_other": "+ {{count}} weitere Änderungen",
+    "less": "Weniger anzeigen",
+    "notListed_one": "… und {{count}} weitere Änderung",
+    "notListed_other": "… und {{count}} weitere Änderungen",
+    "newEntries_one": "{{count}} neuer Eintrag",
+    "newEntries_other": "{{count}} neue Einträge",
+    "showInPlan": "– im Plan zeigen",
+    "showVersion": "– Version anzeigen",
+    "showDay": "– Tag anzeigen",
+    "arrowSr": "auf"
+  },
+  "change": {
+    "untitled": "ohne Titel",
+    "none": "keine",
+    "unknown": "Etwas geändert",
+    "deletedAccountName": "(gelöschtes Konto)",
+    "item": {
+      "added": {
+        "block": "Block „{{title}}“ hinzugefügt",
+        "group": "Gruppe „{{title}}“ hinzugefügt",
+        "breakout": "Breakout „{{title}}“ hinzugefügt"
+      },
+      "addedIn": {
+        "block": "Block „{{title}}“ in „{{parent}}“ hinzugefügt",
+        "group": "Gruppe „{{title}}“ in „{{parent}}“ hinzugefügt",
+        "breakout": "Breakout „{{title}}“ in „{{parent}}“ hinzugefügt"
+      },
+      "removed": {
+        "block": "Block „{{title}}“ gelöscht",
+        "group": "Gruppe „{{title}}“ gelöscht",
+        "breakout": "Breakout „{{title}}“ gelöscht"
+      },
+      "movedInto": "„{{title}}“ in „{{parent}}“ verschoben",
+      "movedOut": "„{{title}}“ aus „{{parent}}“ herausgenommen",
+      "movedToDay": "„{{title}}“ nach {{day}} verschoben",
+      "movedToRoom": "„{{title}}“ in Raum {{room}} verschoben",
+      "movedIntoRoom": "„{{title}}“ in „{{parent}}“, Raum {{room}} verschoben",
+      "movedToDayInto": "„{{title}}“ nach {{day}} in „{{parent}}“ verschoben",
+      "movedToDayIntoRoom": "„{{title}}“ nach {{day}} in „{{parent}}“, Raum {{room}} verschoben",
+      "movedToDayRoom": "„{{title}}“ nach {{day}} in Raum {{room}} verschoben",
+      "reordered": "„{{title}}“ an eine andere Stelle verschoben",
+      "renamed": "„{{from}}“ umbenannt in „{{to}}“",
+      "duration": "Dauer von „{{title}}“: {{from}} {{arrow}} {{to}} Min.",
+      "durationLong": "Dauer von „{{title}}“: {{from}} {{arrow}} {{to}}",
+      "category": "Kategorie von „{{title}}“: {{from}} {{arrow}} {{to}}",
+      "startTimeSet": "Feste Startzeit von „{{title}}“: {{to}} Uhr",
+      "startTimeChanged": "Feste Startzeit von „{{title}}“: {{from}} {{arrow}} {{to}} Uhr",
+      "startTimeRemoved": "Feste Startzeit von „{{title}}“ entfernt",
+      "notes": "Notizen von „{{title}}“ geändert",
+      "material": "Material von „{{title}}“ geändert",
+      "personsAdded": "{{names}} bei „{{title}}“ eingetragen",
+      "personsRemoved": "{{names}} bei „{{title}}“ ausgetragen",
+      "color": "Farbe von „{{title}}“ geändert",
+      "rooms": "Räume von „{{title}}“: {{from}} {{arrow}} {{to}}",
+      "roomNames": "Raumnamen von „{{title}}“ geändert",
+      "roomPersons": "Personen in den Räumen von „{{title}}“ geändert",
+      "sameInAllRoomsOn": "„{{title}}“: gleicher Ablauf in allen Räumen",
+      "sameInAllRoomsOff": "„{{title}}“: eigener Ablauf je Raum",
+      "durationLockedOn": "Dauer von „{{title}}“ festgelegt",
+      "durationLockedOff": "Dauer von „{{title}}“ wieder automatisch",
+      "type": {
+        "block": "„{{title}}“ in einen Block umgewandelt",
+        "group": "„{{title}}“ in eine Gruppe umgewandelt",
+        "breakout": "„{{title}}“ in ein Breakout umgewandelt"
+      },
+      "fieldSet": "Feld „{{field}}“ bei „{{title}}“ ausgefüllt",
+      "fieldChanged": "Feld „{{field}}“ bei „{{title}}“ geändert",
+      "fieldCleared": "Feld „{{field}}“ bei „{{title}}“ geleert",
+      "other": "„{{title}}“ geändert"
+    },
+    "session": {
+      "title": "Titel der Session: „{{from}}“ {{arrow}} „{{to}}“",
+      "description": "Beschreibung geändert",
+      "dateSet": "Datum: {{to}}",
+      "dateChanged": "Datum: {{from}} {{arrow}} {{to}}",
+      "dateRemoved": "Datum entfernt",
+      "startTimeSet": "Startzeit: {{to}} Uhr",
+      "startTimeChanged": "Startzeit: {{from}} {{arrow}} {{to}} Uhr",
+      "startTimeRemoved": "Startzeit entfernt",
+      "targetSet": "Zieldauer: {{to}}",
+      "targetChanged": "Zieldauer: {{from}} {{arrow}} {{to}}",
+      "targetRemoved": "Zieldauer entfernt",
+      "other": "Einstellungen der Session geändert",
+      "created": "Session angelegt",
+      "copied": "Session als Kopie angelegt",
+      "imported": "Session aus einer Datei angelegt"
+    },
+    "day": {
+      "added": "{{day}} hinzugefügt",
+      "removed": "{{day}} gelöscht",
+      "renamed": "Tag „{{from}}“ umbenannt in „{{to}}“",
+      "moved": "{{day}} verschoben"
+    },
+    "category": {
+      "added": "Kategorie „{{name}}“ angelegt",
+      "removed": "Kategorie „{{name}}“ gelöscht",
+      "renamed": "Kategorie „{{from}}“ umbenannt in „{{to}}“",
+      "color": "Farbe der Kategorie „{{name}}“ geändert",
+      "defaultDuration": "Standarddauer der Kategorie „{{name}}“: {{from}} {{arrow}} {{to}}"
+    },
+    "person": {
+      "added": "Person „{{name}}“ hinzugefügt",
+      "removed": "Person „{{name}}“ entfernt",
+      "addedAuto": "„{{name}}“ automatisch zu den Mitwirkenden hinzugefügt",
+      "removedAuto": "„{{name}}“ automatisch entfernt – kein Zugriff mehr",
+      "renamed": "Person „{{from}}“ umbenannt in „{{to}}“",
+      "color": "Farbe von „{{name}}“ geändert",
+      "teamJoined": "„{{name}}“ ins Team „{{team}}“ verschoben",
+      "teamLeft": "„{{name}}“ aus dem Team „{{team}}“ genommen",
+      "linked": "„{{name}}“ mit dem Konto von {{account}} verknüpft",
+      "linkedUnknown": "„{{name}}“ mit einem Konto verknüpft",
+      "unlinked": "Verknüpfung von „{{name}}“ gelöst",
+      "merged": "„{{name}}“ mit dem Konto von {{account}} zusammengelegt",
+      "mergedUnknown": "„{{name}}“ mit einem Konto zusammengelegt",
+      "mergedFrom": " (vorher auch „{{from}}“)"
+    },
+    "team": {
+      "added": "Team „{{name}}“ angelegt",
+      "removed": "Team „{{name}}“ gelöscht",
+      "renamed": "Team „{{from}}“ umbenannt in „{{to}}“",
+      "color": "Farbe des Teams „{{name}}“ geändert"
+    },
+    "field": {
+      "added": "Feld „{{name}}“ angelegt",
+      "removed": "Feld „{{name}}“ gelöscht",
+      "renamed": "Feld „{{from}}“ umbenannt in „{{to}}“",
+      "type": "Feld „{{name}}“ ist jetzt vom Typ „{{fieldType}}“",
+      "width": "Breite des Felds „{{name}}“ geändert",
+      "visibility": "Sichtbarkeit des Felds „{{name}}“ geändert",
+      "moved": "Feld „{{name}}“ verschoben"
+    },
+    "builtin": {
+      "materialOn": "Material eingeblendet",
+      "materialOff": "Material ausgeblendet",
+      "notesWidth": "Breite der Notizen geändert",
+      "materialWidth": "Breite des Materials geändert",
+      "converted": "„Material“ ist jetzt ein eigenes Feld",
+      "convertedToNotes": "Material steht jetzt in den Notizen (die Session hatte schon 20 Felder)"
+    },
+    "layout": {
+      "wideOn": "Breite Ansicht eingeschaltet",
+      "wideOff": "Breite Ansicht ausgeschaltet"
+    },
+    "edit": {
+      "bulk": "Umfangreiche Änderung: {{from}} {{arrow}} {{to}} Einträge"
+    },
+    "share": {
+      "added": "Mit {{name}} geteilt ({{permission}})",
+      "changed": "Recht von {{name}}: {{from}} {{arrow}} {{to}}",
+      "removed": "Zugriff von {{name}} entfernt",
+      "left": "Session verlassen",
+      "joined": "Über den Bearbeiten-Link beigetreten",
+      "transferred": "Session an {{name}} übergeben",
+      "transferredDeleted": "Session an {{name}} übergeben, weil das Konto der bisherigen Eigentümer*in gelöscht wurde",
+      "permission": {
+        "view": "Kann ansehen",
+        "edit": "Kann bearbeiten"
+      }
+    },
+    "link": {
+      "public": {
+        "enabled": "Öffentlichen Lese-Link eingeschaltet",
+        "disabled": "Öffentlichen Lese-Link ausgeschaltet",
+        "renewed": "Öffentlichen Lese-Link erneuert"
+      },
+      "agenda": {
+        "enabled": "Ablauf-Link eingeschaltet",
+        "disabled": "Ablauf-Link ausgeschaltet",
+        "renewed": "Ablauf-Link erneuert"
+      },
+      "edit": {
+        "enabled": "Bearbeiten-Link eingeschaltet",
+        "disabled": "Bearbeiten-Link ausgeschaltet",
+        "renewed": "Bearbeiten-Link erneuert"
+      }
+    },
+    "live": {
+      "started": "Live-Modus gestartet",
+      "stopped": "Live-Modus beendet",
+      "next": "Live-Modus: weiter zu „{{title}}“",
+      "previous": "Live-Modus: zurück zu „{{title}}“",
+      "jump": "Live-Modus: zu „{{title}}“ gesprungen",
+      "stepUnknown": "Live-Modus: zu einem anderen Block gewechselt",
+      "paused": "Live-Modus pausiert",
+      "resumed": "Live-Modus fortgesetzt",
+      "extended": "Live-Modus: aktuellen Block um {{duration}} verlängert",
+      "shortened": "Live-Modus: aktuellen Block um {{duration}} gekürzt",
+      "autoAdvanceOn": "Live-Modus: automatisch weiter eingeschaltet",
+      "autoAdvanceOff": "Live-Modus: automatisch weiter ausgeschaltet"
+    },
+    "version": {
+      "created": "Version festgehalten",
+      "createdNamed": "Version „{{name}}“ festgehalten",
+      "restored": "{{label}} wiederhergestellt",
+      "deleted": "{{label}} gelöscht",
+      "kept": "{{label}} dauerhaft behalten",
+      "renamed": "Version „{{from}}“ umbenannt in „{{to}}“",
+      "named": "{{label}} benannt: „{{to}}“",
+      "nameRemoved": "Name von Version „{{from}}“ entfernt"
+    }
+  },
+  "versions": {
+    "createTitle": "Aktuellen Stand festhalten",
+    "createHint": "Hält den gespeicherten Stand fest, damit du später zu ihm zurückkehren kannst.",
+    "nameLabel": "Name (optional)",
+    "namePlaceholder": "z. B. Vor der Abstimmung",
+    "nameTooLong": "Höchstens {{max}} Zeichen.",
+    "create": "Version festhalten",
+    "creating": "Wird festgehalten …",
+    "createdNamed": "Version „{{name}}“ festgehalten.",
+    "created": "Version festgehalten.",
+    "writeState": {
+      "conflict": "Es gibt gleichzeitige Änderungen. Entscheide zuerst im Hinweis oben, welche Fassung gilt.",
+      "rejected": "Deine letzten Änderungen wurden nicht gespeichert. Versionen beziehen sich immer auf den gespeicherten Stand.",
+      "failing": "Speichern klappt gerade nicht. Versuche es gleich noch einmal.",
+      "offline": "Du bist offline. Versionen festhalten und wiederherstellen geht wieder, sobald du online bist.",
+      "readOnly": "Du kannst diese Session nicht mehr bearbeiten.",
+      "busy": "Gerade wird eine Version wiederhergestellt. Einen Moment, bitte."
+    },
+    "listLabel": "Versionen",
+    "loading": "Versionen werden geladen …",
+    "loadFailed": "Die Versionen konnten nicht geladen werden.",
+    "empty": "Noch keine Versionen. Halte den aktuellen Stand fest, um später zu ihm zurückzukehren.",
+    "loadMore": "Ältere Versionen laden",
+    "loadingMore": "Ältere Versionen werden geladen …",
+    "kind": {
+      "manual": "Manuell",
+      "auto": "Automatisch",
+      "before_restore": "Vor Wiederherstellung",
+      "before_ai": "Vor KI-Änderung"
+    },
+    "label": {
+      "manual": "Version vom {{date}}",
+      "auto": "Automatische Version vom {{date}}",
+      "before_restore": "Version vor der Wiederherstellung vom {{date}}",
+      "before_ai": "Version vor einer KI-Änderung vom {{date}}"
+    },
+    "title": {
+      "named": "Version „{{name}}“",
+      "manual": "Version vom {{date}}",
+      "auto": "Automatische Version vom {{date}}",
+      "before_restore": "Version vor der Wiederherstellung vom {{date}}",
+      "before_ai": "Version vor einer KI-Änderung vom {{date}}",
+      "unknown": "Eine frühere Version"
+    },
+    "sentence": {
+      "named": "die Version „{{name}}“",
+      "namedDated": "die Version „{{name}}“ vom {{date}}",
+      "manual": "die Version vom {{date}}",
+      "auto": "die automatische Version vom {{date}}",
+      "before_restore": "die Version vor der Wiederherstellung vom {{date}}",
+      "before_ai": "die Version vor einer KI-Änderung vom {{date}}",
+      "unknown": "eine frühere Version"
+    },
+    "contentAt": "Stand: {{date}}",
+    "beforeRestoreOf": "Gesichert, bevor {{label}} wiederhergestellt wurde",
+    "beforeAiHint": "Gesichert, bevor eine KI-Verbindung die Session geändert hat",
+    "current": "Aktueller Stand",
+    "isCurrent": "Entspricht dem aktuellen Stand",
+    "stats": {
+      "items_one": "{{count}} Block",
+      "items_other": "{{count}} Blöcke",
+      "days_one": "{{count}} Tag",
+      "days_other": "{{count}} Tage"
+    },
+    "preview": "Vorschau",
+    "previewLabel": "Vorschau: {{label}}",
+    "restore": "Wiederherstellen",
+    "restoreLabel": "{{label}} wiederherstellen",
+    "actions": "Weitere Aktionen: {{label}}",
+    "rename": "Umbenennen",
+    "keep": "Dauerhaft behalten …",
+    "delete": "Löschen",
+    "renameTitle": "Version umbenennen",
+    "renameHint": "Ohne Namen heißt sie „Version vom …“.",
+    "keepTitle": "Version dauerhaft behalten",
+    "keepHint": "Dauerhaft behaltene Versionen werden nicht ausgedünnt. Sie bleiben, bis jemand sie löscht.",
+    "save": "Speichern",
+    "keepConfirm": "Behalten",
+    "cancel": "Abbrechen",
+    "renamed": "Version umbenannt.",
+    "kept": "Version wird dauerhaft behalten.",
+    "deleteTitle": "{{label}} löschen?",
+    "deleteText": "Die Version wird endgültig gelöscht und kann nicht mehr wiederhergestellt werden. Der Verlauf vermerkt das Löschen.",
+    "deleteConfirm": "Löschen",
+    "deleted": "Version gelöscht.",
+    "gone": "Diese Version gibt es nicht mehr.",
+    "thinningNote": "Automatische Versionen entstehen einmal am Tag, wenn sich etwas geändert hat. Ältere als 90 Tage werden auf eine pro Woche ausgedünnt; manuelle Versionen bleiben."
+  },
+  "restore": {
+    "title": "{{label}} wiederherstellen?",
+    "text": "Der Plan wird auf diese Version zurückgesetzt. Der jetzige Stand wird vorher automatisch als Version „Vor Wiederherstellung“ gespeichert – du kannst also jederzeit zurück.",
+    "othersNote": "Alle, die die Session gerade geöffnet haben, sehen danach die wiederhergestellte Fassung.",
+    "hiddenFieldsNote": "Felder, die du nicht sehen kannst, und ihre Werte bleiben, wie sie sind.",
+    "liveNote": "Der Live-Modus läuft gerade. Die Wiederherstellung ändert den Ablauf für alle, die zuschauen.",
+    "rejectedNote": "Deine nicht gespeicherten Änderungen gehen dabei verloren. Sichere sie vorher als JSON-Datei, wenn du etwas davon behalten möchtest.",
+    "downloadJson": "Als JSON herunterladen",
+    "changesTitle": "Was sich ändert",
+    "changesLoading": "Unterschiede werden ermittelt …",
+    "changesCount_one": "{{count}} Änderung gegenüber dem aktuellen Stand",
+    "changesCount_other": "{{count}} Änderungen gegenüber dem aktuellen Stand",
+    "changesUnavailable": "Die Unterschiede konnten nicht ermittelt werden.",
+    "noChanges": "Diese Version entspricht dem aktuellen Stand.",
+    "showChanges": "Alle Änderungen anzeigen",
+    "confirm": "Wiederherstellen",
+    "restoring": "Wird wiederhergestellt …",
+    "cancel": "Abbrechen",
+    "done": "{{label}} wiederhergestellt.",
+    "unchanged": "Diese Version entspricht schon dem aktuellen Stand. Es wurde nichts geändert.",
+    "undo": "Rückgängig",
+    "undone": "Wiederherstellung rückgängig gemacht.",
+    "byOther": "{{name}} hat {{label}} wiederhergestellt.",
+    "byOtherViaApp": "{{name}} hat {{label}} über {{app}} wiederhergestellt.",
+    "byYou": "Du hast {{label}} wiederhergestellt.",
+    "ownerOnly": "Diese Version kann nur {{owner}} wiederherstellen, weil sie ändern würde, wer eingeschränkte Felder sieht.",
+    "ownerOnlyUnknown": "Diese Version kann nur die Eigentümer*in wiederherstellen, weil sie ändern würde, wer eingeschränkte Felder sieht.",
+    "failed": "Die Version konnte nicht wiederhergestellt werden. Es wurde nichts geändert.",
+    "uncertainFailed": "Die Verbindung ist abgebrochen. Es wurde nichts wiederhergestellt; der aktuelle Stand wurde neu geladen.",
+    "busy": "Gerade hat sich etwas geändert. Bitte versuche es noch einmal.",
+    "conflictTitle": "Eine frühere Version wurde wiederhergestellt.",
+    "conflictHint": "{{name}} hat {{label}} wiederhergestellt. Deine letzten Änderungen sind noch nicht gespeichert.",
+    "conflictHintUnknown": "Jemand hat {{label}} wiederhergestellt. Deine letzten Änderungen sind noch nicht gespeichert.",
+    "conflictAccept": "Wiederhergestellte Fassung laden"
+  },
+  "preview": {
+    "bannerTitle": "Vorschau.",
+    "bannerHint": "Du siehst {{label}}. Hier lässt sich nichts ändern.",
+    "hiddenFields": "Felder, die du nicht sehen kannst, fehlen in der Vorschau.",
+    "restore": "Diese Version wiederherstellen",
+    "back": "Zur aktuellen Fassung",
+    "pageTitle": "Vorschau: {{title}}",
+    "saveAsSession": "Als neue Session speichern",
+    "notFoundTitle": "Diese Version gibt es nicht",
+    "notFoundText": "Sie wurde gelöscht oder ausgedünnt – oder du kannst die Versionen dieser Session nicht sehen.",
+    "forbiddenTitle": "Kein Zugriff auf die Versionen",
+    "toSession": "Zur Session",
+    "toOverview": "Zur Übersicht"
+  },
+  "errors": {
+    "forbidden": "Nur wer die Session bearbeiten kann, sieht ihren Verlauf und ihre Versionen.",
+    "rateLimited": "Zu viele Anfragen. Bitte warte einen Moment.",
+    "offline": "Keine Verbindung zum Server. Bitte versuche es gleich noch einmal.",
+    "versionLimit": "Diese Session hat bereits 50 festgehaltene Versionen. Lösche ältere, um eine neue festzuhalten.",
+    "versionQuota": "Für diese Session ist kein Platz mehr für eine weitere Version. Lösche ältere Versionen, um eine neue festzuhalten.",
+    "generic": "Das hat nicht geklappt. Bitte versuche es noch einmal."
+  }
+}

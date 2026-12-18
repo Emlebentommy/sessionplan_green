@@ -12,33 +12,12 @@
     <link rel="icon" href="/pwa/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="icon" href="/pwa/favicon-16.png" sizes="16x16" type="image/png">
     <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">
-    <!-- Body font (latin subset, used on every page): start the download
-         before the stylesheet that declares it has been parsed. -->
-    <link rel="preload" href="/assets/archivo-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-    <title>Workshop Agenda – Session Ablauf Planer</title>
-    <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem('sp:theme');
-          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var isDark = stored === 'dark' || ((stored === null || stored === 'system') && prefersDark);
-          if (isDark) document.documentElement.classList.add('dark');
-          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
-        } catch (e) {}
-        // Keep the browser/PWA status bar in step with the app theme. next-themes
-        // toggles the `dark` class on <html>; the colors match --background in
-        // public/assets/ui-theme.css (light 0 0% 98%, dark 220 20% 10%).
-        try {
-          var root = document.documentElement;
-          var meta = document.querySelector('meta[name="theme-color"]');
-          var sync = function () {
-            meta.setAttribute('content', root.classList.contains('dark') ? '#14181f' : '#fafafa');
-          };
-          sync();
-          new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ['class'] });
-        } catch (e) {}
-      })();
-    </script>
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Sessionplan</title>
+    <!-- Theme, personal design, branding favicon and the preload of the
+         active font (Archivo or PT Sans) before the first paint (external
+         file: the Content-Security-Policy allows no inline scripts). -->
+    <script src="/assets/pre-paint.js"></script>
   </head>
 
   <body>

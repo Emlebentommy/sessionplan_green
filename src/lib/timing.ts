@@ -1,6 +1,26 @@
+/** Live Mode recomputes its schedule this often (plus exactly at every step boundary). */
 export const PLAY_MODE_TICK_MS = 5_000;
 
+/** The countdown "warns" at most this long before a step ends … */
+export const LIVE_WARNING_MS = 120_000;
+/** … and at most this share of the step's duration (short steps warn later). */
+export const LIVE_WARNING_RATIO = 0.2;
+/** A stopped run is kept (and keeps a scheduled window off) this long after it was stopped. */
+export const LIVE_EXPIRY_MS = 12 * 60 * 60_000;
+/** A run whose last step ended by itself (nobody stopped it) shows "ended" this long, then it is over. */
+export const LIVE_ENDED_LINGER_MS = 30 * 60_000;
+/** A scheduled day counts as "about to start" this long before its start time (fast polling, manual start follows the plan). */
+export const LIVE_LEAD_MS = 30 * 60_000;
+/** Manual scrolling pauses following the current step for this long. */
+export const LIVE_FOLLOW_PAUSE_MS = 15_000;
+/** A rejected live write (409) is re-applied to the newer state at most this often. */
+export const LIVE_SYNC_RETRIES = 3;
+/** Live actions that can be undone on this device. */
+export const LIVE_UNDO_LIMIT = 5;
+
 export const POLLING_INTERVALS = {
+  /** While a live run is shared, running or about to start. */
+  LIVE: 5_000,
   ACTIVE: 8_000,
   COOLING: 30_000,
   IDLE: 60_000,
@@ -12,26 +32,10 @@ export const POLLING_AGE_THRESHOLDS = {
 } as const;
 
 export const DEBOUNCE_TIMES = {
-  HASH_WRITE: 500,
   SERVER_PUT: 1_000,
   /** Upper bound for postponing a PUT while the user keeps editing. */
   SERVER_PUT_MAX_WAIT: 5_000,
-  SESSION_SAVE: 350,
-  EDIT_DEBOUNCE: 1_000,
-  /**
-   * Trailing debounce applied after the last change of the session title
-   * (title effects read document.title only in its final form).
-   */
-  TITLE_CHANGE: 2_000,
 } as const;
-
-/**
- * Minimum interval between two coalesced "Edited" signals for the same
- * entity/attribute pair. Continuous editing (e.g. typing in notes) fires the
- * useWorkshop-level 1s debounce repeatedly; this throttle coalesces those into
- * at most one signal per window (leading + trailing).
- */
-export const EDIT_EVENT_THROTTLE_MS = 30_000;
 
 // Delay before re-attempting a failed PUT (network/server error, not a
 // conflict). The delay doubles per consecutive failure up to the maximum.
@@ -39,19 +43,3 @@ export const EDIT_EVENT_THROTTLE_MS = 30_000;
 // changes. The native beforeunload dialog handles the worst case.
 export const SERVER_PUT_RETRY_MS = 5_000;
 export const SERVER_PUT_RETRY_MAX_MS = 60_000;
-
-/** The session history marks the most recently opened session this long. */
-export const RECENT_INDICATOR_MS = 10 * 60_000;
-
-/**
- * The session history list re-checks a dynamic link's server status only when
- * its last check is older than this, so reopening the start screen does not
- * fire one request per entry every time.
- */
-export const SESSION_HISTORY_STATUS_TTL_MS = 5 * 60_000;
-
-/** Parallel status requests the session history list sends at most. */
-export const SESSION_HISTORY_STATUS_CONCURRENCY = 3;
-
-/** Pause for history status checks after a 429 without a usable Retry-After. */
-export const SESSION_HISTORY_RATE_LIMIT_BACKOFF_MS = 60_000;

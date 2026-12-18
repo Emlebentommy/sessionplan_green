@@ -25,14 +25,50 @@
       "items": {
         "$ref": "#/$defs/blockType"
       },
-      "description": "Declared block categories referenced by blockTypeId."
+      "description": "Declared block categories referenced by blockTypeId. Unless the session needs other categories, use these defaults (id: name, color): motion: Antrag (#3B82F6), election: Wahl (#C026D3), vote: Abstimmung (#059669), introduction: Einbringung (#0891B2), counter-speech: Gegenrede (#E11D48), break: Pause (#6B7280), staging: Inszenierung (#D97706), instruction: Anweisung (#C2410C). Use the English names Motion, Election, Vote, Introduction, Counter-speech, Break, Staging and Instruction for an English session."
     },
     "persons": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/person"
       },
-      "description": "Declared facilitators or participants referenced by personIds and lanePersons."
+      "description": "Declared facilitators or participants referenced by personIds and lanePersons; a person may belong to one declared team via teamId and may stand for a Sessionplan account via userId. Sessionplan adds a person with userId for every account that gets access (the owner included) and removes it again when the account loses access, unless it is assigned somewhere or in a team."
+    },
+    "teams": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/team"
+      },
+      "description": "Optional teams that group the declared persons (e.g. \"Moderation\", \"Technik\"); persons refer to them with teamId. Omit it when there are no teams."
+    },
+    "fields": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/field"
+      },
+      "description": "Optional own fields (extra columns) every item of every day can have, next to the notes, e.g. \"Ansprechperson\" or \"Antragstext\" (longtext) or \"Unterlagen\" (link). Items store their values in fieldValues under the field id. Material of older sessions is the own field \"Material\" (id \"material-field\"). Omit it when the session needs no extra columns."
+    },
+    "builtinFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "notes": {
+          "$ref": "#/$defs/builtinNotes"
+        }
+      },
+      "description": "Optional settings of the built-in field notes (its width). Omit it for the default (full width)."
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wide": {
+          "type": "boolean",
+          "description": "\"Breite Ansicht\": true lets the blocks use almost the whole window width on large screens (from 1024 px) for everyone who views the session, including the public link. Omit it (or send false) for the normal width."
+        }
+      },
+      "description": "Optional layout settings of the session in the planner (plan-wide, not per day). Omit it for the defaults (normal width). Has no effect on print, phones, the agenda link or the presenter view."
     },
     "items": {
       "type": "array",
@@ -179,6 +215,12 @@
         "color": {
           "type": "string",
           "description": "CSS color, commonly a hexadecimal color such as #2C8DFE."
+        },
+        "defaultDuration": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440,
+          "description": "Optional duration in minutes that the planner gives a NEW block of this category (15 when omitted). Existing blocks keep their own duration; a block's duration is always its own duration field."
         }
       }
     },
@@ -203,8 +245,123 @@
         "color": {
           "type": "string",
           "description": "CSS color, commonly a hexadecimal color such as #2C8DFE."
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional ID of a declared team; a person belongs to at most one team."
+        },
+        "userId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Optional ID of the Sessionplan account this person stands for (set by Sessionplan for accounts with access, or when a person is merged with such an account). Keep it unchanged; never invent one. At most one person per account."
         }
       }
+    },
+    "team": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "color"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Non-empty identifier, unique within this collection.",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the team."
+        },
+        "color": {
+          "type": "string",
+          "description": "CSS color, commonly a hexadecimal color such as #0891B2."
+        }
+      }
+    },
+    "fieldWidth": {
+      "type": "string",
+      "enum": [
+        "full",
+        "half",
+        "third"
+      ],
+      "description": "Width on the cards: full, half or a third of the card. Half and third fields stand side by side on wide cards and below each other on narrow ones (phones, breakout rooms). Omit it for automatic (text full width, links and files as wide as their content)."
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Non-empty identifier, unique among the fields; the key of the values in fieldValues."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Column name shown on the cards, in the details and as CSV header."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "longtext",
+            "link",
+            "file"
+          ],
+          "description": "longtext: text with the same formatting as notes (shown as „Text“; the former one-line type \"text\" is accepted by the server and stored as longtext); link: a list of web links; file: files uploaded to the session (an import cannot carry files, their values are dropped)."
+        },
+        "width": {
+          "$ref": "#/$defs/fieldWidth"
+        },
+        "visibleTo": {
+          "$ref": "#/$defs/fieldVisibility"
+        }
+      }
+    },
+    "fieldVisibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "personIds": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Ids from persons. A person linked to an account (persons[].userId) lets that account read the field."
+        },
+        "teamIds": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Ids from teams. Every account linked to a person of such a team (persons[].teamId) may read the field."
+        }
+      },
+      "description": "Restricts who may read this field and its values: only the owner of the session plus the accounts linked to the listed persons or to persons of the listed teams; everyone else (editors included), the public link, the agenda link and snapshot links never get it. Omit it for a field everyone with access sees; {} means the owner only. Only the owner may add, change or remove it, or change persons/teams so that more accounts can read a restricted field."
+    },
+    "builtinNotes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "$ref": "#/$defs/fieldWidth"
+        }
+      },
+      "description": "Notes are always shown; only their width can be set."
     },
     "item": {
       "type": "object",
@@ -214,8 +371,7 @@
         "blockTypeId",
         "title",
         "duration",
-        "notes",
-        "material"
+        "notes"
       ],
       "additionalProperties": false,
       "properties": {
@@ -252,10 +408,6 @@
         "notes": {
           "type": "string",
           "description": "Facilitator notes; supports *bold*, _italic_ and [label](URL)."
-        },
-        "material": {
-          "type": "string",
-          "description": "Materials, links or resources."
         },
         "durationLocked": {
           "type": "boolean",
@@ -321,6 +473,37 @@
             "$ref": "#/$defs/item"
           },
           "description": "Groups contain blocks or breakouts; breakouts contain blocks. Blocks cannot have children."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$(?![\\s\\S])",
+          "description": "Optional colour of a group or breakout as #rrggbb, e.g. to tell agenda items apart; omit it for the default colour (violet groups, pink breakouts). Not used on blocks, which take the colour of their category."
+        },
+        "fieldValues": {
+          "type": "object",
+          "description": "Values of the declared fields, keyed by field id: a string for longtext fields (at most 100000 characters), an array of links for link fields. Values of file fields and of unknown fields are dropped on import; leave out empty values.",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100000
+              },
+              {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/linkValue"
+                }
+              },
+              {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/attachmentRef"
+                }
+              }
+            ]
+          }
         }
       },
       "allOf": [
@@ -394,7 +577,53 @@
           }
         }
       ]
+    },
+    "linkValue": {
+      "type": "object",
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://",
+          "description": "Absolute http or https address."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional text shown instead of the host name."
+        }
+      }
+    },
+    "attachmentRef": {
+      "type": "object",
+      "required": [
+        "attachmentId",
+        "name",
+        "size",
+        "mime"
+      ],
+      "additionalProperties": false,
+      "description": "A file stored with a session (export only; an import drops it).",
+      "properties": {
+        "attachmentId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mime": {
+          "type": "string"
+        }
+      }
     }
   },
-  "description": "Canonical format for newly generated Sessionplan documents. Include all required fields and only documented properties. Use declared category/person IDs and the supported item hierarchy."
+  "description": "Canonical format for newly generated Sessionplan documents. Include all required fields and only documented properties. Use declared category/person/team IDs and the supported item hierarchy."
 }

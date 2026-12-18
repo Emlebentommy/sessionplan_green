@@ -24,7 +24,6 @@ const buildBlock = (id: string, laneIndex: number): WorkshopItem => ({
   title: `Block ${id}`,
   duration: 10,
   notes: '',
-  material: '',
   laneIndex,
 });
 

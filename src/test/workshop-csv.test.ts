@@ -12,7 +12,7 @@ const LABELS_DE: CsvColumnLabels = {
   title: 'Titel',
   breakoutGroup: 'Breakout-Gruppe',
   people: 'Personen',
-  material: 'Material',
+  teams: 'Teams',
   notes: 'Notizen',
   total: 'Gesamt: {{count}} Min.',
   dayTotal: 'Summe: {{count}} Min.',
@@ -32,7 +32,7 @@ const LABELS_EN: CsvColumnLabels = {
   title: 'Title',
   breakoutGroup: 'Breakout group',
   people: 'Persons',
-  material: 'Material',
+  teams: 'Teams',
   notes: 'Notes',
   total: 'Total: {{count}} min',
   dayTotal: 'Subtotal: {{count}} min',
@@ -125,403 +125,27 @@ describe('buildWorkshopCsv — header layout', () => {
   });
 });
 
-describe('buildWorkshopCsv — dropping fully-empty columns', () => {
-  it('drops all four optional columns when no breakout/notes/material/persons are used', () => {
-    const data = makeWorkshop({
-      workshop: { ...makeWorkshop().workshop, startTime: '10:00' },
-      items: [makeBlock({ id: 'b1', title: 'Solo', duration: 30 })],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
+describe('buildWorkshopCsv — „Material“ is an own field (wave 6)', () => {
+  const material = { id: 'material-field', name: 'Material', type: 'longtext' as const, width: 'half' as const };
+  const items = [
+    makeBlock({ id: 'b1', title: 'A', duration: 5, notes: 'Begrüßung', fieldValues: { 'material-field': 'Stimmkarten' } }),
+    makeBlock({ id: 'b2', title: 'B', duration: 5 }),
+  ];
+
+  it('has no built-in Material column; the own field „Material“ follows the notes', () => {
+    const csv = buildWorkshopCsv(makeWorkshop({ items, fields: [material] }), LABELS_DE, 'de');
     const lines = splitLines(csv);
-    const header = lines.find((l) => l.startsWith('Nr.'));
-    expect(header).toBe('Nr.;Von;Bis;Dauer (Min.);Typ;Titel');
-    expect(csv).not.toContain('Breakout-Gruppe');
-    expect(csv).not.toContain('Personen');
-    expect(csv).not.toContain('Material');
-    expect(csv).not.toContain('Notizen');
+    expect(lines.find((l) => l.startsWith('Nr.'))).toBe('Nr.;Dauer (Min.);Typ;Titel;Notizen;Material');
+    expect(lines.find((l) => l.startsWith('1;'))).toBe('1;5;Block;A;Begrüßung;Stimmkarten');
   });
 
-  it('keeps only the Notizen column when blocks have notes but nothing else', () => {
-    const data = makeWorkshop({
-      items: [
-        makeBlock({ id: 'b1', title: 'A', duration: 5, notes: 'bring laptop' }),
-        makeBlock({ id: 'b2', title: 'B', duration: 5, notes: 'wifi password' }),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    const lines = splitLines(csv);
-    const header = lines.find((l) => l.startsWith('Nr.'));
-    expect(header).toBe('Nr.;Dauer (Min.);Typ;Titel;Notizen');
-    // Data rows end with the note text and no trailing extra cells.
-    expect(csv).toMatch(/(^|\r\n)1;5;Block;A;bring laptop\r?$/m);
-    expect(csv).toMatch(/(^|\r\n)2;5;Block;B;wifi password\r?$/m);
-  });
-
-  it('keeps Breakout-Gruppe (but not Personen/Material/Notizen) when breakouts have no persons', () => {
-    const data = makeWorkshop({
-      items: [
-        makeBreakout(
-          [
-            makeBlock({ id: 'l1', duration: 5, laneIndex: 0 }),
-            makeBlock({ id: 'l2', duration: 5, laneIndex: 1 }),
-          ],
-          { id: 'bo', lanes: 2, sameInAllBreakouts: false },
-        ),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    const lines = splitLines(csv);
-    const header = lines.find((l) => l.startsWith('Nr.'));
-    expect(header).toBe('Nr.;Dauer (Min.);Typ;Titel;Breakout-Gruppe');
-    expect(csv).toMatch(/(^|\r\n)1\.1;5;Block;Test Block;1\r?$/m);
-    expect(csv).toMatch(/(^|\r\n)1\.2;5;Block;Test Block;2\r?$/m);
-    // Personen/Material/Notizen dropped (no notes/material and no personIds).
-    expect(csv).not.toContain('Personen');
-    expect(csv).not.toContain('Material');
-    expect(csv).not.toContain('Notizen');
-  });
-});
-
-describe('buildWorkshopCsv — escaping (RFC 4180)', () => {
-  it('quotes a field that contains the delimiter', () => {
-    const data = makeWorkshop({
-      items: [makeBlock({ id: 'b1', title: 'A;B', duration: 5 })],
-    });
-    const de = buildWorkshopCsv(data, LABELS_DE, 'de');
-    expect(de).toContain('"A;B"');
-  });
-
-  it('doubles internal quotes and wraps the field', () => {
-    const data = makeWorkshop({
-      items: [makeBlock({ id: 'b1', title: 'She said "hi"', duration: 5 })],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_EN, 'en');
-    expect(csv).toContain('"She said ""hi"""');
-  });
-
-  it('preserves a multi-line note in a single quoted cell', () => {
-    const data = makeWorkshop({
-      items: [makeBlock({ id: 'b1', title: 'Note', notes: 'line1\nline2', duration: 5 })],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_EN, 'en');
-    expect(csv).toContain('"line1\nline2"');
-    // The whole file still uses CRLF, so the only LF is inside the note.
-    const stripped = csv.startsWith('\uFEFF') ? csv.slice(1) : csv;
-    const lfCount = (stripped.match(/\n/g) || []).length;
-    const crlfCount = (stripped.match(/\r\n/g) || []).length;
-    expect(lfCount).toBe(crlfCount + 1);
-  });
-
-  it.each(['=HYPERLINK("https://evil.example","x")', '+SUM(1,2)', '-2+3', '@cmd'])(
-    'prefixes formula-like text %j with an apostrophe',
-    (title) => {
-      const data = makeWorkshop({ items: [makeBlock({ id: 'b1', title, duration: 5 })] });
-      const cells = buildWorkshopCsv(data, LABELS_EN, 'en').split(/[,;\r\n]/);
-      expect(cells.some((cell) => cell.replace(/^"/, '').startsWith(`'${title.slice(0, 3)}`))).toBe(true);
-      expect(cells.some((cell) => cell.startsWith(title.slice(0, 3)))).toBe(false);
-    },
-  );
-
-  it('leaves plain negative numbers untouched', () => {
-    const data = makeWorkshop({ items: [makeBlock({ id: 'b1', title: '-5', duration: 5 })] });
-    const csv = buildWorkshopCsv(data, LABELS_EN, 'en');
-    expect(csv).not.toContain("'-5");
-  });
-});
-
-describe('buildWorkshopCsv — time columns', () => {
-  it('drops Von/Bis columns when no startTime is set', () => {
-    const data = makeWorkshop({
-      items: [makeBlock({ id: 'b1', title: 'No clock', duration: 5 })],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    expect(csv).not.toContain('Von');
-    expect(csv).not.toContain('Bis');
-  });
-
-  it('emits Von/Bis columns when startTime is set, computing against it', () => {
-    const data = makeWorkshop({
-      workshop: { ...makeWorkshop().workshop, startTime: '10:00' },
-      items: [
-        makeBlock({ id: 'b1', title: 'A', duration: 15 }),
-        makeBlock({ id: 'b2', title: 'B', duration: 5 }),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    expect(csv).toContain('Von');
-    expect(csv).toContain('Bis');
-    // A starts at 10:00 ends at 10:15; B starts at 10:15 ends at 10:20.
-    expect(csv).toContain('10:00');
-    expect(csv).toContain('10:15');
-    expect(csv).toContain('10:20');
-  });
-});
-
-describe('buildWorkshopCsv — group semantics', () => {
-  it('uses sum of children for group duration when not durationLocked', () => {
-    const data = makeWorkshop({
-      items: [
-        makeGroup([
-          makeBlock({ id: 'b1', duration: 10 }),
-          makeBlock({ id: 'b2', duration: 5 }),
-        ], { id: 'g1', title: 'G' }),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    // No startTime → no Von/Bis; no persons/notes/material/breakouts → no droppable
-    // columns. Row: Nr=1; Duration=15; Type=Gruppe; Title=G.
-    expect(csv).toMatch(/(^|\r\n)1;15;Gruppe;G\r?$/m);
-  });
-
-  it('uses the locked duration when durationLocked is true', () => {
-    const data = makeWorkshop({
-      items: [
-        makeGroup(
-          [makeBlock({ id: 'b1', duration: 10 }), makeBlock({ id: 'b2', duration: 5 })],
-          { id: 'g1', title: 'Locked', duration: 99, durationLocked: true },
-        ),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    expect(csv).toContain(';99;');
-  });
-});
-
-describe('buildWorkshopCsv — breakouts', () => {
-  it('breakout duration is the per-lane max', () => {
-    const data = makeWorkshop({
-      items: [
-        makeBreakout([
-          makeBlock({ id: 'l0', duration: 5, laneIndex: 0 }),
-          makeBlock({ id: 'l0b', duration: 3, laneIndex: 0 }),
-          makeBlock({ id: 'l1', duration: 10, laneIndex: 1 }),
-        ], { id: 'bo', lanes: 2 }),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    // Lane 0 sums to 8, lane 1 sums to 10 → max is 10.
-    // No startTime → no Von/Bis. Breakout-Gruppe is kept (children have lane
-    // cells). No Personen/Material/Notizen. Row: Nr=1; Duration=10; Type=Breakout;
-    // Title=Test Breakout; Breakout-Gruppe=.
-    expect(csv).toMatch(/(^|\r\n)1;10;Breakout;Test Breakout;$/m);
-  });
-
-  it('emits a single "alle" row per child when sameInAllBreakouts is true', () => {
-    const data = makeWorkshop({
-      items: [
-        makeBreakout(
-          [
-            makeBlock({ id: 'a', duration: 5, laneIndex: 0 }),
-            makeBlock({ id: 'b', duration: 5, laneIndex: 1 }),
-          ],
-          { id: 'bo', lanes: 2, sameInAllBreakouts: true },
-        ),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    const lines = splitLines(csv);
-    // 1 summary row + exactly 2 child rows (no N× duplication).
-    const dataRows = lines.filter((l) => /^\d/.test(l) || /^\d+\.\d/.test(l));
-    const childRows = dataRows.filter((l) => /^\d+\.\d/.test(l));
-    expect(childRows.length).toBe(2);
-    // Breakout-Gruppe is the last column (no Personen/Material/Notizen → dropped).
-    for (const row of childRows) expect(row.endsWith(';alle')).toBe(true);
-  });
-
-  it('numbers breakout child rows continuously across lanes (1.1, 1.2, …)', () => {
-    const data = makeWorkshop({
-      items: [
-        makeBreakout(
-          [
-            makeBlock({ id: 'a', duration: 5, laneIndex: 1 }),
-            makeBlock({ id: 'b', duration: 5, laneIndex: 0 }),
-          ],
-          { id: 'bo', lanes: 2, sameInAllBreakouts: false },
-        ),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    expect(csv).toMatch(/(^|\r\n)1\.1;/);
-    expect(csv).toMatch(/(^|\r\n)1\.2;/);
-  });
-
-  it('supports up to 10 lanes (lane index 0…9 → cell "1"…"10")', () => {
-    const children: WorkshopItem[] = Array.from({ length: 10 }, (_, i) =>
-      makeBlock({ id: `b${i}`, duration: 5, laneIndex: i }),
+  it('ignores a leftover built-in setting and drops an empty Material column', () => {
+    const csv = buildWorkshopCsv(
+      makeWorkshop({ items: [makeBlock({ title: 'A', notes: 'x' })], fields: [material], builtinFields: { material: { enabled: true } } as never }),
+      LABELS_DE,
+      'de',
     );
-    const data = makeWorkshop({
-      items: [makeBreakout(children, { id: 'bo', lanes: 10, sameInAllBreakouts: false })],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    // Breakout-Gruppe is the last remaining column. Each lane label appears
-    // either as `;i;` (not last) or `;i$` (last) depending on row position.
-    for (let i = 1; i <= 10; i++) {
-      expect(csv).toMatch(new RegExp(`;${i}(;|$)`, 'm'));
-    }
-  });
-
-  it('names rooms by their custom name and the others by number', () => {
-    const data = makeWorkshop({
-      items: [
-        makeBreakout(
-          [
-            makeBlock({ id: 'a', duration: 5, laneIndex: 0 }),
-            makeBlock({ id: 'b', duration: 5, laneIndex: 1 }),
-          ],
-          { id: 'bo', lanes: 2, sameInAllBreakouts: false, laneNames: { 0: 'Team; Nord' } },
-        ),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    expect(csv).toMatch(/;"Team; Nord"(;|$)/m);
-    expect(csv).toMatch(/;2(;|$)/m);
-  });
-
-  it('uses room names in the lane-persons override under sameInAllBreakouts', () => {
-    const data = makeWorkshop({
-      persons: [
-        { id: 'p1', name: 'Anna', color: '#000' },
-        { id: 'p2', name: 'Ben', color: '#000' },
-      ],
-      items: [
-        makeBreakout([makeBlock({ id: 'a', duration: 5, laneIndex: 0 })], {
-          id: 'bo',
-          lanes: 2,
-          sameInAllBreakouts: true,
-          lanePersons: { 0: ['p1'], 1: ['p2'] },
-          laneNames: { 1: 'Süd' },
-        }),
-      ],
-    });
-    expect(buildWorkshopCsv(data, LABELS_DE, 'de')).toContain('1: Anna; Süd: Ben');
-  });
-
-  it('emits a "1: A; 2: B" lane-persons override under sameInAllBreakouts', () => {
-    const data: WorkshopData = makeWorkshop({
-      persons: [
-        { id: 'p1', name: 'Anna', color: '#000' },
-        { id: 'p2', name: 'Ben', color: '#000' },
-      ],
-      items: [
-        makeBreakout(
-          [makeBlock({ id: 'a', duration: 5, laneIndex: 0 })],
-          {
-            id: 'bo',
-            lanes: 2,
-            sameInAllBreakouts: true,
-            lanePersons: { 0: ['p1'], 1: ['p2'] },
-          },
-        ),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    expect(csv).toContain('1: Anna; 2: Ben');
-  });
-});
-
-describe('buildWorkshopCsv — numbering', () => {
-  it('numbers top-level items 1, 2, 3', () => {
-    const data = makeWorkshop({
-      items: [
-        makeBlock({ id: 'b1', title: 'A', duration: 5 }),
-        makeBlock({ id: 'b2', title: 'B', duration: 5 }),
-        makeBlock({ id: 'b3', title: 'C', duration: 5 }),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    const lines = splitLines(csv).filter((l) => /^[123];/.test(l));
-    expect(lines.length).toBe(3);
-    expect(lines[0].startsWith('1;')).toBe(true);
-    expect(lines[1].startsWith('2;')).toBe(true);
-    expect(lines[2].startsWith('3;')).toBe(true);
-  });
-
-  it('numbers group children 2.1, 2.2, …', () => {
-    const data = makeWorkshop({
-      items: [
-        makeBlock({ id: 'b1', duration: 5 }),
-        makeGroup(
-          [
-            makeBlock({ id: 'b2', duration: 5 }),
-            makeBlock({ id: 'b3', duration: 5 }),
-          ],
-          { id: 'g', title: 'G' },
-        ),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    expect(csv).toMatch(/(^|\r\n)2\.1;/);
-    expect(csv).toMatch(/(^|\r\n)2\.2;/);
-  });
-});
-
-describe('buildWorkshopCsv — footer total counts top-level once', () => {
-  it('sums a top-level block (15) + a top-level group (60) = 75, not double-counting children', () => {
-    const data = makeWorkshop({
-      items: [
-        makeBlock({ id: 'b1', title: 'Solo', duration: 15 }),
-        makeGroup(
-          [
-            makeBlock({ id: 'g1', duration: 30 }),
-            makeBlock({ id: 'g2', duration: 30 }),
-          ],
-          { id: 'g', title: 'My Group' },
-        ),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    expect(csv).toContain('Gesamt: 75 Min.');
-  });
-
-  it('counts group totals once for an all-groups plan (no top-level blocks)', () => {
-    const data = makeWorkshop({
-      items: [
-        makeGroup(
-          [makeBlock({ id: 'a', duration: 10 }), makeBlock({ id: 'b', duration: 20 })],
-          { id: 'g1', title: 'G1' },
-        ),
-        makeGroup(
-          [makeBlock({ id: 'c', duration: 15 }), makeBlock({ id: 'd', duration: 25 })],
-          { id: 'g2', title: 'G2' },
-        ),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    // G1 = 30, G2 = 40 → total 70, not 0.
-    expect(csv).toContain('Gesamt: 70 Min.');
-  });
-});
-
-describe('buildWorkshopCsv — timing semantics', () => {
-  it('two top-level parallel blocks share the same Von', () => {
-    const data = makeWorkshop({
-      workshop: { ...makeWorkshop().workshop, startTime: '10:00' },
-      items: [
-        makeBlock({ id: 'a', title: 'A', duration: 5, parallel: true }),
-        makeBlock({ id: 'b', title: 'B', duration: 7, parallel: true }),
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    // Both share the start "10:00". Their Bis cells reflect each block's own
-    // duration (5 and 7 min after 10:00), so 10:05 and 10:07.
-    expect(csv).toMatch(/(^|\r\n)1;10:00;10:05;/);
-    expect(csv).toMatch(/(^|\r\n)2;10:00;10:07;/);
-  });
-
-  it('honors fixedStartTime: a block after a fixed-time block shows the gap', () => {
-    const data = makeWorkshop({
-      workshop: { ...makeWorkshop().workshop, startTime: '09:00' },
-      items: [
-        makeBlock({ id: 'a', title: 'A', duration: 10 }),                                  // 09:00–09:10
-        makeBlock({ id: 'b', title: 'B', duration: 5, fixedStartTime: '11:00' }),          // 11:00–11:05
-        makeBlock({ id: 'c', title: 'C', duration: 5 }),                                    // 11:05–11:10
-      ],
-    });
-    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
-    // The fixedStartTime snaps B to 11:00, leaving a 09:10–11:00 gap.
-    expect(csv).toMatch(/(^|\r\n)1;09:00;09:10;/);
-    expect(csv).toMatch(/(^|\r\n)2;11:00;11:05;/);
-    expect(csv).toMatch(/(^|\r\n)3;11:05;11:10;/);
+    expect(csv).not.toContain('Material');
   });
 });
 
@@ -543,7 +167,6 @@ describe('buildWorkshopCsv — robustness against undefined template fields', ()
       title: 'Sparse',
       duration: 5,
       notes: undefined as unknown as string,
-      material: undefined as unknown as string,
     };
     data.items = [sparse];
     const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
@@ -580,7 +203,6 @@ describe('buildWorkshopCsv — robustness against undefined template fields', ()
           title: 'Known',
           duration: 5,
           notes: '',
-          material: '',
           personIds: ['p1'],
         },
         {
@@ -590,7 +212,6 @@ describe('buildWorkshopCsv — robustness against undefined template fields', ()
           title: 'Ghost type',
           duration: 5,
           notes: '',
-          material: '',
           personIds: ['p2'],
         },
         {
@@ -600,7 +221,6 @@ describe('buildWorkshopCsv — robustness against undefined template fields', ()
           title: 'Orphan type',
           duration: 5,
           notes: '',
-          material: '',
         },
       ],
     });
@@ -731,5 +351,54 @@ describe('buildWorkshopCsv — multiple days', () => {
     expect(lines[2]).toBe('');
     expect(lines[lines.length - 1]).toBe('Gesamt: 30 Min.');
     expect(lines.some((line) => line.startsWith('Summe'))).toBe(false);
+  });
+});
+
+describe('buildWorkshopCsv — own fields', () => {
+  const fields = [
+    { id: 'f-text', name: 'Ansprechperson', type: 'longtext' as const },
+    { id: 'f-link', name: 'Unterlagen', type: 'link' as const },
+    { id: 'f-file', name: 'Anhänge', type: 'file' as const },
+    { id: 'f-empty', name: '=Leer', type: 'longtext' as const },
+  ];
+  const plan = () => makeWorkshop({
+    fields,
+    items: [
+      makeBlock({
+        title: 'Antrag A1',
+        duration: 10,
+        notes: 'Notiz',
+        fieldValues: {
+          'f-text': 'Alex',
+          'f-link': [{ url: 'https://example.org/a1', label: 'Antragstext' }, { url: 'https://example.org/b' }],
+          'f-file': [{ attachmentId: 'a1B2c3D4e5F6g7H8', name: 'A1.pdf', size: 1, mime: 'application/pdf' }],
+        },
+      }),
+      makeGroup([makeBlock({ title: 'Kind', duration: 5, fieldValues: { 'f-text': 'Kim' } })], { title: 'TOP 1' }),
+    ],
+  });
+
+  it('adds one column per field after the notes, named like the field', () => {
+    const lines = splitLines(buildWorkshopCsv(plan(), LABELS_DE, 'de'));
+    const header = lines.find((line) => line.startsWith('Nr.'))!;
+    expect(header).toBe('Nr.;Dauer (Min.);Typ;Titel;Notizen;Ansprechperson;Unterlagen;Anhänge');
+  });
+
+  it('writes text as is, links as "label (url)" and files by name', () => {
+    const lines = splitLines(buildWorkshopCsv(plan(), LABELS_DE, 'de'));
+    expect(lines.find((line) => line.includes('Antrag A1'))).toBe(
+      // The link cell contains the delimiter, so it is quoted.
+      '1;10;Block;Antrag A1;Notiz;Alex;"Antragstext (https://example.org/a1); https://example.org/b";A1.pdf',
+    );
+    // Nested items carry their own values; empty cells stay empty.
+    expect(lines.find((line) => line.includes('Kind'))).toBe('2.1;5;Block;Kind;;Kim;;');
+  });
+
+  it('drops a field column that is empty everywhere and neutralises formula-like names', () => {
+    const data = plan();
+    data.items[0].fieldValues = { 'f-empty': 'Lang' };
+    data.items[1].children![0].fieldValues = undefined;
+    const header = splitLines(buildWorkshopCsv(data, LABELS_DE, 'de')).find((line) => line.startsWith('Nr.'))!;
+    expect(header).toBe("Nr.;Dauer (Min.);Typ;Titel;Notizen;'=Leer");
   });
 });

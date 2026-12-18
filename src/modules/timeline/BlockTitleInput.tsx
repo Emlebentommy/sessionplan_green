@@ -2,6 +2,10 @@ import { useTranslation } from 'react-i18next';
 import { WorkshopItem } from '@/types/workshop';
 import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { cn } from '@/lib/utils';
+import { isBlankItem } from '@/lib/workshopUtils';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { usePlanFields } from '@/modules/planner/planFields';
+import { usePlannerTextBurst } from '@/modules/planner/plannerTextBurst';
 
 interface BlockTitleInputProps {
   item: WorkshopItem;
@@ -25,12 +29,24 @@ export const BlockTitleInput = ({
   onClick,
 }: BlockTitleInputProps) => {
   const { t } = useTranslation('common');
+  const readOnly = usePlannerReadOnly();
+  const { hasHiddenFields } = usePlanFields();
+  // Typing a title is one undo step per burst (pause, 15 s, or leaving the field).
+  const burst = usePlannerTextBurst();
 
-  const canDeleteOnBackspace =
-    item.title === '' &&
-    !item.notes &&
-    !item.material &&
-    (item.type === 'block' || !item.children || item.children.length === 0);
+  if (readOnly) {
+    // Same font and offsets as the field; an empty title keeps the field's placeholder look.
+    return (
+      <span className={cn('block w-full truncate font-medium mt-[2px]', !item.title && 'text-muted-foreground', className)}>
+        {item.title || t(placeholderKey)}
+      </span>
+    );
+  }
+
+  // Backspace in an empty title removes the item only when nothing would be lost: no notes,
+  // own field values, people or content – and no fields hidden from this person, whose
+  // values the item might hold without showing them.
+  const canDeleteOnBackspace = item.title === '' && !hasHiddenFields && isBlankItem(item);
 
   return (
     <div className="relative w-full">
@@ -38,6 +54,8 @@ export const BlockTitleInput = ({
         type="text"
         value={item.title}
         onChange={(e) => onUpdate({ title: e.target.value })}
+        onFocus={() => burst.begin(item.id, 'title')}
+        onBlur={() => burst.end()}
         onClick={onClick}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {

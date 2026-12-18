@@ -1,0 +1,104 @@
+{
+    "name": "08-material-field-id-taken",
+    "description": "material-field ist ein Link-Feld: das Material bekommt material-field-2.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Links",
+                "type": "link"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": "Beamer",
+                "fieldValues": {
+                    "material-field": [
+                        {
+                            "url": "https://example.org"
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Links",
+                "type": "link"
+            },
+            {
+                "id": "material-field-2",
+                "name": "Material",
+                "type": "longtext",
+                "width": "half"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": [
+                        {
+                            "url": "https://example.org"
+                        }
+                    ],
+                    "material-field-2": "Beamer"
+                }
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 1,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": "field",
+        "materialFieldId": "material-field-2",
+        "builtinMaterialRemoved": false,
+        "textFields": []
+    }
+}

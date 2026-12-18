@@ -1,0 +1,138 @@
+{
+    "name": "02-keep-assigned-nested-day",
+    "description": "Eingeplant in einem Kind-Eintrag auf Tag 2: bleibt.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "auto-7",
+                "name": "Bea",
+                "color": "#2C8DFE",
+                "userId": 7
+            }
+        ],
+        "items": [
+            {
+                "id": "g",
+                "type": "group",
+                "title": "G",
+                "duration": 5,
+                "blockTypeId": null,
+                "notes": "",
+                "children": []
+            }
+        ],
+        "days": [
+            {
+                "id": "d2",
+                "title": "Tag 2",
+                "items": [
+                    {
+                        "id": "g2",
+                        "type": "group",
+                        "title": "G2",
+                        "duration": 5,
+                        "blockTypeId": null,
+                        "notes": "",
+                        "children": [
+                            {
+                                "id": "c",
+                                "type": "block",
+                                "title": "c",
+                                "duration": 10,
+                                "blockTypeId": null,
+                                "notes": "",
+                                "personIds": [
+                                    "auto-7"
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "lost": [
+        7
+    ],
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "auto-7",
+                    "name": "Bea",
+                    "color": "#2C8DFE",
+                    "userId": 7
+                }
+            ],
+            "items": [
+                {
+                    "id": "g",
+                    "type": "group",
+                    "title": "G",
+                    "duration": 5,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "children": []
+                }
+            ],
+            "days": [
+                {
+                    "id": "d2",
+                    "title": "Tag 2",
+                    "items": [
+                        {
+                            "id": "g2",
+                            "type": "group",
+                            "title": "G2",
+                            "duration": 5,
+                            "blockTypeId": null,
+                            "notes": "",
+                            "children": [
+                                {
+                                    "id": "c",
+                                    "type": "block",
+                                    "title": "c",
+                                    "duration": 10,
+                                    "blockTypeId": null,
+                                    "notes": "",
+                                    "personIds": [
+                                        "auto-7"
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        "removed": []
+    }
+}

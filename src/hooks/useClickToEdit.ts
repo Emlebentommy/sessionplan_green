@@ -1,8 +1,8 @@
 /**
  * useClickToEdit — shared click-to-edit transition for the inline preview /
- * editor pairs in BlockPreview and WorkshopDescription.
+ * editor pairs of the card fields and WorkshopDescription.
  *
- * Two consumers (BlockPreview's `InlineEditableField` and
+ * Two consumers (`CardTextField` in src/modules/timeline/fields and
  * `WorkshopDescription`) used to duplicate the same state machine:
  *  - `editing` (also called `focused` or `open`) — whether the editor view
  *    is mounted.
@@ -22,9 +22,11 @@
  *     `caretPoint = { x: e.clientX, y: e.clientY }`.
  * Either branch ends with `setEditing(true)`.
  *
- * The two callers diverge on blur: BlockPreview's InlineEditableField
- * calls a `onEmptyBlur` only if the field's value became empty;
- * WorkshopDescription just closes unconditionally. The hook returns
+ * The two callers diverge on blur: CardTextField (the text fields on cards)
+ * shows an emptied field as an empty editor in place, a filled one as its
+ * preview again; WorkshopDescription just closes unconditionally.
+ * `startEditingAt` opens the editor from the keyboard (CardTextField: the
+ * focused preview, caret at the end). The hook returns
  * `stopEditing()` and lets each caller wrap it with its own contract.
  */
 import { MouseEvent as ReactMouseEvent, RefObject, useCallback, useRef, useState } from 'react';
@@ -34,6 +36,8 @@ export interface UseClickToEditResult<T extends HTMLElement> {
   previewRef: RefObject<T | null>;
   editing: boolean;
   startEditing: (e: ReactMouseEvent) => void;
+  /** Opens the editor without a click (keyboard): with this range selected, e.g. the caret at the end. */
+  startEditingAt: (selection: { start: number; end: number }) => void;
   stopEditing: () => void;
   caretPoint: { x: number; y: number } | null;
   initialSelection: { start: number; end: number } | null;
@@ -73,12 +77,19 @@ export const useClickToEdit = <T extends HTMLElement>({
     setEditing(true);
   }, [value]);
 
+  const startEditingAt = useCallback((selection: { start: number; end: number }) => {
+    setInitialSelection(selection);
+    setCaretPoint(null);
+    setEditing(true);
+  }, []);
+
   const stopEditing = useCallback(() => setEditing(false), []);
 
   return {
     previewRef,
     editing,
     startEditing,
+    startEditingAt,
     stopEditing,
     caretPoint,
     initialSelection,

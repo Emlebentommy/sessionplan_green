@@ -1,61 +1,49 @@
 import { describe, it, expect } from 'vitest';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
-  getLocaleFromPathname,
-  getContentDataPath,
+  applyLanguageSideEffects,
+  getStoredLocale,
+  isLocale,
+  LOCALE_STORAGE_KEY,
   LOCALES,
-  LOCALE_PREFIX,
-  LOCALE_LANG_TAG,
-  LOCALE_OG,
+  NAMESPACES,
 } from '@/lib/i18n';
 
 describe('i18n constants', () => {
-  it('exposes both supported locales', () => {
+  it('supports German and English, German first', () => {
     expect(LOCALES).toEqual(['de', 'en']);
+    expect(isLocale('de')).toBe(true);
+    expect(isLocale('fr')).toBe(false);
   });
 
-  it('maps DE to no prefix and EN to /en', () => {
-    expect(LOCALE_PREFIX.de).toBe('');
-    expect(LOCALE_PREFIX.en).toBe('/en');
-  });
-
-  it('has matching language tags and OG locales for every locale', () => {
-    for (const l of LOCALES) {
-      expect(LOCALE_LANG_TAG[l]).toBeTruthy();
-      expect(LOCALE_OG[l]).toBeTruthy();
+  it('has a translation file for every namespace in both languages', () => {
+    for (const locale of LOCALES) {
+      for (const namespace of NAMESPACES) {
+        expect(existsSync(join(process.cwd(), `public/locales/${locale}/${namespace}.json`)), `${locale}/${namespace}`).toBe(true);
+      }
     }
   });
 });
 
-describe('getLocaleFromPathname', () => {
-  it('returns de for /', () => {
-    expect(getLocaleFromPathname('/')).toBe('de');
+describe('device language cache', () => {
+  it('starts in German without a stored choice', () => {
+    expect(getStoredLocale()).toBe('de');
   });
 
-  it('returns de for arbitrary DE paths', () => {
-    expect(getLocaleFromPathname('/blog')).toBe('de');
-    expect(getLocaleFromPathname('/blog/some-slug')).toBe('de');
+  it('uses a stored valid choice and ignores anything else', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
+    expect(getStoredLocale()).toBe('en');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'xx');
+    expect(getStoredLocale()).toBe('de');
   });
 
-  it('returns en for /en', () => {
-    expect(getLocaleFromPathname('/en')).toBe('en');
-  });
+  it('mirrors a language change into <html lang> and the cache', () => {
+    applyLanguageSideEffects('en');
+    expect(document.documentElement.lang).toBe('en');
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
 
-  it('returns en for any /en/... subpath', () => {
-    expect(getLocaleFromPathname('/en/blog')).toBe('en');
-    expect(getLocaleFromPathname('/en/landing-pages/foo')).toBe('en');
-  });
-});
-
-describe('getContentDataPath', () => {
-  it('uses the non-prefixed base path for de', () => {
-    expect(getContentDataPath('blog', 'de')).toBe('/data/blog/');
-    expect(getContentDataPath('landing', 'de')).toBe('/data/landing/');
-    expect(getContentDataPath('templates', 'de')).toBe('/data/templates/');
-  });
-
-  it('inserts /en/ segment before the file name for en', () => {
-    expect(getContentDataPath('blog', 'en')).toBe('/data/blog/en/');
-    expect(getContentDataPath('landing', 'en')).toBe('/data/landing/en/');
-    expect(getContentDataPath('templates', 'en')).toBe('/data/templates/en/');
+    applyLanguageSideEffects('cimode');
+    expect(document.documentElement.lang).toBe('de');
   });
 });

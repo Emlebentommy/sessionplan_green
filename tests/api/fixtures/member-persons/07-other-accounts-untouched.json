@@ -1,0 +1,72 @@
+{
+    "name": "07-other-accounts-untouched",
+    "description": "Nur die genannten Konten zählen.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "auto-7",
+                "name": "Bea",
+                "color": "#2C8DFE",
+                "userId": 7
+            },
+            {
+                "id": "auto-8",
+                "name": "Carl",
+                "color": "#2C8DFE",
+                "userId": 8
+            }
+        ],
+        "items": []
+    },
+    "lost": [
+        9
+    ],
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "auto-7",
+                    "name": "Bea",
+                    "color": "#2C8DFE",
+                    "userId": 7
+                },
+                {
+                    "id": "auto-8",
+                    "name": "Carl",
+                    "color": "#2C8DFE",
+                    "userId": 8
+                }
+            ],
+            "items": []
+        },
+        "removed": []
+    }
+}

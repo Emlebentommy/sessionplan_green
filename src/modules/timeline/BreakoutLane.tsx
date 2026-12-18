@@ -8,16 +8,23 @@ import { Button } from '@/components/primitives/button';
 import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { RenameInput } from '@/components/atoms/RenameInput';
 import { BlockCard } from './BlockCard';
+import { AddChildEdge } from './atoms/AddChildEdge';
 import { GapIndicator } from './atoms/GapIndicator';
 import { LanePersonPicker } from './atoms/LanePersonPicker';
-import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
+import { PersonAvatarList } from './atoms/PersonAvatarList';
+import { useDragDropContext, usePeopleDrag, useSortingStrategy } from '@/hooks/useDragDropContext';
 import { useIsLg } from '@/hooks/use-lg';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { buildLaneId } from '@/lib/dndConstants';
 import type { PlayState } from '@/lib/playModeUtils';
 import { bindChildBlockActions, type ChildItemCallbacks } from '@/lib/timelineItemProps';
 import { calculateFixedStartGap, getRoomName, renameBreakoutLane } from '@/lib/workshopUtils';
 import { DEFAULT_LANES, MAX_ROOM_NAME_LENGTH, MIN_LANES } from '@/lib/workshopDefaults';
 import { cn } from '@/lib/utils';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
+import { usePlanTeams } from '@/modules/planner/planTeams';
+import { peopleDropStateOf, resolvePeopleDrop } from '@/lib/peopleDrop';
+import { PeopleDropChip } from './atoms/PeopleDropChip';
 
 interface BreakoutLaneProps extends ChildItemCallbacks {
   parentItem: WorkshopItem;
@@ -29,6 +36,12 @@ interface BreakoutLaneProps extends ChildItemCallbacks {
   parentTimeDisplay?: string | null;
   onAddChild?: (type: 'block' | 'group' | 'breakout', laneIndex?: number) => void;
   childPlayStates?: Map<string, PlayState>;
+  /**
+   * „Breite Ansicht“ with a wide room (≥ 26rem): its blocks show fields side by
+   * side and empty fields with their names, like regular cards. Otherwise one
+   * column and icon-only empty fields.
+   */
+  wideRoom?: boolean;
 }
 
 export const BreakoutLane = ({
@@ -39,16 +52,24 @@ export const BreakoutLane = ({
   persons,
   showFullPreviewText = false,
   parentTimeDisplay,
-  onAddChild,
+  onAddChild: onAddChildProp,
   childPlayStates,
+  wideRoom = false,
   ...childCallbacks
 }: BreakoutLaneProps) => {
-  const { onCalculateChildTime, onUpdateChild, onRemoveBreakoutRoom } = childCallbacks;
+  const readOnly = usePlannerReadOnly();
+  const { onCalculateChildTime } = childCallbacks;
+  // A read-only plan shows rooms with their names and people, without any way to change them.
+  const onUpdateChild = readOnly ? undefined : childCallbacks.onUpdateChild;
+  const onRemoveBreakoutRoom = readOnly ? undefined : childCallbacks.onRemoveBreakoutRoom;
+  const onAddChild = readOnly ? undefined : onAddChildProp;
   const { activeParentId: contextActiveParentId, activeData } = useDragDropContext();
   const sortingStrategy = useSortingStrategy();
   const { t } = useTranslation('common');
   const laneId = buildLaneId(parentItem.id, laneIndex);
   const isLg = useIsLg();
+  const teams = usePlanTeams();
+  const canHover = useMediaQuery('(hover: hover)');
 
   // Disable the lane dropzone when the user is already dragging a block
   // from this same lane — otherwise dnd-kit's collision detection always picks
@@ -72,6 +93,13 @@ export const BreakoutLane = ({
     },
   });
 
+  // A person or team dropped on the room goes into it (and into the breakout's own persons).
+  const peopleDrag = usePeopleDrag();
+  const peopleDrop = isOver && peopleDrag && !readOnly
+    ? resolvePeopleDrop(peopleDrag, { kind: 'room', breakoutId: parentItem.id, laneIndex }, { items: [parentItem], persons, teams })
+    : null;
+  const peopleDropState = peopleDropStateOf(peopleDrop);
+
   const laneChildrenDurationSum = laneChildren
     .filter((child) => child)
     .reduce((sum, child) => sum + child.duration, 0);
@@ -79,6 +107,9 @@ export const BreakoutLane = ({
 
   // An empty room adds a block wherever it is clicked; the hover shows on its add button.
   const addOnRoomClick = onAddChild && laneChildren.length === 0;
+  // A room with blocks: from lg on with a pointer that can hover, a "+ Block" pill on its bottom
+  // edge; otherwise (touch, small screens) the add button below its blocks.
+  const showAddEdge = !!onAddChild && laneChildren.length > 0 && isLg && canHover;
 
   const canRemoveRoom = !!onRemoveBreakoutRoom && (parentItem.lanes || DEFAULT_LANES) > MIN_LANES;
 
@@ -102,10 +133,13 @@ export const BreakoutLane = ({
   return (
     <div
       ref={setNodeRef}
+      data-wide-room={wideRoom ? '' : undefined}
+      data-people-drop-inset={peopleDropState === 'add' || peopleDropState === 'already' ? peopleDropState : undefined}
       onClick={addOnRoomClick ? () => onAddChild('block', laneIndex) : undefined}
       className={cn(
-        'min-w-0 space-y-2 px-1 md:px-2 py-2 rounded border-2 border-dashed flex flex-col',
-        isOver ? 'border-none bg-block-breakout/10' : 'border-transparent',
+        'group/lane relative min-w-0 space-y-2 px-1 md:px-2 py-2 rounded border-2 border-dashed flex flex-col',
+        // Block drags; a person or team shows its own state (data-people-drop-inset).
+        isOver && !peopleDrag ? 'border-none bg-block-breakout/10' : 'border-transparent',
         addOnRoomClick && 'group/room cursor-pointer',
       )}
     >
@@ -168,11 +202,13 @@ export const BreakoutLane = ({
           <div className="min-w-0 truncate text-xs text-center font-medium text-muted-foreground">{roomName}</div>
         )}
         {/* Assigning rooms only makes sense when there is a choice of people */}
-        {availablePersons.length > 1 && (
+        {readOnly && <PersonAvatarList personIds={lanePersonIds} persons={persons} compact />}
+        {availablePersons.length > 1 && !readOnly && (
           // Its popover renders in a portal, but React events still bubble up to the room.
           <span className="room-no-add contents" onClick={(e) => e.stopPropagation()}>
             <LanePersonPicker
               persons={availablePersons}
+              teams={teams}
               selectedIds={lanePersonIds}
               onToggle={(personId) => {
                 const currentLanePersons = parentItem.lanePersons || {};
@@ -219,7 +255,7 @@ export const BreakoutLane = ({
                       blockTypes={blockTypes}
                       persons={persons}
                       showFullPreviewText={showFullPreviewText}
-                      stackPreviewFields={true}
+                      stackPreviewFields={!wideRoom}
                       stackTimeAboveTitle={true}
                       timeDisplay={onCalculateChildTime?.(parentItem, actualChildIndex) || null}
                       parentId={parentItem.id}
@@ -242,11 +278,11 @@ export const BreakoutLane = ({
       ) : (
         <div className="text-center py-4 border-t text-muted-foreground text-xs flex flex-col items-center justify-center min-h-[60px] flex-1">
           <p>{t('block.noBlocks')}</p>
-          <p className="opacity-70 mt-0.5">{t('block.dragHere')}</p>
+          {!readOnly && <p className="opacity-70 mt-0.5">{t('block.dragHere')}</p>}
         </div>
       )}
 
-      {onAddChild && (!isLg || !laneChildren || laneChildren.length === 0) && (
+      {onAddChild && !showAddEdge && (
         <Button
           onClick={(e) => {
             e.stopPropagation();
@@ -266,6 +302,15 @@ export const BreakoutLane = ({
           <span className="truncate">{t('block.addBlock')}</span>
         </Button>
       )}
+      {showAddEdge && (
+        <AddChildEdge
+          scope="lane"
+          label={t('block.addBlockToRoom', { room: roomName })}
+          text={t('block.addBlockShort')}
+          onAdd={() => onAddChild('block', laneIndex)}
+        />
+      )}
+      <PeopleDropChip drop={peopleDrop} persons={persons} />
     </div>
   );
 };

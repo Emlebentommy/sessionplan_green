@@ -1,11 +1,11 @@
-import type { BlockType, Person, WorkshopItem } from '@/types/workshop';
-import { calculateBlockTime, calculateNestedBlockTime, findItemById } from '@/lib/workshopUtils';
+import type { BlockType, ItemUpdate, Person, WorkshopItem } from '@/types/workshop';
+import { calculateNestedBlockTime } from '@/lib/workshopUtils';
 import type { PlayState } from '@/lib/playModeUtils';
 import type { ItemConversionKind } from '@/lib/item-conversions';
 
 /** Callbacks a group or breakout card forwards for its children, addressed by child ID. */
 export interface ChildItemCallbacks {
-  onUpdateChild?: (childId: string, updates: Partial<WorkshopItem>) => void;
+  onUpdateChild?: (childId: string, updates: ItemUpdate) => void;
   onDeleteChild?: (childId: string) => void;
   onDuplicateChild?: (childId: string) => void;
   onSaveChildToLibrary?: (childId: string) => void;
@@ -22,7 +22,7 @@ export interface ChildItemCallbacks {
 
 /** The card-level actions of one child, bound from its parent's callbacks. */
 export const bindChildActions = (child: WorkshopItem, callbacks: ChildItemCallbacks) => ({
-  onUpdate: (updates: Partial<WorkshopItem>) => callbacks.onUpdateChild?.(child.id, updates),
+  onUpdate: (updates: ItemUpdate) => callbacks.onUpdateChild?.(child.id, updates),
   onDelete: () => callbacks.onDeleteChild?.(child.id),
   onDuplicate: () => callbacks.onDuplicateChild?.(child.id),
   onSaveToLibrary: () => callbacks.onSaveChildToLibrary?.(child.id),
@@ -43,7 +43,7 @@ export interface ContainerCardProps extends ChildItemCallbacks {
   persons: Person[];
   showFullPreviewText: boolean;
   timeDisplay: string | null;
-  onUpdate: (updates: Partial<WorkshopItem>) => void;
+  onUpdate: (updates: ItemUpdate) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
@@ -59,7 +59,7 @@ export interface ContainerCardProps extends ChildItemCallbacks {
 }
 
 export interface TimelineItemHandlers {
-  onUpdateItem: (id: string, updates: Partial<WorkshopItem>) => void;
+  onUpdateItem: (id: string, updates: ItemUpdate) => void;
   onDeleteItem: (id: string) => void;
   onDuplicate: (item: WorkshopItem) => void;
   onSaveToLibrary: (item: WorkshopItem) => void;
@@ -73,12 +73,15 @@ export interface TimelineItemHandlers {
   onDeleteAndFocusPrev: (item: WorkshopItem) => void;
 }
 
-/** Binds the props of a group or breakout card at the top level of the timeline. */
+/**
+ * Binds the props of a group or breakout card at the top level of the
+ * timeline. `findItem` finds an item of the day at any depth when a child's
+ * action runs (it reads the latest items, so the bound props stay valid).
+ */
 export const bindContainerCardProps = (
   item: WorkshopItem,
-  index: number,
-  items: WorkshopItem[],
-  startTime: string | null,
+  timeDisplay: string | null,
+  findItem: (id: string) => WorkshopItem | null,
   handlers: TimelineItemHandlers,
   shared: {
     blockTypes: BlockType[];
@@ -87,10 +90,8 @@ export const bindContainerCardProps = (
     blockPlayStates?: Map<string, PlayState>;
   },
 ): ContainerCardProps => {
-  const timeDisplay = calculateBlockTime(startTime, items, index);
-
   const withChild = (action: (child: WorkshopItem) => void) => (childId: string) => {
-    const child = findItemById(items, childId);
+    const child = findItem(childId);
     if (child) action(child);
   };
 

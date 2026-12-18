@@ -1,0 +1,160 @@
+{
+    "name": "07-existing-material-field",
+    "description": "Es gibt schon ein Textfeld material-field: Werte werden zusammengeführt (gleich = einmal, verschieden = mit Leerzeile, leer = ersetzt).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Ausstattung",
+                "type": "longtext",
+                "width": "full"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": "Beamer",
+                "fieldValues": {
+                    "material-field": "Beamer"
+                }
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "material": "Kabel",
+                "fieldValues": {
+                    "material-field": "Strom"
+                }
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": "",
+                "material": "Stifte",
+                "fieldValues": {
+                    "material-field": ""
+                }
+            },
+            {
+                "id": "d",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "d",
+                "duration": 10,
+                "notes": "",
+                "material": "Papier",
+                "fieldValues": [
+                    "kaputt"
+                ]
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Ausstattung",
+                "type": "longtext",
+                "width": "full"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Beamer"
+                }
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Strom\n\nKabel"
+                }
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Stifte"
+                }
+            },
+            {
+                "id": "d",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "d",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Papier"
+                }
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 4,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": "existing",
+        "materialFieldId": "material-field",
+        "builtinMaterialRemoved": false,
+        "textFields": []
+    }
+}

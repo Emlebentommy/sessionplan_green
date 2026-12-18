@@ -1,0 +1,212 @@
+{
+    "name": "01-material-on-auto-width",
+    "description": "Material eingeschaltet, automatische Breiten: Feld „Material“ (half), Notizen werden half; Werte auf Tag 1, Tag 2 und in einer Gruppe; leere Werte entfallen.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "material": {
+                "enabled": true
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": "Beamer, Kabel"
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "material": ""
+            },
+            {
+                "id": "g",
+                "type": "group",
+                "blockTypeId": null,
+                "title": "G",
+                "duration": 20,
+                "notes": "Gruppe",
+                "material": "   ",
+                "children": [
+                    {
+                        "id": "g1",
+                        "type": "block",
+                        "blockTypeId": null,
+                        "title": "g1",
+                        "duration": 10,
+                        "notes": "",
+                        "material": "Stimmkarten"
+                    },
+                    {
+                        "id": "g2",
+                        "type": "block",
+                        "blockTypeId": null,
+                        "title": "g2",
+                        "duration": 10,
+                        "notes": "",
+                        "material": "Moderationskoffer\nund Stifte"
+                    }
+                ]
+            }
+        ],
+        "days": [
+            {
+                "id": "d1",
+                "title": "Tag 1"
+            },
+            {
+                "id": "d2",
+                "title": "Tag 2",
+                "items": [
+                    {
+                        "id": "c",
+                        "type": "block",
+                        "blockTypeId": null,
+                        "title": "c",
+                        "duration": 10,
+                        "notes": "n",
+                        "material": "  Flipchart mit Papier  "
+                    }
+                ]
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "notes": {
+                "width": "half"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Beamer, Kabel"
+                }
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": ""
+            },
+            {
+                "id": "g",
+                "type": "group",
+                "blockTypeId": null,
+                "title": "G",
+                "duration": 20,
+                "notes": "Gruppe",
+                "children": [
+                    {
+                        "id": "g1",
+                        "type": "block",
+                        "blockTypeId": null,
+                        "title": "g1",
+                        "duration": 10,
+                        "notes": "",
+                        "fieldValues": {
+                            "material-field": "Stimmkarten"
+                        }
+                    },
+                    {
+                        "id": "g2",
+                        "type": "block",
+                        "blockTypeId": null,
+                        "title": "g2",
+                        "duration": 10,
+                        "notes": "",
+                        "fieldValues": {
+                            "material-field": "Moderationskoffer\nund Stifte"
+                        }
+                    }
+                ]
+            }
+        ],
+        "days": [
+            {
+                "id": "d1",
+                "title": "Tag 1"
+            },
+            {
+                "id": "d2",
+                "title": "Tag 2",
+                "items": [
+                    {
+                        "id": "c",
+                        "type": "block",
+                        "blockTypeId": null,
+                        "title": "c",
+                        "duration": 10,
+                        "notes": "n",
+                        "fieldValues": {
+                            "material-field": "  Flipchart mit Papier  "
+                        }
+                    }
+                ]
+            }
+        ],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Material",
+                "type": "longtext",
+                "width": "half"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 4,
+        "materialDropped": 0,
+        "materialEnabled": true,
+        "materialTarget": "field",
+        "materialFieldId": "material-field",
+        "builtinMaterialRemoved": true,
+        "textFields": []
+    }
+}

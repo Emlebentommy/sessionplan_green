@@ -1,29 +1,47 @@
-# Generic Apache configuration for Sessionplan SPA
+# Apache configuration for Sessionplan (SPA + PHP API under /api/)
 # Adapt the domain-specific rules for your own deployment.
 
-ErrorDocument 404 /404/index.html
+# The MCP endpoint (/api/mcp) authenticates with "Authorization: Bearer …".
+# Apache with mod_php hides that header from PHP unless CGIPassAuth is on
+# (Apache >= 2.4.13); the rewrite rule below passes it on as a fallback.
+<IfModule mod_version.c>
+    <IfVersion >= 2.4.13>
+        CGIPassAuth On
+    </IfVersion>
+</IfModule>
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /
 
-    # Force HTTPS (strongly recommended for production)
-    # Uncomment and adjust to your domain:
-    # RewriteCond %{HTTPS} !=on
-    # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+    # Pass the Authorization header to PHP (fallback for CGIPassAuth).
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-    # Block direct web access to internal data directories that the SPA never
-    # links to. .htaccess context does not permit <DirectoryMatch>, so we use
-    # mod_rewrite's [F] (forbidden) flag instead. Must run before the SPA
-    # fallback below so an attacker cannot rewrite into /index.html.
-    #   sessions/ — not used by this distribution, session data lives outside
-    #               the webroot. The rule still rejects the path so a future
-    #               misconfiguration cannot expose it.
-    #   _shared/   — internal API support modules (require_once'd by sessions.php);
-    #               not meant to be served as standalone URLs.
-    #   trash/     — admin trash directory; deleted sessions live here until
-    #               permanent purge.
-    RewriteRule ^data/(sessions|trash|_shared)/ - [F,L]
+    # Force HTTPS: login cookies and share links must never travel in plain
+    # text. Skipped when the request already uses HTTPS, when a TLS-terminating
+    # proxy reports https (X-Forwarded-Proto), for localhost and when the
+    # server environment sets SP_ALLOW_HTTP=1 (e.g. a test instance on a LAN).
+    # Requests under /api/ are handled by api/.htaccess and never redirected.
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$ [NC]
+    RewriteCond %{ENV:SP_ALLOW_HTTP} !=1
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    # JSON API: everything under /api/ goes to the front controller.
+    # api/.htaccess does the same and additionally blocks api/_lib/, cli.php
+    # and other internals; this rule is the fallback if that file is missing.
+    # Must run before the SPA fallback so /api/* never returns index.html.
+    RewriteRule ^api/(_lib|tests)(/|$) - [F,L]
+    RewriteRule ^api/(cli|dev-router)\.php$ - [F,L]
+    RewriteRule ^api/index\.php$ - [L]
+    RewriteRule ^api/ api/index.php [QSA,L]
+
+    # OAuth/MCP metadata (RFC 8414, RFC 9728) lives at the host root and is
+    # answered by the API; openid-configuration gets a JSON 404 instead of the
+    # SPA shell. Must run before the SPA fallback.
+    RewriteRule ^\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(/.*)?$ api/index.php [QSA,L]
 
     # SPA fallback: serve index.html for unknown paths that are not files or directories
     RewriteCond %{REQUEST_FILENAME} !-f
@@ -31,11 +49,29 @@ ErrorDocument 404 /404/index.html
     RewriteRule . /index.html [L]
 </IfModule>
 
+# Never serve environment files, databases, logs or key files (secret.key), wherever they end up.
+<FilesMatch "^(\.env.*|.*\.(sqlite|sqlite-wal|sqlite-shm|log|key))$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
 # Security headers
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always set X-Frame-Options "SAMEORIGIN"
-    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    # Links like /p/<token> and /join/<token> carry secrets in the path:
+    # never send them to other origins.
+    Header always set Referrer-Policy "same-origin"
+    # Browsers remember to use HTTPS only (set only on HTTPS responses; behind
+    # a TLS-terminating proxy, let the proxy send this header).
+    Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
+    # The SPA ships only same-origin scripts; logos may be data: URLs.
+    Header always set Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
 </IfModule>
 
 # Compression
@@ -56,8 +92,3 @@ ErrorDocument 404 /404/index.html
     ExpiresByType image/x-icon "access plus 1 year"
     ExpiresByType font/woff2 "access plus 1 year"
 </IfModule>
-
-# Note: <DirectoryMatch> blocks for /data/sessions/ and /data/_shared/ were
-# intentionally removed because <DirectoryMatch> is invalid in .htaccess
-# context and triggers an Apache 500 on startup. The deny rules live in the
-# mod_rewrite block above as `RewriteRule ^data/(sessions|trash|_shared)/ - [F,L]`.

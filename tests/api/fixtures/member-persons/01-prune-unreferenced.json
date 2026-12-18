@@ -1,0 +1,106 @@
+{
+    "name": "01-prune-unreferenced",
+    "description": "Konto 7 verliert den Zugriff: seine nirgends eingeplante Person ohne Team fällt weg; andere bleiben in ihrer Reihenfolge.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "p-tom",
+                "name": "Tom",
+                "color": "#2C8DFE"
+            },
+            {
+                "id": "auto-7",
+                "name": "Bea",
+                "color": "#047857",
+                "userId": 7
+            },
+            {
+                "id": "auto-8",
+                "name": "Carl",
+                "color": "#6d28d9",
+                "userId": 8
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "title": "a",
+                "duration": 10,
+                "blockTypeId": null,
+                "notes": "",
+                "personIds": [
+                    "p-tom"
+                ]
+            }
+        ]
+    },
+    "lost": [
+        7
+    ],
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "p-tom",
+                    "name": "Tom",
+                    "color": "#2C8DFE"
+                },
+                {
+                    "id": "auto-8",
+                    "name": "Carl",
+                    "color": "#6d28d9",
+                    "userId": 8
+                }
+            ],
+            "items": [
+                {
+                    "id": "a",
+                    "type": "block",
+                    "title": "a",
+                    "duration": 10,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "personIds": [
+                        "p-tom"
+                    ]
+                }
+            ]
+        },
+        "removed": [
+            {
+                "id": "auto-7",
+                "name": "Bea",
+                "userId": 7
+            }
+        ]
+    }
+}

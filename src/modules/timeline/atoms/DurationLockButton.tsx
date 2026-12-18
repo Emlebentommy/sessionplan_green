@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Lock, Unlock } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
+import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 
 interface DurationLockButtonProps {
   isLocked: boolean;
@@ -9,9 +10,11 @@ interface DurationLockButtonProps {
   iconClassName: string;
 }
 
-/** Switches a group or breakout between an automatic and a manually set duration. */
+/** Switches a group or breakout between an automatic and a manually set duration. Not shown when read-only. */
 export const DurationLockButton = ({ isLocked, onToggle, className, iconClassName }: DurationLockButtonProps) => {
   const { t } = useTranslation('common');
+  const readOnly = usePlannerReadOnly();
+  if (readOnly) return null;
 
   return (
     <Button

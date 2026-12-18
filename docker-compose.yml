@@ -1,0 +1,103 @@
+# Sessionplan with SQLite in a named volume.
+#
+#   echo "SP_SETUP_TOKEN=$(openssl rand -hex 24)" >> .env   # once; compose reads .env
+#   echo "SP_PUBLIC_URL=http://localhost:8080" >> .env       # production: https://<your domain>
+#   docker compose up -d --build
+#
+# Then open http://localhost:8080 and create the first admin account with the
+# setup token (or: docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php create-admin …).
+# SP_SETUP_TOKEN is mandatory: without it, the first visitor could become admin.
+# SP_PUBLIC_URL is required in production for passkeys, the AI connection
+# (MCP/OAuth) and links in e-mails; without it they stay off. Dokploy (behind
+# Traefik): set SP_SETUP_TOKEN, SP_PUBLIC_URL=https://<domain>,
+# SP_FORCE_SECURE_COOKIE=1 and SP_TRUSTED_PROXY_HEADER=X-Forwarded-For in the
+# service environment, and SP_SECRET_KEY when e-mail sending is used.
+# Many hosting/VPS providers block outbound mail ports (25, often 465/587):
+# after deploying, check with
+#   docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php mail-test --to=you@example.org
+# The history (activity log, saved versions) lives in the database and cleans
+# itself up while people save (no cron needed); a full run:
+#   docker compose exec -u www-data sessionplan php /var/www/html/api/cli.php history-cleanup
+# Back up the whole volume (database, blobs/, secret.key); with MySQL use
+# mysqldump --hex-blob (versions are BLOBs).
+
+services:
+  sessionplan:
+    build: .
+    image: sessionplan:latest
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      SP_ENV: production
+      # Protects the web setup of the first admin account; keep it secret.
+      SP_SETUP_TOKEN: "${SP_SETUP_TOKEN:?Set SP_SETUP_TOKEN (e.g. in .env next to docker-compose.yml), see the comment at the top}"
+      # Behind a TLS-terminating reverse proxy (recommended for production):
+      SP_FORCE_SECURE_COOKIE: "${SP_FORCE_SECURE_COOKIE:-}"
+      # Behind a reverse proxy set this to the header it appends the client IP
+      # to (e.g. X-Forwarded-For). Otherwise all users share the proxy's IP for
+      # rate limits and a few failed logins lock everybody out.
+      SP_TRUSTED_PROXY_HEADER: "${SP_TRUSTED_PROXY_HEADER:-}"
+      # Number of own proxies appending to that header (default 1).
+      SP_TRUSTED_PROXY_HOPS: "${SP_TRUSTED_PROXY_HOPS:-}"
+      # The web server redirects plain HTTP to HTTPS (except for localhost and
+      # requests with X-Forwarded-Proto: https). Set to 1 to allow plain HTTP,
+      # e.g. for a test instance on a LAN address.
+      SP_ALLOW_HTTP: "${SP_ALLOW_HTTP:-}"
+      # Public base URL, e.g. https://sessionplan.example.org (no path, exactly
+      # the address the app is served at). Required in production for passkey
+      # login and the MCP/OAuth connection; empty = both off.
+      SP_PUBLIC_URL: "${SP_PUBLIC_URL:-}"
+      # Passkeys: optional RP ID (parent domain for several subdomains) and
+      # SP_PASSKEYS=0 to switch them off.
+      SP_WEBAUTHN_RP_ID: "${SP_WEBAUTHN_RP_ID:-}"
+      SP_PASSKEYS: "${SP_PASSKEYS:-}"
+      # AI connection (MCP + OAuth 2.1): 0 switches it off; DCR/CIMD switches,
+      # optional CIMD host allowlist and extra Origins for /api/mcp (docs/API.md).
+      SP_MCP_ENABLED: "${SP_MCP_ENABLED:-}"
+      SP_OAUTH_DCR: "${SP_OAUTH_DCR:-}"
+      SP_OAUTH_CIMD: "${SP_OAUTH_CIMD:-}"
+      SP_OAUTH_CIMD_HOSTS: "${SP_OAUTH_CIMD_HOSTS:-}"
+      SP_MCP_ALLOWED_ORIGINS: "${SP_MCP_ALLOWED_ORIGINS:-}"
+      # Attachments (field type "file"). Defaults: 10M per file (at most 12M
+      # unless php.ini is raised too), 100M per session, 500M per owner;
+      # removed files are kept for 168 hours (undo). 0 = uploads off / no quota.
+      SP_ATTACHMENT_MAX_BYTES: "${SP_ATTACHMENT_MAX_BYTES:-}"
+      SP_ATTACHMENT_SESSION_QUOTA: "${SP_ATTACHMENT_SESSION_QUOTA:-}"
+      SP_ATTACHMENT_USER_QUOTA: "${SP_ATTACHMENT_USER_QUOTA:-}"
+      SP_ATTACHMENT_GRACE_HOURS: "${SP_ATTACHMENT_GRACE_HOURS:-}"
+      # History: storage for saved versions per session (default 25M, 0 = no
+      # limit) and days the activity log is kept (default 365, 0 = forever).
+      # Cleanup needs no cron (it runs while people save).
+      SP_VERSIONS_SESSION_QUOTA: "${SP_VERSIONS_SESSION_QUOTA:-}"
+      SP_ACTIVITY_RETENTION_DAYS: "${SP_ACTIVITY_RETENTION_DAYS:-}"
+      # E-mail sending (invitations, password links). Usually set up in the admin
+      # settings ("E-Mail-Versand"); setting SP_SMTP_HOST instead takes the whole
+      # SMTP configuration from here (read-only in the UI). SP_MAIL_ENABLED=0
+      # switches sending off. Recommended: SP_SECRET_KEY (>= 32 characters, e.g.
+      # `openssl rand -base64 48`) encrypts the stored SMTP password; without it
+      # the key is created as secret.key in the data volume, next to the database.
+      SP_MAIL_ENABLED: "${SP_MAIL_ENABLED:-}"
+      SP_SECRET_KEY: "${SP_SECRET_KEY:-}"
+      SP_SMTP_HOST: "${SP_SMTP_HOST:-}"
+      SP_SMTP_PORT: "${SP_SMTP_PORT:-}"
+      SP_SMTP_ENCRYPTION: "${SP_SMTP_ENCRYPTION:-}"
+      SP_SMTP_USERNAME: "${SP_SMTP_USERNAME:-}"
+      SP_SMTP_PASSWORD: "${SP_SMTP_PASSWORD:-}"
+      SP_SMTP_PASSWORD_FILE: "${SP_SMTP_PASSWORD_FILE:-}"
+      SP_SMTP_FROM: "${SP_SMTP_FROM:-}"
+      SP_SMTP_FROM_NAME: "${SP_SMTP_FROM_NAME:-}"
+      SP_SMTP_REPLY_TO: "${SP_SMTP_REPLY_TO:-}"
+      SP_SMTP_CA_FILE: "${SP_SMTP_CA_FILE:-}"
+      SP_SMTP_TIMEOUT: "${SP_SMTP_TIMEOUT:-}"
+      SP_MAIL_DAILY_LIMIT: "${SP_MAIL_DAILY_LIMIT:-}"
+      SP_TIMEZONE: "${SP_TIMEZONE:-}"
+      # Optional MySQL/MariaDB instead of SQLite:
+      SP_DB_DSN: "${SP_DB_DSN:-}"
+      SP_DB_USER: "${SP_DB_USER:-}"
+      SP_DB_PASSWORD: "${SP_DB_PASSWORD:-}"
+    volumes:
+      - sessionplan-data:/var/lib/sessionplan
+
+volumes:
+  sessionplan-data:

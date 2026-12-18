@@ -3,12 +3,11 @@
  * the details dialog and the add-room edge of the real Timeline with the real
  * useWorkshop state, including undo.
  */
-import { useEffect, useRef, useState } from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { HelmetProvider } from 'react-helmet-async';
 import { DndContext } from '@dnd-kit/core';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LibraryProvider } from '@/contexts/LibraryContext';
 import { LocaleProvider } from '@/contexts/LocaleContext';
 import { DragDropProvider } from '@/hooks/useDragDropContext';
@@ -16,26 +15,20 @@ import { useWorkshop } from '@/hooks/useWorkshop';
 import { Timeline } from '@/modules/timeline/Timeline';
 import { WorkshopItem } from '@/types/workshop';
 import { clearAllStorage, makeBlock, makeBreakout, makeGroup, makeWorkshop } from './test-helpers';
+import { serveSession, stopServing } from './planner-session';
 
 const undoRef: { current: () => void } = { current: () => {} };
 
 const Planner = ({
-  items,
+  source,
   onItems,
 }: {
-  items: WorkshopItem[];
+  source: { kind: 'session'; id: string };
   onItems: (items: WorkshopItem[]) => void;
 }) => {
-  const workshop = useWorkshop();
+  const workshop = useWorkshop(source);
   undoRef.current = workshop.undo;
   const [editingItem, setEditingItem] = useState<WorkshopItem | null>(null);
-  const seeded = useRef(false);
-
-  useEffect(() => {
-    if (seeded.current) return;
-    seeded.current = true;
-    workshop.loadWorkshop(makeWorkshop({ items }));
-  }, [workshop, items]);
 
   useEffect(() => {
     onItems(workshop.workshop.items);
@@ -60,26 +53,26 @@ const Planner = ({
   );
 };
 
-/** Renders a plan and returns its live items. */
-const renderPlan = (items: WorkshopItem[]) => {
+/** Renders a plan, served as an own session, and returns its live items once it has loaded. */
+const renderPlan = async (items: WorkshopItem[]) => {
+  const { source } = serveSession(makeWorkshop({ items }));
   const current: { items: WorkshopItem[] } = { items: [] };
   render(
-    <HelmetProvider>
-      <MemoryRouter>
-        <LocaleProvider>
-          <LibraryProvider>
-            <DndContext>
-              <DragDropProvider
-                value={{ activeId: null, activeData: undefined, activeParentId: null, dropIndicator: null }}
-              >
-                <Planner items={items} onItems={(next) => { current.items = next; }} />
-              </DragDropProvider>
-            </DndContext>
-          </LibraryProvider>
-        </LocaleProvider>
-      </MemoryRouter>
-    </HelmetProvider>,
+    <MemoryRouter>
+      <LocaleProvider>
+        <LibraryProvider>
+          <DndContext>
+            <DragDropProvider
+              value={{ activeId: null, activeData: undefined, activeParentId: null, dropIndicator: null }}
+            >
+              <Planner source={source} onItems={(next) => { current.items = next; }} />
+            </DragDropProvider>
+          </DndContext>
+        </LibraryProvider>
+      </LocaleProvider>
+    </MemoryRouter>,
   );
+  await waitFor(() => expect(current.items).toHaveLength(items.length));
   return current;
 };
 
@@ -113,9 +106,10 @@ describe('converting a timeline item from its menu', () => {
     clearAllStorage();
     window.history.replaceState(null, '', '/');
   });
+  afterEach(stopServing);
 
-  it('turns a top-level block into an empty group, and undo turns it back', () => {
-    const plan = renderPlan([makeBlock({ id: 'a', title: 'Intro', duration: 25 }), makeBlock({ id: 'b' })]);
+  it('turns a top-level block into an empty group, and undo turns it back', async () => {
+    const plan = await renderPlan([makeBlock({ id: 'a', title: 'Intro', duration: 25 }), makeBlock({ id: 'b' })]);
 
     choose('a', 'actions.convert.block-to-group');
 
@@ -126,8 +120,8 @@ describe('converting a timeline item from its menu', () => {
     expect(plan.items[0]).not.toHaveProperty('children');
   });
 
-  it('turns a group into a breakout with its blocks in the first room', () => {
-    const plan = renderPlan([makeGroup([makeBlock({ id: 'x' })], { id: 'g' })]);
+  it('turns a group into a breakout with its blocks in the first room', async () => {
+    const plan = await renderPlan([makeGroup([makeBlock({ id: 'x' })], { id: 'g' })]);
 
     choose('g', 'actions.convert.group-to-breakout');
 
@@ -135,16 +129,16 @@ describe('converting a timeline item from its menu', () => {
     expect(plan.items[0].children![0]).toMatchObject({ id: 'x', laneIndex: 0 });
   });
 
-  it('shows the breakout of a group with a breakout inside as disabled', () => {
-    renderPlan([makeGroup([makeBlock(), makeBreakout()], { id: 'g' })]);
+  it('shows the breakout of a group with a breakout inside as disabled', async () => {
+    await renderPlan([makeGroup([makeBlock(), makeBreakout()], { id: 'g' })]);
 
     const item = openMenu('g').getByRole('menuitem', { name: /actions\.convert\.group-to-breakout/ });
     expect(item).toHaveAttribute('data-disabled');
     expect(item).toHaveTextContent('actions.convertBlocked.containsBreakout');
   });
 
-  it('dissolves a breakout inside a group into the group', () => {
-    const plan = renderPlan([
+  it('dissolves a breakout inside a group into the group', async () => {
+    const plan = await renderPlan([
       makeGroup([makeBreakout([makeBlock({ id: 'x', laneIndex: 1 })], { id: 'r' })], { id: 'g' }),
     ]);
 
@@ -153,8 +147,8 @@ describe('converting a timeline item from its menu', () => {
     expect(plan.items[0].children!.map((child) => child.id)).toEqual(['x']);
   });
 
-  it('offers a block inside a group no conversion', () => {
-    renderPlan([makeGroup([makeBlock({ id: 'x' })], { id: 'g' })]);
+  it('offers a block inside a group no conversion', async () => {
+    await renderPlan([makeGroup([makeBlock({ id: 'x' })], { id: 'g' })]);
 
     expect(openMenu('x').queryByRole('menuitem', { name: /actions\.convert/ })).toBeNull();
   });
@@ -167,7 +161,7 @@ describe('converting a timeline item from its menu', () => {
     };
 
     it('converts from the type in the title, applying unsaved changes first', async () => {
-      const plan = renderPlan([makeGroup([makeBlock({ id: 'x' })], { id: 'g', title: 'Old' })]);
+      const plan = await renderPlan([makeGroup([makeBlock({ id: 'x' })], { id: 'g', title: 'Old' })]);
 
       choose('g', 'actions.editDetails');
 
@@ -185,7 +179,7 @@ describe('converting a timeline item from its menu', () => {
     });
 
     it('shows a blocked conversion disabled with its reason', async () => {
-      renderPlan([makeGroup([makeBlock(), makeBreakout()], { id: 'g' })]);
+      await renderPlan([makeGroup([makeBlock(), makeBreakout()], { id: 'g' })]);
 
       choose('g', 'actions.editDetails');
 
@@ -198,7 +192,7 @@ describe('converting a timeline item from its menu', () => {
     });
 
     it('shows a plain title without a conversion', async () => {
-      renderPlan([makeGroup([makeBlock({ id: 'x' })], { id: 'g' })]);
+      await renderPlan([makeGroup([makeBlock({ id: 'x' })], { id: 'g' })]);
 
       choose('x', 'actions.editDetails');
 
@@ -211,8 +205,8 @@ describe('converting a timeline item from its menu', () => {
   describe('the add-room edge', () => {
     const addRoomEdges = () => [...document.querySelectorAll('[data-add-room-edge]')] as HTMLElement[];
 
-    it('adds a room to a breakout', () => {
-      const plan = renderPlan([makeBreakout([], { id: 'r', lanes: 3 })]);
+    it('adds a room to a breakout', async () => {
+      const plan = await renderPlan([makeBreakout([], { id: 'r', lanes: 3 })]);
 
       act(() => {
         fireEvent.click(addRoomEdges()[0]);
@@ -221,8 +215,8 @@ describe('converting a timeline item from its menu', () => {
       expect(plan.items[0].lanes).toBe(4);
     });
 
-    it('is missing on groups and on a "same in all rooms" breakout', () => {
-      renderPlan([
+    it('is missing on groups and on a "same in all rooms" breakout', async () => {
+      await renderPlan([
         makeGroup([makeBlock()], { id: 'g' }),
         makeBreakout([], { sameInAllBreakouts: true }),
       ]);
