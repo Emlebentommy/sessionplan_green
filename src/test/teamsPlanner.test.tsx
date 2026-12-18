@@ -1,5 +1,5 @@
 /**
- * Teams in the real planner: the sidebar shows the plan's teams, deleting a
+ * Teams in the real planner: „Mitwirkende“ shows the plan's teams, deleting a
  * team keeps its members (without team) and Undo in the toast brings it back;
  * the timeline names the team in avatar tooltips.
  */
@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { WorkshopPlanner } from '@/components/states/WorkshopPlanner';
 import type { WorkshopData } from '@/types/workshop';
+import { openMenuOf, openTool } from './planner-tools';
 import { clearAllStorage, makeBlock, makeWorkshop } from './test-helpers';
 import { serveSession, stopServing } from './planner-session';
 
@@ -49,20 +50,20 @@ describe('teams in the planner', () => {
     expect(await screen.findByTitle('Ada Lind · Technik')).toBeInTheDocument();
   });
 
-  it('deletes a team from the sidebar and brings it back with Undo', async () => {
+  it('deletes a team from „Mitwirkende“ and brings it back with Undo', async () => {
     renderPlanner();
     await screen.findByTitle('Ada Lind · Technik');
-    const sidebar = document.querySelector('aside')!;
-    fireEvent.click(within(sidebar).getByRole('button', { name: /sidebar\.persons/ }));
+    const sidebar = openTool('people');
 
     const team = await within(sidebar).findByRole('group', { name: 'Technik' });
     expect(within(team).getByText('Ada Lind')).toBeInTheDocument();
-    fireEvent.click(within(team).getByRole('button', { name: 'sidebar.deleteTeamNamed' }));
+    const menu = openMenuOf(team.querySelector<HTMLElement>('[data-team-id] [data-row-menu-trigger]')!);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'tools.people.deleteTeam' }));
 
     await waitFor(() => expect(within(sidebar).queryByRole('group', { name: 'Technik' })).toBeNull());
     // The member stays, now without a team.
     expect(within(sidebar).getByText('Ada Lind')).toBeInTheDocument();
-    // The sidebar avatar and the one on the block: neither names a team any more.
+    // The panel's avatar and the one on the block: neither names a team any more.
     expect(screen.queryByTitle('Ada Lind · Technik')).toBeNull();
     expect(screen.getAllByTitle('Ada Lind').length).toBeGreaterThan(0);
 

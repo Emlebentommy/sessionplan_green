@@ -9,6 +9,7 @@ import {
   LEGACY_LIBRARY_MATERIAL,
   MATERIAL_FIELD_ID,
   asciiTrim,
+  codePointLength,
   isLibraryMaterial,
   normaliseSpace,
   planNeedsUpgrade,
@@ -185,6 +186,45 @@ describe('plan upgrade: helpers', () => {
     const out = normalizeInboundPlan(legacy, { maxFields: 1 });
     expect(out.items[0].notes).toBe('Material: Beamer');
     expect(out.fields).toHaveLength(1);
+  });
+
+  it('finds the target id in linear time (crafted snapshot with 20 000 link fields named material-field-N)', () => {
+    const fields = Array.from({ length: 20_000 }, (_, i) => ({
+      id: i === 0 ? MATERIAL_FIELD_ID : `${MATERIAL_FIELD_ID}-${i + 1}`,
+      name: 'L',
+      type: 'link',
+    }));
+    const start = performance.now();
+    const { report } = upgradePlanDataWithReport({ fields, items: [{ id: 'a', material: 'x' }] }, { maxFields: 100_000 });
+    expect(report.materialFieldId).toBe(`${MATERIAL_FIELD_ID}-20001`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('never lets an existing text field grow above 100 000 characters (code points) and skips reserved ids', () => {
+    const long = 'a'.repeat(99_990);
+    const { data, report } = upgradePlanDataWithReport(
+      {
+        fields: [{ id: MATERIAL_FIELD_ID, name: 'Material', type: 'longtext' }],
+        items: [{ id: 'a', material: 'Beamer und Kabel', fieldValues: { [MATERIAL_FIELD_ID]: long } }],
+      },
+      {},
+    );
+    expect(report.materialFieldId).toBe(`${MATERIAL_FIELD_ID}-2`);
+    expect(data.items[0].fieldValues).toEqual({ [MATERIAL_FIELD_ID]: long, [`${MATERIAL_FIELD_ID}-2`]: 'Beamer und Kabel' });
+    // 49 999 emoji are 99 998 UTF-16 units but 49 999 characters: appending 49 999 more still fits.
+    const emoji = '🎤'.repeat(49_999);
+    expect(codePointLength(emoji)).toBe(49_999);
+    const fits = upgradePlanDataWithReport({
+      fields: [{ id: MATERIAL_FIELD_ID, name: 'Material', type: 'longtext' }],
+      items: [{ id: 'a', material: 'b'.repeat(49_999), fieldValues: { [MATERIAL_FIELD_ID]: emoji } }],
+    });
+    expect(fits.report.materialFieldId).toBe(MATERIAL_FIELD_ID);
+    expect(codePointLength(fits.data.items[0].fieldValues[MATERIAL_FIELD_ID])).toBe(100_000);
+    const reserved = upgradePlanDataWithReport(
+      { fields: [], items: [{ id: 'a', material: 'Beamer' }] },
+      { reservedIds: [MATERIAL_FIELD_ID] },
+    );
+    expect(reserved.report.materialFieldId).toBe(`${MATERIAL_FIELD_ID}-2`);
   });
 });
 

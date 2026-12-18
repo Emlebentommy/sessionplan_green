@@ -1,9 +1,9 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
 import { Label } from '@/components/primitives/label';
 import { autoLinkUrls } from '@/lib/textFormatting';
-import { getFileValues, getLinkValues, getTextValue, MAX_LONGTEXT_LENGTH } from '@/lib/plan-fields';
+import { committedTypedText, getFileValues, getLinkValues, getTextValue, limitTypedText } from '@/lib/plan-fields';
 import type { FieldValue, PlanField } from '@/types/workshop';
 import { FIELD_TYPE_ICONS } from './fieldIcons';
 import { FileFieldValue } from './FileFieldValue';
@@ -33,6 +33,8 @@ interface FieldEditorProps {
  */
 export const FieldEditor = ({ field, values, onDraft, onCommit, uploads, className }: FieldEditorProps) => {
   const id = useId();
+  // The text when the field got the focus: leaving it unchanged commits nothing.
+  const focusValueRef = useRef<string | null>(null);
   const source = { fieldValues: values };
   const Icon = FIELD_TYPE_ICONS[field.type];
   // A restricted field names who may read it (as text: touch devices have no tooltips).
@@ -45,15 +47,22 @@ export const FieldEditor = ({ field, values, onDraft, onCommit, uploads, classNa
   );
 
   if (field.type === 'longtext') {
-    const max = MAX_LONGTEXT_LENGTH;
+    const value = getTextValue(source, field);
     return (
       <div className={cn('space-y-2', className)} data-field-id={field.id}>
         <Label htmlFor={id}>{heading}</Label>
         <FormattedTextField
           id={id}
-          value={getTextValue(source, field)}
-          onChange={(v) => onDraft(field.id, v.slice(0, max))}
-          onBlur={(v) => onCommit(field.id, autoLinkUrls(v).slice(0, max))}
+          value={value}
+          onFocus={() => { focusValueRef.current = value; }}
+          onChange={(v) => onDraft(field.id, limitTypedText(v, value))}
+          onBlur={(v) => {
+            const before = focusValueRef.current;
+            focusValueRef.current = null;
+            // A plain focus and blur changes nothing (a longer stored text stays whole).
+            if (before !== null && v === before) return;
+            onCommit(field.id, committedTypedText(v, autoLinkUrls));
+          }}
           multiline
           rows={3}
           toolbarSize="sm"

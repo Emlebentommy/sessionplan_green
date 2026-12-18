@@ -15,6 +15,7 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { WorkshopPlanner } from '@/components/states/WorkshopPlanner';
 import type { WorkshopData } from '@/types/workshop';
 import { createHistoryI18n } from './historyI18n';
+import { openMoreMenu } from './planner-tools';
 import { clearAllStorage, makeBlock, makeGroup, makeWorkshop } from './test-helpers';
 import { GUEST_ID, OWNER_ID, serveSession, stopServing, type ServeSessionOptions, type ServedSession } from './planner-session';
 
@@ -58,11 +59,20 @@ const open = async (options?: ServeSessionOptions, data: WorkshopData = plan(), 
   else await screen.findByDisplayValue('Begrüßung');
   return served;
 };
-const historyButton = () => screen.queryByRole('button', { name: /^Verlauf und Versionen/ });
+/** The header's „…“ (it holds „Verlauf und Versionen“ for editors). */
+const moreButton = () => screen.getByRole('button', { name: 'Weitere Aktionen' });
+/** „Verlauf und Versionen“ in the open „…“, or null. */
+const historyItem = () => {
+  const menu = openMoreMenu('Weitere Aktionen');
+  const item = within(menu).queryByRole('menuitem', { name: /^Verlauf und Versionen/ });
+  if (!item) fireEvent.keyDown(menu, { key: 'Escape' });
+  return item;
+};
 const openSheet = async () => {
-  // A real click focuses the button first (jsdom's does not).
-  historyButton()!.focus();
-  fireEvent.click(historyButton()!);
+  // A real click focuses the trigger first (jsdom's does not).
+  moreButton().focus();
+  const item = historyItem()!;
+  fireEvent.click(item);
   return screen.findByRole('dialog', { name: 'Verlauf' });
 };
 const versionsTab = () => screen.getByRole('tab', { name: 'Versionen' });
@@ -76,16 +86,18 @@ afterEach(() => {
 });
 
 describe('who gets „Verlauf und Versionen“', () => {
-  it('the owner and editors get the header button; viewers do not', async () => {
+  it('the owner and editors get it first in „…“ (no button of its own); viewers do not', async () => {
     await open();
-    expect(historyButton()).toBeInTheDocument();
-    expect(historyButton()).toHaveAttribute('aria-haspopup', 'dialog');
+    const item = historyItem();
+    expect(item).toHaveAttribute('data-history-trigger');
+    expect(item?.parentElement?.querySelector('[role="menuitem"]')).toBe(item);
+    fireEvent.keyDown(item!, { key: 'Escape' });
     stopServing();
     await open({ as: 'edit' });
-    expect(historyButton()).toBeInTheDocument();
+    expect(historyItem()).toBeInTheDocument();
     stopServing();
     await open({ as: 'view' });
-    expect(historyButton()).toBeNull();
+    expect(historyItem()).toBeNull();
     // A viewer's API answers 403 anyway.
     const response = await fetch(`/api/sessions/${served.sessionId}/activity`, { headers: { 'X-Requested-With': 'sessionplan' } });
     expect(response.status).toBe(403);
@@ -96,17 +108,17 @@ describe('who gets „Verlauf und Versionen“', () => {
     served.api.historyEnabled = false;
     renderPlanner(served);
     await screen.findByDisplayValue('Begrüßung');
-    expect(historyButton()).toBeNull();
+    expect(historyItem()).toBeNull();
   });
 
-  it('Einstellungen has the row (also for phones); Shift+V opens it', async () => {
+  it('„…“ is its one home on every screen size; Shift+V opens it too, and Escape never leaves the session', async () => {
     await open();
-    fireEvent.click(within(document.querySelector('aside')!).getAllByRole('button', { name: /settings\.sectionTitle|Session & Ansicht|Einstellungen/ })[0]);
-    await waitFor(() => expect(document.querySelector('[data-history-row]')).not.toBeNull());
-    fireEvent.click(document.querySelector('[data-history-row]')!);
-    expect(await screen.findByRole('dialog', { name: 'Verlauf' })).toBeInTheDocument();
+    expect(await openSheet()).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Verlauf' })).toBeNull());
+    await waitFor(() => expect(moreButton()).toHaveFocus());
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.getByDisplayValue('Begrüßung')).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'V', code: 'KeyV', shiftKey: true });
     expect(await screen.findByRole('dialog', { name: 'Verlauf' })).toBeInTheDocument();
@@ -137,7 +149,7 @@ describe('the sheet', () => {
 
     fireEvent.keyDown(activity, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Verlauf' })).toBeNull());
-    await waitFor(() => expect(historyButton()).toHaveFocus());
+    await waitFor(() => expect(moreButton()).toHaveFocus());
   });
 });
 

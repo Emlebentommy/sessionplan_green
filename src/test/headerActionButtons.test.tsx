@@ -1,33 +1,45 @@
 /**
- * The planner's action bar, wave 4 additions: the "Nur lesen" badge is a
- * button whose (i) popover carries the view's notice and action (tap, click,
- * keyboard; Escape returns the focus), phones get "Tag hinzufügen" next to
- * the menu, and "Wiederholen" sits next to undo once something was undone.
+ * The planner's action bar: the "Nur lesen" badge is a button whose (i)
+ * popover carries the view's notice and action (tap, click, keyboard; Escape
+ * returns the focus), phones get "Tag hinzufügen" after undo/redo,
+ * "Wiederholen" sits next to undo once something was undone, Teilen shows how
+ * many people it is shared with, and the „…“ menu (SIDEBAR_SPEC §3.8) holds
+ * history, output, „Meine Ansicht“ (incl. the colour scheme), AI and shortcuts.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as rtlRender, screen, waitFor, within, type RenderOptions } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HeaderActionButtons } from '@/modules/planner/HeaderActionButtons';
 import { ReadOnlyBadge } from '@/modules/planner/ReadOnlyBadge';
+import { getPrefs, resetPrefs } from '@/lib/userPrefsStore';
+import { openMoreMenu, resetScreen, setScreen } from './planner-tools';
 
 // Keys as labels, without the console warning of a missing i18next instance.
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+const render = (ui: ReactElement, options?: RenderOptions) => rtlRender(ui, { wrapper: MemoryRouter, ...options });
+
 const headerProps = () => ({
   playMode: { isActive: false, activate: vi.fn(), deactivate: vi.fn() },
   canUndo: false,
   onUndo: vi.fn(),
-  onMenuClick: vi.fn(),
+  moreMenu: {},
 });
 
 const infoButton = () => screen.getByRole('button', { name: 'planner.readOnlyView.infoTrigger' });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetScreen();
+  resetPrefs();
+});
 
 describe('the read-only badge', () => {
   it('is a real button with the (i), valid markup and no tooltip', () => {
-    render(<HeaderActionButtons {...headerProps()} onMenuClick={undefined} isReadOnly onExportJson={vi.fn()} />);
+    render(<HeaderActionButtons {...headerProps()} isReadOnly />);
     const trigger = infoButton();
 
     expect(trigger.tagName).toBe('BUTTON');
@@ -45,7 +57,6 @@ describe('the read-only badge', () => {
     render(
       <HeaderActionButtons
         {...headerProps()}
-        onMenuClick={undefined}
         isReadOnly
         readOnlyNotice={{ title: 'Öffentliche Ansicht.', hint: 'Du siehst immer den aktuellen Stand.', action: <button type="button" onClick={onCopy}>Als Kopie speichern</button> }}
       />,
@@ -93,14 +104,15 @@ describe('the read-only badge', () => {
 });
 
 describe('add a day on phones', () => {
-  it('sits next to the menu, phones only, and adds a day', () => {
+  it('sits after undo and redo, phones only, and adds a day; there is no menu button any more', () => {
     const onAddDay = vi.fn();
-    render(<HeaderActionButtons {...headerProps()} onAddDay={onAddDay} />);
+    render(<HeaderActionButtons {...headerProps()} canUndo canRedo onRedo={vi.fn()} onAddDay={onAddDay} />);
     const button = screen.getByRole('button', { name: 'days.add' });
 
     expect(button).toHaveAttribute('data-add-day');
     expect(button.className).toContain('md:hidden');
-    expect(button.previousElementSibling).toBe(screen.getByRole('button', { name: 'planner.menu' }));
+    expect(button.previousElementSibling).toBe(screen.getByRole('button', { name: 'planner.redo' }));
+    expect(screen.queryByRole('button', { name: 'planner.menu' })).toBeNull();
     fireEvent.click(button);
     expect(onAddDay).toHaveBeenCalledTimes(1);
   });
@@ -130,30 +142,125 @@ describe('redo', () => {
   });
 });
 
-describe('„Verlauf und Versionen“ and the version preview', () => {
-  it('editors get the history button (md up) left of sharing; it opens the sheet', () => {
+describe('Live and Teilen', () => {
+  it('show text labels from 1280 px, icons only below', () => {
+    const { unmount } = render(<HeaderActionButtons {...headerProps()} onOpenShare={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'planner.startLiveMode' }).textContent).toBe('');
+    expect(screen.getByRole('button', { name: 'planner.shareLabel' }).textContent).toBe('');
+    unmount();
+    setScreen({ width: 1440 });
+    render(<HeaderActionButtons {...headerProps()} onOpenShare={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'planner.startLiveMode' }).textContent).toBe('planner.liveLabel');
+    expect(screen.getByRole('button', { name: 'planner.shareLabel' }).textContent).toBe('planner.shareLabel');
+  });
+
+  it('Teilen always shows share-2 and names how many people it is shared with, or that a link is out', () => {
+    const { rerender } = render(<HeaderActionButtons {...headerProps()} onOpenShare={vi.fn()} shareCount={3} />);
+    const share = screen.getByRole('button', { name: 'planner.shareWithCount' });
+    expect(share).toHaveAttribute('data-share-trigger');
+    expect(share.querySelector('.lucide-share-2')).not.toBeNull();
+    expect(share.querySelector('[data-share-count="3"]')).not.toBeNull();
+    rerender(<HeaderActionButtons {...headerProps()} onOpenShare={vi.fn()} shareCount={0} sharedByLink />);
+    expect(screen.getByRole('button', { name: 'planner.shareByLink' }).querySelector('[data-share-count]')).toBeNull();
+    // Viewers see no count.
+    rerender(<HeaderActionButtons {...headerProps()} onOpenShare={vi.fn()} shareCount={null} />);
+    expect(screen.getByRole('button', { name: 'planner.shareLabel' })).toBeInTheDocument();
+  });
+
+  it('the close button has no Escape hint any more', () => {
+    render(<HeaderActionButtons {...headerProps()} onClose={vi.fn()} />);
+    const close = screen.getByRole('button', { name: 'planner.reset' });
+    expect(close).not.toHaveAttribute('aria-keyshortcuts');
+    expect(close.getAttribute('title')).toBe('planner.reset');
+  });
+});
+
+describe('the „…“ menu (Weitere Aktionen)', () => {
+  it('editors: history first (⇧V), output, my view with the colour scheme, more settings; no history icon in the bar', () => {
+    setScreen({ width: 1440 });
     const onOpenHistory = vi.fn();
-    render(<HeaderActionButtons {...headerProps()} onOpenShare={vi.fn()} onOpenHistory={onOpenHistory} isHistoryOpen={false} />);
-    const button = screen.getByRole('button', { name: 'open' });
-    expect(button).toHaveAttribute('data-history-trigger');
-    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    expect(button.className.split(' ')).toEqual(expect.arrayContaining(['hidden', 'md:inline-flex']));
-    expect(button.nextElementSibling).toBe(screen.getByRole('button', { name: 'planner.share' }));
-    fireEvent.click(button);
-    expect(onOpenHistory).toHaveBeenCalledTimes(1);
+    const onExportCsv = vi.fn();
+    render(
+      <HeaderActionButtons
+        {...headerProps()}
+        onOpenShare={vi.fn()}
+        moreMenu={{
+          onOpenHistory,
+          onExportCsv,
+          onExportJson: vi.fn(),
+          onSaveTemplate: vi.fn(),
+          timeStrip: { checked: true, onChange: vi.fn() },
+          truncate: { checked: false, onChange: vi.fn() },
+          onOpenShortcuts: vi.fn(),
+        }}
+      />,
+    );
+    // The bar itself: no history button, no export popover, no menu button.
+    expect(document.querySelectorAll('[data-history-trigger]')).toHaveLength(0);
+    const trigger = screen.getByRole('button', { name: 'more.trigger' });
+    expect(trigger).toHaveAttribute('data-more-menu-trigger');
+    expect(trigger).not.toHaveAttribute('data-share-trigger');
+
+    const menu = openMoreMenu('more.trigger');
+    const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((item) => item.textContent);
+    expect(items).toEqual([
+      expect.stringContaining('more.history'),
+      'more.print',
+      'more.csv',
+      'more.json',
+      'more.saveTemplate',
+      'settings.timeVisualizationStrip',
+      'settings.truncateDescription',
+      'more.themeLight',
+      'more.themeDark',
+      'more.themeSystem',
+      'shortcuts.title?',
+    ]);
+    expect(within(menu).getByRole('menuitem', { name: /more\.history/ })).toHaveAttribute('data-history-trigger');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'more.csv' }));
+    expect(onExportCsv).toHaveBeenCalledTimes(1);
   });
 
-  it('is not shown read-only or without the callback', () => {
-    const { rerender } = render(<HeaderActionButtons {...headerProps()} isReadOnly onOpenHistory={vi.fn()} />);
-    expect(document.querySelector('[data-history-trigger]')).toBeNull();
-    rerender(<HeaderActionButtons {...headerProps()} />);
-    expect(document.querySelector('[data-history-trigger]')).toBeNull();
+  it('switches and the colour scheme keep the menu open', async () => {
+    const onChange = vi.fn();
+    render(<HeaderActionButtons {...headerProps()} moreMenu={{ truncate: { checked: false, onChange } }} />);
+    let menu = openMoreMenu('more.trigger');
+    fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'settings.truncateDescription' }));
+    expect(onChange).toHaveBeenCalledWith(true);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+
+    menu = screen.getByRole('menu');
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: 'more.themeDark' }));
+    expect(getPrefs().design?.theme).toBe('dark');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'more.themeDark' })).toHaveAttribute('aria-checked', 'true'));
   });
 
-  it('a preview: no Live toggle, the close button named as the way back, the copy in the export menu', async () => {
-    const onClose = vi.fn();
+  it('where there is no share dialog, the „…“ takes Shift+C and offers the copy of a version preview', async () => {
     const onSaveCopy = vi.fn();
+    render(
+      <HeaderActionButtons
+        {...headerProps()}
+        isReadOnly
+        showLive={false}
+        onClose={vi.fn()}
+        closeLabel="Zur aktuellen Fassung"
+        moreMenu={{ onExportJson: vi.fn(), saveAsSession: { label: 'Als neue Session speichern', onClick: onSaveCopy } }}
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: 'more.trigger' });
+    expect(trigger).toHaveAttribute('data-share-trigger');
+    expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Shift+C');
+    const menu = openMoreMenu('more.trigger');
+    expect(within(menu).queryByRole('menuitem', { name: /more\.history/ })).toBeNull();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Als neue Session speichern' }));
+    expect(onSaveCopy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the version preview', () => {
+  it('no Live toggle, the close button named as the way back', () => {
+    const onClose = vi.fn();
     render(
       <HeaderActionButtons
         {...headerProps()}
@@ -161,15 +268,10 @@ describe('„Verlauf und Versionen“ and the version preview', () => {
         showLive={false}
         onClose={onClose}
         closeLabel="Zur aktuellen Fassung"
-        onExportJson={vi.fn()}
-        exportExtra={{ label: 'Als neue Session speichern', onClick: onSaveCopy }}
       />,
     );
     expect(document.querySelector('[data-play-mode-trigger]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Zur aktuellen Fassung' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'planner.exportMenu' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Als neue Session speichern/ }));
-    expect(onSaveCopy).toHaveBeenCalledTimes(1);
   });
 });

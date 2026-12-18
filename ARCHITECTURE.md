@@ -49,8 +49,8 @@ sessionplan/
 │   │   ├── agenda/       # Ablauf-Link (`/a/:token`): kompakte Ablauf-Liste, Laden/Polling, Modell
 │   │   ├── planner/      # Kopfzeile, Tage, Live-Modus (Leiste, Countdown, Präsentation),
 │   │   │                 # Banner, Teilen-Dialog, Kontexte (Teams, Felder, Live, Nur-Lesen)
-│   │   ├── sidebar/      # Blocktypen, Mitwirkende und Teams, Felder, Bibliothek,
-│   │   │                 # Planer-Einstellungen, „Mit KI bearbeiten“
+│   │   ├── tools/        # Werkzeugleiste und ihre Panels: Hinzufügen (add/), Mitwirkende
+│   │   │                 # (people/), Session einrichten (setup/); Docks, Dialog, Zustände
 │   │   └── timeline/     # Zeitleiste und ihre Bedienelemente; fields/ = Feldwerte und Feldzeile
 │   ├── pages/            # Eine Datei je Route (per lazy import geladen)
 │   ├── test/             # Vitest (jsdom) inkl. Fake-API
@@ -72,7 +72,7 @@ sessionplan/
 | `/a/:token` | öffentlich | Ablauf-Link: kompakte Liste der Blöcke mit Uhrzeit, Dauer und Kategorie (`AgendaView`), folgt dem Live-Modus |
 | `/snapshot#data=…` | öffentlich | Snapshot mit eingebettetem Plan, nur lesend, „In meine Sessions übernehmen“ |
 | `/` | angemeldet | Sessions-Übersicht (Favoriten oben, Filter „Archiv“) |
-| `/s/:sessionId` | angemeldet | Planer (Vollbild mit Seitenleiste) |
+| `/s/:sessionId` | angemeldet | Planer (Vollbild mit Werkzeugleiste und Panels) |
 | `/s/:sessionId/versions/:versionId` | angemeldet (Bearbeitungsrecht, sonst 403/404 der API) | Vorschau einer gespeicherten Version: Planer nur lesend mit Hinweis „Vorschau.“, ohne Live-Modus |
 | `/settings/:tab?` | angemeldet | Einstellungen: `profile` (inkl. Profilbild und Passkeys), `design`, `planner`, `library`, `ai` (nur wenn MCP an ist); für Admins `users`, `invites`, `registration`, `branding`, `mail` (E-Mail-Versand) |
 | `/join/:token` | angemeldet | Bearbeiten-per-Link einlösen, weiter zu `/s/:id` |
@@ -186,8 +186,8 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   ohne `data` mit denselben Kategorien an, `SP_DEFAULT_BLOCK_TYPES`), **Personen** (Initialen,
   Farbe, optional ein Team über `teamId`) und optional **Teams** (`teams`: Name, Farbe)
 - **Standarddauer einer Kategorie** (`blockTypes[].defaultDuration`, ganze Minuten 1–1440,
-  ohne = 15): neue Blöcke dieser Kategorie (Klick, Ziffern-Kürzel, Ziehen aus der
-  Seitenleiste – alle über `createBlockOfType`) starten damit; Bibliotheksbausteine und
+  ohne = 15): neue Blöcke dieser Kategorie (Klick, Ziffern-Kürzel, Ziehen aus
+  „Hinzufügen“ – alle über `createBlockOfType`) starten damit; Bibliotheksbausteine und
   Vorlagen behalten ihre Dauern. Wechselt ein Block die Kategorie und hat noch die Standarddauer
   der alten, folgt die Dauer der neuen (`changeBlockTypeUpdate`, ein Undo-Schritt). Bestehende
   Blöcke ändert eine neue Standarddauer nie. Gelesen wird nur über `getDefaultDuration`
@@ -205,8 +205,10 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   auf die Session stehen (Owner oder Freigabe). Der Plan speichert nur die ID; Name, Bild und
   Zugriff kommen zur Laufzeit aus `GET /api/sessions/{id}/members` (`useSessionMembers`,
   `PlanMembersContext` in `src/modules/planner/planMembers.ts`, nur für gespeicherte Sessions).
-  Der Block-Dialog bietet die noch nicht verknüpften Konten an („Mit Zugriff auf diese
-  Session“, auch „nur lesen“) und legt beim Auswählen eine verknüpfte Person an (Name des
+  Seit Welle 6 legt der Server diese Personen selbst an (nächster Punkt); der Block-Dialog und
+  die „+“-Auswahl bieten nur noch Konten ohne verknüpfte Person an (z. B. nachdem jemand die
+  Person gelöscht hat) – „Mit Zugriff auf diese Session“, auch „nur lesen“ – und legen beim
+  Auswählen eine verknüpfte Person an (Name des
   Kontos, Farbe `avatarColor(id)`); höchstens eine Person je Konto (`addPerson` gibt sonst die
   vorhandene zurück). Das Bild erscheint nur, solange das Konto Mitglied ist
   (`personDisplay` in `src/lib/people.ts`, Tooltip „Name (Konto: …)“), sonst Initialen. Der
@@ -215,8 +217,8 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   „Verknüpfung lösen“ (Zeilenmenü und Personenformular in „Mitwirkende“) gibt es nur, solange
   das Konto **keinen** Zugriff (mehr) hat – dann räumt es auf; mit Zugriff (auch „nur lesen“)
   bleibt die Verknüpfung, „Kontonamen übernehmen“ bleibt möglich. Vor dem Laden der Mitglieder
-  wird nichts angeboten (`canUnlink = linked && members.loaded && !member` in
-  `PersonsPanel`). Das ist eine Regel der Oberfläche: Mutation, Server und MCP lassen das
+  wird nichts angeboten (`personDisplay(…, members.loaded).inactive` in `PeoplePanel` und
+  `PersonView`, `src/modules/tools/people/`). Das ist eine Regel der Oberfläche: Mutation, Server und MCP lassen das
   Lösen weiter zu (es schränkt nur ein).
 - **Konten mit Zugriff als Mitwirkende** (Server, `api/_lib/member_persons.php`, Welle 6): Der
   Server legt bei jedem Zugriffs-Ereignis selbst eine verknüpfte Person an – neue Session auf
@@ -248,7 +250,7 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   (`src/components/share/`) ist von beiden Seiten nutzbar – im Teilen-Dialog ist das Konto
   fest (`MemberPersonStatus` je Konto: Hinweis bei gleichem Namen, „Hinzufügen“,
   „Zusammenlegen …“; Owner in der Personenliste, Bearbeitende in „Bei den Mitwirkenden“), im
-  Zeilenmenü von „Mitwirkende“ ist die Person fest (`MergePersonDialog`). Wer nicht Owner ist,
+  Zeilenmenü von „Mitwirkende“ ist die Person fest (Ansicht `MergeView` im Panel). Wer nicht Owner ist,
   sieht vorab, wenn der Server ablehnen würde (`readersChanged` mit `hiddenFieldAudiences`);
   jede Ablehnung erscheint im Formular. Im Planer läuft es über
   `useWorkshop().linkPersonToAccount` (`replacePlanOnServer`: erst speichern, dann schreiben,
@@ -308,13 +310,13 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   `TeamDropGroup`, Räume nutzen ihr vorhandenes `breakout-lane`), die nur während eines
   Personen-/Team-Drags aktiv sind; eigener Zweig zuerst in `collisionDetection.ts`
   (nur was wirklich unter dem Zeiger liegt – `document.elementsFromPoint`, also nichts unter
-  dem klebenden Kopf, Toasts oder außerhalb der Seitenleisten-Liste; Team vor innerster Karte
+  dem klebenden Kopf, Toasts oder außerhalb der Liste von „Mitwirkende“; Team vor innerster Karte
   vor Raum; Lücken, Kinderbereich einer Gruppe, Drop-Zonen: kein Ziel) und in
   `useDragHandlers` (`isPeopleDragData` vor allen Block-Pfaden; Block-, Gruppen-, Breakout- und
   Raum-Drags bleiben unverändert, die alten Zweige filtern Personenziele zusätzlich heraus).
   Was ein Drop tut, entscheidet `resolvePeopleDrop` – beim Überfahren (Umriss und Chip
-  „+ Anna Berg“/„Schon eingetragen“ an der Karte, Badge am Overlay, Teamfarbe in der
-  Seitenleiste) und beim Ablegen gleich. Jeder Drop ist **ein** Undo-Schritt mit Toast
+  „+ Anna Berg“/„Schon eingetragen“ an der Karte, Badge am Overlay, Teamfarbe im Panel
+  „Mitwirkende“) und beim Ablegen gleich. Jeder Drop ist **ein** Undo-Schritt mit Toast
   „Rückgängig“ über die Mutationen des Plus-Knopfs (`assignPersons`, `assignTeam`) bzw.
   `setPersonTeam` (`person-team:`); schon zugeordnet / leeres Team: nur ein Hinweis-Toast, kein
   Schritt. **Feld-Sichtbarkeit**: Person → Team prüft dieselbe Funktion wie das Personenformular
@@ -323,15 +325,17 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   Ablegen; `setPersonTeam` prüft noch einmal gegen den zuletzt gespeicherten Stand (wie Undo),
   Server-403 bleibt die Absicherung. Ziehbar nur der Namensteil einer Zeile (`PeopleDragRow`,
   ohne Rolle/Tabstopp/Tastatur-Ziehen – die Tastatur nutzt Plus-Knopf, Dialog und
-  Personenformular) und nur bei angedockter Seitenleiste ab `lg`; darunter (Drawer über dem
-  Plan), im Nur-Lesen-Modus, für Betrachtende und Links nichts. Touch: `PlannerPointerSensor`
-  (`src/lib/plannerSensors.ts`) startet eine Personen-/Team-Zeile erst bei einer seitlichen
-  Wischbewegung, senkrecht scrollt die Liste (`touch-action: pan-y`); Blöcke unverändert. Das
+  Personen-Ansicht) und nur im Panel ab `lg`; darunter (Dock über dem Plan), im
+  Nur-Lesen-Modus, für Betrachtende und Links nichts. Touch: `PlannerPointerSensor`
+  (`src/lib/plannerSensors.ts`) startet jede Panel-Zeile (`isPanelDragId`: Kategorien,
+  Struktur-Kacheln, Vorlagen, Personen, Teams) erst bei einer seitlichen Wischbewegung,
+  senkrecht scrollt die Liste (`touch-action: pan-y`); Blöcke unverändert. Das
   Overlay fliegt nicht zurück (`dropAnimation: null`) und nimmt keine Zeigerereignisse an (der
   Cursor kommt von `data-people-drag` am `<html>`); automatisches Scrollen bewegt die
-  Seitenleisten-Liste nur, solange der Zeiger darüber ist, und nur in einem schmalen, langsamen
-  Band am Rand (`PEOPLE_AUTOSCROLL`, sonst landete ein Team nahe dem Rand im falschen), die Seite nahe dem oberen und
-  unteren Fensterrand (`usePeopleDragPointer` in `useDragHandlers`); Screenreader hören deutsche
+  Panel-Liste (`data-tools-scroll`) nur, solange der Zeiger darüber ist, und nur in einem
+  schmalen, langsamen Band am Rand (`PANEL_AUTOSCROLL`, für alle Panel-Zeilen; sonst landete ein
+  Team nahe dem Rand im falschen), die Seite nahe dem oberen und unteren Fensterrand
+  (`usePanelDragPointer` in `useDragHandlers`); Screenreader hören deutsche
   Ansagen mit Namen (`peopleAnnouncements`, andere Drags behalten die von dnd-kit). Namen
   gehen über `safePeopleT` in Texte (i18next liest sie nie).
 - **Eigene Felder** (`fields`, höchstens 20, planweit): zusätzliche Spalten neben den Notizen
@@ -393,15 +397,15 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   einem Undo-Schritt ergänzt (`addLibraryMaterial` in `useWorkshop`).
 - **Breite Ansicht** (`layout: { wide: true }`, planweit, nicht je Tag; aus = kein `layout`):
   eine Einstellung der Session für alle, die sie ansehen – Bearbeitende, Lesende, öffentlicher
-  Link, Snapshot-Links; jede bearbeitende Person schaltet sie in „Einstellungen“ → „Diese
-  Session“ (`setWideView`, ein Undo-Schritt). Logik in `src/lib/plan-layout.ts` (`isWideView`
+  Link, Snapshot-Links; jede bearbeitende Person schaltet sie in „Session einrichten“ →
+  „Ansicht“ (`setWideView`, ein Undo-Schritt). Logik in `src/lib/plan-layout.ts` (`isWideView`
   zählt nur `wide === true`; JSON-Import und Snapshot-Import behalten nur `{ wide: true }`).
   Alle Zeilen der Zeitleiste (Beschreibung, Einträge, Lücken, Ablagezonen, Fuß) teilen die
   Spalte `.timeline-column` (`src/index.css`): normal 64rem; mit `data-wide-view` auf dem
   Zeitleisten-Inhalt ab 1024 px Bildschirmbreite der Inhaltsbereich minus 1,5rem je Seite,
-  höchstens 150rem. Die eingeklappte Seitenleisten-Schiene (nur breite Ansicht) und die
-  Zeitleiste rechts (immer) bekommen Platz reserviert (`data-sidebar-rail`, `data-time-strip`),
-  damit sie keine Karten verdecken. Fließtext in ganzer Breite bleibt bei höchstens 120ch.
+  höchstens 150rem. Werkzeugleiste und offenes Panel schieben den Plan über einen Abstandhalter
+  (`data-tools-spacer`), die Zeitleiste rechts bekommt Platz reserviert (`data-time-strip`),
+  damit beide keine Karten verdecken. Fließtext in ganzer Breite bleibt bei höchstens 120ch.
   Karten nutzen die Breite über die vorhandenen Container-Queries (Titel, Feldhälften und
   -drittel); Breakouts stellen in der breiten Ansicht so viele Räume nebeneinander, wie mit
   mindestens 18rem passen, in ausgeglichenen Reihen (`roomColumns`, gemessen mit
@@ -491,14 +495,14 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
     Änderungen werden in `sessionStorage` (`sp:unsaved:<id>`) aufbewahrt und beim nächsten Öffnen
     wiederhergestellt.
 - **Nur lesend** (Freigabe `view`, `/p/`, `/snapshot`, nach 403): `PlannerReadOnlyContext`
-  schaltet Bearbeitung, Drag & drop, Mutations-Tastenkürzel, Datei-Drop, leere Feld-Platzhalter
+  schaltet Bearbeitung, Drag & drop, Mutations-Tastenkürzel, Werkzeugleiste, leere Feld-Platzhalter
   und „+ Block“ ab; Live-Modus (folgen oder auf dem eigenen Gerät), Tageswechsel, Druck und
   Export bleiben. Der Hinweis („Öffentliche Ansicht.“, „Nur ansehen.“, „Snapshot.“) steht nicht
   in der festen Kopfzeile, lässt sich ausblenden und klappt nach 8 s sichtbarer Zeit oder bei der
   ersten Interaktion ein (`useReadOnlyNotice`); das bleibt je Link gespeichert
   (`localStorage['sp:readonly-notice']`, Tokens nur als Hash). Text und „Als Kopie speichern“
   bleiben über das (i) am Badge „Nur lesen“ erreichbar (`ReadOnlyBadge`, Popover).
-- Import (Datei, Drop), Vorlage und „Als Kopie speichern“ legen immer eine neue Session
+- Import (Datei oder Drop in der Übersicht), Vorlage und „Als Kopie speichern“ legen immer eine neue Session
   an (`useCreateSessionFromPlan`) und öffnen sie. Änderungen einer KI über MCP kommen wie die
   anderer Personen per Versions-Polling an.
 - **Wiederherstellen einer Version** (`replacePlanOnServer`): erst werden offene Änderungen
@@ -511,6 +515,55 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   leeren ihre ebenfalls, mit dem Hinweis „Olga hat Version „X“ wiederhergestellt.“ – oder, mit
   ungespeicherten Änderungen, mit dem Konflikt-Banner in eigener Fassung. Der Weg zurück ist
   „Rückgängig“ im Toast (stellt „Vor Wiederherstellung“ wieder her) oder die Versionsliste.
+
+## Werkzeugleiste und Panels (`src/modules/tools/`)
+
+Die frühere Seitenleiste ist ersetzt durch eine beschriftete **Werkzeugleiste** mit drei
+Werkzeugen – „Hinzufügen“, „Mitwirkende“, abgesetzt „Einrichten“ (= „Session einrichten“) – und
+genau einem offenen **Panel** (`PlannerTools`, Zustand in `useToolsState`, eingebunden in
+`WorkshopPlanner`, weil die Tastenkürzel ihn brauchen). Nur Bearbeitende eines geladenen Plans
+sehen sie; nur lesend, öffentliche, Snapshot- und Versions-Ansichten haben keine.
+
+- **Ab 1024 px** (`lg`): Leiste links (72 px, volle Höhe), das Panel als Karte unter der
+  Kopfzeile (296 px, unter 1280 px 272 px). Die Kopfzeile bleibt stehen (`chromeInset`), das Panel
+  schiebt den Plan über einen Abstandhalter (`contentInset`, `data-tools-spacer`). Zeilen lassen
+  sich mit der Maus auf den Plan ziehen (dieselben Drag-Daten wie früher; `isPanelDragId`).
+- **Unter 1024 px**: Leiste unten (60 px + Safe Area); „Hinzufügen“ und „Mitwirkende“ öffnen als
+  nicht-modales **Dock** über der Leiste (Normal 45 % der Höhe, 320–560 px, nie weniger als 160 px
+  Plan; „Groß“; eine Detailansicht nutzt „Groß“), „Session einrichten“ als Vollbild-Dialog
+  (`SetupDialog`, „Fertig“). Bei Bildschirmtastatur weicht die Leiste aus, Dock und Dialog
+  richten sich nach dem sichtbaren Viewport (`--planner-vvh`); `--planner-bottom-inset` gibt dem
+  Plan unten Platz.
+- **Panels**: `add/AddPanel` (Kategorien mit Standarddauer und Ziffern-Hinweis, „Ohne Kategorie“,
+  Struktur-Kacheln Gruppe/Breakout, Block-Vorlagen; Suche ab 20 Einträgen; Klick, Enter oder
+  Tippen hängt **am Ende des gezeigten Tages** an, das Panel bleibt offen, die neue Karte scrollt
+  in Sicht und leuchtet kurz – `appendedItem.ts` –, eine Live-Region sagt es an),
+  `people/PeoplePanel` (Teams mit Mitgliedern, „Ohne Team“, Inaktive zuletzt; Suche ab 8 Personen
+  über Name, Kontoname und Team; „…“ je Zeile; Ansichten Person, Team, Zusammenlegen; im Dock
+  zweispaltig), `setup/SetupPanel` (Kategorien, „Felder auf den Karten“ inkl. Notizen, „Breite
+  Ansicht“). Detailansichten (`PanelView`, `usePanelViews`) ersetzen die Liste im selben Panel
+  (Zurück-Link, Titel, feste Fußzeile Löschen · Abbrechen · Speichern) und bleiben beim Wechsel
+  der Platzierung erhalten. Bausteine in `PanelParts.tsx`, Umgebung eines Panels in `panelEnv.ts`.
+- **Tastatur**: Die Leiste ist ein Tabstopp mit Pfeiltasten (`useRovingFocus`, Pos1/Ende), jede
+  Liste ebenso (`data-roving-list`; → erreicht das „…“ einer Zeile, `rowFocus.ts` setzt den Fokus
+  nach Löschen auf die Nachbarzeile). H/M/S öffnen ein Panel mit dem Fokus darin; noch einmal mit
+  dem Fokus darin schließt es und gibt den Fokus dorthin zurück, wo er vorher war.
+- **Zustände** (`useToolsState`): ab 1024 px merkt sich das Gerät das zuletzt ausdrücklich
+  geöffnete oder geschlossene Panel (`sp:prefs` › `plannerPanel`) und öffnet es wieder; Docks und
+  der Dialog werden nie gemerkt. Eine gespeicherte Session ohne Einträge öffnet „Hinzufügen“
+  (ab 768 px; auf Tablets hat der Start eines neuen Plans Vorrang), ohne es zu merken. Verlust der
+  Schreibrechte schließt alles (Fokus auf „Nur lesen“); beim Überschreiten von 1024 px schließt
+  ein Desktop-„Einrichten“, die anderen wechseln die Platzierung.
+- **Live-Modus ändert nichts** an Leiste und Panel: Während Live lässt sich weiter hinzufügen,
+  zuweisen und einrichten. Die Leiste klappt **nur von Hand** ein („Werkzeugleiste einklappen“
+  am Ende der Leiste; ab 1024 px bleibt ein 28 × 44 px-Griff am linken Rand, darunter ein runder
+  44-px-Knopf unten links); Einklappen schließt das Panel, gemerkt in `plannerToolsCollapsed`,
+  zurückgesetzt mit „Planer-Einstellungen zurücksetzen“; Escape klappt nie ein, H/M/S klappen aus.
+- **Kopfzeile**: rechts Live, „Teilen“ (mit Anzahl der Personen bzw. Hinweis auf geteilte Links)
+  und „…“ (`PlannerMoreMenu`): Verlauf und Versionen, Ausgeben (Drucken / PDF, CSV, JSON, Als
+  Session-Vorlage speichern), „Meine Ansicht“ (Zeitleiste, Beschreibungen kürzen, **Farbschema**
+  Hell · Dunkel · System – das Menü bleibt dabei offen), „Weitere Einstellungen …“, „Mit KI
+  bearbeiten …“, Tastenkürzel. Der Teilen-Dialog zeigt im Planer keine Exporte mehr.
 
 ## KI-Verbindung (MCP)
 
@@ -641,8 +694,8 @@ Snapshot-Links sehen nichts davon (API: `docs/API.md` „Verlauf und Versionen�
 - **Aufräumen ohne Cron**: nebenbei bei etwa jedem 50. Schreibzugriff (wie bei Anhängen) und
   `php api/cli.php history-cleanup`; Aufbewahrung des Protokolls `SP_ACTIVITY_RETENTION_DAYS`
   (365 Tage), höchstens 5000 Einträge je Session (siehe oben, wer verliert).
-- **Im Planer** (`src/modules/history/`): „Verlauf und Versionen“ (Symbol links von „Teilen“ ab
-  md, Zeile in „Einstellungen“ auch auf Phones, Kürzel Umschalt+V) nur mit Bearbeitungsrecht und
+- **Im Planer** (`src/modules/history/`): „Verlauf und Versionen“ (erster Eintrag in „…“ der
+  Kopfzeile, Kürzel Umschalt+V; der Fokus kehrt danach auf „…“ zurück) nur mit Bearbeitungsrecht und
   wenn `auth/state.features.history` gesetzt ist (`usePlannerHistory`). Ein seitliches Sheet
   (Phones: Schublade von unten, `HistorySheet`, bei Bedarf nachgeladen) mit den Reitern
   „Aktivität“ und „Versionen“ (gemeinsame `Tabs`-Komponente, ohne neue Abhängigkeit).
@@ -713,7 +766,7 @@ Lesen-Ändern-Schreiben gespeichert, damit Änderungen von anderen Geräten erha
 ## Lokale Speicherung im Browser
 
 Inhalte liegen auf dem Server; der Browser speichert nur Geräte-Zustand und Caches:
-`sp:theme` (Farbschema, next-themes), `sp:lang`, `sp:prefs` (eingeklappte Seitenleiste),
+`sp:theme` (Farbschema, next-themes), `sp:lang`, `sp:prefs` (`plannerPanel`: zuletzt offenes Panel ab 1024 px; `plannerToolsCollapsed`: Werkzeugleiste eingeklappt),
 `sp:prefs-cache`, `sp:design`, `sp:branding`, `sp:dashboard-sort`, `sp:live:<quelle>` (lokaler
 Live-Lauf, lokales Beenden, ausgeblendeter geteilter Lauf; für den Ablauf-Link
 `sp:live:a:<Hash des Tokens>`) und `sp:live:autoAdvance`. Daten
@@ -727,7 +780,11 @@ Tooltips und `aria-keyshortcuts` lesen daraus, die Tastenverarbeitung liegt in
 `useKeyboardShortcuts`. Ein Test löst jeden Eintrag an diesem Hook aus. Zeichentasten lassen sich
 in den Einstellungen abschalten. Die Gruppe `live` ist nur im Live-Modus aktiv; Einträge können
 Zweittasten haben (`altKeys`, z. B. Bild ab neben →). Umschalt+V („Verlauf und Versionen“) gibt es
-nur, wo der Verlauf angeboten wird (nicht nur lesend).
+nur, wo der Verlauf angeboten wird (nicht nur lesend). Die Gruppe `tools` (H, M, S) öffnet die
+Panels der Werkzeugleiste – auch im Live-Modus und bei eingeklappter Leiste (sie klappt dann
+aus); nur lesend gibt es sie nicht. **Escape schließt nie die Session**: Es verlässt Textfelder,
+schließt Menüs, Dialoge und das offene Panel (Detailansicht → Liste → Panel zu), sonst nichts.
+Umschalt+C öffnet „Teilen“, in Ansichten ohne Teilen-Dialog „…“ (Drucken, CSV, JSON).
 
 ## PWA
 
@@ -740,7 +797,7 @@ vom Service Worker zwischengespeichert, und Navigationen unter `/api/`, `/data/`
 ## Build und Tests
 
 - `npm run build` → `dist/`: SPA plus Kopie von `api/` unter `dist/api/` (ohne `tests/`,
-  `dev-router.php`, `README.md` und `.env*`). Deployment: siehe [README](./README.md#deployment).
+  `dev-router.php`, `README.md` und `.env*`). Deployment: siehe [README](./README.md#install).
 - `npm test` – Vitest; `src/test/fake-api.ts` bildet alle Endpunkte aus `docs/API.md` nach
   (CSRF, Versionen, Fehlerformen, Fehlerinjektion).
 - `npm run test:api` – Integrationstests der echten API mit `php -S` (SQLite; mit
@@ -758,5 +815,18 @@ vom Service Worker zwischengespeichert, und Navigationen unter `/api/`, `/data/`
   Snapshot- und Ablauf-Link, Favoriten/Archiv; Welle 5: „Verknüpfung lösen“ nur ohne Zugriff,
   Ziehen aus „Mitwirkende“ mit echter Maus, „+“ auf Karten, „Breite Ansicht“ (Spaltenbreite bei
   1600 und 390 px), Verlauf und Versionen mit zwei Planern, einer lesenden Person und einem
-  eingeschränkten Feld; zum Schluss E-Mail-Versand über einen SMTP-Empfänger im Skript (Ablauf:
-  siehe [README](./README.md#tests-und-prüfungen)).
+  eingeschränkten Feld; Welle 6: Werkzeugleiste bei 1440 px (Panel unter der Kopfzeile, Anhängen
+  am Ende, „…“ mit CSV und Verlauf, Escape bleibt in der Session, gemerktes Panel, leere Session),
+  Live-Modus mit offenem Panel (Hinzufügen, Zuweisen, Ein- und Ausklappen), Zusammenlegen über
+  „Mitwirkende“, Tastatur (Suche, Pfeile), 390 px (Dock, Dialog „Session einrichten“), Handy quer
+  (Dock ≤ 170 px), öffentlicher Link mit Umschalt+C; Welle 6 im Zusammenspiel: „Neue Session“
+  mit Notizen und Regie nebeneinander (in Ruhe unsichtbar, beim Überfahren sichtbar, direkt auf
+  der Karte beschrieben), jedes Werkzeug öffnet und schließt (Knopf, Escape; Escape im
+  Zeilenmenü schließt nur das Menü), Feldtypen ohne einzeiligen Text, Kategorie-Streifen in
+  Kartenmenü und Dialog samt „Keine Kategorie“, Block-Vorlage bei offenem Panel ziehen, Teilen
+  mit zwei Planern, während die bearbeitende Person tippt (kein Konflikt-Banner, ein
+  kreuzendes Speichern wird übernommen), lesende Person ohne Werkzeuge, Zugriff entziehen
+  (unbenutzte Person weg, eingeplante grau „Inaktiv“), Zusammenlegen als bearbeitende Person mit
+  Rückgängig und die Ablehnung, wenn ein eingeschränktes Feld mehr Leser bekäme, eine im alten
+  Format gespeicherte Session (SQL) mit eigenem Feld „Material“; zum Schluss E-Mail-Versand über einen SMTP-Empfänger im Skript (Ablauf:
+  siehe [README](./README.md#develop)).

@@ -162,11 +162,6 @@
     "shortcuts": {
       "label": "Tastenkürzel mit einzelnen Tasten",
       "description": "Schalte sie aus, wenn du Spracheingabe oder Bedienhilfen nutzt, die Tasten senden."
-    },
-    "device": {
-      "title": "Auf diesem Gerät",
-      "description": "Gilt nur für diesen Browser.",
-      "sidebarCollapsed": "Seitenleiste eingeklappt starten"
     }
   },
   "library": {
@@ -376,11 +371,6 @@
       "label": "Standardschrift",
       "description": "Gilt für alle, die keine eigene Schrift gewählt haben – auch auf der Anmeldeseite."
     }
-  },
-  "sidebar": {
-    "allSettings": "Alle Einstellungen",
-    "importAsNewSession": "JSON als neue Session importieren",
-    "close": "Seitenleiste schließen"
   },
   "passkeys": {
     "title": "Passkeys",

@@ -1,15 +1,15 @@
 /**
- * useTimelineItemActions — Item creation, duplication and keyboard-driven
- * deletion for the timeline.
+ * useTimelineItemActions — Item creation inside the timeline (below an item,
+ * inside a group or room), duplication and keyboard-driven deletion. Adding at
+ * the end of the day lives in the tool panel „Hinzufügen“ (and the keys).
  */
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { focusBlockTitleInput, focusLastBlockTitleInput, scrollToLastBlock } from '@/lib/domUtils';
+import { focusBlockTitleInput } from '@/lib/domUtils';
 import {
   createDuplicateOf,
   createNewBlock,
   createNewBreakout,
-  createNewGroup,
   findItemAndParent,
   findItemById,
 } from '@/lib/workshopUtils';
@@ -33,9 +33,6 @@ interface UseTimelineItemActionsArgs {
 }
 
 interface TimelineItemActions {
-  handleAddBlock: () => void;
-  handleAddGroup: () => void;
-  handleAddBreakout: () => void;
   handleCreateBelow: (reference: WorkshopItem) => void;
   handleCreateInside: (container: WorkshopItem) => void;
   handleDeleteAndFocusPrev: (item: WorkshopItem) => void;
@@ -65,17 +62,6 @@ export const useTimelineItemActions = ({
   onInsertItemAfter,
 }: UseTimelineItemActionsArgs): TimelineItemActions => {
   const { t } = useTranslation('common');
-
-  const addAtEnd = useCallback((item: Omit<WorkshopItem, 'id'>) => {
-    onAddItem(item);
-    trackItemCreated(item.type);
-    focusLastBlockTitleInput();
-    scrollToLastBlock();
-  }, [onAddItem]);
-
-  const handleAddBlock = useCallback(() => addAtEnd(createNewBlock(t)), [addAtEnd, t]);
-  const handleAddGroup = useCallback(() => addAtEnd(createNewGroup(t)), [addAtEnd, t]);
-  const handleAddBreakout = useCallback(() => addAtEnd(createNewBreakout(t)), [addAtEnd, t]);
 
   /** Enter in a title: a new block right after the item, at the item's level. */
   const handleCreateBelow = useCallback((reference: WorkshopItem) => {
@@ -120,9 +106,6 @@ export const useTimelineItemActions = ({
   }, [onInsertItemAfter, t]);
 
   return {
-    handleAddBlock,
-    handleAddGroup,
-    handleAddBreakout,
     handleCreateBelow,
     handleCreateInside,
     handleDeleteAndFocusPrev,

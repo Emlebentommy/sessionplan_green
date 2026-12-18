@@ -42,6 +42,13 @@ export const teamTargetId = (teamId: string | null): string => `team-drop:${team
 export const isPeopleDragId = (id: unknown): boolean =>
   typeof id === 'string' && (id.startsWith(PERSON_DRAG_PREFIX) || id.startsWith(TEAM_DRAG_PREFIX));
 
+/** IDs of the other rows of the tool panels: categories, structure tiles („Ohne Kategorie“, Gruppe, Breakout), block templates. */
+const PANEL_DRAG_PREFIXES = ['blocktype-', 'library-', 'special-'] as const;
+
+/** The draggable ID belongs to a row of a tool panel (persons and teams included). */
+export const isPanelDragId = (id: unknown): boolean =>
+  isPeopleDragId(id) || (typeof id === 'string' && PANEL_DRAG_PREFIXES.some((prefix) => id.startsWith(prefix)));
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 

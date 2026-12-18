@@ -1,18 +1,15 @@
 /**
- * usePlannerDataActions — Exchanging plan data with files and the personal
- * library: exports, imports, block library and templates.
- *
- * Imports and templates always become a new session (useCreateSessionFromPlan),
- * so they never overwrite the open one.
+ * usePlannerDataActions — Exchanging the open plan with files and the
+ * personal library: exports, saving a block or the session as a template.
+ * Importing a file or starting from a template creates another session: that
+ * lives on the overview, not in the planner.
  */
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useLibrary } from '@/contexts/LibraryContext';
-import { importWorkshopFromJson, type WorkshopTemplate } from '@/lib/workshopStorage';
 import type { WorkshopData, WorkshopItem } from '@/types/workshop';
 import { usePlanExports } from './usePlanExports';
-import { useCreateSessionFromPlan } from './useCreateSessionFromPlan';
 
 interface UsePlannerDataActionsArgs {
   plan: WorkshopData;
@@ -21,11 +18,8 @@ interface UsePlannerDataActionsArgs {
 interface PlannerDataActions {
   handleExport: () => void;
   handleExportCsv: () => void;
-  /** Imports a JSON file as a new session. */
-  handleImport: (file: File) => Promise<void>;
+  /** „Als Block-Vorlage speichern“ (card menu). */
   handleSaveToLibrary: (item: WorkshopItem) => Promise<void>;
-  /** Starts a new session from a template. */
-  handleLoadTemplate: (template: WorkshopTemplate) => void;
   saveTemplateDialogOpen: boolean;
   setSaveTemplateDialogOpen: (open: boolean) => void;
   templateName: string;
@@ -37,27 +31,12 @@ export const usePlannerDataActions = ({ plan }: UsePlannerDataActionsArgs): Plan
   const { t } = useTranslation('common');
   const { saveBlock, saveTemplate } = useLibrary();
   const { exportJson, exportCsv } = usePlanExports();
-  const { createSessionFromPlan } = useCreateSessionFromPlan();
   const [saveTemplateDialogOpen, setSaveTemplateDialogOpen] = useState(false);
   const [templateName, setTemplateName] = useState('');
-
-  const importAsSession = async (data: WorkshopData) => {
-    await createSessionFromPlan(data, { successMessage: t('planner.importSuccess'), origin: 'import' });
-  };
 
   return {
     handleExport: () => exportJson(plan),
     handleExportCsv: () => exportCsv(plan),
-    handleImport: async (file) => {
-      let data: WorkshopData;
-      try {
-        data = await importWorkshopFromJson(file);
-      } catch {
-        toast.error(t('planner.importFailed'));
-        return;
-      }
-      await importAsSession(data);
-    },
     handleSaveToLibrary: async (item) => {
       try {
         await saveBlock(item.title, item);
@@ -65,9 +44,6 @@ export const usePlannerDataActions = ({ plan }: UsePlannerDataActionsArgs): Plan
       } catch {
         toast.error(t('dialog.librarySaveFailed'));
       }
-    },
-    handleLoadTemplate: (template) => {
-      void createSessionFromPlan(template.data, { successMessage: t('dialog.templateLoaded') });
     },
     saveTemplateDialogOpen,
     setSaveTemplateDialogOpen,
@@ -79,7 +55,7 @@ export const usePlannerDataActions = ({ plan }: UsePlannerDataActionsArgs): Plan
       try {
         await saveTemplate(name, plan);
       } catch {
-        toast.error(t('dialog.librarySaveFailed'));
+        toast.error(t('dialog.templateSaveFailed'));
         return;
       }
       toast.success(t('dialog.templateSaved'));

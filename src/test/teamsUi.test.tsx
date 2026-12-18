@@ -1,12 +1,13 @@
 /**
- * Teams of persons ("Mitwirkende"): the sidebar panel groups persons by team
- * and manages teams, the details dialog assigns a whole team at once, and
+ * Teams of persons ("Mitwirkende"): the tool panel groups persons by team
+ * and manages teams (views „Neue Person“, „Team bearbeiten“ …), the details dialog assigns a whole team at once, and
  * avatars and the room picker name the team.
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { PersonsPanel } from '@/modules/sidebar/PersonsPanel';
+import { PeoplePanelHarness } from './panel-harness';
+import { openRowMenu, toolPanel } from './planner-tools';
 import { BlockEditDialog } from '@/modules/timeline/BlockEditDialog';
 import { LanePersonPicker } from '@/modules/timeline/atoms/LanePersonPicker';
 import { PersonAvatarList } from '@/modules/timeline/atoms/PersonAvatarList';
@@ -43,31 +44,16 @@ const persons: Person[] = [
   { id: 'd', name: 'Dana Eck', color: '#000000', teamId: 'tech' },
 ];
 
-const renderPanel = (props: Partial<Parameters<typeof PersonsPanel>[0]> = {}) => {
+const renderPanel = (props: Partial<Parameters<typeof PeoplePanelHarness>[0]> = {}) => {
   const handlers = {
-    onAddPerson: vi.fn(),
+    onAddPerson: vi.fn(() => 'new-person'),
     onUpdatePerson: vi.fn(),
     onDeletePerson: vi.fn(),
-    onAddTeam: vi.fn(),
+    onAddTeam: vi.fn(() => 'new-team'),
     onUpdateTeam: vi.fn(),
     onDeleteTeam: vi.fn(),
-    onStartEditPerson: vi.fn(),
   };
-  const result = render(
-    <PersonsPanel
-      persons={persons}
-      teams={teams}
-      isOpen
-      onToggle={vi.fn()}
-      editingPersonId={null}
-      showNewPersonForm={false}
-      newPersonColor="#6B7280"
-      onShowNewPersonForm={vi.fn()}
-      onHideNewPersonForm={vi.fn()}
-      {...handlers}
-      {...props}
-    />,
-  );
+  const result = render(<PeoplePanelHarness persons={persons} teams={teams} mergeEnv={null} {...handlers} {...props} />);
   return { ...handlers, ...result };
 };
 
@@ -77,15 +63,21 @@ const chooseOption = (combobox: HTMLElement, option: string) => {
   fireEvent.click(screen.getByRole('option', { name: option }));
 };
 
-describe('PersonsPanel', () => {
-  it('lists persons flat without teams and offers to add a team', () => {
+const viewForm = (name: string) => screen.getByRole('form', { name });
+/** Opens a person's „Person bearbeiten“ by a click on its row. */
+const editPerson = (name: string) =>
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^tools\\.people\\.rowEdit ${name}`) }));
+
+describe('PeoplePanel („Mitwirkende“)', () => {
+  it('lists persons flat without teams; the footer adds persons and teams', () => {
     const { container } = renderPanel({ teams: [] });
     expect(screen.queryByRole('group', { name: 'Technik' })).toBeNull();
-    expect(screen.queryByText('sidebar.noTeam')).toBeNull();
-    expect([...container.querySelectorAll('.sidebar-item-static')].map((row) => row.textContent)).toEqual(
-      persons.map((person) => expect.stringContaining(person.name)),
+    expect(screen.queryByText('tools.people.noTeam')).toBeNull();
+    expect([...container.querySelectorAll('[data-person-id] [data-row-name]')].map((row) => row.textContent)).toEqual(
+      persons.map((person) => person.name),
     );
-    expect(screen.getByRole('button', { name: 'sidebar.addTeam' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'tools.people.addPersonAria' })).toHaveTextContent('tools.people.addPerson');
+    expect(screen.getByRole('button', { name: 'tools.people.addTeamAria' })).toHaveTextContent('tools.people.addTeam');
   });
 
   it('groups persons under their teams in plan order, then "Ohne Team"', () => {
@@ -94,69 +86,79 @@ describe('PersonsPanel', () => {
     expect(within(tech).getByText('Ben Cho')).toBeInTheDocument();
     expect(within(tech).getByText('Dana Eck')).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'Moderation' })).getByText('Anna Berg')).toBeInTheDocument();
-    expect(within(screen.getByRole('group', { name: 'Presse' })).getByText('sidebar.teamEmpty')).toBeInTheDocument();
-    expect(within(screen.getByRole('group', { name: 'sidebar.noTeam' })).getByText('Cem Dal')).toBeInTheDocument();
-    const order = screen.getAllByRole('group').map((group) => group.getAttribute('aria-labelledby') && group.querySelector('[id]')?.textContent);
-    expect(order).toEqual(['Technik', 'Moderation', 'Presse', 'sidebar.noTeam']);
+    expect(within(screen.getByRole('group', { name: 'Presse' })).getByText('tools.people.teamEmpty')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'tools.people.noTeam' })).getByText('Cem Dal')).toBeInTheDocument();
+    const order = screen.getAllByRole('group').map((group) => document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent);
+    expect(order).toEqual(['Technik', 'Moderation', 'Presse', 'tools.people.noTeam']);
   });
 
-  it('adds a person directly into a team from its "+"', () => {
+  it('adds a person directly into a team from the team\'s „…“ (team and colour chosen to begin with)', () => {
     const { onAddPerson } = renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'sidebar.addPersonToTeam Presse' }));
-    const form = screen.getByRole('group', { name: 'sidebar.addPersonToTeam Presse' });
-    fireEvent.change(within(form).getByRole('textbox', { name: 'sidebar.personNameLabel' }), { target: { value: 'Pia Quast' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'sidebar.addSubmit' }));
-    expect(onAddPerson).toHaveBeenCalledWith('Pia Quast', '#6B7280', 'press');
+    const menu = openRowMenu(toolPanel('people'), 'tools.rowActions Presse');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'tools.people.addToTeam' }));
+    const form = viewForm('tools.view.personNew');
+    fireEvent.change(within(form).getByRole('textbox', { name: 'tools.view.name' }), { target: { value: 'Pia Quast' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.add' }));
+    expect(onAddPerson).toHaveBeenCalledWith({ name: 'Pia Quast', color: '#6B7280', teamId: 'press' });
+    // Back to the list.
+    expect(screen.queryByRole('form')).toBeNull();
   });
 
-  it('enables saving when only the team changes, and passes the new team', () => {
-    const { onUpdatePerson } = renderPanel({ editingPersonId: 'c' });
-    const form = screen.getByRole('group', { name: 'sidebar.editPerson' });
-    const save = within(form).getByRole('button', { name: 'dialog.save' });
-    expect(save).toBeDisabled();
+  it('saves when only the team changes, and passes the new team', () => {
+    const { onUpdatePerson } = renderPanel();
+    editPerson('Cem Dal');
+    const form = viewForm('tools.view.personEdit');
+    chooseOption(within(form).getByRole('combobox', { name: 'tools.view.team' }), 'Moderation');
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.save' }));
+    expect(onUpdatePerson).toHaveBeenCalledWith('c', { name: 'Cem Dal', color: '#3B82F6', teamId: 'mod' });
+  });
 
-    chooseOption(within(form).getByRole('combobox', { name: 'sidebar.team' }), 'Moderation');
-    expect(save).toBeEnabled();
-    fireEvent.click(save);
-    expect(onUpdatePerson).toHaveBeenCalledWith('c', 'Cem Dal', '#3B82F6', 'mod');
+  it('saving an unchanged person just goes back (no change)', () => {
+    const { onUpdatePerson } = renderPanel();
+    editPerson('Cem Dal');
+    fireEvent.click(within(viewForm('tools.view.personEdit')).getByRole('button', { name: 'tools.view.save' }));
+    expect(onUpdatePerson).not.toHaveBeenCalled();
+    expect(screen.queryByRole('form')).toBeNull();
   });
 
   it('takes a person out of its team with "Ohne Team"', () => {
-    const { onUpdatePerson } = renderPanel({ editingPersonId: 'b' });
-    const form = screen.getByRole('group', { name: 'sidebar.editPerson' });
-    chooseOption(within(form).getByRole('combobox', { name: 'sidebar.team' }), 'sidebar.noTeam');
-    fireEvent.click(within(form).getByRole('button', { name: 'dialog.save' }));
-    expect(onUpdatePerson).toHaveBeenCalledWith('b', 'Ben Cho', '#16A34A', null);
+    const { onUpdatePerson } = renderPanel();
+    editPerson('Ben Cho');
+    const form = viewForm('tools.view.personEdit');
+    chooseOption(within(form).getByRole('combobox', { name: 'tools.view.team' }), 'tools.view.noTeam');
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.save' }));
+    expect(onUpdatePerson).toHaveBeenCalledWith('b', { name: 'Ben Cho', color: '#16A34A', teamId: undefined });
   });
 
-  it('creates, renames and deletes teams', () => {
+  it('creates, renames and deletes teams (deleting keeps the members)', () => {
     const { onAddTeam, onUpdateTeam, onDeleteTeam } = renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: 'sidebar.addTeam' }));
-    const newTeam = screen.getByRole('group', { name: 'sidebar.addTeam' });
-    // A visible label names the field; creating says "Hinzufügen" like the other add forms.
-    fireEvent.change(within(newTeam).getByRole('textbox', { name: 'sidebar.teamNameLabel' }), { target: { value: 'Awareness' } });
-    fireEvent.click(within(newTeam).getByRole('button', { name: 'sidebar.addSubmit' }));
-    expect(onAddTeam).toHaveBeenCalledWith('Awareness', '#0891B2');
+    fireEvent.click(screen.getByRole('button', { name: 'tools.people.addTeamAria' }));
+    const newTeam = viewForm('tools.view.teamNew');
+    fireEvent.change(within(newTeam).getByRole('textbox', { name: 'tools.view.name' }), { target: { value: 'Awareness' } });
+    fireEvent.click(within(newTeam).getByRole('button', { name: 'tools.view.add' }));
+    expect(onAddTeam).toHaveBeenCalledWith({ name: 'Awareness', color: '#0891B2' });
 
-    const tech = screen.getByRole('group', { name: 'Technik' });
-    fireEvent.click(within(tech).getByRole('button', { name: 'sidebar.editTeamNamed Technik' }));
-    const edit = screen.getByRole('group', { name: 'sidebar.editTeam' });
+    // A click on the team row opens „Team bearbeiten“.
+    fireEvent.click(within(screen.getByRole('group', { name: 'Technik' })).getByRole('button', { name: /^tools\.people\.rowEdit Technik/ }));
+    const edit = viewForm('tools.view.teamEdit');
     fireEvent.change(within(edit).getByPlaceholderText('sidebar.teamNamePlaceholder'), { target: { value: 'Ton & Licht' } });
-    fireEvent.click(within(edit).getByRole('button', { name: 'dialog.save' }));
-    expect(onUpdateTeam).toHaveBeenCalledWith('tech', 'Ton & Licht', '#0891B2');
+    fireEvent.click(within(edit).getByRole('button', { name: 'tools.view.save' }));
+    expect(onUpdateTeam).toHaveBeenCalledWith('tech', { name: 'Ton & Licht', color: '#0891B2' });
 
-    fireEvent.click(within(screen.getByRole('group', { name: 'Moderation' })).getByRole('button', { name: 'sidebar.deleteTeamNamed Moderation' }));
+    const menu = openRowMenu(toolPanel('people'), 'tools.rowActions Moderation');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'tools.people.deleteTeam Moderation' }));
     expect(onDeleteTeam).toHaveBeenCalledWith('mod');
   });
 
-  it('offers the team choice when adding a person from the bottom', () => {
-    const { onAddPerson } = renderPanel({ showNewPersonForm: true });
-    const form = screen.getByRole('group', { name: 'sidebar.addPerson' });
-    fireEvent.change(within(form).getByPlaceholderText('sidebar.addPerson'), { target: { value: 'Ola' } });
-    chooseOption(within(form).getByRole('combobox', { name: 'sidebar.team' }), 'Technik');
-    fireEvent.click(within(form).getByRole('button', { name: 'sidebar.addSubmit' }));
-    expect(onAddPerson).toHaveBeenCalledWith('Ola', '#6B7280', 'tech');
+  it('offers the team choice in „Neue Person“ from the footer', () => {
+    const { onAddPerson } = renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'tools.people.addPersonAria' }));
+    const form = viewForm('tools.view.personNew');
+    fireEvent.change(within(form).getByPlaceholderText('tools.view.personPlaceholder'), { target: { value: 'Ola' } });
+    chooseOption(within(form).getByRole('combobox', { name: 'tools.view.team' }), 'Technik');
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.add' }));
+    expect(onAddPerson).toHaveBeenCalledWith({ name: 'Ola', color: '#6B7280', teamId: 'tech' });
   });
 });
 

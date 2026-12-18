@@ -11,7 +11,7 @@
  *
  * Flow: first-admin setup → empty overview → new session with two blocks
  * (Enter adds the second) and a title, saved and still there after a reload →
- * the default categories in the sidebar → a team with a person → a coloured
+ * the default categories under „Hinzufügen“ → a team with a person → a coloured
  * group, a block added into it through the hover edge → own fields (text and
  * files): text filled through the card's hover row, a PDF uploaded and
  * downloaded → dark mode and accent colour → profile picture (a generated PNG,
@@ -35,12 +35,12 @@
  * block; the public link follows the jump and the stop with its next poll →
  * wave 4: a default duration for the category „Pause“ that a new „Pause“ block
  * gets → wave 6: a new session has the notes at half width and an own text
- * field „Regie“; there is no built-in material any more (no switch in the
- * Fields panel, nothing in the dialog), an own field „Material“ holds it on
- * the card → two own fields with „Halbe Breite“
+ * field „Regie“; there is no built-in material any more (no switch under
+ * „Session einrichten“, nothing in the dialog), an own field „Material“ holds
+ * it on the card → two own fields with „Halbe Breite“
  * stand side by side on a desktop card → the second person adds a profile
- * picture and the owner picks them as a person („Mit Zugriff auf diese
- * Session“), shown with that picture → field visibility: a field restricted to
+ * picture; sharing already listed them as a person linked to their account,
+ * whom the owner assigns, shown with that picture → field visibility: a field restricted to
  * a team never reaches the editor outside it (API response and UI), the
  * editor's change keeps the hidden value, changing visibility through the API
  * is refused (403), and after the owner moves the editor's person into the
@@ -65,7 +65,25 @@
  * point and gets 403; the editor outside a restricted field's audience gets
  * nothing of it from activity, version preview or compare; the owner restores
  * the version, both planners show it, and the state before is kept as a
- * version „Vor Wiederherstellung“ → E-Mail-Versand: SMTP to a local sink in
+ * version „Vor Wiederherstellung“ → wave 6 tools: the labelled tool bar at
+ * 1440 px (panel below the header), clicks append at the end, „…“ with CSV and
+ * history, Escape never leaves the session, the remembered panel, Live keeps
+ * the tools (add, drag a person, collapse and expand), merging via
+ * „Mitwirkende“, keyboard, 390 px dock and setup dialog, a phone held
+ * sideways, the logged-out public link with ⇧C → wave 6 integration: „Neue
+ * Session“ has Notizen and Regie side by side (hidden at rest, shown on hover,
+ * typed right on the card), each tool opens and closes (button, Escape; Escape
+ * in a row menu closes only the menu), the field form offers Text, Links and
+ * Dateien and edits „Regie“, the category menu and the dialog show the colour
+ * stripes and „Keine Kategorie“ clears, a block template dragged onto the plan
+ * with the panel open, sharing lists the accounts as persons in both planners
+ * while the editor types (no banner; a crossing save is rebased), the viewer
+ * gets no editing tools, removing access drops an unassigned person and greys
+ * an assigned one („Inaktiv“) in both planners, an editor merges a person
+ * with the suggested account and takes it back with Undo, and is refused for
+ * a merge that would widen a restricted field's readers; a session stored in
+ * the old format (material, field type "text") opens with an own field
+ * „Material“ and writes nothing until the first edit → E-Mail-Versand: SMTP to a local sink in
  * this script (plain, 127.0.0.1), a test mail, an invitation sent by e-mail
  * whose link opens the registration → logout, protected routes go to /login.
  *
@@ -87,7 +105,7 @@
  */
 'use strict';
 
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -112,7 +130,7 @@ const SECOND_BLOCK_TITLE = 'Bericht des Vorstands';
 const EDITED_BLOCK_TITLE = 'Begrüßung und Check-in';
 /** Drag handles of timeline items (dnd-kit marks them as sortable). */
 const DRAG_HANDLES = '[aria-roledescription="sortable"]';
-/** Categories of a new session, in sidebar order (DEFAULT_BLOCK_TYPES / SP_DEFAULT_BLOCK_TYPES). */
+/** Categories of a new session, in their order under „Hinzufügen“ (DEFAULT_BLOCK_TYPES / SP_DEFAULT_BLOCK_TYPES). */
 const DEFAULT_CATEGORIES = ['Antrag', 'Wahl', 'Abstimmung', 'Einbringung', 'Gegenrede', 'Pause', 'Inszenierung', 'Anweisung'];
 const PERSON_NAME = 'Karla Kommission';
 const TEAM_NAME = 'Antragskommission';
@@ -188,6 +206,38 @@ const W5_PLAN = {
     w5Block('w5-b3', 'Abschluss'),
   ],
 };
+// Wave 6: the planner's tools (tool bar, „Hinzufügen“, „Mitwirkende“, „Session einrichten“, „…“).
+const W6_TITLE = 'E2E Werkzeuge';
+const W6_PLAIN_BEA = 'Bea';
+const w6Block = (id, title) => ({ id, type: 'block', blockTypeId: 'w6-talk', title, duration: 15, notes: '', personIds: [] });
+const W6_PLAN = {
+  version: '1.0',
+  workshop: { title: W6_TITLE, description: '', date: null, startTime: '09:00' },
+  blockTypes: [
+    { id: 'w6-talk', name: 'Vortrag', color: '#2563eb', defaultDuration: 20 },
+    { id: 'w6-break', name: 'Kaffeepause', color: '#ea580c', defaultDuration: 10 },
+  ],
+  // Nine persons: „Mitwirkende“ offers its search (from 8). „Bea“ has no account yet (merged below).
+  persons: [
+    ...['Ada', 'Bruno', 'Carla', 'Dario', 'Emil', 'Frida', 'Gustav', 'Hedi'].map((name, index) => ({ id: `w6-p${index}`, name, color: '#0891b2' })),
+    { id: 'w6-bea', name: W6_PLAIN_BEA, color: '#db2777' },
+  ],
+  teams: [],
+  items: [w6Block('w6-b1', 'Begrüßung'), w6Block('w6-b2', 'Arbeitsphase'), w6Block('w6-b3', 'Abschluss')],
+};
+// Wave 6 (integration): a session made with „Neue Session“ (Notizen + Regie), categories, persons for
+// accounts with access, merging as an editor, and an old-format session seeded in the database.
+const W6I_TITLE = 'E2E Welle 6';
+const W6I_BLOCK = 'Auftakt';
+const W6I_NOTES = 'Notiz direkt auf der Karte';
+const W6I_REGIE = 'Licht aus, Musik an';
+const W6I_GUEST_TEXT = 'Bea schreibt gerade hier hinein';
+const DORA = { name: 'Dora Dritt', email: 'dora@example.org' };
+/** A field only „Kassenwart“ (no account) may read: merging that person with an account widens its readers. */
+const W6I_KASSE = { name: 'Kasse', person: 'Kassenwart' };
+const W6I_LEGACY = { title: 'E2E altes Format', material: 'Moderationskoffer und Karten', text: 'Saal 2' };
+/** A phone held sideways: the dock leaves at least 160 px of plan. */
+const PHONE_LANDSCAPE = { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 /** A phone (iPhone 12–15 size) with touch. */
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
@@ -475,6 +525,14 @@ async function main() {
   const problems = [];
   const pages = [];
   let passed = false;
+  /**
+   * Labels of pages whose planner may get a 409 on a save while another planner or the server
+   * writes at the same time (wave 6: the planner rebases such saves without a banner). Outside
+   * these windows every 409 in the console is a problem.
+   */
+  const conflictsAllowed = new Set();
+  /** The 409s answered to plan saves inside such a window (`[label]`). */
+  const rebasedSaves = [];
 
   /** A page in a new browser context; `options` override the desktop defaults (e.g. PHONE, storageState). */
   const newPage = async (label, options = {}) => {
@@ -488,7 +546,10 @@ async function main() {
     page.setDefaultTimeout(STEP_TIMEOUT_MS);
     page.on('pageerror', (error) => problems.push(`[${label}] page error: ${error.message}`));
     page.on('console', (message) => {
-      if (message.type() === 'error') problems.push(`[${label}] console error: ${message.text()}`);
+      if (message.type() !== 'error') return;
+      const savedPlan = /\/api\/sessions\/[A-Za-z0-9]+$/.test(message.location()?.url ?? '');
+      if (conflictsAllowed.has(label) && savedPlan && /status of 409/.test(message.text())) rebasedSaves.push(label);
+      else problems.push(`[${label}] console error: ${message.text()}`);
     });
     page.on('response', (response) => {
       if (response.status() >= 500) problems.push(`[${label}] HTTP ${response.status()} ${response.request().method()} ${response.url()}`);
@@ -604,16 +665,58 @@ async function main() {
     return { status: res.status, body: await res.json().catch(() => null) };
   };
 
-  /** Opens the sidebar of a planner page if it is collapsed, and the section `name` in it. */
-  const openSidebarSection = async (page, name) => {
-    const aside = page.locator('aside');
-    if ((await aside.locator('.sidebar-panel').count()) === 0) {
-      await page.getByRole('button', { name: 'Menü öffnen', exact: true }).click();
+  /**
+   * Opens a tool of the planner („Hinzufügen“ `add`, „Mitwirkende“ `people`, „Session einrichten“
+   * `setup`) by its button in the tool bar (expanding a collapsed bar first) and returns its panel:
+   * `#tool-panel-{tool}` (side card from 1024 px, a dock below), or below 1024 px for „Einrichten“
+   * the dialog „Session einrichten“.
+   */
+  const openTool = async (page, tool) => {
+    const expand = page.locator('[data-tools-expand]');
+    if ((await expand.count()) > 0) await expand.click();
+    const button = page.locator(`[data-planner-tool="${tool}"]`);
+    await button.waitFor();
+    if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+    if (tool === 'setup' && (await button.getAttribute('aria-haspopup')) === 'dialog') {
+      const dialog = page.getByRole('dialog', { name: 'Session einrichten' });
+      await dialog.waitFor();
+      return dialog;
     }
-    const header = aside.getByRole('button', { name: new RegExp(`^${name}`) }).first();
-    await header.waitFor();
-    if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
-    return aside;
+    const panel = page.locator(`#tool-panel-${tool}`);
+    await panel.waitFor();
+    return panel;
+  };
+
+  /** Closes the open tool panel by its own tool button. */
+  const closeTool = async (page, tool) => {
+    const button = page.locator(`[data-planner-tool="${tool}"]`);
+    if ((await button.getAttribute('aria-expanded')) === 'true') await button.click();
+    await page.locator(`#tool-panel-${tool}`).waitFor({ state: 'hidden' });
+  };
+
+  /** The header's „…“ (Weitere Aktionen) opened; returns the menu. */
+  const openMoreMenu = async (page) => {
+    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor();
+    return menu;
+  };
+
+  /** „…“ › „Verlauf und Versionen“: returns the history sheet. */
+  const openHistory = async (page) => {
+    const menu = await openMoreMenu(page);
+    await menu.getByRole('menuitem', { name: /^Verlauf und Versionen/ }).click();
+    const sheet = page.locator('[data-history-sheet]');
+    await sheet.waitFor();
+    return sheet;
+  };
+
+  /** A row's „…“ in a tool panel (`Aktionen für „{{name}}“`) opened; returns the menu. */
+  const openRowMenu = async (page, panel, name) => {
+    await panel.getByRole('button', { name: `Aktionen für „${name}“`, exact: true }).click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor();
+    return menu;
   };
 
   /** Opens the details dialog of an item (a click on its card). */
@@ -663,23 +766,6 @@ async function main() {
   /** Whether an element is rendered (display not none, also for its ancestors). */
   const isDisplayed = (locator) => locator.evaluate((el) => el.checkVisibility());
 
-  /** Opens the sidebar's „Einstellungen“ panel (expanding a collapsed sidebar first). */
-  const openSettingsPanel = async (page) => {
-    const aside = page.locator('aside');
-    if ((await aside.locator('.sidebar-panel').count()) === 0) {
-      await page.getByRole('button', { name: 'Menü öffnen', exact: true }).click();
-    }
-    const toggle = aside.getByRole('button', { name: 'Einstellungen', exact: true }).last();
-    await toggle.waitFor();
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-    await aside.getByText('Meine Ansicht', { exact: true }).waitFor();
-    return aside;
-  };
-  const closeSettingsPanel = async (page) => {
-    const toggle = page.locator('aside').getByRole('button', { name: 'Einstellungen', exact: true }).last();
-    if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();
-  };
-
   /**
    * A mouse drag out of „Mitwirkende“ as a person does it: press on the name, a short sideways
    * move (a drag starts after 8 px), then in steps onto the middle of the target. `during` runs
@@ -703,8 +789,8 @@ async function main() {
   };
 
   /**
-   * Closes the „+“ picker with Escape: the first one clears a search, the next closes it. Never one
-   * Escape too many – in the planner, Escape closes the session.
+   * Closes the „+“ picker with Escape: the first one clears a search, the next closes it. Escape
+   * never leaves the session (an extra one changes nothing).
    */
   const closePicker = async (page, picker) => {
     const search = picker.getByRole('combobox');
@@ -782,19 +868,13 @@ async function main() {
     expect((await owner.locator(DRAG_HANDLES).count()) > 0, 'the owner can drag blocks');
 
     // ── Default categories ────────────────────────────────────────────
-    step('The sidebar offers the default categories of a new session');
-    const sidebar = owner.locator('aside');
-    // The sidebar starts collapsed to icons: the menu button expands it.
-    if ((await sidebar.locator('.sidebar-panel').count()) === 0) {
-      await owner.getByRole('button', { name: 'Menü öffnen', exact: true }).click();
-    }
-    const categoryPanel = sidebar.locator('.sidebar-panel').first();
-    await categoryPanel.getByText(DEFAULT_CATEGORIES[0], { exact: true }).waitFor();
-    const panelEntries = (await categoryPanel.locator('.sidebar-item > span.flex-1').allTextContents()).map((text) => text.trim());
-    const shownCategories = panelEntries.slice(0, panelEntries.indexOf('Gruppe'));
+    step('„Hinzufügen“ offers the default categories of a new session');
+    let addPanel = await openTool(owner, 'add');
+    await addPanel.getByText(DEFAULT_CATEGORIES[0], { exact: true }).waitFor();
+    const shownCategories = (await addPanel.locator('[data-category-id] [data-row-name]').allTextContents()).map((text) => text.trim());
     expect(
       JSON.stringify(shownCategories) === JSON.stringify(DEFAULT_CATEGORIES),
-      `categories in the sidebar: ${shownCategories.join(', ')}`,
+      `categories under „Hinzufügen“: ${shownCategories.join(', ')}`,
     );
     const createdData = await sessionData(owner, sessionId);
     expect(
@@ -804,32 +884,33 @@ async function main() {
 
     // ── Teams ─────────────────────────────────────────────────────────
     step('Mitwirkende: a person, a team, and the person assigned to it');
-    await sidebar.getByRole('button', { name: /^Mitwirkende/ }).click();
-    await sidebar.getByRole('button', { name: 'Person hinzufügen', exact: true }).click();
-    let entityForm = sidebar.getByRole('group', { name: 'Person hinzufügen', exact: true });
-    await entityForm.getByRole('textbox').first().fill(PERSON_NAME);
-    await entityForm.getByRole('textbox').first().press('Enter');
+    const peoplePanel = await openTool(owner, 'people');
+    await peoplePanel.getByRole('button', { name: 'Person hinzufügen', exact: true }).click();
+    let entityForm = peoplePanel.getByRole('form', { name: 'Neue Person', exact: true });
+    await entityForm.getByRole('textbox', { name: 'Name', exact: true }).fill(PERSON_NAME);
+    await entityForm.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
     await entityForm.waitFor({ state: 'detached' });
-    await sidebar.getByRole('button', { name: 'Team hinzufügen', exact: true }).click();
-    entityForm = sidebar.getByRole('group', { name: 'Team hinzufügen', exact: true });
-    await entityForm.getByRole('textbox').first().fill(TEAM_NAME);
-    await entityForm.getByRole('textbox').first().press('Enter');
+    await peoplePanel.getByRole('button', { name: 'Team hinzufügen', exact: true }).click();
+    entityForm = peoplePanel.getByRole('form', { name: 'Neues Team', exact: true });
+    await entityForm.getByRole('textbox', { name: 'Name', exact: true }).fill(TEAM_NAME);
+    await entityForm.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
     await entityForm.waitFor({ state: 'detached' });
     ok(`team "${TEAM_NAME}" created`);
-    // The row actions lie over the end of the row: names keep their whole width.
-    const personName = sidebar.locator('.sidebar-item', { hasText: PERSON_NAME }).getByText(PERSON_NAME, { exact: true });
+    // The row's „…“ sits beside the name: names keep their whole width.
+    const personRow = peoplePanel.locator('[data-tool-item][data-person-id]', { hasText: PERSON_NAME });
+    const personName = personRow.locator('[data-row-name]');
     expect(
       await personName.evaluate((el) => el.scrollWidth <= el.clientWidth),
-      `the name "${PERSON_NAME}" is not cut off by the row actions`,
+      `the name "${PERSON_NAME}" is not cut off by the row's „…“`,
     );
-    await sidebar.locator('.sidebar-item', { hasText: PERSON_NAME }).hover();
-    await sidebar.locator('.sidebar-item', { hasText: PERSON_NAME }).getByRole('button', { name: `„${PERSON_NAME}“ bearbeiten`, exact: true }).click();
-    entityForm = sidebar.getByRole('group', { name: 'Person bearbeiten', exact: true });
+    // A click on the row opens its view „Person bearbeiten“.
+    await personRow.locator('[data-tool-row]').click();
+    entityForm = peoplePanel.getByRole('form', { name: 'Person bearbeiten', exact: true });
     await entityForm.getByRole('combobox').click();
     await owner.getByRole('option', { name: TEAM_NAME, exact: true }).click();
     await entityForm.getByRole('button', { name: 'Speichern', exact: true }).click();
     await entityForm.waitFor({ state: 'detached' });
-    await sidebar.getByRole('group', { name: TEAM_NAME, exact: true }).getByText(PERSON_NAME, { exact: true }).waitFor();
+    await peoplePanel.getByRole('group', { name: TEAM_NAME, exact: true }).getByText(PERSON_NAME, { exact: true }).waitFor();
     ok('the person is listed under the team');
     await waitForData(
       owner,
@@ -844,7 +925,8 @@ async function main() {
 
     // ── Group colour and adding into a group ──────────────────────────
     step('A coloured group; a block added into it through the hover edge');
-    await sidebar.getByRole('button', { name: 'Gruppe', exact: true }).click();
+    addPanel = await openTool(owner, 'add');
+    await addPanel.getByRole('button', { name: 'Gruppe am Ende anhängen', exact: true }).click();
     const group = owner.locator('.group-container').first();
     await group.waitFor();
     await group.locator('.group-title-area input[data-block-id]').fill(GROUP_TITLE);
@@ -890,16 +972,16 @@ async function main() {
 
     // ── Own fields and attachments ────────────────────────────────────
     step('Own fields: text typed right on the card, a file uploaded and downloaded');
-    await sidebar.getByRole('button', { name: /^Felder/ }).click();
-    const addFieldButton = sidebar.getByRole('button', { name: 'Feld hinzufügen', exact: true });
+    const setupPanel = await openTool(owner, 'setup');
+    const addFieldButton = setupPanel.getByRole('button', { name: 'Feld hinzufügen', exact: true });
     await addFieldButton.click();
-    let fieldForm = sidebar.getByRole('group', { name: 'Feld hinzufügen', exact: true });
-    await fieldForm.getByRole('textbox', { name: 'Name des Feldes' }).fill(TEXT_FIELD);
-    await fieldForm.getByRole('textbox', { name: 'Name des Feldes' }).press('Enter');
+    let fieldForm = setupPanel.getByRole('form', { name: 'Neues Feld', exact: true });
+    await fieldForm.getByRole('textbox', { name: 'Name', exact: true }).fill(TEXT_FIELD);
+    await fieldForm.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
     await fieldForm.waitFor({ state: 'detached' });
     await addFieldButton.click();
-    fieldForm = sidebar.getByRole('group', { name: 'Feld hinzufügen', exact: true });
-    await fieldForm.getByRole('textbox', { name: 'Name des Feldes' }).fill(FILE_FIELD);
+    fieldForm = setupPanel.getByRole('form', { name: 'Neues Feld', exact: true });
+    await fieldForm.getByRole('textbox', { name: 'Name', exact: true }).fill(FILE_FIELD);
     await fieldForm.getByText('Dateien', { exact: true }).click();
     expect(await fieldForm.getByRole('radio', { name: 'Dateien' }).isChecked(), 'file fields can be created (uploads are on)');
     await fieldForm.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
@@ -1528,14 +1610,16 @@ async function main() {
     step('Kategorien: „Pause“ gets a default duration; a new „Pause“ block starts with it');
     await owner.goto(`${base}/s/${sessionId}`);
     await owner.locator('input[data-session-title-input]').waitFor();
-    let aside = await openSidebarSection(owner, 'Kategorien');
-    const pauseRow = aside.locator('.sidebar-item', { has: owner.locator('span.flex-1', { hasText: new RegExp(`^${PAUSE_CATEGORY}$`) }) }).first();
-    await pauseRow.hover();
-    await pauseRow.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
-    const categoryForm = aside.getByRole('group', { name: 'Kategorie bearbeiten', exact: true });
+    let setupTool = await openTool(owner, 'setup');
+    const pauseSetupRow = setupTool.locator('[data-tool-item][data-category-id]', { has: owner.locator('[data-row-name]', { hasText: new RegExp(`^${PAUSE_CATEGORY}$`) }) }).first();
+    // The row's „…“ › „Bearbeiten …“ (a click on the row opens the same view).
+    const pauseMenu = await openRowMenu(owner, setupTool, PAUSE_CATEGORY);
+    await pauseMenu.getByRole('menuitem', { name: 'Bearbeiten …', exact: true }).click();
+    const categoryForm = setupTool.getByRole('form', { name: 'Kategorie bearbeiten', exact: true });
     await categoryForm.getByLabel('Standarddauer').fill(String(PAUSE_DEFAULT_DURATION));
     await categoryForm.getByRole('button', { name: 'Speichern', exact: true }).click();
     await categoryForm.waitFor({ state: 'detached' });
+    await pauseSetupRow.locator(`[data-default-duration="${PAUSE_DEFAULT_DURATION}"]`).waitFor();
     const pauseType = (
       await waitForData(
         owner,
@@ -1545,8 +1629,9 @@ async function main() {
       )
     ).blockTypes.find((type) => type.name === PAUSE_CATEGORY);
     ok(`„${PAUSE_CATEGORY}“: Standarddauer ${PAUSE_DEFAULT_DURATION} Min. saved`);
+    const pauseRow = (await openTool(owner, 'add')).locator(`[data-tool-row][data-category-id="${pauseType.id}"]`);
     await pauseRow.locator(`[data-default-duration="${PAUSE_DEFAULT_DURATION}"]`).waitFor();
-    ok('the sidebar row shows the default duration');
+    ok('the rows in „Session einrichten“ and „Hinzufügen“ show the default duration');
     const pauseCountBefore = allItems(await sessionData(owner, sessionId)).filter((item) => item.blockTypeId === pauseType.id).length;
     await pauseRow.click();
     const pauseData = await waitForData(
@@ -1571,17 +1656,17 @@ async function main() {
       !('material' in (pauseData.builtinFields ?? {})) && allItems(pauseData).every((item) => !('material' in item)),
       'the data has no built-in material',
     );
-    aside = await openSidebarSection(owner, 'Felder');
-    expect((await aside.getByRole('switch', { name: 'Material anzeigen', exact: true }).count()) === 0, 'the Fields panel has no „Material“ switch');
+    setupTool = await openTool(owner, 'setup');
+    expect((await setupTool.getByRole('switch', { name: 'Material anzeigen', exact: true }).count()) === 0, '„Session einrichten“ has no „Material“ switch');
     let itemDialog = await openItemDialog(owner, firstBlockId);
     await itemDialog.getByLabel('Notizen', { exact: true }).fill(NOTES_TEXT);
     expect((await itemDialog.getByLabel('Material', { exact: true }).count()) === 0, 'the details dialog has no „Material“');
     await itemDialog.getByRole('button', { name: 'Speichern', exact: true }).click();
     await itemDialog.waitFor({ state: 'detached' });
     await waitForData(owner, sessionId, (data) => itemByTitle(data, EDITED_BLOCK_TITLE)?.notes === NOTES_TEXT, 'the notes to be saved');
-    await aside.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
-    const materialForm = aside.getByRole('group', { name: 'Feld hinzufügen', exact: true });
-    await materialForm.getByRole('textbox', { name: 'Name des Feldes' }).fill('Material');
+    await setupTool.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
+    const materialForm = setupTool.getByRole('form', { name: 'Neues Feld', exact: true });
+    await materialForm.getByRole('textbox', { name: 'Name', exact: true }).fill('Material');
     await materialForm.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
     await materialForm.waitFor({ state: 'detached' });
     const materialData = await waitForData(
@@ -1604,9 +1689,9 @@ async function main() {
     // ── Wave 4: field widths ──────────────────────────────────────────
     step('Two own fields with „Halbe Breite“ stand side by side on a desktop card');
     for (const field of HALF_FIELDS) {
-      await aside.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
-      const form = aside.getByRole('group', { name: 'Feld hinzufügen', exact: true });
-      await form.getByRole('textbox', { name: 'Name des Feldes' }).fill(field.name);
+      await setupTool.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
+      const form = setupTool.getByRole('form', { name: 'Neues Feld', exact: true });
+      await form.getByRole('textbox', { name: 'Name', exact: true }).fill(field.name);
       await form.getByText('Halbe Breite', { exact: true }).click();
       expect(await form.getByRole('radio', { name: 'Halbe Breite' }).isChecked(), `„${field.name}“: width „Halbe Breite“ chosen`);
       await form.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
@@ -1637,16 +1722,18 @@ async function main() {
     );
 
     // ── Wave 4: accounts with access as Mitwirkende ───────────────────
-    step('The second person adds a profile picture; the owner picks them as a person („Mit Zugriff auf diese Session“)');
+    step('The second person adds a profile picture; sharing made them a linked person, whom the owner assigns');
     const guestAvatarUrl = await uploadProfilePicture(guest);
     const guestId = (await apiGet(guest, '/auth/state')).body.user.id;
     ok(`the second person's picture: ${guestAvatarUrl}`);
     // The planner loads the members (with their pictures) when it opens.
     await owner.reload();
     await owner.locator('input[data-session-title-input]').waitFor();
+    // Sharing the session added the account as a person linked to it (PEOPLE-BE): no second entry is needed.
+    const sharedData = await sessionData(owner, sessionId);
+    expect(sharedData.persons.filter((entry) => entry.userId === guestId).length === 1, 'the share added one person linked to the account');
     itemDialog = await openItemDialog(owner, secondBlockId);
-    const membersGroup = itemDialog.getByRole('group', { name: 'Mit Zugriff auf diese Session' });
-    await membersGroup.locator(`[data-member-id="${guestId}"]`).click();
+    await itemDialog.locator('button[aria-pressed]', { hasText: GUEST.name }).first().click();
     await itemDialog.getByRole('button', { name: 'Speichern', exact: true }).click();
     await itemDialog.waitFor({ state: 'detached' });
     const linkedData = await waitForData(
@@ -1668,10 +1755,10 @@ async function main() {
     // ── Wave 4: field visibility ──────────────────────────────────────
     step('Field visibility: the owner restricts a field to a team; the editor outside it never gets it');
     const team = linkedData.teams.find((entry) => entry.name === TEAM_NAME);
-    aside = await openSidebarSection(owner, 'Felder');
-    await aside.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
-    const restrictForm = aside.getByRole('group', { name: 'Feld hinzufügen', exact: true });
-    await restrictForm.getByRole('textbox', { name: 'Name des Feldes' }).fill(RESTRICTED_FIELD.name);
+    setupTool = await openTool(owner, 'setup');
+    await setupTool.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
+    const restrictForm = setupTool.getByRole('form', { name: 'Neues Feld', exact: true });
+    await restrictForm.getByRole('textbox', { name: 'Name', exact: true }).fill(RESTRICTED_FIELD.name);
     await restrictForm.getByText('Nur du und ausgewählte Mitwirkende', { exact: true }).click();
     await restrictForm.getByRole('checkbox', { name: new RegExp(`^${TEAM_NAME}`) }).check();
     await restrictForm.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
@@ -1739,11 +1826,9 @@ async function main() {
       'nothing was stored',
     );
 
-    aside = await openSidebarSection(owner, 'Mitwirkende');
-    const guestRow = aside.locator('.sidebar-item', { hasText: GUEST.name }).first();
-    await guestRow.hover();
-    await guestRow.getByRole('button', { name: `„${GUEST.name}“ bearbeiten`, exact: true }).click();
-    const personForm = aside.getByRole('group', { name: 'Person bearbeiten', exact: true });
+    let peopleTool = await openTool(owner, 'people');
+    await peopleTool.locator('[data-tool-item][data-person-id]', { hasText: GUEST.name }).first().locator('[data-tool-row]').click();
+    const personForm = peopleTool.getByRole('form', { name: 'Person bearbeiten', exact: true });
     await personForm.getByRole('combobox').click();
     await owner.getByRole('option', { name: TEAM_NAME, exact: true }).click();
     await personForm.getByRole('button', { name: 'Speichern', exact: true }).click();
@@ -1983,23 +2068,19 @@ async function main() {
     step('Mitwirkende: no „Verknüpfung lösen“ for a person linked to an account with access');
     await owner.goto(`${base}/s/${sessionId}`);
     await owner.locator('input[data-session-title-input]').waitFor();
-    aside = await openSidebarSection(owner, 'Mitwirkende');
-    const linkedRow = aside.locator('.sidebar-item', { hasText: GUEST.name }).first();
-    await linkedRow.hover();
-    await linkedRow.getByRole('button', { name: `„${GUEST.name}“ bearbeiten`, exact: true }).click();
-    const linkedForm = aside.getByRole('group', { name: 'Person bearbeiten', exact: true });
-    const accountFooter = linkedForm.locator('[data-account-footer]');
-    await accountFooter.getByText(`Konto: ${GUEST.name}`, { exact: true }).waitFor();
-    ok(`the form names the account („Konto: ${GUEST.name}“, the members are loaded)`);
-    expect((await linkedForm.getByRole('button', { name: 'Verknüpfung lösen', exact: true }).count()) === 0, 'the form offers no „Verknüpfung lösen“');
+    peopleTool = await openTool(owner, 'people');
+    const linkedRow = peopleTool.locator('[data-tool-item][data-person-id]', { hasText: GUEST.name }).first();
+    await linkedRow.locator('[data-tool-row]').click();
+    const linkedForm = peopleTool.getByRole('form', { name: 'Person bearbeiten', exact: true });
+    await linkedForm.locator('[data-account-box="linked"]').getByText(`Verknüpft mit dem Konto „${GUEST.name}“`, { exact: true }).waitFor();
+    ok(`the view names the account („Verknüpft mit dem Konto „${GUEST.name}““, the members are loaded)`);
+    expect((await linkedForm.getByRole('button', { name: 'Verknüpfung lösen', exact: true }).count()) === 0, 'the view offers no „Verknüpfung lösen“');
     await linkedForm.getByRole('button', { name: 'Abbrechen', exact: true }).click();
     await linkedForm.waitFor({ state: 'detached' });
-    await linkedRow.hover();
-    await linkedRow.getByRole('button', { name: `„${GUEST.name}“ bearbeiten`, exact: true }).waitFor();
-    expect(
-      (await aside.getByRole('button', { name: `Verknüpfung von „${GUEST.name}“ mit dem Konto lösen`, exact: true }).count()) === 0,
-      'and neither does the row',
-    );
+    const linkedMenu = await openRowMenu(owner, peopleTool, GUEST.name);
+    expect((await linkedMenu.getByRole('menuitem', { name: 'Verknüpfung lösen', exact: true }).count()) === 0, 'and neither does the row’s „…“');
+    await owner.keyboard.press('Escape');
+    await linkedMenu.waitFor({ state: 'detached' });
 
     // ── Wave 5: a session for the new features ────────────────────────
     step('Wave 5: a session with people, teams and a restricted field; an editor and a viewer');
@@ -2017,19 +2098,19 @@ async function main() {
 
     // ── Wave 5: drag and drop from „Mitwirkende“ ──────────────────────
     step('Drag and drop with the mouse: person → team, person → block, team → block');
-    aside = await openSidebarSection(owner, 'Mitwirkende');
-    const annaHandle = aside.locator('[data-person-drag="w5-anna"]');
+    peopleTool = await openTool(owner, 'people');
+    const annaHandle = peopleTool.locator('[data-person-drag="w5-anna"]');
     await annaHandle.waitFor();
-    const overTeam = await dragPeople(owner, annaHandle, aside.locator('[data-team-id="w5-mod"]'), async () =>
+    const overTeam = await dragPeople(owner, annaHandle, peopleTool.locator('[data-team-id="w5-mod"]'), async () =>
       owner.locator('[data-team-drop="w5-mod"]').getAttribute('data-drop-state'),
     );
     expect(overTeam === 'add', `while hovering, the team „${W5_TEAMS.mod}“ is marked as target (${overTeam})`);
     await waitForData(owner, w5Id, (data) => data.persons.find((p) => p.id === 'w5-anna')?.teamId === 'w5-mod', 'the person to join the team');
     ok(`„${W5_PEOPLE.anna}“ → team „${W5_TEAMS.mod}“: saved`);
-    await aside.getByRole('group', { name: W5_TEAMS.mod, exact: true }).getByText(W5_PEOPLE.anna, { exact: true }).waitFor();
-    ok('the sidebar lists the person under the team');
+    await peopleTool.getByRole('group', { name: W5_TEAMS.mod, exact: true }).getByText(W5_PEOPLE.anna, { exact: true }).waitFor();
+    ok('„Mitwirkende“ lists the person under the team');
 
-    const overBlock = await dragPeople(owner, aside.locator('[data-person-drag="w5-anna"]'), w5Card(owner, 'w5-b2'), async () => ({
+    const overBlock = await dragPeople(owner, peopleTool.locator('[data-person-drag="w5-anna"]'), w5Card(owner, 'w5-b2'), async () => ({
       drop: await w5Card(owner, 'w5-b2').getAttribute('data-people-drop'),
       chip: (await owner.locator('[data-people-drop-chip]').allTextContents()).join(' '),
     }));
@@ -2037,7 +2118,7 @@ async function main() {
     await waitForData(owner, w5Id, (data) => (w5Item(data, 'w5-b2').personIds ?? []).includes('w5-anna'), 'the person to be assigned');
     ok(`„${W5_PEOPLE.anna}“ → block „Diskussion“: saved`);
 
-    await dragPeople(owner, aside.locator('[data-team-drag="w5-tech"]'), w5Card(owner, 'w5-b3'));
+    await dragPeople(owner, peopleTool.locator('[data-team-drag="w5-tech"]'), w5Card(owner, 'w5-b3'));
     await waitForData(
       owner,
       w5Id,
@@ -2086,13 +2167,13 @@ async function main() {
     await ownerWide.locator('[data-item-id="w5-b2"] .block-card').first().waitFor();
     const normalBoxes = await columnAndCard(ownerWide, 'w5-b2');
     expect(normalBoxes.column <= 1024, `1600 px, normal view: column ${normalBoxes.column} px, card ${normalBoxes.card} px`);
-    const wideAside = await openSettingsPanel(ownerWide);
-    const wideSwitch = wideAside.getByRole('switch', { name: 'Breite Ansicht', exact: true });
-    expect((await wideSwitch.getAttribute('aria-checked')) === 'false', '„Breite Ansicht“ (group „Diese Session“) is off');
+    const wideSetup = await openTool(ownerWide, 'setup');
+    const wideSwitch = wideSetup.getByRole('switch', { name: 'Breite Ansicht', exact: true });
+    expect((await wideSwitch.getAttribute('aria-checked')) === 'false', '„Breite Ansicht“ (in „Session einrichten“) is off');
     await wideSwitch.click();
     await waitForData(ownerWide, w5Id, (data) => data.layout?.wide === true, '„Breite Ansicht“ to be saved');
     ok('switched on: layout.wide is saved in the session');
-    await closeSettingsPanel(ownerWide);
+    await closeTool(ownerWide, 'setup');
     await ownerWide.locator('[data-testid="timeline-content"][data-wide-view]').waitFor();
     const wideBoxes = await columnAndCard(ownerWide, 'w5-b2');
     expect(
@@ -2118,9 +2199,7 @@ async function main() {
       ['person.team', 'item.persons', 'person.added', 'layout.wide'].every((type) => ownerTypes.includes(type)),
       `the activity log holds the drags, the „+“ and the setting (${[...new Set(ownerTypes)].join(', ')})`,
     );
-    await owner.locator('[data-history-trigger]').click();
-    let historySheet = owner.locator('[data-history-sheet]');
-    await historySheet.waitFor();
+    let historySheet = await openHistory(owner);
     await historySheet.getByRole('tab', { name: 'Versionen', exact: true }).click();
     await historySheet.locator('[data-version-name]').fill(W5_VERSION);
     await historySheet.locator('[data-version-create]').click();
@@ -2146,7 +2225,10 @@ async function main() {
     await guest.goto(`${base}/s/${w5Id}`);
     const guestB2 = guest.locator('input[data-block-id="w5-b2"]');
     await guestB2.waitFor();
-    expect((await guest.locator('[data-history-trigger]').count()) === 1, 'the editor has the entry point „Verlauf und Versionen“');
+    const guestMore = await openMoreMenu(guest);
+    expect((await guestMore.getByRole('menuitem', { name: /^Verlauf und Versionen/ }).count()) === 1, 'the editor has „…“ › „Verlauf und Versionen“');
+    await guest.keyboard.press('Escape');
+    await guestMore.waitFor({ state: 'detached' });
     await guestB2.fill(W5_RENAMED);
     await guestB2.blur();
     await waitForData(guest, w5Id, (data) => w5Item(data, 'w5-b2').title === W5_RENAMED, 'the editor’s rename to be saved');
@@ -2156,16 +2238,15 @@ async function main() {
     await guestPicker.getByRole('option', { name: W5_PEOPLE.anna, exact: true }).click();
     await waitForData(guest, w5Id, (data) => !(w5Item(data, 'w5-b2').personIds ?? []).includes('w5-anna'), 'the editor’s unassignment to be saved');
     await closePicker(guest, guestPicker);
-    const guestAside = await openSettingsPanel(guest);
-    await guestAside.getByRole('switch', { name: 'Breite Ansicht', exact: true }).click();
+    const guestSetup = await openTool(guest, 'setup');
+    await guestSetup.getByRole('switch', { name: 'Breite Ansicht', exact: true }).click();
     await waitForData(guest, w5Id, (data) => data.layout === undefined, 'the editor to switch „Breite Ansicht“ off');
-    await closeSettingsPanel(guest);
+    await closeTool(guest, 'setup');
     const storedAfterEditor = await sessionData(owner, w5Id);
     expect(w5Item(storedAfterEditor, 'w5-b1').fieldValues?.['w5-secret'] === W5_SECRET.after, 'the editor’s saves keep the hidden value');
     ok(`the editor renamed „Diskussion“, took „${W5_PEOPLE.anna}“ off it with the „+“ and switched „Breite Ansicht“ off`);
 
-    await owner.locator('[data-history-trigger]').click();
-    historySheet = owner.locator('[data-history-sheet]');
+    historySheet = await openHistory(owner);
     await historySheet.getByRole('tab', { name: 'Aktivität', exact: true }).click();
     const guestEntry = historySheet.locator('[data-activity-entry]', { hasText: GUEST.name }).first();
     await guestEntry.waitFor();
@@ -2192,10 +2273,16 @@ async function main() {
     await viewer.getByText(W5_RENAMED, { exact: true }).first().waitFor();
     await viewer.keyboard.press('Shift+V');
     await sleep(500);
+    expect((await viewer.locator('[data-history-sheet]').count()) === 0, 'the viewer: Shift+V opens nothing');
+    const viewerMore = await openMoreMenu(viewer);
     expect(
-      (await viewer.locator('[data-history-trigger], [data-history-row], [data-history-sheet]').count()) === 0,
-      'the viewer has no „Verlauf und Versionen“ (no button, no menu row, Shift+V does nothing)',
+      (await viewerMore.getByRole('menuitem', { name: /^Verlauf und Versionen/ }).count()) === 0 &&
+        (await viewerMore.getByRole('menuitem', { name: /^Als Session-Vorlage speichern/ }).count()) === 0,
+      'the viewer’s „…“ has no „Verlauf und Versionen“ and no „Als Session-Vorlage speichern …“',
     );
+    await viewer.keyboard.press('Escape');
+    await viewerMore.waitFor({ state: 'detached' });
+    expect((await viewer.locator('[data-planner-tools]').count()) === 0, 'the viewer has no tool bar');
     for (const apiPath of ['activity', 'versions', `versions/${captured.id}`, `versions/${captured.id}/compare`]) {
       const res = await nodeApi(viewer, 'GET', `/sessions/${w5Id}/${apiPath}`);
       expect(res.status === 403 && res.body?.error === 'forbidden', `viewer: GET …/${apiPath} → ${res.status}`);
@@ -2224,8 +2311,7 @@ async function main() {
     await guest.locator('input[data-block-id="w5-b2"]').waitFor();
 
     step('History: the owner restores the version; both planners show it; the state before is kept as a version');
-    await owner.locator('[data-history-trigger]').click();
-    historySheet = owner.locator('[data-history-sheet]');
+    historySheet = await openHistory(owner);
     await historySheet.getByRole('tab', { name: 'Versionen', exact: true }).click();
     await historySheet.getByRole('button', { name: `${W5_VERSION} wiederherstellen`, exact: true }).click();
     const restoreDialog = owner.locator('[data-restore-dialog]');
@@ -2261,6 +2347,698 @@ async function main() {
     expect(beforeRestore?.restoredFrom?.id === captured.id, 'a version „Vor Wiederherstellung“ holds the state before');
     const beforeRestoreData = (await nodeApi(owner, 'GET', `/sessions/${w5Id}/versions/${beforeRestore.id}`)).body.data;
     expect(w5Item(beforeRestoreData, 'w5-b2').title === W5_RENAMED && beforeRestoreData.layout === undefined, 'with the editor’s changes in it');
+
+    // ── Wave 6: the planner's tools ───────────────────────────────────
+    step('Tools (1440 px): a labelled tool bar; „Hinzufügen“ opens below the header, the header stays put');
+    const w6Created = await nodeApi(owner, 'POST', '/sessions', { data: W6_PLAN });
+    expect(w6Created.status === 201, `session „${W6_TITLE}“ created`);
+    const w6Id = w6Created.body.session.id;
+    expect((await nodeApi(owner, 'PUT', `/sessions/${w6Id}/shares/${guestId}`, { permission: 'edit' })).status === 200, `${GUEST.name} may edit it`);
+    const w6Ids = (data) => (data.items ?? []).map((item) => item.id);
+    const desk = await newPage('owner-1440', { viewport: { width: 1440, height: 900 }, storageState: await owner.context().storageState() });
+    await desk.goto(`${base}/s/${w6Id}`);
+    await desk.locator('input[data-block-id="w6-b3"]').waitFor();
+    const toolLabels = (await desk.locator('[data-planner-tool]').allInnerTexts()).map((text) => text.trim());
+    expect(JSON.stringify(toolLabels) === JSON.stringify(['Hinzufügen', 'Mitwirkende', 'Einrichten']), `three labelled tools: ${toolLabels.join(' · ')}`);
+    await closeTool(desk, 'people').catch(() => {});
+    for (const tool of ['add', 'people', 'setup']) {
+      const button = desk.locator(`[data-planner-tool="${tool}"]`);
+      if ((await button.getAttribute('aria-expanded')) === 'true') await button.click();
+    }
+    const titleBox = () => desk.locator('input[data-session-title-input]').boundingBox();
+    const titleBefore = await titleBox();
+    const deskAdd = await openTool(desk, 'add');
+    await sleep(300);
+    const titleAfter = await titleBox();
+    const chromeBox = await desk.locator('[data-planner-chrome]').boundingBox();
+    const panelBox = await desk.locator('#planner-tool-panel').boundingBox();
+    expect(Math.abs(titleBefore.x - titleAfter.x) < 1, `the title stays at x = ${Math.round(titleAfter.x)} px when the panel opens`);
+    expect(panelBox.y >= chromeBox.y + chromeBox.height - 1, `the panel starts below the header (${Math.round(panelBox.y)} ≥ ${Math.round(chromeBox.y + chromeBox.height)} px)`);
+
+    step('„Hinzufügen“: two clicks append two blocks at the end; the panel stays open, the last card is in view');
+    const talkRow = deskAdd.locator('[data-tool-row][data-category-id="w6-talk"]');
+    await talkRow.click();
+    await talkRow.click();
+    const appended = await waitForData(desk, w6Id, (data) => data.items.length === 5, 'two appended blocks');
+    expect(
+      JSON.stringify(w6Ids(appended).slice(0, 3)) === JSON.stringify(['w6-b1', 'w6-b2', 'w6-b3']) &&
+        appended.items.slice(3).every((item) => item.blockTypeId === 'w6-talk' && item.duration === 20),
+      'both at the end, as „Vortrag“ with its 20 minutes',
+    );
+    expect((await desk.locator('[data-planner-tool="add"]').getAttribute('aria-expanded')) === 'true', 'the panel is still open');
+    const lastId = w6Ids(appended).pop();
+    await waitFor(
+      async () => {
+        const box = await desk.locator(`[data-item-id="${lastId}"]`).first().boundingBox();
+        return !!box && box.y >= 0 && box.y + box.height <= 900;
+      },
+      { what: 'the last card to be scrolled into view' },
+    );
+    ok('the new card is in view');
+
+    step('„…“: CSV download, „Verlauf und Versionen“; Escape closes the sheet and the focus is back on „Weitere Aktionen“');
+    const deskMenu = await openMoreMenu(desk);
+    const [csv] = await Promise.all([desk.waitForEvent('download'), deskMenu.getByRole('menuitem', { name: 'Als Tabelle (CSV)', exact: true }).click()]);
+    expect(/\.csv$/.test(csv.suggestedFilename()), `the CSV download starts (${csv.suggestedFilename()})`);
+    const deskSheet = await openHistory(desk);
+    await sleep(200);
+    await desk.keyboard.press('Escape');
+    await deskSheet.waitFor({ state: 'detached' });
+    expect(await desk.evaluate(() => document.activeElement?.hasAttribute('data-more-menu-trigger') ?? false), 'the focus is back on „Weitere Aktionen“');
+
+    step('Escape never leaves the session: three in a panel, three in the plan');
+    const deskPeople = await openTool(desk, 'people');
+    await deskPeople.locator('[data-tool-row]').first().focus();
+    for (let i = 0; i < 3; i += 1) await desk.keyboard.press('Escape');
+    await sleep(300);
+    expect((await desk.locator('[data-planner-tool="people"]').getAttribute('aria-expanded')) === 'false', 'the first Escape closed „Mitwirkende“');
+    await desk.locator('input[data-block-id="w6-b2"]').focus();
+    for (let i = 0; i < 3; i += 1) await desk.keyboard.press('Escape');
+    await sleep(300);
+    expect(new URL(desk.url()).pathname === `/s/${w6Id}`, `still on /s/${w6Id}`);
+
+    step('The last panel opens again after a reload; an empty session opens „Hinzufügen“');
+    await openTool(desk, 'setup');
+    await desk.reload();
+    await desk.locator('input[data-block-id="w6-b3"]').waitFor();
+    await waitFor(async () => (await desk.locator('[data-planner-tool="setup"]').getAttribute('aria-expanded')) === 'true', { what: '„Session einrichten“ to open again' });
+    ok('„Session einrichten“ is open again');
+    const emptyCreated = await nodeApi(owner, 'POST', '/sessions', { data: { ...W6_PLAN, workshop: { ...W6_PLAN.workshop, title: 'E2E leer' }, items: [] } });
+    await desk.goto(`${base}/s/${emptyCreated.body.session.id}`);
+    await waitFor(async () => (await desk.locator('[data-planner-tool="add"]').getAttribute('aria-expanded').catch(() => null)) === 'true', { what: '„Hinzufügen“ to open in an empty session' });
+    ok('an empty session opens with „Hinzufügen“');
+
+    step('Live keeps the tools: add a block and assign a person during Live; collapse and expand the bar in Live');
+    await desk.goto(`${base}/s/${w6Id}`);
+    await desk.locator('input[data-block-id="w6-b3"]').waitFor();
+    const liveAdd = await openTool(desk, 'add');
+    await desk.getByRole('button', { name: 'Live-Modus starten', exact: true }).click();
+    const deskLive = desk.locator('[data-live-bar]');
+    await deskLive.waitFor();
+    expect((await desk.locator('[data-planner-tool="add"]').getAttribute('aria-expanded')) === 'true', 'the tool bar and „Hinzufügen“ stay as they were');
+    const beforeLiveAdd = (await sessionData(desk, w6Id)).items.length;
+    await liveAdd.locator('[data-tool-row][data-category-id="w6-break"]').click();
+    await waitForData(desk, w6Id, (data) => data.items.length === beforeLiveAdd + 1 && data.items.at(-1).blockTypeId === 'w6-break', 'a block added during Live');
+    ok('a „Kaffeepause“ block added during Live');
+    const livePeople = await openTool(desk, 'people');
+    await dragPeople(desk, livePeople.locator('[data-person-drag="w6-p0"]'), desk.locator('[data-item-id="w6-b2"] .block-card').first());
+    await waitForData(desk, w6Id, (data) => (data.items.find((item) => item.id === 'w6-b2').personIds ?? []).includes('w6-p0'), 'a person assigned during Live');
+    ok('„Ada“ dragged onto „Arbeitsphase“ during Live');
+    await desk.locator('[data-tools-collapse]').click();
+    const handle = desk.locator('[data-tools-expand]');
+    await handle.waitFor();
+    expect((await desk.locator('[data-tools-bar]').isVisible()) === false, 'collapsed: only the handle at the left edge is left');
+    await waitFor(() => handle.evaluate((el) => el === document.activeElement), { what: 'the focus on „Werkzeugleiste ausklappen“' });
+    await handle.click();
+    await desk.locator('[data-tools-bar]').waitFor();
+    ok('collapsed and expanded again without leaving Live');
+    await deskLive.getByRole('button', { name: 'Live-Modus für alle beenden', exact: true }).click();
+    await deskLive.waitFor({ state: 'detached' });
+    expect(await desk.locator('[data-tools-bar]').isVisible(), 'after Live the tool bar is still there');
+
+    step('Merge: „Bea“ (no account) is merged with the account of Bea Berg via „Mitwirkende“ › „…“');
+    const mergePeople = await openTool(desk, 'people');
+    const beaMenu = await openRowMenu(desk, mergePeople, W6_PLAIN_BEA);
+    await beaMenu.getByRole('menuitem', { name: 'Mit Konto zusammenlegen …', exact: true }).click();
+    const mergeView = mergePeople.locator('[data-panel-view="merge"]');
+    await mergeView.waitFor();
+    await mergeView.locator('[data-merge-option]', { hasText: GUEST.name }).first().click();
+    await mergeView.getByRole('button', { name: 'Zusammenlegen', exact: true }).click();
+    const merged = await waitForData(
+      desk,
+      w6Id,
+      (data) => data.persons.filter((person) => person.userId === guestId).length === 1 && data.persons.some((person) => person.id === 'w6-bea' && person.userId === guestId),
+      '„Bea“ to be linked to the account',
+    );
+    expect(merged.persons.filter((person) => person.userId === guestId).length === 1, 'one person for the account: „Bea“ took over the link');
+
+    step('Keyboard (1280 px): from the search of „Mitwirkende“, Tab reaches „Person hinzufügen“; ↓ moves through the rows, → reaches the „…“');
+    await owner.goto(`${base}/s/${w6Id}`);
+    await owner.locator('input[data-block-id="w6-b3"]').waitFor();
+    const keyPeople = await openTool(owner, 'people');
+    const peopleSearch = keyPeople.locator('input[type="search"]');
+    await peopleSearch.focus();
+    let presses = 0;
+    while (presses < 3 && !(await owner.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Person hinzufügen'))) {
+      await owner.keyboard.press('Tab');
+      presses += 1;
+    }
+    expect(await owner.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Person hinzufügen'), `Tab reaches „Person hinzufügen“ in ${presses} presses`);
+    await keyPeople.locator('[data-tool-row][tabindex="0"]').first().focus();
+    const rowBefore = await owner.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    await owner.keyboard.press('ArrowDown');
+    const rowAfter = await owner.evaluate(() => (document.activeElement?.hasAttribute('data-tool-row') ? document.activeElement.getAttribute('aria-label') : null));
+    expect(!!rowAfter && rowAfter !== rowBefore, `↓ moves to the next row („${rowAfter}“)`);
+    await owner.keyboard.press('ArrowRight');
+    expect(await owner.evaluate(() => document.activeElement?.hasAttribute('data-row-menu-trigger') ?? false), '→ reaches the row’s „…“');
+
+    step('Phone (390 px): bottom bar; „Hinzufügen“ docks and stays open; „Session einrichten“ is a dialog that Escape closes');
+    const w6Phone = await newPage('owner-phone-tools', { ...PHONE, storageState: await owner.context().storageState() });
+    await w6Phone.goto(`${base}/s/${w6Id}`);
+    await w6Phone.locator('[data-tools-bar="bottom"]').waitFor();
+    const phoneAdd = await openTool(w6Phone, 'add');
+    expect((await w6Phone.locator('#planner-tool-panel').getAttribute('data-tool-placement')) === 'dock', '„Hinzufügen“ is a dock above the bar');
+    const phoneBefore = (await sessionData(w6Phone, w6Id)).items.length;
+    const phoneRow = phoneAdd.locator('[data-tool-row][data-category-id="w6-talk"]');
+    await phoneRow.tap();
+    await phoneRow.tap();
+    await waitForData(w6Phone, w6Id, (data) => data.items.length === phoneBefore + 2, 'two blocks tapped in');
+    expect((await w6Phone.locator('[data-planner-tool="add"]').getAttribute('aria-expanded')) === 'true', 'two taps append two blocks; the dock stays open');
+    const phoneUrl = w6Phone.url();
+    const setupDialog = await openTool(w6Phone, 'setup');
+    await sleep(200);
+    await w6Phone.keyboard.press('Escape');
+    await setupDialog.waitFor({ state: 'detached' });
+    expect(w6Phone.url() === phoneUrl, 'Escape closes the dialog; the URL is unchanged');
+    await w6Phone.context().close();
+
+    step('Phone sideways (844 × 390): the dock is at most 170 px high; a tapped block shows above it');
+    const sideways = await newPage('owner-phone-landscape', { ...PHONE_LANDSCAPE, storageState: await owner.context().storageState() });
+    await sideways.goto(`${base}/s/${w6Id}`);
+    const sidewaysAdd = await openTool(sideways, 'add');
+    const dockBox = await sideways.locator('#planner-tool-panel').boundingBox();
+    expect(dockBox.height <= 170, `dock height ${Math.round(dockBox.height)} px`);
+    const sidewaysBefore = (await sessionData(sideways, w6Id)).items.length;
+    await sidewaysAdd.locator('[data-tool-row][data-category-id="w6-break"]').tap();
+    const sidewaysData = await waitForData(sideways, w6Id, (data) => data.items.length === sidewaysBefore + 1, 'the tapped block');
+    const sidewaysNew = w6Ids(sidewaysData).pop();
+    await waitFor(
+      async () => {
+        const box = await sideways.locator(`[data-item-id="${sidewaysNew}"]`).first().boundingBox();
+        const dock = await sideways.locator('#planner-tool-panel').boundingBox();
+        return !!box && !!dock && box.y < dock.y && box.y + box.height > 0;
+      },
+      { what: 'the new block to show above the dock' },
+    );
+    ok('the new block shows above the dock');
+    await sideways.context().close();
+
+    step('Public link, logged out: no tool bar; ⇧C opens „…“ with print and downloads');
+    const publicDesk = await newPage('public-desktop');
+    await publicDesk.goto(publicUrl);
+    await publicDesk.getByRole('heading', { level: 1, name: SESSION_TITLE }).waitFor();
+    expect((await publicDesk.locator('[data-planner-tools]').count()) === 0, 'no tool bar');
+    await publicDesk.locator('body').click({ position: { x: 5, y: 600 } });
+    await publicDesk.keyboard.press('Shift+C');
+    const publicMenu = publicDesk.getByRole('menu');
+    await publicMenu.waitFor();
+    for (const name of ['Drucken / PDF', 'Als Tabelle (CSV)', 'Daten sichern (JSON)']) {
+      expect((await publicMenu.getByRole('menuitem', { name, exact: true }).count()) === 1, `„${name}“`);
+    }
+    await publicDesk.context().close();
+    await desk.context().close();
+
+    // ── Wave 6 (integration): a session made with „Neue Session“ ──────
+    step('Wave 6: „Neue Session“ starts with Notizen and Regie side by side; empty, they are hidden at rest and shown on hover');
+    await owner.goto(`${base}/`);
+    await owner.getByRole('button', { name: 'Neue Session', exact: true }).first().click();
+    await owner.waitForURL(/\/s\/[A-Za-z0-9]+$/);
+    const w6iId = new URL(owner.url()).pathname.split('/').pop();
+    const w6iFirstTitle = owner.locator('input[data-block-id]').first();
+    await w6iFirstTitle.waitFor();
+    await waitFor(() => w6iFirstTitle.evaluate((el) => el === document.activeElement), { what: 'the first block to get the cursor' });
+    await w6iFirstTitle.fill(W6I_BLOCK);
+    const w6iTitle = owner.locator('input[data-session-title-input]');
+    await w6iTitle.fill(W6I_TITLE);
+    await w6iTitle.press('Enter');
+    const w6iData0 = await waitForData(
+      owner,
+      w6iId,
+      (data) => data.workshop?.title === W6I_TITLE && data.items.length === 1 && data.items[0].title === W6I_BLOCK,
+      'the new session to be saved',
+    );
+    const ownerUserId = (await apiGet(owner, '/auth/state')).body.user.id;
+    const [regieField] = w6iData0.fields ?? [];
+    expect(
+      JSON.stringify(w6iData0.builtinFields) === JSON.stringify({ notes: { width: 'half' } }) &&
+        (w6iData0.fields ?? []).length === 1 &&
+        regieField.id === 'text-field' && regieField.name === 'Regie' && regieField.type === 'longtext' && regieField.width === 'half',
+      'stored: „Notizen“ at half width and the own text field „Regie“ at half width',
+    );
+    expect(
+      w6iData0.persons.length === 1 && w6iData0.persons[0].userId === ownerUserId && w6iData0.persons[0].name === OWNER.name,
+      `the owner is listed under „Mitwirkende“ from the start („${w6iData0.persons[0]?.name}“, linked to the account)`,
+    );
+    const w6iBlockId = w6iData0.items[0].id;
+    const w6iCard = owner.locator(`[data-item-id="${w6iBlockId}"]`).first();
+    const textCell = (page, itemId, key) =>
+      page.locator(`[data-item-id="${itemId}"] .card-text-field[${key === 'notes' ? 'data-builtin-field="notes"' : `data-field-id="${key}"`}]`).first();
+    const notesCell = textCell(owner, w6iBlockId, 'notes');
+    const regieCell = textCell(owner, w6iBlockId, 'text-field');
+    const opacityOf = (locator) => locator.evaluate((el) => Number(getComputedStyle(el).opacity));
+    await owner.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await owner.mouse.move(5, 5);
+    await waitFor(async () => (await opacityOf(notesCell)) === 0 && (await opacityOf(regieCell)) === 0, {
+      what: 'the empty „Notizen“ and „Regie“ to be hidden at rest',
+    });
+    expect(
+      (await notesCell.getAttribute('data-field-state')) === 'ghost' && (await regieCell.getAttribute('data-field-state')) === 'ghost',
+      'at rest both are empty editors in place with opacity 0',
+    );
+    const cardHeight = async () => (await w6iCard.locator('.block-card').first().boundingBox()).height;
+    const restHeight = await cardHeight();
+    await w6iCard.hover();
+    await waitFor(async () => (await opacityOf(notesCell)) > 0.9 && (await opacityOf(regieCell)) > 0.9, { what: 'both to appear on hover' });
+    const hoverHeight = await cardHeight();
+    expect(Math.abs(hoverHeight - restHeight) < 1, `on hover both appear; the card keeps its height (${Math.round(restHeight)} px)`);
+    const [notesBox, regieBox] = [await notesCell.boundingBox(), await regieCell.boundingBox()];
+    expect(
+      Math.abs(notesBox.y - regieBox.y) < 2 && regieBox.x >= notesBox.x + notesBox.width - 1 && Math.abs(notesBox.width - regieBox.width) < 4,
+      `side by side at half width (${Math.round(notesBox.width)} and ${Math.round(regieBox.width)} px, same top)`,
+    );
+    const placeholders = [
+      await notesCell.locator('textarea').getAttribute('placeholder'),
+      await regieCell.locator('textarea').getAttribute('placeholder'),
+    ].map((text) => (text ?? '').replace(/\u00a0/g, ' '));
+    expect(JSON.stringify(placeholders) === JSON.stringify(['Notizen …', 'Regie …']), `placeholders „${placeholders.join('“ and „')}“`);
+
+    step('Wave 6: typing right into „Notizen“ and „Regie“ on the card, without opening anything');
+    const typeIntoCell = async (page, cell, text) => {
+      await cell.locator('textarea').click();
+      await waitFor(() => cell.locator('textarea').evaluate((el) => el === document.activeElement), { what: 'the cursor in the field' });
+      await page.keyboard.type(text);
+      // Escape leaves the field (it is saved); the session stays open.
+      await page.keyboard.press('Escape');
+    };
+    await typeIntoCell(owner, notesCell, W6I_NOTES);
+    await w6iCard.hover();
+    await typeIntoCell(owner, regieCell, W6I_REGIE);
+    expect((await owner.getByRole('dialog').count()) === 0, 'no dialog opened');
+    await waitForData(
+      owner,
+      w6iId,
+      (data) => data.items[0].notes === W6I_NOTES && data.items[0].fieldValues?.['text-field'] === W6I_REGIE,
+      'both texts to be saved',
+    );
+    ok('both texts are saved');
+    await owner.mouse.move(5, 5);
+    await waitFor(
+      async () => (await notesCell.getAttribute('data-field-state')) === 'preview' && (await regieCell.getAttribute('data-field-state')) === 'preview',
+      { what: 'both to show their text' },
+    );
+    const regieText = await regieCell.innerText();
+    expect(regieText.includes('Regie') && regieText.includes(W6I_REGIE), 'after leaving, „Regie“ shows its label and its text');
+    expect(new URL(owner.url()).pathname === `/s/${w6iId}`, 'Escape left the fields; the session stays open');
+
+    step('Wave 6: each tool opens and closes its panel (button, Escape); Escape in a row menu closes only the menu');
+    for (const tool of ['add', 'people', 'setup']) {
+      const button = owner.locator(`[data-planner-tool="${tool}"]`);
+      const panel = owner.locator(`#tool-panel-${tool}`);
+      if ((await button.getAttribute('aria-expanded')) === 'true') {
+        await button.click();
+        await panel.waitFor({ state: 'hidden' });
+      }
+      await button.click();
+      await panel.waitFor();
+      await button.click();
+      await panel.waitFor({ state: 'hidden' });
+      await button.click();
+      await panel.locator('[data-tool-row]').first().focus();
+      await owner.keyboard.press('Escape');
+      await panel.waitFor({ state: 'hidden' });
+      expect((await button.getAttribute('aria-expanded')) === 'false', `„${(await button.innerText()).trim()}“: opened and closed by its button, then closed by Escape`);
+    }
+    let w6iPeople = await openTool(owner, 'people');
+    const ownerRowMenu = await openRowMenu(owner, w6iPeople, OWNER.name);
+    await owner.keyboard.press('Escape');
+    await ownerRowMenu.waitFor({ state: 'detached' });
+    expect(
+      (await owner.locator('[data-planner-tool="people"]').getAttribute('aria-expanded')) === 'true' && new URL(owner.url()).pathname === `/s/${w6iId}`,
+      'Escape closed only the row menu; „Mitwirkende“ and the session stay open',
+    );
+
+    step('Wave 6: „…“ holds the colour scheme (Hell · Dunkel · System; the menu stays open) and the JSON export');
+    const moreMenu = await openMoreMenu(owner);
+    const isDark = () => owner.evaluate(() => document.documentElement.classList.contains('dark'));
+    const themeNames = (await moreMenu.getByRole('menuitemradio').allInnerTexts()).map((text) => text.trim());
+    expect(JSON.stringify(themeNames) === JSON.stringify(['Hell', 'Dunkel', 'System']), `„Farbschema“ under „Meine Ansicht“: ${themeNames.join(' · ')}`);
+    const startedDark = await isDark();
+    await moreMenu.getByRole('menuitemradio', { name: startedDark ? 'Hell' : 'Dunkel', exact: true }).click();
+    await waitFor(async () => (await isDark()) !== startedDark, { what: 'the colour scheme to switch' });
+    expect(await moreMenu.isVisible(), `switched to ${startedDark ? 'light' : 'dark'}; the menu stays open`);
+    await moreMenu.getByRole('menuitemradio', { name: startedDark ? 'Dunkel' : 'Hell', exact: true }).click();
+    await waitFor(async () => (await isDark()) === startedDark, { what: 'the colour scheme to switch back' });
+    const [jsonDownload] = await Promise.all([
+      owner.waitForEvent('download'),
+      moreMenu.getByRole('menuitem', { name: 'Daten sichern (JSON)', exact: true }).click(),
+    ]);
+    const exported = JSON.parse(fs.readFileSync(await jsonDownload.path(), 'utf8'));
+    const exportedPlan = exported.data ?? exported;
+    expect(
+      exportedPlan.workshop?.title === W6I_TITLE && (exportedPlan.fields ?? []).some((field) => field.name === 'Regie') && !JSON.stringify(exported).includes('"material"'),
+      `the JSON export (${jsonDownload.suggestedFilename()}) holds the plan with „Regie“ and no built-in material`,
+    );
+
+    step('Wave 6: „Session einrichten“: field types Text, Links and Dateien (no one-line text); „Regie“ is edited there');
+    let w6iSetup = await openTool(owner, 'setup');
+    await w6iSetup.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
+    const typeForm = w6iSetup.getByRole('form', { name: 'Neues Feld', exact: true });
+    for (const name of ['Text', 'Links', 'Dateien']) {
+      expect((await typeForm.getByRole('radio', { name, exact: true }).count()) === 1, `type „${name}“ offered`);
+    }
+    expect((await typeForm.getByRole('radio', { name: /einzeilig|Langer Text/i }).count()) === 0, 'no „Text (einzeilig)“ and no „Langer Text“');
+    await typeForm.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+    await typeForm.waitFor({ state: 'detached' });
+    const regieMenu = await openRowMenu(owner, w6iSetup, 'Regie');
+    await regieMenu.getByRole('menuitem', { name: 'Bearbeiten …', exact: true }).click();
+    const regieForm = w6iSetup.getByRole('form', { name: 'Feld bearbeiten', exact: true });
+    await regieForm.getByText('Ganze Breite', { exact: true }).click();
+    await regieForm.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await regieForm.waitFor({ state: 'detached' });
+    await waitForData(owner, w6iId, (data) => data.fields.find((field) => field.id === 'text-field')?.width === 'full', '„Regie“ at full width to be saved');
+    await owner.mouse.move(5, 5);
+    await waitFor(
+      async () => {
+        const [n, r] = [await notesCell.boundingBox(), await regieCell.boundingBox()];
+        return !!n && !!r && r.y >= n.y + n.height - 1;
+      },
+      { what: '„Regie“ to move below „Notizen“' },
+    );
+    ok('„Regie“ at full width stands below „Notizen“ on the card');
+
+    step('Wave 6: card menu and details dialog show each category with its colour stripe; „Keine Kategorie“ clears');
+    const cssColors = (page, colors) =>
+      page.evaluate(
+        (list) =>
+          list.map((color) => {
+            const probe = document.createElement('span');
+            probe.style.backgroundColor = color;
+            document.body.appendChild(probe);
+            const value = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return value;
+          }),
+        colors,
+      );
+    const categoryColors = await cssColors(owner, w6iData0.blockTypes.map((type) => type.color));
+    const stripeColors = (container, role) =>
+      container.getByRole(role).evaluateAll((els) =>
+        els.map((el) => {
+          const stripe = el.querySelector('[data-category-stripe]');
+          return stripe ? getComputedStyle(stripe).backgroundColor : null;
+        }),
+      );
+    await w6iCard.getByRole('button', { name: 'Kategorie wählen', exact: true }).click();
+    let categoryMenu = owner.getByRole('menu');
+    await categoryMenu.waitFor();
+    const menuNames = (await categoryMenu.getByRole('menuitemradio').allInnerTexts()).map((text) => text.trim());
+    expect(JSON.stringify(menuNames) === JSON.stringify([...DEFAULT_CATEGORIES, 'Keine Kategorie']), `card menu: ${menuNames.join(', ')}`);
+    expect(
+      JSON.stringify(await stripeColors(categoryMenu, 'menuitemradio')) === JSON.stringify([...categoryColors, null]),
+      'every category has a stripe in its colour; „Keine Kategorie“ has none',
+    );
+    expect(
+      (await categoryMenu.getByRole('menuitemradio', { name: 'Keine Kategorie', exact: true }).getAttribute('aria-checked')) === 'true',
+      '„Keine Kategorie“ is checked for a block without category',
+    );
+    const [antrag, wahl] = w6iData0.blockTypes;
+    await categoryMenu.getByRole('menuitemradio', { name: antrag.name, exact: true }).click();
+    await waitForData(owner, w6iId, (data) => data.items.find((item) => item.id === w6iBlockId)?.blockTypeId === antrag.id, `„${antrag.name}“ to be saved`);
+    const namedTrigger = w6iCard.getByRole('button', { name: `Kategorie: ${antrag.name}`, exact: true });
+    await namedTrigger.waitFor();
+    ok(`the card trigger is named „Kategorie: ${antrag.name}“`);
+    await namedTrigger.click();
+    categoryMenu = owner.getByRole('menu');
+    await categoryMenu.getByRole('menuitemradio', { name: 'Keine Kategorie', exact: true }).click();
+    await waitForData(owner, w6iId, (data) => data.items.find((item) => item.id === w6iBlockId)?.blockTypeId == null, 'the category to be cleared');
+    ok('„Keine Kategorie“ cleared it');
+    const catDialog = await openItemDialog(owner, w6iBlockId);
+    const categoryBox = catDialog.getByRole('combobox', { name: 'Kategorie', exact: true });
+    expect((await categoryBox.innerText()).trim() === 'Kategorie auswählen', 'the dialog shows „Kategorie auswählen“');
+    await categoryBox.click();
+    const listbox = owner.getByRole('listbox');
+    await listbox.waitFor();
+    const optionNames = (await listbox.getByRole('option').allInnerTexts()).map((text) => text.trim());
+    expect(JSON.stringify(optionNames) === JSON.stringify([...DEFAULT_CATEGORIES, 'Keine Kategorie']), `dialog options: ${optionNames.join(', ')}`);
+    expect(JSON.stringify(await stripeColors(listbox, 'option')) === JSON.stringify([...categoryColors, null]), 'with the same stripes');
+    await listbox.getByRole('option', { name: wahl.name, exact: true }).click();
+    const triggerStripe = categoryBox.locator('[data-category-stripe]');
+    await triggerStripe.waitFor();
+    expect((await triggerStripe.evaluate((el) => getComputedStyle(el).backgroundColor)) === categoryColors[1], `the trigger shows „${wahl.name}“ with its stripe`);
+    await categoryBox.click();
+    await owner.getByRole('listbox').getByRole('option', { name: 'Keine Kategorie', exact: true }).click();
+    await waitFor(async () => (await categoryBox.innerText()).trim() === 'Kategorie auswählen' && (await triggerStripe.count()) === 0, {
+      what: '„Keine Kategorie“ to clear the trigger',
+    });
+    await categoryBox.click();
+    await owner.getByRole('listbox').getByRole('option', { name: wahl.name, exact: true }).click();
+    await catDialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await catDialog.waitFor({ state: 'detached' });
+    await waitForData(owner, w6iId, (data) => data.items.find((item) => item.id === w6iBlockId)?.blockTypeId === wahl.id, `„${wahl.name}“ to be saved from the dialog`);
+    ok(`the dialog saved „${wahl.name}“`);
+
+    step('Wave 6: with „Hinzufügen“ open, a block template is dragged onto the plan');
+    const w6iAdd = await openTool(owner, 'add');
+    const templateRow = w6iAdd.locator('[data-tool-row][data-template-id]').first();
+    await templateRow.waitFor();
+    const templateName = (await templateRow.locator('[data-row-name]').innerText()).trim();
+    await dragPeople(owner, templateRow, w6iCard.locator('.block-card').first());
+    const withTemplate = await waitForData(owner, w6iId, (data) => data.items.length === 2, 'the template to be inserted');
+    const templateItem = withTemplate.items[0];
+    expect(
+      withTemplate.items[1].id === w6iBlockId && templateItem.title === templateName,
+      `„${templateItem.title}“ inserted before the block it was dropped on; the panel stays open (${await owner.locator('[data-planner-tool="add"]').getAttribute('aria-expanded')})`,
+    );
+
+    // ── Wave 6: persons for accounts with access ──────────────────────
+    step('Wave 6: sharing lists the account under „Mitwirkende“ in both planners, without a conflict banner while the other one types');
+    const doraAccount = await nodeApi(owner, 'POST', '/admin/users', { name: DORA.name, email: DORA.email, role: 'user', password: PASSWORD });
+    expect(doraAccount.status === 201, `a fourth account „${DORA.name}“`);
+    const doraId = doraAccount.body.user.id;
+    const veraId = viewerAccount.body.user.id;
+    const openShareFor = async (page) => {
+      await page.getByRole('button', { name: /^Teilen/ }).click();
+      const shareDialog = page.getByRole('dialog');
+      await shareDialog.getByRole('heading', { name: `„${W6I_TITLE}“ teilen` }).waitFor();
+      return shareDialog;
+    };
+    const shareWith = async (shareDialog, query, name) => {
+      const search = shareDialog.getByRole('combobox', { name: 'Person hinzufügen' });
+      await search.fill(query);
+      await shareDialog.getByRole('option', { name: new RegExp(name) }).waitFor();
+      await search.press('ArrowDown');
+      await search.press('Enter');
+      await shareDialog.getByRole('button', { name: `Zugriff von ${name}: Kann ansehen` }).waitFor();
+    };
+    let w6iShare = await openShareFor(owner);
+    await shareWith(w6iShare, 'Bea', GUEST.name);
+    await w6iShare.getByRole('button', { name: `Zugriff von ${GUEST.name}: Kann ansehen` }).click();
+    await owner.getByRole('menuitemradio', { name: /Kann bearbeiten/ }).click();
+    await w6iShare.getByRole('button', { name: `Zugriff von ${GUEST.name}: Kann bearbeiten` }).waitFor();
+    await closeDialog(owner, w6iShare);
+    const personRowOf = (panel, name) => panel.locator('[data-tool-item][data-person-id]', { has: panel.page().locator('[data-row-name]', { hasText: name }) }).first();
+    w6iPeople = await openTool(owner, 'people');
+    await personRowOf(w6iPeople, GUEST.name).waitFor();
+    ok(`the owner’s planner lists „${GUEST.name}“ right after sharing`);
+    await guest.goto(`${base}/s/${w6iId}`);
+    await guest.locator(`input[data-block-id="${templateItem.id}"]`).waitFor();
+    const guestPeople = await openTool(guest, 'people');
+    for (const name of [OWNER.name, GUEST.name]) await personRowOf(guestPeople, name).waitFor();
+    ok('the editor’s planner lists the owner and themself');
+    const guestCell = textCell(guest, templateItem.id, 'text-field');
+    await guest.locator(`[data-item-id="${templateItem.id}"]`).first().hover();
+    await waitFor(async () => (await opacityOf(guestCell)) > 0.9, { what: 'the editor to see the empty „Regie“ on hover' });
+    await guestCell.locator('textarea').click();
+    await waitFor(() => guestCell.locator('textarea').evaluate((el) => el === document.activeElement), { what: 'the editor’s cursor in „Regie“' });
+    // The editor keeps typing while the owner shares the session with two more accounts. A save
+    // that crosses the server's persons-only write gets 409 and is rebased (INLINE strategy a).
+    conflictsAllowed.add('guest');
+    conflictsAllowed.add('owner');
+    const typing = guest.keyboard.type(W6I_GUEST_TEXT, { delay: 90 });
+    w6iShare = await openShareFor(owner);
+    await shareWith(w6iShare, 'Dora', DORA.name);
+    await shareWith(w6iShare, 'Vera', VIEWER.name);
+    await closeDialog(owner, w6iShare);
+    await typing;
+    await guest.keyboard.press('Escape');
+    const shared = await waitForData(
+      guest,
+      w6iId,
+      (data) =>
+        data.items.find((item) => item.id === templateItem.id)?.fieldValues?.['text-field'] === W6I_GUEST_TEXT &&
+        [doraId, veraId].every((id) => data.persons.some((person) => person.userId === id)),
+      'the editor’s text and both new persons to be stored',
+    );
+    expect(shared.persons.filter((person) => person.userId === doraId).length === 1, 'one linked person per account');
+    for (const name of [DORA.name, VIEWER.name]) {
+      await personRowOf(guestPeople, name).waitFor({ timeout: POLL_TIMEOUT_MS });
+      await personRowOf(w6iPeople, name).waitFor({ timeout: POLL_TIMEOUT_MS });
+    }
+    ok('both planners list „Dora Dritt“ and „Vera Viewer“');
+    await sleep(1500);
+    for (const [label, page] of [['owner', owner], ['editor', guest]]) {
+      expect((await page.getByText('Es gab gleichzeitige Änderungen.', { exact: true }).count()) === 0, `${label}: no conflict banner`);
+    }
+    conflictsAllowed.clear();
+    ok(`saves answered with 409 and rebased silently: ${rebasedSaves.length === 0 ? 'none (no save crossed the server’s write)' : rebasedSaves.join(', ')}`);
+    // The owner’s planner shows the editor’s text before the owner changes the plan again (a
+    // structural edit on a state that misses someone else’s text still ends in the banner).
+    await waitFor(async () => (await owner.locator(`[data-item-id="${templateItem.id}"]`).first().innerText()).includes(W6I_GUEST_TEXT), {
+      timeout: POLL_TIMEOUT_MS,
+      interval: 500,
+      what: 'the owner’s planner to show the editor’s text',
+    });
+    await viewer.goto(`${base}/s/${w6iId}`);
+    await viewer.getByText('Nur lesen.', { exact: true }).waitFor();
+    await viewer.getByText(W6I_REGIE, { exact: true }).waitFor();
+    expect(
+      (await viewer.locator('[data-planner-tools]').count()) === 0 && (await viewer.locator('[data-item-id] [data-field-state], [data-item-id] textarea').count()) === 0,
+      'the viewer sees „Regie“ as text: no tool bar, no text fields to write to',
+    );
+    // Leave before the viewer loses access below (the open planner’s next poll would get 404).
+    await viewer.goto(`${base}/`);
+
+    step('Wave 6: removing access removes an unassigned person and greys an assigned one („Inaktiv“)');
+    const veraPerson = shared.persons.find((person) => person.userId === veraId);
+    await dragPeople(owner, w6iPeople.locator(`[data-person-drag="${veraPerson.id}"]`), w6iCard.locator('.block-card').first());
+    await waitForData(
+      owner,
+      w6iId,
+      (data) => (data.items.find((item) => item.id === w6iBlockId)?.personIds ?? []).includes(veraPerson.id),
+      '„Vera Viewer“ dragged from „Mitwirkende“ onto the block',
+    );
+    ok('„Vera Viewer“ dragged from the open „Mitwirkende“ onto the block');
+    w6iShare = await openShareFor(owner);
+    for (const name of [DORA.name, VIEWER.name]) {
+      await w6iShare.getByRole('button', { name: `Zugriff von ${name}: Kann ansehen` }).click();
+      await owner.getByRole('menuitem', { name: 'Zugriff entfernen', exact: true }).click();
+      await w6iShare.getByRole('button', { name: new RegExp(`^Zugriff von ${name}:`) }).waitFor({ state: 'detached' });
+    }
+    await closeDialog(owner, w6iShare);
+    await waitForData(
+      owner,
+      w6iId,
+      (data) => !data.persons.some((person) => person.userId === doraId) && data.persons.some((person) => person.id === veraPerson.id && person.userId === veraId),
+      'Dora removed and Vera kept',
+    );
+    ok('the unassigned „Dora Dritt“ is gone; the assigned „Vera Viewer“ stays');
+    for (const [label, page, people] of [['owner', owner, w6iPeople], ['editor', guest, guestPeople]]) {
+      await page.locator(`[data-item-id="${w6iBlockId}"] [data-avatar][data-inactive]`).first().waitFor({ timeout: POLL_TIMEOUT_MS });
+      const badge = personRowOf(people, VIEWER.name).locator('[data-account-badge="inactive"]');
+      await badge.waitFor({ timeout: POLL_TIMEOUT_MS });
+      const badgeText = (await badge.locator('[aria-hidden="true"]').innerText()).trim();
+      expect(
+        badgeText === 'Inaktiv' && (await badge.getAttribute('title')) === 'Inaktiv – kein Zugriff mehr',
+        `${label}: „Vera Viewer“ greyed on the card and marked „${badgeText}“ („${await badge.getAttribute('title')}“)`,
+      );
+      await waitFor(async () => (await personRowOf(people, DORA.name).count()) === 0, { timeout: POLL_TIMEOUT_MS, what: `${label}: „Dora Dritt“ to be gone` });
+    }
+
+    step('Wave 6: an editor merges a person without account with the account (allowed); Undo in the planner takes it back');
+    const prepSession = (await nodeApi(owner, 'GET', `/sessions/${w6iId}`)).body.session;
+    const prepData = structuredClone(prepSession.data);
+    prepData.persons.push({ id: 'w6i-dora', name: DORA.name, color: '#0891b2' }, { id: 'w6i-kasse', name: W6I_KASSE.person, color: '#65a30d' });
+    prepData.fields.push({ id: 'w6i-kasse-field', name: W6I_KASSE.name, type: 'longtext', visibleTo: { personIds: ['w6i-kasse'] } });
+    prepData.items.find((item) => item.id === w6iBlockId).personIds.push('w6i-dora');
+    expect(
+      (await nodeApi(owner, 'PUT', `/sessions/${w6iId}`, { data: prepData, baseVersion: prepSession.version })).status === 200,
+      `the owner adds „${DORA.name}“ (no account, assigned) and „${W6I_KASSE.person}“, the only reader of the field „${W6I_KASSE.name}“`,
+    );
+    expect((await nodeApi(owner, 'PUT', `/sessions/${w6iId}/shares/${doraId}`, { permission: 'view' })).status === 200, `shared with ${DORA.name} again`);
+    const twoDoras = await waitForData(guest, w6iId, (data) => data.persons.filter((person) => person.name === DORA.name).length === 2, 'two entries „Dora Dritt“');
+    const doraLinked = twoDoras.persons.find((person) => person.userId === doraId);
+    expect(!!doraLinked && doraLinked.id !== 'w6i-dora', 'the server adds a second, linked entry (it never matches by name)');
+    const guestShare = await openShareFor(guest);
+    const doraMember = guestShare.locator(`[data-member-person="${doraId}"]`);
+    await doraMember.getByText(`„${DORA.name}“ steht schon ohne Konto bei den Mitwirkenden.`, { exact: true }).waitFor({ timeout: POLL_TIMEOUT_MS });
+    ok('the editor’s share dialog suggests the merge');
+    await doraMember.getByRole('button', { name: `„${DORA.name}“ aus den Mitwirkenden mit dem Konto von ${DORA.name} zusammenlegen`, exact: true }).click();
+    const mergeForm = guestShare.locator('[data-merge-form="account"]');
+    await mergeForm.waitFor();
+    expect(await mergeForm.locator('[data-merge-option]', { has: guest.locator('[data-same-name]') }).locator('input[type="radio"]').isChecked(), 'the entry with the same name is preselected');
+    await mergeForm.getByRole('button', { name: 'Zusammenlegen', exact: true }).click();
+    await mergeForm.waitFor({ state: 'detached' });
+    const mergedData = await waitForData(
+      owner,
+      w6iId,
+      (data) => data.persons.filter((person) => person.userId === doraId).length === 1 && data.persons.some((person) => person.id === 'w6i-dora' && person.userId === doraId),
+      'the merge to be stored',
+    );
+    expect(!mergedData.persons.some((person) => person.id === doraLinked.id), 'one person for the account: the entry without account took over the link');
+    await closeDialog(guest, guestShare);
+    const undoToast = guest.locator('[data-sonner-toast]', { hasText: `„${DORA.name}“ ist jetzt mit dem Konto von ${DORA.name} verknüpft.` }).first();
+    await undoToast.getByRole('button', { name: 'Rückgängig', exact: true }).click();
+    await waitForData(
+      owner,
+      w6iId,
+      (data) => data.persons.some((person) => person.id === 'w6i-dora' && !person.userId) && data.persons.some((person) => person.id === doraLinked.id && person.userId === doraId),
+      'Undo to bring both entries back',
+    );
+    ok('Undo brought back both entries');
+    await sleep(1000);
+    expect((await guest.getByText('Es gab gleichzeitige Änderungen.', { exact: true }).count()) === 0, 'no conflict banner after merge and Undo');
+
+    step('Wave 6: the editor cannot merge a person that would widen who reads a restricted field');
+    const kasseMenu = await openRowMenu(guest, guestPeople, W6I_KASSE.person);
+    await kasseMenu.getByRole('menuitem', { name: 'Mit Konto zusammenlegen …', exact: true }).click();
+    const refuseView = guestPeople.locator('[data-panel-view="merge"]');
+    await refuseView.waitFor();
+    await refuseView.locator('[data-merge-option]', { hasText: DORA.name }).first().click();
+    const refusal = refuseView.locator('[data-merge-error]');
+    await refusal.waitFor();
+    expect(
+      (await refusal.innerText()).includes('Diese Person ist für eingeschränkte Felder freigegeben. Zusammenlegen kann hier nur die Eigentümer*in.'),
+      `the refusal is shown: „${(await refusal.innerText()).trim()}“`,
+    );
+    expect(await refuseView.getByRole('button', { name: 'Zusammenlegen', exact: true }).isDisabled(), '„Zusammenlegen“ is disabled');
+    const afterRefusal = await sessionData(owner, w6iId);
+    expect(afterRefusal.persons.some((person) => person.id === 'w6i-kasse' && !person.userId), 'nothing changed');
+    await refuseView.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+    await refuseView.waitFor({ state: 'detached' });
+
+    // ── Wave 6: an old-format session seeded in the database ───────────
+    step('Wave 6: a session stored in the old format (material, field type "text") opens with an own field „Material“');
+    if (external) {
+      ok('skipped: the database of an external instance is not reachable from here');
+    } else {
+      const legacyCreated = await nodeApi(owner, 'POST', '/sessions', {
+        data: { version: '1.0', workshop: { title: W6I_LEGACY.title, description: '', date: null, startTime: '09:00' }, blockTypes: [], persons: [], items: [] },
+      });
+      const legacyId = legacyCreated.body.session.id;
+      const legacyData = {
+        version: '1.0',
+        workshop: { title: W6I_LEGACY.title, description: '', date: null, startTime: '09:00' },
+        blockTypes: [],
+        persons: [],
+        fields: [{ id: 'legacy-room', name: 'Raum', type: 'text' }],
+        builtinFields: { material: { enabled: true } },
+        items: [{ id: 'legacy-b1', type: 'block', title: 'Altes Format', duration: 15, blockTypeId: null, notes: '', material: W6I_LEGACY.material, fieldValues: { 'legacy-room': W6I_LEGACY.text } }],
+      };
+      const dbEnv = { ...process.env, SP_ENV: 'development', SP_DATA_DIR: dataDir, SP_DB_DSN: '', SP_DB_USER: '', SP_DB_PASSWORD: '' };
+      const dbExec = (query, ...params) =>
+        JSON.parse(execFileSync('php', [path.join(ROOT, 'tests/api/db-exec.php'), query, ...params.map(String)], { cwd: ROOT, env: dbEnv }).toString());
+      dbExec('UPDATE sessions SET data_json = ? WHERE id = ?', JSON.stringify(legacyData), legacyId);
+      const legacyVersion = Number(dbExec('SELECT version FROM sessions WHERE id = ?', legacyId).rows[0].version);
+      await owner.goto(`${base}/s/${legacyId}`);
+      await owner.locator('input[data-block-id="legacy-b1"]').waitFor();
+      const legacyMaterial = owner.locator('[data-item-id="legacy-b1"] .card-text-field[data-field-id="material-field"]').first();
+      await legacyMaterial.getByText(W6I_LEGACY.material, { exact: true }).waitFor();
+      ok('the card shows the material in the own field „Material“');
+      const legacySetup = await openTool(owner, 'setup');
+      const badges = Object.fromEntries(
+        await legacySetup.locator('[data-tool-item][data-field-id]').evaluateAll((rows) =>
+          rows.map((row) => [row.querySelector('[data-row-name]')?.textContent?.trim(), row.querySelector('[data-field-badge]')?.textContent?.trim()]),
+        ),
+      );
+      expect(badges.Raum?.startsWith('Text') && badges.Material?.startsWith('Text'), `„Session einrichten“: Raum (${badges.Raum}) and Material (${badges.Material}) are text fields`);
+      await sleep(2500);
+      expect(Number(dbExec('SELECT version FROM sessions WHERE id = ?', legacyId).rows[0].version) === legacyVersion, 'opening it writes nothing');
+      const legacyTitle = owner.locator('input[data-block-id="legacy-b1"]');
+      await legacyTitle.fill('Neues Format');
+      await legacyTitle.blur();
+      await waitFor(() => !dbExec('SELECT data_json FROM sessions WHERE id = ?', legacyId).rows[0].data_json.includes('"material"'), {
+        what: 'the first edit to store the new format',
+      });
+      const storedLegacy = JSON.parse(dbExec('SELECT data_json FROM sessions WHERE id = ?', legacyId).rows[0].data_json);
+      expect(
+        storedLegacy.items[0].fieldValues['material-field'] === W6I_LEGACY.material && storedLegacy.fields.every((field) => field.type !== 'text'),
+        'the first edit stores the new format with the material kept',
+      );
+      const legacyActivity = (await nodeApi(owner, 'GET', `/sessions/${legacyId}/activity`)).body.entries
+        .filter((entry) => entry.kind === 'edit')
+        .flatMap((entry) => entry.changes.map((change) => change.type));
+      expect(JSON.stringify(legacyActivity) === JSON.stringify(['item.title']), `the activity logs only the edit (${legacyActivity.join(', ')})`);
+    }
 
     // ── Wave 4: e-mail ────────────────────────────────────────────────
     step('E-Mail-Versand: SMTP to a local sink, a test mail, an invitation sent by e-mail');

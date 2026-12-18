@@ -26,7 +26,7 @@ export const KEYS = {
   lib: (locale: string) => `sp:lib:${locale}`,
   /** Per-locale "default library seeded" flag of earlier versions. */
   libInit: (locale: string) => `sp:lib-init:${locale}`,
-  /** Device-local UI state (`plannerPanel`; earlier versions also planner preferences and `sidebarCollapsed`). */
+  /** Device-local UI state (`plannerPanel`, `plannerToolsCollapsed`; earlier versions also planner preferences and `sidebarCollapsed`). */
   prefs: 'sp:prefs',
   /** Theme preference (`light` / `dark` / `system`), managed by next-themes. */
   theme: 'sp:theme',
@@ -185,16 +185,24 @@ export const getPlannerPanel = (): PlannerPanelPreference | null => {
   return isPlannerPanel(value) ? value : null;
 };
 
-/** Remembers the open tool panel on this device (null: none is open). Earlier keys go with the write. */
-export const setPlannerPanel = (panel: PlannerPanelPreference | null): void => {
+/** Writes device preferences; earlier keys go with the write. */
+const writeDevicePrefs = (patch: Record<string, unknown>): void => {
   try {
-    const prefs = { ...readDevicePrefs(), plannerPanel: panel };
-    for (const key of OBSOLETE_DEVICE_KEYS) delete (prefs as Record<string, unknown>)[key];
+    const prefs: Record<string, unknown> = { ...readDevicePrefs(), ...patch };
+    for (const key of OBSOLETE_DEVICE_KEYS) delete prefs[key];
     localStorage.setItem(KEYS.prefs, JSON.stringify(prefs));
   } catch {
-    // Storage unavailable: the panel is not remembered.
+    // Storage unavailable: the state is not remembered.
   }
 };
+
+/** Remembers the open tool panel on this device (null: none is open). */
+export const setPlannerPanel = (panel: PlannerPanelPreference | null): void => writeDevicePrefs({ plannerPanel: panel });
+
+/** The tool bar was collapsed by hand on this device (default: expanded). Never set automatically. */
+export const getPlannerToolsCollapsed = (): boolean => readDevicePrefs().plannerToolsCollapsed === true;
+
+export const setPlannerToolsCollapsed = (collapsed: boolean): void => writeDevicePrefs({ plannerToolsCollapsed: collapsed });
 
 // ── Export / Import ───────────────────────────────────────────────────────────
 

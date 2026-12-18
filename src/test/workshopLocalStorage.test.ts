@@ -4,9 +4,10 @@ import {
   readLegacyLibrary,
   clearLegacyLibrary,
   takeLegacyPlannerPrefs,
-  getSidebarCollapsed,
-  hasSidebarPreference,
-  setSidebarCollapsed,
+  getPlannerPanel,
+  setPlannerPanel,
+  getPlannerToolsCollapsed,
+  setPlannerToolsCollapsed,
   exportWorkshopAsJson,
   importWorkshopFromJson,
   parseWorkshopJson,
@@ -86,16 +87,15 @@ describe('migrateStorageKeys', () => {
     expect(localStorage.getItem('sp:temp')).toBeNull();
   });
 
-  it('migrates UI prefs and removes the legacy keys', () => {
+  it('migrates UI prefs and removes the legacy keys (the old collapsed sidebar has no successor)', () => {
     localStorage.setItem('sidebarCollapsed', 'false');
     localStorage.setItem('showFullPreviewText', 'false');
 
     migrateStorageKeys();
 
-    // Only the stored fields move; the planner switch is later taken over
-    // into the account (takeLegacyPlannerPrefs), the rest keeps its default.
+    // The planner switch is later taken over into the account (takeLegacyPlannerPrefs);
+    // the collapsed sidebar of earlier versions is dropped (no backward compatibility).
     expect(JSON.parse(localStorage.getItem('sp:prefs')!)).toEqual({
-      sidebarCollapsed: false,
       showFullPreviewText: false,
     });
     expect(localStorage.getItem('sidebarCollapsed')).toBeNull();
@@ -115,14 +115,14 @@ describe('migrateStorageKeys', () => {
   });
 
   it('is idempotent: a second call is a no-op', () => {
-    localStorage.setItem('sidebarCollapsed', 'false');
+    localStorage.setItem('showFullPreviewText', 'false');
     migrateStorageKeys();
-    localStorage.setItem('sp:prefs', JSON.stringify({ sidebarCollapsed: true, showFullPreviewText: true }));
+    localStorage.setItem('sp:prefs', JSON.stringify({ plannerPanel: 'people', showFullPreviewText: true }));
 
     // Second call must not clobber the user-edited prefs.
     migrateStorageKeys();
     expect(JSON.parse(localStorage.getItem('sp:prefs')!)).toEqual({
-      sidebarCollapsed: true,
+      plannerPanel: 'people',
       showFullPreviewText: true,
     });
   });
@@ -160,37 +160,52 @@ describe('library of earlier versions', () => {
 // ── Device-local UI state ─────────────────────────────────────────────────────
 
 describe('device-local UI state', () => {
-  it('uses the default (sidebarCollapsed=true) when nothing is stored', () => {
-    expect(getSidebarCollapsed()).toBe(true);
+  it('no tool panel and an expanded tool bar by default', () => {
+    expect(getPlannerPanel()).toBeNull();
+    expect(getPlannerToolsCollapsed()).toBe(false);
   });
 
-  it('persists and reads sidebarCollapsed', () => {
-    setSidebarCollapsed(false);
-    expect(getSidebarCollapsed()).toBe(false);
-    expect(hasSidebarPreference()).toBe(true);
+  it('remembers the open tool panel and ignores unknown values', () => {
+    setPlannerPanel('setup');
+    expect(getPlannerPanel()).toBe('setup');
+    setPlannerPanel(null);
+    expect(getPlannerPanel()).toBeNull();
+    localStorage.setItem('sp:prefs', JSON.stringify({ plannerPanel: 'sidebar' }));
+    expect(getPlannerPanel()).toBeNull();
   });
 
-  it('hasSidebarPreference returns false when no prefs are stored', () => {
-    expect(hasSidebarPreference()).toBe(false);
+  it('remembers the collapsed tool bar next to the panel', () => {
+    setPlannerPanel('add');
+    setPlannerToolsCollapsed(true);
+    expect(getPlannerToolsCollapsed()).toBe(true);
+    expect(getPlannerPanel()).toBe('add');
+    setPlannerToolsCollapsed(false);
+    expect(getPlannerToolsCollapsed()).toBe(false);
   });
 
-  it('hands out planner switches of earlier versions once and keeps the sidebar state', () => {
+  it('drops the old sidebarCollapsed with the next write (no backward compatibility)', () => {
+    localStorage.setItem('sp:prefs', JSON.stringify({ sidebarCollapsed: false }));
+    setPlannerPanel('people');
+    expect(JSON.parse(localStorage.getItem('sp:prefs')!)).toEqual({ plannerPanel: 'people' });
+  });
+
+  it('hands out planner switches of earlier versions once and keeps the tool state', () => {
     localStorage.setItem('sp:prefs', JSON.stringify({
-      sidebarCollapsed: false,
+      plannerPanel: 'add',
       showFullPreviewText: false,
       playModeSounds: true,
       timeVisualizationStrip: 'yes',
     }));
 
     expect(takeLegacyPlannerPrefs()).toEqual({ showFullPreviewText: false, playModeSounds: true });
-    expect(JSON.parse(localStorage.getItem('sp:prefs')!)).toEqual({ sidebarCollapsed: false });
+    expect(JSON.parse(localStorage.getItem('sp:prefs')!)).toEqual({ plannerPanel: 'add' });
     expect(takeLegacyPlannerPrefs()).toBeNull();
-    expect(getSidebarCollapsed()).toBe(false);
+    expect(getPlannerPanel()).toBe('add');
   });
 
   it('has no planner switches to hand out on a fresh device', () => {
     expect(takeLegacyPlannerPrefs()).toBeNull();
-    setSidebarCollapsed(true);
+    setPlannerToolsCollapsed(true);
     expect(takeLegacyPlannerPrefs()).toBeNull();
   });
 });

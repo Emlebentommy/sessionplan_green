@@ -1,10 +1,14 @@
 /**
- * Sharing controls of the planner: the header's share button or export menu,
- * and the conflict banner's ways out. The share dialog itself is covered by
+ * Sharing controls of the planner: the header's share button (or, where there
+ * is no share dialog, the „…“ menu with print and downloads), and the
+ * conflict banner's ways out. The share dialog itself is covered by
  * shareDialog.test.tsx.
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as rtlRender, screen, within, type RenderOptions } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openMoreMenu } from './planner-tools';
 import { HeaderActionButtons } from '@/modules/planner/HeaderActionButtons';
 import { IncomingUpdateBanner } from '@/modules/planner/SessionBanners';
 
@@ -13,11 +17,13 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+const render = (ui: ReactElement, options?: RenderOptions) => rtlRender(ui, { wrapper: MemoryRouter, ...options });
+
 const headerProps = () => ({
   playMode: { isActive: false, activate: vi.fn(), deactivate: vi.fn() },
   canUndo: true,
   onUndo: vi.fn(),
-  onMenuClick: vi.fn(),
+  moreMenu: {},
 });
 
 afterEach(cleanup);
@@ -28,16 +34,16 @@ describe('header actions', () => {
     const onClose = vi.fn();
     render(<HeaderActionButtons {...headerProps()} onOpenShare={onOpenShare} onClose={onClose} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'planner.share' }));
+    fireEvent.click(screen.getByRole('button', { name: 'planner.shareLabel' }));
     expect(onOpenShare).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[data-share-trigger]')).toBe(screen.getByRole('button', { name: 'planner.share' }));
+    expect(document.querySelector('[data-share-trigger]')).toBe(screen.getByRole('button', { name: 'planner.shareLabel' }));
     fireEvent.click(screen.getByRole('button', { name: 'planner.reset' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'planner.exportMenu' })).toBeNull();
   });
 
   it('shows the read-only badge first and no undo or menu in a read-only plan', () => {
-    render(<HeaderActionButtons {...headerProps()} onMenuClick={undefined} isReadOnly onExportJson={vi.fn()} />);
+    render(<HeaderActionButtons {...headerProps()} isReadOnly moreMenu={{ onExportJson: vi.fn() }} />);
     const bar = document.querySelector('[data-shortcut-bar]')!;
     const controls = within(bar as HTMLElement).getAllByRole('button');
     expect(screen.getByText('planner.readOnlyChip')).toBeInTheDocument();
@@ -49,17 +55,19 @@ describe('header actions', () => {
     expect(screen.queryByRole('button', { name: 'planner.reset' })).toBeNull();
   });
 
-  it('offers print and downloads where there is no share dialog', async () => {
+  it('offers print and downloads in „…“ where there is no share dialog', () => {
     const onExportJson = vi.fn();
     const onExportCsv = vi.fn();
-    render(<HeaderActionButtons {...headerProps()} onExportJson={onExportJson} onExportCsv={onExportCsv} />);
+    render(<HeaderActionButtons {...headerProps()} moreMenu={{ onExportJson, onExportCsv }} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'planner.exportMenu' }));
-    fireEvent.click(await screen.findByRole('button', { name: /planner\.exportJson/ }));
+    let menu = openMoreMenu('more.trigger');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'more.json' }));
     expect(onExportJson).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: /planner\.exportCsv/ }));
+    menu = openMoreMenu('more.trigger');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'more.csv' }));
     expect(onExportCsv).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: /settings\.exportPdf/ })).toBeInTheDocument();
+    menu = openMoreMenu('more.trigger');
+    expect(within(menu).getByRole('menuitem', { name: 'more.print' })).toBeInTheDocument();
   });
 });
 

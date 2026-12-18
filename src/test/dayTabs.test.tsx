@@ -292,7 +292,7 @@ describe('DayControls', () => {
 describe('WorkshopHeader', () => {
   const renderHeader = (props: Partial<Parameters<typeof WorkshopHeader>[0]> = {}) =>
     render(
-      <WorkshopHeader metadata={metadata} totalDuration={30} onUpdate={() => {}} onMenuClick={() => {}} asHeading {...props} />,
+      <WorkshopHeader metadata={metadata} totalDuration={30} onUpdate={() => {}} asHeading {...props} />,
     );
 
   it('holds only the title in title-only mode', () => {

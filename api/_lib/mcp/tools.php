@@ -467,10 +467,10 @@ function mcp_tool_get_session(array $auth, stdClass $args, ?string &$sessionId):
  * @return array{data: stdClass, json: string, meta: array{title: string, date: ?string}, stats: array{itemCount: int, totalDuration: int, dayCount: ?int}, warnings: list<string>}
  */
 function mcp_prepare_session_data(stdClass $data, array $attachments, ?stdClass $stored, ?string $sessionId,
-    int $maxFields = SP_MAX_PLAN_FIELDS): array
+    int $maxFields = SP_MAX_PLAN_FIELDS, array $reservedIds = []): array
 {
     try {
-        $result = mcp_session_validate($data, $attachments, $stored, $maxFields);
+        $result = mcp_session_validate($data, $attachments, $stored, $maxFields, $reservedIds);
     } catch (McpSchemaError $e) {
         error_log('[sessionplan] mcp: schema problem: ' . $e->getMessage());
         mcp_tool_fail('The server cannot validate sessions right now (schema problem). Please tell the Sessionplan administrators.', 'tool_error', $sessionId);
@@ -574,15 +574,19 @@ function mcp_tool_update_session(array $auth, stdClass $args, ?string &$sessionI
     // geht sonst an die Notizen statt in ein 21. Feld, das das Speichern ablehnen würde).
     $userId = (int) $auth['user']['id'];
     $maxFields = SP_MAX_PLAN_FIELDS;
+    $hiddenIds = [];
     if ($stored instanceof stdClass && $userId !== (int) $session['owner_id'] && field_visibility_in_json((string) $session['data_json'])) {
-        $maxFields -= count(field_hidden_entries($stored->fields ?? null, field_audience($stored, $userId))['indexes']);
+        $hidden = field_hidden_entries($stored->fields ?? null, field_audience($stored, $userId));
+        $maxFields -= count($hidden['indexes']);
+        $hiddenIds = array_map('strval', array_keys($hidden['ids']));
     }
     unset($session['data_json']);
     $attachments = [];
     foreach (q_all('SELECT id, name, size, mime FROM attachments WHERE session_id = ?', [$id]) as $row) {
         $attachments[(string) $row['id']] = $row;
     }
-    $prepared = mcp_prepare_session_data($data, $attachments, $stored instanceof stdClass ? $stored : null, $id, max(0, $maxFields));
+    $prepared = mcp_prepare_session_data($data, $attachments, $stored instanceof stdClass ? $stored : null, $id, max(0, $maxFields),
+        $hiddenIds);
     unset($data, $stored);
     $json = $prepared['json'];
     unset($prepared['json'], $prepared['data']);

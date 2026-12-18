@@ -110,9 +110,6 @@ export const Timeline = ({
   useEffect(() => prefetchWhenIdle(blockEditDialogLoader.load), []);
 
   const {
-    handleAddBlock,
-    handleAddGroup,
-    handleAddBreakout,
     handleCreateBelow,
     handleCreateInside,
     handleDeleteAndFocusPrev,
@@ -211,9 +208,6 @@ export const Timeline = ({
             startTime={startTime}
             targetDuration={targetDuration}
             durationLocked={durationLocked}
-            onAddBlock={handleAddBlock}
-            onAddGroup={handleAddGroup}
-            onAddBreakout={handleAddBreakout}
           />
         </div>
       </SortableContext>

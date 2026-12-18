@@ -97,6 +97,11 @@ export interface ShareDialogProps {
    * transfer): e.g. the planner polls at once. The overview reloads its copy.
    */
   onSessionDataChanged?(): void;
+  /**
+   * The „Export“ section (print, JSON, CSV). Default true (overview); the
+   * planner has its exports in the header's „…“ and leaves it out.
+   */
+  showExports?: boolean;
 }
 
 /** Leaves the closing dialog's overlay out of the printout. */
@@ -196,7 +201,7 @@ const LoadFailed = ({ message, detail, onRetry }: { message: string; detail?: st
   );
 };
 
-interface CopiesSectionsProps extends Pick<ShareDialogProps, 'activeDayId' | 'onExportJson' | 'onExportCsv'> {
+interface CopiesSectionsProps extends Pick<ShareDialogProps, 'activeDayId' | 'onExportJson' | 'onExportCsv' | 'showExports'> {
   plan: WorkshopData | null;
   hasError: boolean;
   onRetry(): void;
@@ -205,7 +210,7 @@ interface CopiesSectionsProps extends Pick<ShareDialogProps, 'activeDayId' | 'on
 }
 
 /** Snapshot link and exports: for everyone who can open the session. */
-const CopiesSections = ({ plan, hasError, onRetry, activeDayId, onExportJson, onExportCsv, onPrint }: CopiesSectionsProps) => {
+const CopiesSections = ({ plan, hasError, onRetry, activeDayId, onExportJson, onExportCsv, onPrint, showExports = true }: CopiesSectionsProps) => {
   const { t } = useTranslation('share');
   const { t: tFields } = useTranslation('fields');
   const { dateLocale } = useLocale();
@@ -245,7 +250,7 @@ const CopiesSections = ({ plan, hasError, onRetry, activeDayId, onExportJson, on
         <CopyButton copied={copied} label={t('snapshot.copy')} copiedLabel={t('snapshot.copied')} onClick={copySnapshotLink} />
         <span className="sr-only" aria-live="polite">{copied ? t('snapshot.copied') : ''}</span>
       </ShareSection>
-      <ShareSection title={t('export.title')}>
+      {showExports && <ShareSection title={t('export.title')}>
         <div className="flex flex-wrap gap-2">
           {onPrint && (
             <Button type="button" variant="outline" size="sm" className="justify-start gap-2" onClick={onPrint}>
@@ -262,7 +267,7 @@ const CopiesSections = ({ plan, hasError, onRetry, activeDayId, onExportJson, on
             {t('export.csv')}
           </Button>
         </div>
-      </ShareSection>
+      </ShareSection>}
     </>
   );
 };
@@ -344,6 +349,7 @@ export const ShareDialog = ({
   onLinkPerson,
   hiddenFieldAudiences,
   onSessionDataChanged,
+  showExports = true,
 }: ShareDialogProps) => {
   const { t } = useTranslation('share');
   const { t: tFields } = useTranslation('fields');
@@ -500,6 +506,7 @@ export const ShareDialog = ({
         onExportJson={onExportJson}
         onExportCsv={onExportCsv}
         onPrint={plan ? handlePrint : undefined}
+        showExports={showExports}
       />
       {isOwner && sharing.status === 'ready' && (
         <TransferSection title={title} ownerId={currentUser?.id ?? null} onTransfer={handleTransfer} />

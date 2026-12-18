@@ -952,18 +952,27 @@ function mcp_session_apply_attachment_meta(stdClass $data, array $attachments): 
  * @param stdClass|null                     $stored      gespeicherter Stand (update): dessen Verstöße werden geduldet
  * @param int                               $maxFields   höchstens so viele Felder, bevor altes Material an die
  *                                                       Notizen geht (20 minus die für die Person unsichtbaren)
+ * @param list<string>                      $reservedIds die für die Person unsichtbaren Feld-IDs (nie Ziel von Material)
  * @return array{data: stdClass, errors: list<string>, warnings: list<string>}
  */
-function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $stored, int $maxFields = SP_MAX_PLAN_FIELDS): array
+function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $stored, int $maxFields = SP_MAX_PLAN_FIELDS,
+    array $reservedIds = []): array
 {
     $warnings = [];
+    // Höchstens 20 eigene Felder, geprüft vor allem anderen (auch vor der Umstellung).
+    $fieldCount = is_array($data->fields ?? null) ? count($data->fields) : 0;
+    if ($fieldCount > SP_MAX_PLAN_FIELDS) {
+        return ['data' => $data, 'errors' => ['data.fields: must contain at most ' . SP_MAX_PLAN_FIELDS . ' entries'], 'warnings' => []];
+    }
     // Datenformat-Umstellung (plan_upgrade.php) vor allem anderen, auch für den gespeicherten Stand
     // (damit die geduldeten Verstöße beider Stände dieselbe Form haben). Ausdrücklich geschickte
-    // Material-Texte bleiben alle erhalten (auch solche aus der eingebauten Bibliothek).
+    // Material-Texte bleiben alle erhalten (auch solche aus der eingebauten Bibliothek). Felder,
+    // die die Person nicht sehen kann ($reservedIds), sind nie Ziel: Material kommt in ein neues,
+    // sichtbares Feld (oder an die Notizen).
     if ($stored !== null) {
         plan_upgrade($stored);
     }
-    $upgrade = plan_upgrade($data, $maxFields, false);
+    $upgrade = plan_upgrade($data, $maxFields, false, $reservedIds);
     array_push($warnings, ...mcp_session_upgrade_warnings($upgrade, $maxFields));
     // Die Einstellung der Notizen (Breite) geht nicht verloren, wenn ein Modell den Plan neu
     // aufbaut und den Schlüssel weglässt; null setzt sie ausdrücklich zurück.
@@ -984,8 +993,11 @@ function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $sto
     // die Einschränkung ausdrücklich auf (mcp_session_normalize).
     if ($stored !== null && is_array($data->fields ?? null)) {
         $storedFields = field_definitions_by_id($stored->fields ?? null);
+        // Unsichtbare Felder nie erwähnen (die Zusammenführung verwirft solche Definitionen ohnehin).
+        $reserved = array_fill_keys($reservedIds, true);
         foreach ($data->fields as $i => $field) {
-            if (!$field instanceof stdClass || !is_string($field->id ?? null) || property_exists($field, 'visibleTo')) {
+            if (!$field instanceof stdClass || !is_string($field->id ?? null) || property_exists($field, 'visibleTo')
+                || isset($reserved[$field->id])) {
                 continue;
             }
             $old = $storedFields[$field->id][0] ?? null;
@@ -1007,7 +1019,26 @@ function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $sto
     $data = mcp_session_normalize($data, $warnings);
     $errors = [];
     $schema = mcp_schema();
+    // Gespeicherte, unveränderte Texte über 100 000 Zeichen (z. B. umgestelltes altes Material,
+    // über REST gespeichert) sind wie andere gespeicherte Verstöße geduldet: Für die Schema-Prüfung
+    // stehen sie kurz leer da, danach wieder unverändert.
+    $longTexts = [];
+    if ($stored !== null) {
+        $storedLong = null;
+        session_long_texts_walk($data, static function (stdClass $item, string $key, string $value) use (&$longTexts, &$storedLong, $stored): void {
+            $storedLong ??= session_long_texts($stored);
+            if (is_string($item->id ?? null) && ($storedLong[$item->id . "\0" . $key] ?? null) === $value) {
+                $longTexts[] = [$item->fieldValues, $key, $value];
+                $item->fieldValues->{$key} = '';
+            }
+        });
+        unset($storedLong);
+    }
     mcp_schema_check($data, $schema, $schema, 'data', $errors);
+    foreach ($longTexts as [$values, $key, $value]) {
+        $values->{$key} = $value;
+    }
+    unset($longTexts);
     // Auch bei Schemafehlern (die Semantik arbeitet defensiv): So sieht das
     // Modell möglichst alle Probleme auf einmal.
     if (count($errors) < MCP_VALIDATION_MAX_ERRORS) {

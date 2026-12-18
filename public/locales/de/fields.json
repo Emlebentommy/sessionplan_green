@@ -9,16 +9,10 @@
   },
   "deleted": "Feld gelöscht",
   "panel": {
-    "title": "Felder",
-    "hint": "Zusätzliche Spalten für alle Blöcke, Gruppen und Breakouts dieser Session.",
-    "builtin": "eingebaut",
-    "add": "Feld hinzufügen",
-    "edit": "Feld „{{name}}“ bearbeiten",
     "moveUp": "„{{name}}“ nach oben",
     "moveDown": "„{{name}}“ nach unten",
     "delete": "Feld „{{name}}“ löschen",
-    "limit": "Höchstens {{count}} Felder je Session.",
-    "editWidth": "Breite von „{{name}}“ ändern"
+    "limit": "Höchstens {{count}} Felder je Session."
   },
   "form": {
     "name": "Name des Feldes",

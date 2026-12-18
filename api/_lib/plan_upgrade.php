@@ -215,11 +215,21 @@ function plan_upgrade_walk_items(stdClass $data, callable $fn): void
  * haben, bevor Material an die Notizen geht (für Nicht-Eigentümer*innen:
  * 20 minus die für sie unsichtbaren Felder). $dropLibraryMaterial = false
  * behält auch Bibliothekstexte (MCP: ausdrücklich geschickte Werte).
+ * $reservedIds = Feld-IDs, die nie Ziel sind und nie neu vergeben werden
+ * (die für die schreibende Person unsichtbaren Felder: Material landet nie
+ * in einem Feld, das sie nicht sehen darf).
  *
+ * Ein vorhandenes Textfeld ist nur Ziel, wenn kein Wert durch das Anhängen
+ * länger als SP_MAX_LONGTEXT_LENGTH Zeichen würde; sonst kommt die nächste
+ * freie ID dran. Ein einzelner alter Material-Text, der schon allein länger
+ * ist, zieht unverändert um (gespeicherte, unveränderte Werte dulden REST
+ * und MCP).
+ *
+ * @param list<string> $reservedIds
  * @return array{changed: bool, materialItems: int, materialDropped: int, materialEnabled: bool,
  *   materialTarget: ?string, materialFieldId: ?string, builtinMaterialRemoved: bool, textFields: list<int>}
  */
-function plan_upgrade(stdClass $data, int $maxFields = 20, bool $dropLibraryMaterial = true): array
+function plan_upgrade(stdClass $data, int $maxFields = 20, bool $dropLibraryMaterial = true, array $reservedIds = []): array
 {
     $report = [
         'changed' => false,
@@ -293,17 +303,28 @@ function plan_upgrade(stdClass $data, int $maxFields = 20, bool $dropLibraryMate
         $fields = $fieldsUsable && property_exists($data, 'fields') && is_array($data->fields) ? $data->fields : [];
         $target = null;
         if ($fieldsUsable) {
-            // Erste ID aus material-field, material-field-2, …: ein Text-Feld mit ihr ist das Ziel,
-            // eine freie wird neu angelegt, ein anderes Feld mit ihr wird übersprungen.
-            for ($n = 1; ; $n++) {
-                $candidate = $n === 1 ? SP_MATERIAL_FIELD_ID : SP_MATERIAL_FIELD_ID . '-' . $n;
-                $existing = null;
-                foreach ($fields as $field) {
-                    if ($field instanceof stdClass && property_exists($field, 'id') && $field->id === $candidate) {
-                        $existing = $field;
-                        break;
-                    }
+            // Die erste Definition je ID, einmal nachgeschlagen (linear auch bei sehr vielen Feldern).
+            $byId = [];
+            foreach ($fields as $field) {
+                if ($field instanceof stdClass && property_exists($field, 'id') && is_string($field->id) && !isset($byId[$field->id])) {
+                    $byId[$field->id] = $field;
                 }
+            }
+            $reserved = [];
+            foreach ($reservedIds as $reservedId) {
+                $reserved[(string) $reservedId] = true;
+            }
+            $overflowing = plan_upgrade_overflowing_fields($found);
+            // Erste ID aus material-field, material-field-2, …: ein Text-Feld mit ihr ist das Ziel,
+            // eine freie wird neu angelegt, ein anderes (oder reserviertes) Feld mit ihr wird
+            // übersprungen. Spätestens nach count($byId) + count($reserved) IDs ist eine frei.
+            $last = count($byId) + count($reserved) + 1;
+            for ($n = 1; $n <= $last; $n++) {
+                $candidate = $n === 1 ? SP_MATERIAL_FIELD_ID : SP_MATERIAL_FIELD_ID . '-' . $n;
+                if (isset($reserved[$candidate])) {
+                    continue;
+                }
+                $existing = $byId[$candidate] ?? null;
                 if ($existing === null) {
                     if (count($fields) < $maxFields) {
                         $fields[] = (object) [
@@ -327,7 +348,7 @@ function plan_upgrade(stdClass $data, int $maxFields = 20, bool $dropLibraryMate
                     }
                     break;
                 }
-                if (property_exists($existing, 'type') && $existing->type === 'longtext') {
+                if (property_exists($existing, 'type') && $existing->type === 'longtext' && !isset($overflowing[$candidate])) {
                     $target = $candidate;
                     $report['materialTarget'] = 'existing';
                     break;
@@ -357,6 +378,63 @@ function plan_upgrade(stdClass $data, int $maxFields = 20, bool $dropLibraryMate
         unset($data->builtinFields);
     }
     return $report;
+}
+
+/**
+ * Feld-IDs, deren Wert in mindestens einem Eintrag aus $found durch das
+ * Anhängen von Material ("alt\n\nneu") länger als SP_MAX_LONGTEXT_LENGTH
+ * Zeichen (Unicode-Codepunkte, wie die Schema-Prüfung) würde. Ein Durchgang
+ * über die Werte der betroffenen Einträge.
+ *
+ * @param list<array{0: stdClass, 1: string}> $found
+ * @return array<string,true>
+ */
+function plan_upgrade_overflowing_fields(array $found): array
+{
+    $over = [];
+    foreach ($found as [$item, $text]) {
+        $values = property_exists($item, 'fieldValues') && $item->fieldValues instanceof stdClass ? $item->fieldValues : null;
+        if ($values === null) {
+            continue;
+        }
+        $textLength = null;
+        foreach (get_object_vars($values) as $key => $old) {
+            $key = (string) $key;
+            if (isset($over[$key]) || !is_string($old) || $old === '' || $old === $text
+                || strlen($old) + 2 + strlen($text) <= SP_MAX_LONGTEXT_LENGTH) {
+                continue; // Bytes >= Zeichen: passt sicher
+            }
+            $textLength ??= mb_strlen($text);
+            if (mb_strlen($old) + 2 + $textLength > SP_MAX_LONGTEXT_LENGTH) {
+                $over[$key] = true;
+            }
+        }
+    }
+    return $over;
+}
+
+/**
+ * Ob plan_upgrade() an $data etwas ändern würde (genau, ohne etwas zu ändern):
+ * builtinFields.material, ein Eintrag mit "material" oder ein Feld vom Typ "text".
+ */
+function plan_upgrade_leftover(stdClass $data): bool
+{
+    if (property_exists($data, 'builtinFields') && $data->builtinFields instanceof stdClass
+        && property_exists($data->builtinFields, 'material')) {
+        return true;
+    }
+    if (property_exists($data, 'fields') && is_array($data->fields)) {
+        foreach ($data->fields as $field) {
+            if ($field instanceof stdClass && property_exists($field, 'type') && $field->type === 'text') {
+                return true;
+            }
+        }
+    }
+    $found = false;
+    plan_upgrade_walk_items($data, static function (stdClass $item) use (&$found): void {
+        $found = $found || property_exists($item, 'material');
+    });
+    return $found;
 }
 
 /**
@@ -398,11 +476,129 @@ function plan_data_decoded(string $json, int $maxFields = 20): mixed
 }
 
 /**
+ * Was die Prüfung einer Umstellung braucht, aus den Daten VOR plan_upgrade():
+ * je Eintrag mit Material (Pfad → Text, null = nichts Anzeigbares), die Zahl
+ * aller Einträge und ob Material eingeschaltet war. Klein gegenüber einer
+ * zweiten dekodierten Kopie (Migration 14 dekodiert jede Zeile nur einmal).
+ *
+ * @return array{count: int, values: array<string,?string>, enabled: bool}
+ */
+function plan_upgrade_snapshot(stdClass $data): array
+{
+    $builtin = property_exists($data, 'builtinFields') && $data->builtinFields instanceof stdClass ? $data->builtinFields : null;
+    $material = $builtin !== null && property_exists($builtin, 'material') && $builtin->material instanceof stdClass ? $builtin->material : null;
+    $snapshot = [
+        'count' => 0,
+        'values' => [],
+        'enabled' => $material !== null && property_exists($material, 'enabled') && $material->enabled === true,
+    ];
+    plan_upgrade_walk_paths($data, static function (stdClass $item, string $path) use (&$snapshot): void {
+        $snapshot['count']++;
+        if (property_exists($item, 'material')) {
+            $snapshot['values'][$path] = plan_upgrade_material_text($item->material);
+        }
+    });
+    return $snapshot;
+}
+
+/**
+ * Wie plan_upgrade_walk_items(), mit einem festen Pfad je Eintrag
+ * ("i/0", "i/0/c/1", "d2/3" …), für die Prüfung einer Umstellung.
+ */
+function plan_upgrade_walk_paths(stdClass $data, callable $fn): void
+{
+    $walk = static function (mixed $items, string $path) use (&$walk, $fn): void {
+        if (!is_array($items)) {
+            return;
+        }
+        foreach ($items as $i => $item) {
+            if (!$item instanceof stdClass) {
+                continue;
+            }
+            $fn($item, $path . '/' . $i);
+            if (property_exists($item, 'children')) {
+                $walk($item->children, $path . '/' . $i . '/c');
+            }
+        }
+    };
+    if (property_exists($data, 'items')) {
+        $walk($data->items, 'i');
+    }
+    if (property_exists($data, 'days') && is_array($data->days)) {
+        foreach ($data->days as $d => $day) {
+            if ($day instanceof stdClass && property_exists($day, 'items')) {
+                $walk($day->items, 'd' . $d);
+            }
+        }
+    }
+}
+
+/**
  * Unabhängige Prüfung einer Umstellung (für Migration 14): Jeder alte,
  * nicht leere Material-Wert steht unverändert im Ziel desselben Eintrags
  * (Feld bzw. Notizen) – außer Bibliothekstexten bei ausgeschaltetem Material –,
  * kein Eintrag fehlt, und eine zweite Umstellung ändert nichts mehr (kein
- * Material, kein Feldtyp "text" übrig). Liefert null oder den Grund.
+ * Material, kein Feldtyp "text" übrig). Liest $after nur. Liefert null oder
+ * den Grund.
+ *
+ * @param array{count: int, values: array<string,?string>, enabled: bool} $snapshot plan_upgrade_snapshot() davor
+ * @param array<string,mixed> $report Bericht von plan_upgrade()
+ */
+function plan_upgrade_verify_snapshot(array $snapshot, stdClass $after, array $report): ?string
+{
+    $target = $report['materialTarget'] ?? null;
+    $fieldId = $report['materialFieldId'] ?? null;
+    $values = $snapshot['values'];
+    $count = 0;
+    $matched = 0;
+    $problem = null;
+    plan_upgrade_walk_paths($after, static function (stdClass $item, string $path) use (&$count, &$matched, &$problem, $values, $snapshot, $target, $fieldId): void {
+        $count++;
+        if ($problem !== null) {
+            return;
+        }
+        if (property_exists($item, 'material')) {
+            $problem = 'material an ' . $path . ' ist noch da';
+            return;
+        }
+        if (!array_key_exists($path, $values)) {
+            return;
+        }
+        $matched++;
+        $text = $values[$path];
+        if ($text === null || plan_upgrade_ascii_trim($text) === '' || (!$snapshot['enabled'] && plan_upgrade_is_library_material($text))) {
+            return;
+        }
+        if ($target === 'notes') {
+            $notes = is_string($item->notes ?? null) ? $item->notes : '';
+            if (!str_contains($notes, SP_MATERIAL_NOTES_PREFIX . $text)) {
+                $problem = 'Material von ' . $path . ' fehlt in den Notizen';
+            }
+            return;
+        }
+        $value = is_string($fieldId) && ($item->fieldValues ?? null) instanceof stdClass ? ($item->fieldValues->{$fieldId} ?? null) : null;
+        if (!is_string($value) || !str_contains($value, $text)) {
+            $problem = 'Material von ' . $path . ' fehlt im Feld';
+        }
+    });
+    if ($problem !== null) {
+        return $problem;
+    }
+    if ($count !== $snapshot['count']) {
+        return 'Anzahl der Einträge geändert';
+    }
+    if ($matched !== count($values)) {
+        return 'Eintrag mit Material fehlt'; // jeder Pfad mit Material muss es danach noch geben
+    }
+    // Kein Material und kein Feldtyp "text" mehr: Eine zweite Umstellung ändert nichts.
+    if (plan_upgrade_leftover($after)) {
+        return 'zweite Umstellung ändert noch etwas';
+    }
+    return null;
+}
+
+/**
+ * plan_upgrade_verify_snapshot() für zwei JSON-Texte (Tests).
  *
  * @param array<string,mixed> $report Bericht von plan_upgrade()
  */
@@ -413,76 +609,9 @@ function plan_upgrade_verify(string $beforeJson, string $afterJson, array $repor
     if (!$before instanceof stdClass || !$after instanceof stdClass) {
         return 'kein Objekt';
     }
-    $enabled = ($before->builtinFields ?? null) instanceof stdClass && ($before->builtinFields->material ?? null) instanceof stdClass
-        && ($before->builtinFields->material->enabled ?? null) === true;
-    $collect = static function (stdClass $data, bool $values): array {
-        $out = [];
-        $walk = static function (mixed $items, string $path) use (&$walk, &$out, $values): void {
-            if (!is_array($items)) {
-                return;
-            }
-            foreach ($items as $i => $item) {
-                if (!$item instanceof stdClass) {
-                    continue;
-                }
-                $out[$path . '/' . $i] = $values
-                    ? (property_exists($item, 'material') ? plan_upgrade_material_text($item->material) : null)
-                    : $item;
-                if (property_exists($item, 'children')) {
-                    $walk($item->children, $path . '/' . $i . '/c');
-                }
-            }
-        };
-        if (property_exists($data, 'items')) {
-            $walk($data->items, 'i');
-        }
-        if (property_exists($data, 'days') && is_array($data->days)) {
-            foreach ($data->days as $d => $day) {
-                if ($day instanceof stdClass && property_exists($day, 'items')) {
-                    $walk($day->items, 'd' . $d);
-                }
-            }
-        }
-        return $out;
-    };
-    $values = $collect($before, true);
-    $items = $collect($after, false);
-    $target = $report['materialTarget'] ?? null;
-    $fieldId = $report['materialFieldId'] ?? null;
-    foreach ($values as $path => $text) {
-        $item = $items[$path] ?? null;
-        if (!$item instanceof stdClass) {
-            return 'Eintrag ' . $path . ' fehlt';
-        }
-        if (property_exists($item, 'material')) {
-            return 'material an ' . $path . ' ist noch da';
-        }
-        if ($text === null || plan_upgrade_ascii_trim($text) === '') {
-            continue;
-        }
-        if (!$enabled && plan_upgrade_is_library_material($text)) {
-            continue;
-        }
-        if ($target === 'notes') {
-            $notes = is_string($item->notes ?? null) ? $item->notes : '';
-            if (!str_contains($notes, SP_MATERIAL_NOTES_PREFIX . $text)) {
-                return 'Material von ' . $path . ' fehlt in den Notizen';
-            }
-            continue;
-        }
-        $value = is_string($fieldId) && ($item->fieldValues ?? null) instanceof stdClass ? ($item->fieldValues->{$fieldId} ?? null) : null;
-        if (!is_string($value) || !str_contains($value, $text)) {
-            return 'Material von ' . $path . ' fehlt im Feld';
-        }
-    }
-    if (count($items) !== count($values)) {
-        return 'Anzahl der Einträge geändert';
-    }
-    // Kein Material und kein Feldtyp "text" mehr: Eine zweite Umstellung ändert nichts.
-    if (plan_upgrade($after)['changed']) {
-        return 'zweite Umstellung ändert noch etwas';
-    }
-    return null;
+    $snapshot = plan_upgrade_snapshot($before);
+    unset($before);
+    return plan_upgrade_verify_snapshot($snapshot, $after, $report);
 }
 
 // ── Migration 14 ─────────────────────────────────────────────────────────────
@@ -515,11 +644,95 @@ function sp_migration_14_needed(): bool
  */
 function sp_migration_14_upgrade_sessions(): void
 {
-    $stats = plan_upgrade_sessions_run();
+    // Nur für den Datenschritt mehr Speicher (eine Zeile mit 2 MB JSON kostet dekodiert
+    // ein Vielfaches); danach wieder der eingestellte Wert.
+    $previous = ini_get('memory_limit');
+    $raised = is_string($previous) && plan_upgrade_memory_bytes($previous) !== -1
+        && plan_upgrade_memory_bytes($previous) < SP_MIGRATION_MEMORY_BYTES
+        && @ini_set('memory_limit', (string) SP_MIGRATION_MEMORY_BYTES) !== false;
+    try {
+        $stats = plan_upgrade_sessions_run();
+    } finally {
+        if ($raised) {
+            @ini_set('memory_limit', (string) $previous);
+        }
+    }
     if ($stats['converted'] > 0 || $stats['skipped'] > 0) {
         error_log(sprintf('[sessionplan] Migration 14: %d Session(s) umgestellt, %d übersprungen (siehe Meldungen davor).',
             $stats['converted'], $stats['skipped']));
     }
+}
+
+/** Speicher für den Datenschritt von Migration 14 (256 MB), falls memory_limit kleiner ist. */
+const SP_MIGRATION_MEMORY_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Höchstzahl an Objekten/Arrays, die Migration 14 in einer Zeile umstellt.
+ * Größere Zeilen (nur über die alte REST-API möglich: z. B. 100 000 leere
+ * Einträge) bleiben, wie sie sind, und werden beim Lesen und Speichern
+ * umgestellt; sonst könnte eine einzige Session die Migration (und damit
+ * jeden Request) am memory_limit scheitern lassen.
+ */
+const SP_MIGRATION_MAX_CONTAINERS = 40_000;
+
+/** memory_limit ("128M", "1G", "-1", Bytes) in Bytes; -1 = unbegrenzt. */
+function plan_upgrade_memory_bytes(string $value): int
+{
+    $value = trim($value);
+    if ($value === '' || $value === '-1') {
+        return -1;
+    }
+    $number = (int) $value;
+    return match (strtolower(substr($value, -1))) {
+        'g' => $number * 1024 * 1024 * 1024,
+        'm' => $number * 1024 * 1024,
+        'k' => $number * 1024,
+        default => $number,
+    };
+}
+
+/**
+ * Stellt eine gespeicherte Zeile für Migration 14 um und prüft das Ergebnis.
+ * Dekodiert nur einmal; liefert das neue JSON, null (nichts zu tun) oder
+ * wirft PlanUpgradeSkipped mit dem Grund. Keine Datenbankzugriffe.
+ *
+ * @param array<string,mixed>|null $report Bericht von plan_upgrade()
+ */
+function plan_upgrade_migration_row(string $before, ?array &$report = null): ?string
+{
+    $report = null;
+    if (!plan_upgrade_needed($before)) {
+        return null;
+    }
+    if (strlen($before) > 2 * SP_MIGRATION_MAX_CONTAINERS
+        && json_container_count($before, SP_MIGRATION_MAX_CONTAINERS + 1) > SP_MIGRATION_MAX_CONTAINERS) {
+        throw new PlanUpgradeSkipped('mehr als ' . SP_MIGRATION_MAX_CONTAINERS . ' Objekte und Listen; wird beim Lesen und Speichern umgestellt');
+    }
+    $data = json_decode_stored($before);
+    if (!$data instanceof stdClass) {
+        return null;
+    }
+    $snapshot = plan_upgrade_snapshot($data);
+    $result = plan_upgrade($data, SP_MAX_PLAN_FIELDS);
+    if (!$result['changed']) {
+        return null;
+    }
+    $after = json_encode_stored($data);
+    // Größe vor der Prüfung: Eine zu große Zeile bleibt ohnehin, wie sie ist.
+    if (strlen($after) > SP_SESSION_DATA_MAX + 64 * 1024) {
+        throw new PlanUpgradeSkipped('zu groß nach der Umstellung');
+    }
+    $problem = plan_upgrade_verify_snapshot($snapshot, $data, $result);
+    if ($problem !== null) {
+        throw new PlanUpgradeSkipped('Prüfung: ' . $problem);
+    }
+    $report = $result;
+    return $after;
+}
+
+/** Eine Zeile, die Migration 14 nicht umstellt (Grund in der Meldung). */
+final class PlanUpgradeSkipped extends RuntimeException
+{
 }
 
 /**
@@ -547,31 +760,27 @@ function plan_upgrade_sessions_run(int $batch = 200, int $chunk = 20): array
                         continue;
                     }
                     $before = (string) $row['data_json'];
+                    unset($row['data_json']);
                     try {
+                        // Keine Datenbankzugriffe hier: Jeder Fehler betrifft nur diese Zeile.
                         $report = null;
-                        $after = plan_upgrade_json($before, 20, $report);
-                    } catch (JsonException $e) {
+                        $after = plan_upgrade_migration_row($before, $report);
+                    } catch (Throwable $e) {
                         $stats['skipped']++;
-                        error_log('[sessionplan] Migration 14: Session ' . $id . ' übersprungen (JSON nicht lesbar: ' . $e->getMessage() . ').');
+                        $reason = $e instanceof PlanUpgradeSkipped ? $e->getMessage()
+                            : ($e instanceof JsonException ? 'JSON nicht lesbar: ' : get_class($e) . ': ') . $e->getMessage();
+                        error_log('[sessionplan] Migration 14: Session ' . $id . ' übersprungen (' . $reason . ').');
                         continue;
+                    } finally {
+                        unset($before);
                     }
                     if ($after === null || $report === null) {
                         $stats['unchanged']++;
                         continue;
                     }
-                    $problem = plan_upgrade_verify($before, $after, $report);
-                    if ($problem !== null) {
-                        $stats['skipped']++;
-                        error_log('[sessionplan] Migration 14: Session ' . $id . ' übersprungen (Prüfung: ' . $problem . ').');
-                        continue;
-                    }
-                    if (strlen($after) > SP_SESSION_DATA_MAX + 64 * 1024) {
-                        $stats['skipped']++;
-                        error_log('[sessionplan] Migration 14: Session ' . $id . ' übersprungen (zu groß nach der Umstellung).');
-                        continue;
-                    }
                     $updated = q('UPDATE sessions SET data_json = ? WHERE id = ? AND version = ?',
                         [$after, $id, (int) $row['version']])->rowCount();
+                    unset($after);
                     if ($updated !== 1) {
                         continue; // inzwischen geändert; das Speichern hat schon umgestellt
                     }

@@ -36,6 +36,12 @@ declare(strict_types=1);
 
 /** Höchstzahl eigener Felder je Session (wie MAX_FIELDS im Client). */
 const SP_MAX_PLAN_FIELDS = 20;
+/**
+ * Höchstlänge eines Textfeld-Werts in Zeichen (Unicode-Codepunkte), wie
+ * MAX_LONGTEXT_LENGTH im Client und maxLength im Schema. REST und MCP prüfen
+ * sie für neue und geänderte Werte; gespeicherte, unveränderte bleiben.
+ */
+const SP_MAX_LONGTEXT_LENGTH = 100000;
 /** Meldung (403, code visibility_owner_only), wenn jemand anderes die Sichtbarkeit ändern würde. */
 const SP_VISIBILITY_OWNER_ONLY_MESSAGE = 'Nur die Eigentümer*in kann ändern, wer eingeschränkte Felder sieht.';
 
@@ -856,6 +862,15 @@ function session_prepare_write(string $id, int $userId, string &$json, int $base
         // Die Eigentümer*in hat alles; ihre Daten bleiben unverändert.
         $removed = $removedAfter();
         return true;
+    }
+    // Datenformat-Umstellung VOR dem Zusammenführen (plan_upgrade.php): Altes `item.material`
+    // landet nie in einem Feld, das die Person nicht sehen kann (deren IDs sind reserviert),
+    // sondern in einem neuen, sichtbaren Feld „Material“; unsichtbare Felder zählen zur Grenze.
+    if (plan_upgrade_leftover($incoming)) {
+        $hiddenNow = field_hidden_entries($stored->fields ?? null, field_audience($stored, $userId));
+        $reservedIds = array_map('strval', array_keys($hiddenNow['ids'] + $extraHidden));
+        plan_upgrade($incoming, max(0, SP_MAX_PLAN_FIELDS - count($hiddenNow['indexes'])), true, $reservedIds);
+        unset($hiddenNow, $reservedIds);
     }
     session_merge_hidden_fields($stored, $incoming, $userId, $entries, $extraHidden);
     $count = is_array($incoming->fields ?? null) ? count($incoming->fields) : 0;

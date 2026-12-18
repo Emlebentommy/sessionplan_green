@@ -21,7 +21,9 @@ export type ShortcutId =
   | 'openShare'
   | 'openHistory'
   | 'togglePlayMode'
-  | 'closeSession'
+  | 'openAddTool'
+  | 'openPeopleTool'
+  | 'openSetupTool'
   | 'selectDay'
   | 'addDay'
   | 'undo'
@@ -37,7 +39,7 @@ export type ShortcutId =
   | 'liveJump'
   | 'livePresenter';
 
-export type ShortcutGroup = 'create' | 'session' | 'live' | 'days' | 'editing' | 'help';
+export type ShortcutGroup = 'create' | 'tools' | 'session' | 'live' | 'days' | 'editing' | 'help';
 
 export interface ShortcutDefinition {
   id: ShortcutId;
@@ -58,6 +60,10 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'addGroup', group: 'create', keys: ['G'] },
   { id: 'addBreakout', group: 'create', keys: ['B'] },
   { id: 'addBlockOfType', group: 'create', keys: [DIGIT] },
+  // The tool bar's panels (editors): Hinzufügen, Mitwirkende, Session einrichten.
+  { id: 'openAddTool', group: 'tools', keys: ['H'] },
+  { id: 'openPeopleTool', group: 'tools', keys: ['M'] },
+  { id: 'openSetupTool', group: 'tools', keys: ['S'] },
   { id: 'focusTitle', group: 'session', keys: ['T'] },
   { id: 'focusDescription', group: 'session', keys: ['D'] },
   { id: 'openDate', group: 'session', keys: ['Shift', 'D'] },
@@ -66,7 +72,6 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   // „V“ for Verlauf/Versionen; editors of a stored session only.
   { id: 'openHistory', group: 'session', keys: ['Shift', 'V'] },
   { id: 'togglePlayMode', group: 'session', keys: ['Space'] },
-  { id: 'closeSession', group: 'session', keys: ['Esc'] },
   { id: 'liveNext', group: 'live', keys: ['ArrowRight'], altKeys: ['PageDown'], alwaysActive: true },
   { id: 'livePrevious', group: 'live', keys: ['ArrowLeft'], altKeys: ['PageUp'], alwaysActive: true },
   { id: 'liveExtend1', group: 'live', keys: ['+'] },
@@ -83,7 +88,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'showHints', group: 'help', keys: ['Alt'] },
 ];
 
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['create', 'session', 'live', 'days', 'editing', 'help'];
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['create', 'tools', 'session', 'live', 'days', 'editing', 'help'];
 
 const byId = new Map(SHORTCUTS.map((shortcut) => [shortcut.id, shortcut]));
 

@@ -51,6 +51,30 @@ export const MAX_FIELD_NAME_LENGTH = 60;
 /** Most characters of a text value (as the schema and the MCP check; notes have no limit). */
 export const MAX_LONGTEXT_LENGTH = 100_000;
 export const MAX_LINKS = 20;
+
+/**
+ * A text while it is typed: at most MAX_LONGTEXT_LENGTH characters, but edits
+ * that do not make it longer always pass (a stored text that is already
+ * longer – e.g. old material moved into a field – is never cut by deleting
+ * a character), and typing into such a text adds nothing.
+ */
+export const limitTypedText = (next: string, previous: string): string => {
+  if (next.length <= MAX_LONGTEXT_LENGTH || next.length <= previous.length) return next;
+  return previous.length > MAX_LONGTEXT_LENGTH ? previous : next.slice(0, MAX_LONGTEXT_LENGTH);
+};
+
+/**
+ * An edited text when it is committed (leaving the field): links typed into it
+ * become links unless that would make it too long; a text that is still longer
+ * than MAX_LONGTEXT_LENGTH is cut (the server takes no new or changed text
+ * above the limit). Only call it for an actual edit – a plain focus and blur
+ * must leave a stored text as it is.
+ */
+export const committedTypedText = (text: string, autoLink: (value: string) => string): string => {
+  const linked = autoLink(text);
+  if (linked.length <= MAX_LONGTEXT_LENGTH) return linked;
+  return text.length <= MAX_LONGTEXT_LENGTH ? text : text.slice(0, MAX_LONGTEXT_LENGTH);
+};
 export const MAX_URL_LENGTH = 2_048;
 export const MAX_LINK_LABEL_LENGTH = 200;
 export const MAX_FILES = 20;

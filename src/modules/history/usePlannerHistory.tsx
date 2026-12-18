@@ -74,22 +74,15 @@ export interface PlannerHistory {
   /** Offered here (editors of a stored session on a server that has it). */
   available: boolean;
   isOpen: boolean;
-  /** Opens the sheet (on a tab); `fromSidebar` returns the focus to the visible opener on close. */
-  openHistory: (tab?: HistoryTab, options?: { fromSidebar?: boolean }) => void;
+  /** Opens the sheet (on a tab); `fromMenu` returns the focus to the header's „…“ on close. */
+  openHistory: (tab?: HistoryTab, options?: { fromMenu?: boolean }) => void;
   /** Rendered once loaded (it stays mounted, so its data survives closing). */
   sheet: ReactNode;
   writeState: HistoryWriteState;
 }
 
-/** The control that opened the sheet when it came from the sidebar (which is gone by then). */
-const visibleOpener = (): HTMLElement | null => {
-  const candidates = ['[data-history-trigger]', '[data-planner-menu]'];
-  for (const selector of candidates) {
-    const element = document.querySelector<HTMLElement>(selector);
-    if (element && element.getClientRects().length > 0) return element;
-  }
-  return null;
-};
+/** The control that opened the sheet when it came from the header's „…“ (its menu item is gone by then). */
+const visibleOpener = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-more-menu-trigger]');
 
 export function usePlannerHistory(args: UsePlannerHistoryArgs): PlannerHistory {
   const {
@@ -114,9 +107,9 @@ export function usePlannerHistory(args: UsePlannerHistoryArgs): PlannerHistory {
   const revealingRef = useRef(false);
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
-  const openHistory = useCallback((nextTab?: HistoryTab, options?: { fromSidebar?: boolean }) => {
+  const openHistory = useCallback((nextTab?: HistoryTab, options?: { fromMenu?: boolean }) => {
     if (!available) return;
-    returnFocusRef.current = options?.fromSidebar ? visibleOpener() : null;
+    returnFocusRef.current = options?.fromMenu ? visibleOpener() : null;
     if (nextTab) setTab(nextTab);
     setOpen(true);
   }, [available]);

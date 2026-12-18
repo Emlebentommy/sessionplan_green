@@ -15,7 +15,7 @@ import {
 const options = () => ({
   blockTypes: [],
   onAddBlock: vi.fn(), onAppendBlock: vi.fn(), onAddGroup: vi.fn(), onAddBreakout: vi.fn(),
-  onAddBlockOfType: vi.fn(), onTogglePlayMode: vi.fn(), onCloseSession: vi.fn(),
+  onAddBlockOfType: vi.fn(), onTogglePlayMode: vi.fn(), onOpenTool: vi.fn(),
   onFocusSessionTitle: vi.fn(), onFocusSessionDescription: vi.fn(),
   onOpenStartTime: vi.fn(), onOpenDate: vi.fn(), onOpenShare: vi.fn(), onOpenHistory: vi.fn(),
   dayIds: ['d1', 'd2'], onSelectDay: vi.fn(), onAddDay: vi.fn(),
@@ -47,7 +47,9 @@ const REGISTRY_CASES: Record<Exclude<ShortcutId, 'showHints'>, [KeyboardEventIni
   openShare: [{ key: 'C', code: 'KeyC', shiftKey: true }, 'onOpenShare'],
   openHistory: [{ key: 'V', code: 'KeyV', shiftKey: true }, 'onOpenHistory'],
   togglePlayMode: [{ key: ' ', code: 'Space' }, 'onTogglePlayMode'],
-  closeSession: [{ key: 'Escape', code: 'Escape' }, 'onCloseSession'],
+  openAddTool: [{ key: 'h', code: 'KeyH' }, 'onOpenTool'],
+  openPeopleTool: [{ key: 'm', code: 'KeyM' }, 'onOpenTool'],
+  openSetupTool: [{ key: 's', code: 'KeyS' }, 'onOpenTool'],
   selectDay: [{ key: '!', code: 'Digit1', shiftKey: true }, 'onSelectDay'],
   addDay: [{ key: 'T', code: 'KeyT', shiftKey: true }, 'onAddDay'],
   undo: [{ key: 'z', code: 'KeyZ', ctrlKey: true }, 'onUndo'],
@@ -140,7 +142,7 @@ describe('Alt chords', () => {
   it.each([
     ['Space', { key: ' ', code: 'Space' }, 'onTogglePlayMode'],
     ['Option+Space', { key: ' ', code: 'Space' }, 'onTogglePlayMode'],
-    ['Esc', { key: 'Escape', code: 'Escape' }, 'onCloseSession'],
+    ['Esc', { key: 'Escape', code: 'Escape' }, 'onOpenTool'],
     ['Shift', { key: 'S', code: 'KeyS', shiftKey: true }, 'onOpenStartTime'],
   ] as const)('leave %s to the operating system', (_name, init, callback) => {
     const callbacks = { ...options(), isAltChordActive: () => true };
@@ -161,7 +163,6 @@ describe('with character keys switched off', () => {
     fireEvent.keyDown(window, { key: 'C', code: 'KeyC', shiftKey: true });
     expect(callbacks.onAddBlock).not.toHaveBeenCalled();
     expect(callbacks.onTogglePlayMode).not.toHaveBeenCalled();
-    expect(callbacks.onCloseSession).not.toHaveBeenCalled();
     expect(callbacks.onShowHelp).not.toHaveBeenCalled();
     expect(callbacks.onOpenShare).not.toHaveBeenCalled();
   });
@@ -254,7 +255,6 @@ describe('text fields on cards (CardTextField)', () => {
     expect(preview).toHaveFocus();
     fireEvent.keyDown(preview, { key: 'Escape', code: 'Escape' });
     expect(preview).not.toHaveFocus();
-    expect(callbacks.onCloseSession).not.toHaveBeenCalled();
 
     preview.focus();
     fireEvent.keyDown(preview, { key: ' ', code: 'Space' });
@@ -268,16 +268,17 @@ describe('text fields on cards (CardTextField)', () => {
     remove();
   });
 
-  it('Escape in an empty editor only blurs it; a second Escape outside closes the session', () => {
+  it('Escape in an empty editor only blurs it; a second Escape outside does nothing (it never closes the session)', () => {
     const callbacks = options();
     renderHook(() => useKeyboardShortcuts(callbacks));
     const { editor, remove } = mountCell();
     editor.focus();
     fireEvent.keyDown(editor, { key: 'Escape', code: 'Escape' });
     expect(editor).not.toHaveFocus();
-    expect(callbacks.onCloseSession).not.toHaveBeenCalled();
-    fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
-    expect(callbacks.onCloseSession).toHaveBeenCalledOnce();
+    expect(fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' })).toBe(true);
+    for (const callback of Object.values(callbacks)) {
+      if (typeof callback === 'function' && 'mock' in callback) expect(callback).not.toHaveBeenCalled();
+    }
     remove();
   });
 
@@ -428,5 +429,92 @@ describe('Live Mode keys', () => {
     expect(getAriaKeyShortcuts('liveNext')).toBe('ArrowRight PageDown');
     expect(getAriaKeyShortcuts('liveExtend1')).toBe('Plus');
     expect(getShortcutKeyLabels('liveShorten1', t)).toEqual(['−']);
+  });
+});
+
+describe('the tool panels H / M / S (SIDEBAR_SPEC §7.3)', () => {
+  it.each([
+    ['h', 'KeyH', 'add'],
+    ['m', 'KeyM', 'people'],
+    ['s', 'KeyS', 'setup'],
+  ] as const)('%s opens its tool', (key, code, tool) => {
+    const callbacks = options();
+    renderHook(() => useKeyboardShortcuts(callbacks));
+    expect(fireEvent.keyDown(window, { key, code })).toBe(false);
+    expect(callbacks.onOpenTool).toHaveBeenCalledWith(tool);
+  });
+
+  it('work in Live (the tools stay), and Shift+S stays the start time', () => {
+    const callbacks = options();
+    renderHook(() => useKeyboardShortcuts({ ...callbacks, live: liveHandlers() }));
+    fireEvent.keyDown(window, { key: 'm', code: 'KeyM' });
+    fireEvent.keyDown(window, { key: 'S', code: 'KeyS', shiftKey: true });
+    expect(callbacks.onOpenTool).toHaveBeenCalledWith('people');
+    expect(callbacks.onOpenTool).toHaveBeenCalledOnce();
+    expect(callbacks.onOpenStartTime).toHaveBeenCalledOnce();
+  });
+
+  it('do nothing in a field, with an overlay open, with the keys switched off or without tools (viewers)', () => {
+    const callbacks = options();
+    const { unmount } = renderHook(() => useKeyboardShortcuts(callbacks));
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    fireEvent.keyDown(input, { key: 'h', code: 'KeyH' });
+    input.remove();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('data-state', 'open');
+    document.body.append(dialog);
+    fireEvent.keyDown(window, { key: 'h', code: 'KeyH' });
+    dialog.remove();
+    unmount();
+    renderHook(() => useKeyboardShortcuts({ ...callbacks, characterKeysEnabled: false }));
+    fireEvent.keyDown(window, { key: 'h', code: 'KeyH' });
+    expect(callbacks.onOpenTool).not.toHaveBeenCalled();
+
+    const viewer = { ...options(), onOpenTool: undefined };
+    renderHook(() => useKeyboardShortcuts(viewer));
+    expect(fireEvent.keyDown(window, { key: 'h', code: 'KeyH' })).toBe(true);
+  });
+});
+
+describe('Escape never closes the session (SIDEBAR_SPEC §7.6)', () => {
+  it('outside any field it does nothing and leaves the key to others', () => {
+    const callbacks = options();
+    renderHook(() => useKeyboardShortcuts(callbacks));
+    expect(fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape' })).toBe(true);
+  });
+
+  it('during an IME composition it does not even leave the field', () => {
+    const callbacks = options();
+    renderHook(() => useKeyboardShortcuts(callbacks));
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    fireEvent.keyDown(input, { key: 'Escape', code: 'Escape', isComposing: true });
+    expect(input).toHaveFocus();
+    input.remove();
+  });
+
+  it('arrow keys in the tool bar or a panel list never reach the Live keys', () => {
+    const live = liveHandlers();
+    renderHook(() => useKeyboardShortcuts({ ...options(), live }));
+    const toolbar = document.createElement('div');
+    toolbar.setAttribute('role', 'toolbar');
+    const button = document.createElement('button');
+    toolbar.append(button);
+    const list = document.createElement('ul');
+    list.setAttribute('data-roving-list', '');
+    const row = document.createElement('button');
+    list.append(row);
+    document.body.append(toolbar, list);
+    fireEvent.keyDown(button, { key: 'ArrowRight', code: 'ArrowRight' });
+    fireEvent.keyDown(row, { key: 'ArrowLeft', code: 'ArrowLeft' });
+    expect(live.onNext).not.toHaveBeenCalled();
+    expect(live.onPrevious).not.toHaveBeenCalled();
+    toolbar.remove();
+    list.remove();
   });
 });

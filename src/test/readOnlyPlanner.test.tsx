@@ -1,6 +1,6 @@
 /**
  * The planner without edit permission — a snapshot link, the public link and a
- * `view` share — is really read-only: no sidebar, drag handles, inline fields,
+ * `view` share — is really read-only: no tool bar, drag handles, inline fields,
  * item menus, add buttons or editing shortcuts. Live Mode, export and the way
  * to an own copy stay. Taking over a copy creates a new session.
  */
@@ -13,6 +13,7 @@ import { WorkshopPlanner } from '@/components/states/WorkshopPlanner';
 import { setCsrfToken } from '@/lib/api/client';
 import { resetPrefs } from '@/lib/userPrefsStore';
 import type { WorkshopSource } from '@/lib/workshopServer';
+import { openMoreMenu } from './planner-tools';
 import { clearAllStorage, makeBlock, makeBreakout, makeGroup, makeWorkshop } from './test-helpers';
 import { createFakeApi, type FakeApi } from './fake-api';
 import { GUEST_ID, serveSession } from './planner-session';
@@ -50,8 +51,8 @@ const expectReadOnlyTimeline = () => {
   expect(document.querySelector('input[data-block-title-input]')).toBeNull();
   expect(document.querySelector('input[data-session-title-input]')).toBeNull();
   expect(document.querySelector('button[aria-label="actions.menu"]')).toBeNull();
-  expect(document.querySelector('aside')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'planner.menu' })).toBeNull();
+  expect(document.querySelector('[data-planner-tools]')).toBeNull();
+  expect(document.querySelector('[data-planner-tool]')).toBeNull();
   expect(screen.queryByRole('button', { name: 'planner.undo' })).toBeNull();
   expect(screen.queryByText('block.newBlock')).toBeNull();
   expect(screen.queryByText('block.addBlock')).toBeNull();
@@ -81,10 +82,15 @@ describe('a snapshot link', () => {
     fireEvent.click(screen.getByRole('button', { name: 'planner.startLiveMode' }));
     expect(screen.getByRole('button', { name: 'planner.stopLiveMode' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'planner.exportMenu' }));
-    expect(await screen.findByRole('button', { name: /planner\.exportJson/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /planner\.exportCsv/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'planner.reset' })).toBeNull();
+    // „…“ holds print and downloads (no share dialog here); ⇧C opens it.
+    expect(screen.getByRole('button', { name: 'more.trigger' })).toHaveAttribute('data-share-trigger');
+    const menu = openMoreMenu();
+    expect(within(menu).getByRole('menuitem', { name: 'more.print' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'more.json' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'more.csv' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'more.saveTemplate' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: /more\.history/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'planner.reset', hidden: true })).toBeNull();
   });
 
   it('opens no edit dialog and ignores editing shortcuts', () => {
@@ -187,9 +193,15 @@ describe('a session shared for viewing', () => {
     await screen.findByText('Intro');
     expectReadOnlyTimeline();
     expect(screen.getByText('planner.readOnlyView.sharedTitle')).toBeInTheDocument();
-    // The share dialog (snapshot and exports) stays available, closing leads to the overview.
-    // The session is shared (with this person), which the button says.
-    expect(screen.getByRole('button', { name: 'planner.shareShared' })).toBeInTheDocument();
+    // The share dialog (shared with you, snapshot link, leave) stays available; viewers see no count.
+    // „…“ has output and my view, no session template, no history.
+    expect(screen.getByRole('button', { name: 'planner.shareLabel' })).toHaveAttribute('data-share-trigger');
+    const menu = openMoreMenu();
+    expect(within(menu).getByRole('menuitem', { name: 'more.print' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'more.saveTemplate' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: /more\.history/ })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'settings.aiEdit' })).toBeNull();
+    fireEvent.keyDown(menu, { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'planner.reset' }));
     expect(screen.getByTestId('where').textContent).toBe('/');
   });

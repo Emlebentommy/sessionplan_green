@@ -162,11 +162,6 @@
     "shortcuts": {
       "label": "Single-key keyboard shortcuts",
       "description": "Turn them off if you use voice input or assistive tools that send keystrokes."
-    },
-    "device": {
-      "title": "On this device",
-      "description": "Only applies to this browser.",
-      "sidebarCollapsed": "Start with the sidebar collapsed"
     }
   },
   "library": {
@@ -376,11 +371,6 @@
       "label": "Default font",
       "description": "Used by everyone who hasn't chosen their own font – also on the login page."
     }
-  },
-  "sidebar": {
-    "allSettings": "All settings",
-    "importAsNewSession": "Import JSON as new session",
-    "close": "Close sidebar"
   },
   "passkeys": {
     "title": "Passkeys",

@@ -1318,7 +1318,10 @@ einer der Schlüssel. Antwort: `{ "favorite": true, "archivedAt": "2026-12-16T09
 
 Konten mit Zugriff stehen von selbst bei den Mitwirkenden (`data.persons`), verknüpft über
 `persons[].userId` (`api/_lib/member_persons.php`). Es gibt keine eigene Route dafür; der Server
-gleicht die Personen bei jedem Zugriffs-Ereignis in derselben Transaktion ab.
+gleicht die Personen bei jedem Zugriffs-Ereignis in derselben Transaktion ab. Sessions, die vor
+Version 14 entstanden sind, werden nicht nachträglich abgeglichen: Wer dort schon Zugriff hatte,
+erscheint erst mit dem nächsten Zugriffs-Ereignis für dieses Konto (die Owner-Person also nicht von
+selbst).
 
 **Zugriff bekommen** – der Server hängt `{ id, name, color, userId }` am Ende von `persons` an,
 falls noch keine Person mit dem Konto verknüpft ist (nie über den Namen):

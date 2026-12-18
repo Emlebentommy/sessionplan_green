@@ -7,7 +7,7 @@
  * bottom; Hinzufügen and Mitwirkende open as a non-modal dock above it, and
  * Session einrichten as a full-screen dialog.
  */
-import { isPeopleDragId } from '@/lib/peopleDrop';
+export { isPanelDragId } from '@/lib/peopleDrop';
 
 export type ToolId = 'add' | 'people' | 'setup';
 export const TOOL_IDS: readonly ToolId[] = ['add', 'people', 'setup'];
@@ -28,8 +28,15 @@ export const TOOL_GAP = 12;
 /** Panel width from 1280 px and between 1024 and 1279 px. */
 export const PANEL_WIDTH_XL = 296;
 export const PANEL_WIDTH_LG = 272;
-/** Space before the plan without a tool bar (read-only, Live). */
+/** Space before the plan without a tool bar (read-only views). */
 export const CONTENT_INSET_PLAIN = 16;
+/** The collapsed tool bar's handle at the left edge (≥ lg): 28 × 44 px. */
+export const COLLAPSED_HANDLE_WIDTH = 28;
+/** Space before the plan while the tool bar is collapsed (the handle plus a gap). */
+export const CONTENT_INSET_COLLAPSED = COLLAPSED_HANDLE_WIDTH + TOOL_GAP;
+/** The floating „Werkzeugleiste ausklappen“ button below lg (44 px) and its distance to the edges. */
+export const FLOATING_BUTTON_SIZE = 44;
+export const FLOATING_BUTTON_GAP = 12;
 /** Space between an open panel and the plan. */
 export const PANEL_PLAN_GAP = 16;
 /** Height of the bottom tool bar (below lg; plus the safe area). */
@@ -56,14 +63,24 @@ export const dockHeight = (viewportHeight: number, size: DockSize, barHeight = B
 /** Panel width for a viewport width (≥ lg). */
 export const panelWidth = (viewportWidth: number): number => (viewportWidth >= 1280 ? PANEL_WIDTH_XL : PANEL_WIDTH_LG);
 
-/** Space before the plan (≥ lg): plain, the tool bar, or the bar plus an open panel. */
-export const contentInset = ({ toolBar, panelOpen, width }: { toolBar: boolean; panelOpen: boolean; width: number }): number => {
+/** Space before the plan (≥ lg): plain, the collapsed handle, the tool bar, or the bar plus an open panel. */
+export const contentInset = ({ toolBar, collapsed = false, panelOpen, width }: {
+  toolBar: boolean;
+  collapsed?: boolean;
+  panelOpen: boolean;
+  width: number;
+}): number => {
   if (!toolBar) return CONTENT_INSET_PLAIN;
+  if (collapsed) return CONTENT_INSET_COLLAPSED;
   const bar = TOOL_BAR_WIDTH + TOOL_GAP;
   return panelOpen ? bar + panelWidth(width) + PANEL_PLAN_GAP : bar;
 };
 
-/** CSS variables set by the planner (see src/index.css). */
+/** Left padding of the sticky planner chrome (≥ lg): its first box starts right of the tool bar (x = 84), never moving with a panel. */
+export const chromeInset = ({ toolBar, collapsed = false }: { toolBar: boolean; collapsed?: boolean }): number =>
+  toolBar && !collapsed ? TOOL_BAR_WIDTH + TOOL_GAP - CONTENT_INSET_PLAIN : 0;
+
+/** CSS variables set by the planner on `<html>` (see src/index.css). */
 export const CSS_VARS = {
   /** Height of the sticky planner chrome: the panel starts below it. */
   chromeHeight: '--planner-chrome-h',
@@ -78,9 +95,3 @@ export const CSS_VARS = {
 export const categoryDragId = (blockTypeId: string) => `blocktype-${blockTypeId}`;
 export const templateDragId = (templateId: string) => `library-${templateId}`;
 export const structureDragId = (type: 'new-block' | 'new-group' | 'new-breakout') => `special-${type}`;
-
-const PANEL_DRAG_PREFIXES = ['blocktype-', 'library-', 'special-'] as const;
-
-/** The draggable ID belongs to a row of a tool panel (categories, structure, templates, persons, teams). */
-export const isPanelDragId = (id: unknown): boolean =>
-  isPeopleDragId(id) || (typeof id === 'string' && PANEL_DRAG_PREFIXES.some((prefix) => id.startsWith(prefix)));

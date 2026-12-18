@@ -148,6 +148,43 @@ function json_container_count(string $json, int $stop = PHP_INT_MAX): int
 }
 
 /**
+ * Ob ein String-Token (Schlüssel oder Wert) in einem JSON-Text roh mehr als
+ * $max Bytes lang ist, ohne zu dekodieren. Die rohe Länge ist nie kleiner als
+ * die Zahl der Zeichen nach dem Dekodieren: false heißt sicher „kein String
+ * länger als $max Zeichen“ (schneller Vorfilter).
+ */
+function json_has_long_string(string $json, int $max): bool
+{
+    $length = strlen($json);
+    if ($length <= $max) {
+        return false;
+    }
+    $i = 0;
+    while (true) {
+        $i += strcspn($json, '"', $i);
+        if ($i >= $length) {
+            return false;
+        }
+        $start = ++$i;
+        while (true) {
+            $i += strcspn($json, '"\\', $i);
+            if ($i >= $length) {
+                return $length - $start > $max; // nicht abgeschlossen
+            }
+            if ($json[$i] === '\\') {
+                $i += 2;
+                continue;
+            }
+            break;
+        }
+        if ($i - $start > $max) {
+            return true;
+        }
+        $i++;
+    }
+}
+
+/**
  * Ob gültiges JSON höchstens $maxDepth Ebenen (Objekte und Listen) tief
  * verschachtelt ist.
  */

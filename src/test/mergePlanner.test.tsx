@@ -2,11 +2,11 @@
  * Wave 6 people (R4 + R5) in the real planner with the fake API:
  * - „Zusammenlegen“ from the share dialog is ONE undo step: the toast's Undo
  *   brings both entries and their assignments back and saves them;
- * - „Mit Konto zusammenlegen …“ in the „Mitwirkende“ row menu (owner and
- *   editors; an editor sees why a merge that changes who reads a restricted
- *   field needs the owner);
+ * - „Mit Konto zusammenlegen …“ in the „Mitwirkende“ row menu, as a view of
+ *   the panel (owner and editors; an editor sees why a merge that changes who
+ *   reads a restricted field needs the owner);
  * - persons whose account has no access any more are greyed out and marked
- *   „Inaktiv“ (sidebar and card avatars);
+ *   „Inaktiv“ („Mitwirkende“ and card avatars);
  * - sharing from the planner's dialog shows the new account's person at
  *   once, without a reload and without a conflict.
  */
@@ -22,6 +22,7 @@ import { resetPrefs } from '@/lib/userPrefsStore';
 import type { Person, PlanField, WorkshopData } from '@/types/workshop';
 import { createFakeApi, type FakeApi } from './fake-api';
 import { clearAllStorage, makeBlock, makeWorkshop } from './test-helpers';
+import { openMenuOf, openTool, resetScreen, setScreen } from './planner-tools';
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -88,15 +89,34 @@ const open = ({ as = OLGA, restricted = false, shares = { [ALEX]: 'edit', [BEA]:
 const stored = (api: FakeApi, sessionId: string) => api.sessions.get(sessionId)!.data;
 const membersLoaded = (api: FakeApi) => waitFor(() => expect(api.requests.some((r) => r.method === 'GET' && /\/members$/.test(r.path))).toBe(true));
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-item-id="${id}"]`)!;
-const openPersonsSection = () => fireEvent.click(screen.getAllByRole('button', { name: /sidebar\.persons/ })[0]);
+const openPersonsSection = () => openTool('people');
+/** „Mit Konto zusammenlegen …“ from the row „…“ of a person: the merge view of „Mitwirkende“. */
+const openMergeView = (personId: string) => {
+  const panel = openTool('people');
+  const menu = openMenuOf(panel.querySelector<HTMLElement>(`[data-person-id="${personId}"] [data-row-menu-trigger]`)!);
+  fireEvent.click(within(menu).getByRole('menuitem', { name: 'tools.people.merge' }));
+  return panel.querySelector<HTMLElement>('[data-panel-view="merge"]')!;
+};
+const mergeEntries = () => [...document.querySelectorAll<HTMLElement>('#tool-panel-people [data-person-id]')]
+  .filter((row) => {
+    const menu = openMenuOf(row.querySelector<HTMLElement>('[data-row-menu-trigger]')!);
+    const has = within(menu).queryByRole('menuitem', { name: 'tools.people.merge' }) !== null;
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    return has;
+  })
+  .map((row) => row.getAttribute('data-person-id'));
 const openShareDialog = async () => {
   fireEvent.click(screen.getByRole('button', { name: /^planner\.share/ }));
   return screen.findByRole('dialog');
 };
 const rowOf = (userId: number) => document.querySelector<HTMLElement>(`[data-member-person="${userId}"]`)!;
 
-beforeEach(() => clearAllStorage());
+beforeEach(() => {
+  clearAllStorage();
+  setScreen({ width: 1440 });
+});
 afterEach(() => {
+  resetScreen();
   vi.unstubAllGlobals();
   setCsrfToken(null);
   resetPrefs();
@@ -128,19 +148,16 @@ describe('merging in the planner', () => {
     expect(stored(api, sessionId).items[2].personIds).toEqual(['p-bea-auto']);
   });
 
-  it('offers „Mit Konto zusammenlegen …“ in the row menu of a person without account', async () => {
+  it('offers „Mit Konto zusammenlegen …“ in the row menu of a person without account (a view of the panel)', async () => {
     const { api, sessionId } = open();
     await screen.findByDisplayValue('Begrüßung');
     await membersLoaded(api);
     openPersonsSection();
-    // Linked persons have no such entry.
-    const entries = screen.getAllByRole('button', { name: 'sidebar.mergeWithAccountOf' });
-    // Bea Berg (by hand) and Jana: the two persons without account.
-    expect(entries).toHaveLength(2);
-    fireEvent.click(entries[1]);
+    // Linked persons have no such entry: Bea Berg (by hand) and Jana are the two persons without account.
+    expect(mergeEntries()).toEqual(['p-bea', 'p-jana']);
 
-    const dialog = await screen.findByRole('dialog');
-    const form = dialog.querySelector<HTMLElement>('[data-merge-form="person"]')!;
+    const view = openMergeView('p-jana');
+    const form = view.querySelector<HTMLElement>('[data-merge-form="person"]')!;
     // Accounts without person first, then those already listed (Gerd has no access: not offered).
     expect(within(form).getAllByRole('radio').map((radio) => radio.closest('label')!.textContent)).toEqual([
       'CCarl', 'Omerge.youmerge.alreadyListed', 'AAlexmerge.alreadyListed', 'BBBea Bergmerge.alreadyListed',
@@ -149,7 +166,9 @@ describe('merging in the planner', () => {
     fireEvent.click(within(form).getByRole('radio', { name: 'merge.keepName' }));
     fireEvent.click(within(form).getByRole('button', { name: 'merge.confirm' }));
     await waitFor(() => expect(stored(api, sessionId).persons!.find((person) => person.id === 'p-jana')?.userId).toBe(CARL));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Back to the list (no dialog at all).
+    await waitFor(() => expect(document.querySelector('[data-panel-view="merge"]')).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('lets an editor merge too, and says why a merge that changes who reads a restricted field needs the owner', async () => {
@@ -157,8 +176,7 @@ describe('merging in the planner', () => {
     await screen.findByDisplayValue('Begrüßung');
     await membersLoaded(api);
     openPersonsSection();
-    fireEvent.click(screen.getAllByRole('button', { name: 'sidebar.mergeWithAccountOf' })[0]); // Bea Berg (by hand)
-    const dialog = await screen.findByRole('dialog');
+    const dialog = openMergeView('p-bea'); // Bea Berg (by hand)
     // Same name: Bea's account is chosen, and the hidden „Budget“ names this entry.
     expect(within(dialog).getAllByRole('radio')[0]).toBeChecked();
     expect(within(dialog).getByRole('alert')).toHaveTextContent('merge.ownerOnly');
@@ -167,11 +185,10 @@ describe('merging in the planner', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: /Carl/ }));
     expect(within(dialog).getByRole('alert')).toHaveTextContent('merge.ownerOnly');
     fireEvent.click(within(dialog).getByRole('button', { name: 'merge.cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-panel-view="merge"]')).toBeNull());
 
     // Jana with Carl's account changes nobody's reading: allowed for editors.
-    fireEvent.click(screen.getAllByRole('button', { name: 'sidebar.mergeWithAccountOf' })[1]);
-    const second = await screen.findByRole('dialog');
+    const second = openMergeView('p-jana');
     fireEvent.click(within(second).getByRole('radio', { name: /Carl/ }));
     fireEvent.click(within(second).getByRole('radio', { name: 'merge.accountName' }));
     fireEvent.click(within(second).getByRole('button', { name: 'merge.confirm' }));
@@ -200,9 +217,12 @@ describe('inactive persons in the planner', () => {
       expect(found).not.toBeNull();
       return found!;
     });
-    expect(badge.closest('[data-people-drag-row], .sidebar-item')).toHaveTextContent('Gerd');
-    // Still deletable.
-    expect(screen.getAllByRole('button', { name: 'sidebar.deletePersonNamed' }).length).toBeGreaterThan(0);
+    const row = badge.closest<HTMLElement>('[data-person-id]')!;
+    expect(row).toHaveTextContent('Gerd');
+    // Still deletable (and „Verknüpfung lösen“ cleans up).
+    const menu = openMenuOf(row.querySelector<HTMLElement>('[data-row-menu-trigger]')!);
+    expect(within(menu).getByRole('menuitem', { name: 'tools.people.deletePerson' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'tools.people.unlink' })).toBeInTheDocument();
   });
 
   it('marks the inactive person in the presenter (facilitation view)', async () => {
@@ -236,7 +256,7 @@ describe('sharing from the planner', () => {
 
     await waitFor(() => expect(stored(api, sessionId).persons!.some((person) => person.userId === CARL)).toBe(true));
     // The planner polled at once (no need to wait for the next poll).
-    await waitFor(() => expect(document.querySelectorAll('.sidebar-item')).not.toHaveLength(0));
+    await waitFor(() => expect(document.querySelectorAll('#tool-panel-people [data-person-id]')).not.toHaveLength(0));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });

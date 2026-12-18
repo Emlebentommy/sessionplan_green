@@ -14,10 +14,11 @@ import { DndContext, type DragEndEvent, type DragOverEvent, type DragStartEvent 
 import type { TFunction } from 'i18next';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DragDropProvider } from '@/hooks/useDragDropContext';
-import { PEOPLE_AUTOSCROLL, pageScrollStep, useDragHandlers } from '@/hooks/useDragHandlers';
+import { PANEL_AUTOSCROLL, pageScrollStep, useDragHandlers } from '@/hooks/useDragHandlers';
 import { PEOPLE_DRAG_OVERLAY_CLASS } from '@/lib/collisionDetection';
 import type { PeopleDragData } from '@/lib/peopleDrop';
-import { PersonsPanel } from '@/modules/sidebar/PersonsPanel';
+import { PeoplePanelHarness } from './panel-harness';
+import { panelEnv } from './planner-tools';
 import { BlockCard } from '@/modules/timeline/BlockCard';
 import { GroupCard } from '@/modules/timeline/GroupCard';
 import { BreakoutCard } from '@/modules/timeline/BreakoutCard';
@@ -199,10 +200,10 @@ describe('drag handlers: persons and teams', () => {
     expect(h.onPeopleDrop).not.toHaveBeenCalled();
   });
 
-  it('lets a person drag scroll the sidebar list only while the pointer is over it', () => {
+  it('lets a person drag scroll the panel body only while the pointer is over it', () => {
     const h = setupHandlers(items);
     const sidebar = document.createElement('div');
-    sidebar.setAttribute('data-sidebar-scroll', '');
+    sidebar.setAttribute('data-tools-scroll', '');
     sidebar.getBoundingClientRect = () => ({ left: 0, right: 288, top: 0, bottom: 900, width: 288, height: 900, x: 0, y: 0, toJSON: () => ({}) });
     const page = document.createElement('div');
     const canScroll = () => h.result.current.autoScroll.canScroll!;
@@ -223,15 +224,35 @@ describe('drag handlers: persons and teams', () => {
     expect(canScroll()(document.documentElement)).toBe(true);
   });
 
-  it('uses a narrow, slow autoscroll band while a person or team is dragged (teams near the edge stay reachable)', () => {
+  it('guards every drag from a panel the same way: a category from „Hinzufügen“ scrolls the page, not the panel (SIDEBAR_SPEC §6.2)', () => {
+    const h = setupHandlers(items);
+    const panel = document.createElement('div');
+    panel.setAttribute('data-tools-scroll', '');
+    panel.getBoundingClientRect = () => ({ left: 84, right: 380, top: 80, bottom: 900, width: 296, height: 820, x: 84, y: 80, toJSON: () => ({}) });
+    const canScroll = () => h.result.current.autoScroll.canScroll!;
+    start(h.result, 'blocktype-talk', { type: 'blocktype', blockType: blockTypes[0] });
+    expect(h.result.current.autoScroll).toMatchObject(PANEL_AUTOSCROLL);
+    act(() => { window.dispatchEvent(new MouseEvent('pointermove', { clientX: 700, clientY: 890 })); });
+    expect(canScroll()(panel)).toBe(false);
+    expect(canScroll()(document.documentElement)).toBe(false);
+    act(() => { window.dispatchEvent(new MouseEvent('pointermove', { clientX: 200, clientY: 890 })); });
+    expect(canScroll()(panel)).toBe(true);
+    act(() => h.result.current.handleDragEnd({ active: active('blocktype-talk', { type: 'blocktype', blockType: blockTypes[0] }), over: null } as unknown as DragEndEvent));
+    // A card of the plan: dnd-kit's defaults again.
+    start(h.result, 'b1', undefined);
+    expect(canScroll()(panel)).toBe(true);
+    expect(h.result.current.autoScroll.threshold).toBeUndefined();
+  });
+
+  it('uses a narrow, slow autoscroll band while a row of a panel is dragged (teams near the edge stay reachable)', () => {
     const h = setupHandlers(items);
     // Block drags: dnd-kit's defaults (no threshold or acceleration given).
     expect(h.result.current.autoScroll.threshold).toBeUndefined();
     expect(h.result.current.autoScroll.acceleration).toBeUndefined();
     start(h.result, 'person:c', PERSON_C);
-    expect(h.result.current.autoScroll).toMatchObject(PEOPLE_AUTOSCROLL);
+    expect(h.result.current.autoScroll).toMatchObject(PANEL_AUTOSCROLL);
     // About 40 px of a 717 px list instead of 143 px.
-    expect(PEOPLE_AUTOSCROLL.threshold.y * 717).toBeLessThan(45);
+    expect(PANEL_AUTOSCROLL.threshold.y * 717).toBeLessThan(45);
     act(() => h.result.current.handleDragEnd({ active: active('person:c', PERSON_C), over: null } as unknown as DragEndEvent));
     expect(h.result.current.autoScroll.threshold).toBeUndefined();
   });
@@ -264,7 +285,7 @@ describe('drag handlers: persons and teams', () => {
     expect(pageScrollStep(420, 500)).toBeGreaterThan(0);
   });
 
-  it('scrolls the page while a person is dragged near the bottom edge, not over the sidebar list', () => {
+  it('scrolls the page while a person is dragged near the bottom edge, not over the panel', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
     try {
@@ -381,63 +402,64 @@ describe('cards as targets', () => {
   });
 });
 
-const renderPanel = (props: Partial<Parameters<typeof PersonsPanel>[0]> = {}, drag: PeopleDragData | null = null) => render(withDrag(
-  <PersonsPanel
-    persons={persons}
-    teams={teams}
-    isOpen
-    onToggle={noop}
-    onAddPerson={noop}
-    editingPersonId={null}
-    onStartEditPerson={noop}
+type PanelOptions = { dragEnabled?: boolean; persons?: Person[]; teams?: Team[]; teamChangeWarning?: (person: Person, teamId: string | null) => string | null };
+const renderPanel = ({ dragEnabled = false, persons: shown = persons, teams: shownTeams = teams, teamChangeWarning }: PanelOptions = {}, drag: PeopleDragData | null = null) => render(withDrag(
+  <PeoplePanelHarness
+    env={panelEnv({ dragEnabled, finePointer: window.matchMedia('(pointer: fine)').matches })}
+    persons={shown}
+    teams={shownTeams}
+    onAddPerson={() => 'p'}
     onUpdatePerson={noop}
     onDeletePerson={noop}
-    showNewPersonForm={false}
-    newPersonColor="#6B7280"
-    onShowNewPersonForm={noop}
-    onHideNewPersonForm={noop}
-    onAddTeam={noop}
+    onAddTeam={() => 't'}
     onUpdateTeam={noop}
     onDeleteTeam={noop}
-    {...props}
+    personTeamWarning={teamChangeWarning}
+    mergeEnv={null}
   />,
   { drag },
 ));
 
 describe('„Mitwirkende“ rows', () => {
-  it('drags persons and teams by their name only, without tab stops or roles', () => {
+  it('drags persons and teams by their name (the row button), pointer only: no keyboard drag, no roledescription', () => {
     renderPanel({ dragEnabled: true });
     const handles = Array.from(document.querySelectorAll('[data-person-drag]'));
     expect(handles.map((handle) => handle.getAttribute('data-person-drag')).sort()).toEqual(['a', 'b', 'c', 'd']);
     for (const handle of handles) {
-      expect(handle).not.toHaveAttribute('tabindex');
-      expect(handle).not.toHaveAttribute('role');
+      // A real button of the list (one tab stop per list, roving focus), opening „Person bearbeiten“.
+      expect(handle.tagName).toBe('BUTTON');
+      expect(handle).toHaveAttribute('data-tool-row');
       expect(handle).not.toHaveAttribute('aria-roledescription');
+      expect(handle).not.toHaveAttribute('aria-describedby');
       expect(handle).toHaveClass('touch-pan-y', 'cursor-grab');
-      // The row's actions are next to the handle, not in it.
+      // The row's „…“ is next to the handle, not in it.
       expect(handle.querySelector('button')).toBeNull();
-      expect(handle.parentElement!.querySelector('button')).not.toBeNull();
+      expect(handle.parentElement!.querySelector('[data-row-menu-trigger]')).not.toBeNull();
     }
+    // Keyboard: Space on the name opens its view (a button), never starts a drag.
+    fireEvent.keyDown(handles[0], { key: ' ', code: 'Space' });
+    expect(document.querySelector('[data-people-overlay]')).toBeNull();
     // The name still truncates.
     expect(within(handles.find((handle) => handle.getAttribute('data-person-drag') === 'c') as HTMLElement).getByText('Carla Diaz')).toHaveClass('truncate');
-    // Teams with members only.
-    expect(Array.from(document.querySelectorAll('[data-team-drag]')).map((handle) => handle.getAttribute('data-team-drag'))).toEqual(['tech', 'mod']);
+    // Teams with members only (an empty team's row only opens its view).
+    expect(Array.from(document.querySelectorAll('[data-team-drag].cursor-grab')).map((handle) => handle.getAttribute('data-team-drag'))).toEqual(['tech', 'mod']);
   });
 
   it('is not draggable without dragEnabled (below lg, or outside the planner)', () => {
     renderPanel();
-    expect(document.querySelector('[data-person-drag]')).toBeNull();
-    expect(document.querySelector('[data-team-drag]')).toBeNull();
+    // Same rows (they open their views), without dragging.
+    expect(document.querySelector('[data-person-drag]')).not.toHaveClass('cursor-grab');
+    expect(document.querySelector('[data-team-drag]')).not.toHaveClass('cursor-grab');
     expect(screen.getByText('Carla Diaz')).toBeInTheDocument();
   });
 
   it('shows the hint on fine pointers only', () => {
     window.matchMedia = ((query: string) => ({ ...originalMatchMedia(query), matches: query === '(pointer: fine)' })) as typeof window.matchMedia;
     const { unmount } = renderPanel({ dragEnabled: true });
-    expect(document.querySelector('[data-people-drag-hint]')).toHaveTextContent('people.drop.hint');
+    expect(document.querySelector('[data-people-drag-hint]')).toHaveTextContent('tools.people.dragHint');
     unmount();
     renderPanel({ dragEnabled: true, teams: [] });
-    expect(document.querySelector('[data-people-drag-hint]')).toHaveTextContent('people.drop.hintNoTeams');
+    expect(document.querySelector('[data-people-drag-hint]')).toHaveTextContent('tools.people.dragHintNoTeams');
   });
 });
 
@@ -521,10 +543,10 @@ describe('the overlay', () => {
 });
 
 describe('the "+" and the cards together', () => {
-  it('a row click on the name does nothing (no edit, no drag)', () => {
-    const onStartEditPerson = vi.fn();
-    renderPanel({ dragEnabled: true, onStartEditPerson });
+  it('a click on the name opens „Person bearbeiten“ (no drag)', () => {
+    renderPanel({ dragEnabled: true });
     fireEvent.click(document.querySelector('[data-person-drag="c"]')!);
-    expect(onStartEditPerson).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-panel-view="person-edit"]')).not.toBeNull();
+    expect(document.querySelector('[data-people-overlay]')).toBeNull();
   });
 });

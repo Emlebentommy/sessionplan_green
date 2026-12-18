@@ -17,7 +17,7 @@
  * sees why only the owner can do it, and cannot confirm; any refusal of the
  * server shows in the form, which stays open. Escape cancels the form only
  * (`data-inline-form`; the share dialog keeps itself open for it).
- * Used by: MemberPersonStatus (share dialog), MergePersonDialog (row menu).
+ * Used by: MemberPersonStatus (share dialog) and the merge view of „Mitwirkende“ (src/modules/tools/people/MergeView.tsx).
  */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';

@@ -22,7 +22,7 @@ export const seededRandom = (seed: number): (() => number) => {
 
 export interface RandomUpgradeCase {
   input: Record<string, unknown>;
-  options: { maxFields: number; dropLibraryMaterial: boolean };
+  options: { maxFields: number; dropLibraryMaterial: boolean; reservedIds?: string[] };
 }
 
 const WIDTHS = ['full', 'half', 'third', 'auto', undefined, 7];
@@ -136,8 +136,8 @@ export const randomUpgradeCase = (rnd: () => number): RandomUpgradeCase => {
       return field;
     });
   }
-  return {
-    input,
-    options: { maxFields: pick([20, 20, 20, 20, 0, 1, 3, 19]), dropLibraryMaterial: chance(0.8) },
-  };
+  const options: RandomUpgradeCase['options'] = { maxFields: pick([20, 20, 20, 20, 0, 1, 3, 19]), dropLibraryMaterial: chance(0.8) };
+  // Fields hidden from the writer (server): never the target, never reused.
+  if (chance(0.15)) options.reservedIds = pick([['material-field'], ['material-field', 'material-field-2'], ['material-field-2', 'f1']]);
+  return { input, options };
 };

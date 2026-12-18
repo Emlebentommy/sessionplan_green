@@ -22,6 +22,7 @@
  * Pure: the input is never changed; without anything to upgrade the same
  * object is returned.
  */
+import { MAX_LONGTEXT_LENGTH } from '@/lib/plan-fields';
 import type { WorkshopData, WorkshopItem } from '@/types/workshop';
 
 /** Id of the own field „Material“ that old material values move into. */
@@ -95,7 +96,28 @@ export interface PlanUpgradeOptions {
   maxFields?: number;
   /** false keeps library texts too (default true). */
   dropLibraryMaterial?: boolean;
+  /**
+   * Field ids that are never the target and never given to a new field (on the
+   * server: the fields hidden from the writer). Default none.
+   */
+  reservedIds?: readonly string[];
 }
+
+/** Length in Unicode code points (PHP mb_strlen), without allocating. */
+export const codePointLength = (value: string): number => {
+  let length = value.length;
+  for (let i = 0; i < value.length - 1; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        length--;
+        i++;
+      }
+    }
+  }
+  return length;
+};
 
 export interface PlanUpgradeReport {
   changed: boolean;
@@ -165,8 +187,28 @@ const emptyReport = (): PlanUpgradeReport => ({
   textFields: [],
 });
 
+/**
+ * Field ids whose value in at least one of `found` would grow above
+ * MAX_LONGTEXT_LENGTH when the material is appended ("old\n\nnew").
+ * Mirrors plan_upgrade_overflowing_fields().
+ */
+const overflowingFields = (found: Array<[Obj, string]>): Set<string> => {
+  const over = new Set<string>();
+  for (const [item, text] of found) {
+    if (!has(item, 'fieldValues') || !isObj(item.fieldValues)) continue;
+    let textLength: number | null = null;
+    for (const [key, old] of Object.entries(item.fieldValues)) {
+      // UTF-16 units >= code points: certainly fits.
+      if (over.has(key) || typeof old !== 'string' || old === '' || old === text || old.length + 2 + text.length <= MAX_LONGTEXT_LENGTH) continue;
+      textLength ??= codePointLength(text);
+      if (codePointLength(old) + 2 + textLength > MAX_LONGTEXT_LENGTH) over.add(key);
+    }
+  }
+  return over;
+};
+
 /** The algorithm, in place on `data` (a private copy). Mirrors plan_upgrade() step by step. */
-const upgradeInPlace = (data: Obj, maxFields: number, dropLibraryMaterial: boolean): PlanUpgradeReport => {
+const upgradeInPlace = (data: Obj, maxFields: number, dropLibraryMaterial: boolean, reservedIds: readonly string[]): PlanUpgradeReport => {
   const report = emptyReport();
 
   // 1. Built-in settings: was material on, with which width?
@@ -216,11 +258,21 @@ const upgradeInPlace = (data: Obj, maxFields: number, dropLibraryMaterial: boole
     const fields: unknown[] = fieldsUsable && has(data, 'fields') && Array.isArray(data.fields) ? data.fields : [];
     let target: string | null = null;
     if (fieldsUsable) {
+      // The first definition per id, looked up once (linear even with very many fields).
+      const byId = new Map<string, Obj>();
+      for (const f of fields) {
+        if (isObj(f) && has(f, 'id') && typeof f.id === 'string' && !byId.has(f.id)) byId.set(f.id, f);
+      }
+      const reserved = new Set(reservedIds);
+      const overflowing = overflowingFields(found);
       // First id of material-field, material-field-2, …: a text field with it is the target,
-      // a free one is created, another field with it is skipped.
-      for (let n = 1; ; n++) {
+      // a free one is created, another (or reserved) field with it is skipped. One of the
+      // first byId.size + reserved.size + 1 ids is free.
+      const last = byId.size + reserved.size + 1;
+      for (let n = 1; n <= last; n++) {
         const candidate = n === 1 ? MATERIAL_FIELD_ID : `${MATERIAL_FIELD_ID}-${n}`;
-        const existing = fields.find((f): f is Obj => isObj(f) && has(f, 'id') && f.id === candidate) ?? null;
+        if (reserved.has(candidate)) continue;
+        const existing = byId.get(candidate) ?? null;
         if (existing === null) {
           if (fields.length < maxFields) {
             fields.push({ id: candidate, name: MATERIAL_FIELD_NAME, type: 'longtext', width: materialWidth ?? 'half' });
@@ -236,7 +288,7 @@ const upgradeInPlace = (data: Obj, maxFields: number, dropLibraryMaterial: boole
           }
           break;
         }
-        if (has(existing, 'type') && existing.type === 'longtext') {
+        if (has(existing, 'type') && existing.type === 'longtext' && !overflowing.has(candidate)) {
           target = candidate;
           report.materialTarget = 'existing';
           break;
@@ -276,7 +328,7 @@ const copyOf = <T>(value: T): T => structuredClone(value);
 export const upgradePlanDataWithReport = <T>(data: T, options: PlanUpgradeOptions = {}): { data: T; report: PlanUpgradeReport } => {
   if (!planNeedsUpgrade(data)) return { data, report: emptyReport() };
   const copy = copyOf(data);
-  const report = upgradeInPlace(copy as unknown as Obj, options.maxFields ?? 20, options.dropLibraryMaterial ?? true);
+  const report = upgradeInPlace(copy as unknown as Obj, options.maxFields ?? 20, options.dropLibraryMaterial ?? true, options.reservedIds ?? []);
   return { data: copy, report };
 };
 

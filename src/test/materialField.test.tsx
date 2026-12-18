@@ -22,6 +22,7 @@ import type { WorkshopSource } from '@/lib/workshopServer';
 import { MAX_FIELDS, type PlanField, type WorkshopData, type WorkshopItem } from '@/types/workshop';
 import { clearAllStorage, makeBlock, makeWorkshop } from './test-helpers';
 import { OWNER_ID, serveSession, stopServing, type ServedSession } from './planner-session';
+import { openTool, resetScreen, setScreen } from './planner-tools';
 
 const SPEAKER: PlanField = { id: 'f-speaker', name: 'Redner*in', type: 'longtext', width: 'half' };
 const MOTION: PlanField = { id: 'f-motion', name: 'Antragsnummer', type: 'longtext', width: 'half' };
@@ -47,8 +48,16 @@ const open = (data: WorkshopData, prepare?: (served: ServedSession) => void) => 
 };
 
 const stored = (served: ServedSession) => served.api.sessions.get(served.sessionId)!.data;
-const sidebar = () => document.querySelector('aside')!;
-const openSection = (name: RegExp) => fireEvent.click(within(sidebar()).getByRole('button', { name }));
+const sidebar = () => document.querySelector<HTMLElement>('[data-planner-tools]')!;
+/** A block template's row in „Hinzufügen“ (opened), found when the library has loaded. */
+const templateRow = async (name: string) => {
+  const panel = openTool('add');
+  return waitFor(() => {
+    const row = [...panel.querySelectorAll<HTMLElement>('[data-template-id] [data-tool-row]')].find((element) => element.querySelector('[data-row-name]')?.textContent === name);
+    if (!row) throw new Error(`no template ${name}`);
+    return row;
+  });
+};
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-item-id="${id}"]`)!;
 /** A library block in the old format (material) or the new one: the client upgrades it on load. */
 const libraryWith = (served: ServedSession, extra: Record<string, unknown>) => {
@@ -72,9 +81,13 @@ const libraryWith = (served: ServedSession, extra: Record<string, unknown>) => {
 describe('„Material“ in the planner', () => {
   beforeEach(() => {
     clearAllStorage();
+    setScreen({ width: 1440 });
     window.history.replaceState(null, '', '/');
   });
-  afterEach(stopServing);
+  afterEach(() => {
+    stopServing();
+    resetScreen();
+  });
 
   it('opens a session in the old format with the own field „Material“ and saves nothing just for loading', async () => {
     const legacy = {
@@ -91,9 +104,10 @@ describe('„Material“ in the planner', () => {
     expect(card('b1').querySelector('[data-field-id="material-field"]')).toHaveAttribute('data-width', 'half');
     expect(card('b1').querySelector('[data-builtin-field="notes"]')).toHaveAttribute('data-width', 'half');
 
-    openSection(/panel\.title/);
-    expect(within(sidebar()).queryByRole('switch')).toBeNull();
-    expect(sidebar().querySelector('[data-field-id="material-field"]')).toHaveTextContent('Material');
+    const setup = openTool('setup');
+    // No material switch any more (the only switch is „Breite Ansicht“).
+    expect(within(setup).getAllByRole('switch')).toHaveLength(1);
+    expect(setup.querySelector('[data-field-id="material-field"]')).toHaveTextContent('Material');
 
     await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(served.api.requestsTo('PUT', /\/sessions\//)).toHaveLength(0);
@@ -120,11 +134,12 @@ describe('„Material“ in the planner', () => {
   it('offers „Feld „Material“ anlegen“ for a library entry with material; the field and its values come in one undo step', async () => {
     const served = open(makeWorkshop({ items: [makeBlock({ id: 'b1', title: 'Wahlgang' })] }), (s) => libraryWith(s, { material: 'Stimmkarten' }));
     await screen.findByDisplayValue('Wahlgang');
-    openSection(/sidebar\.blockTemplates/);
-    fireEvent.click(await within(sidebar()).findByText('Pause'));
-    expect(await screen.findByText('dialog.addedFromLibrary')).toBeInTheDocument();
+    fireEvent.click(await templateRow('Pause'));
+    // Appended without a success toast (the panel stays open; the card is shown and announced).
+    expect(await screen.findByDisplayValue('Pause')).toBeInTheDocument();
+    expect(screen.queryByText('dialog.addedFromLibrary')).toBeNull();
 
-    fireEvent.click(within(sidebar()).getByText('Abstimmung'));
+    fireEvent.click(await templateRow('Abstimmung'));
     expect(await screen.findByText('material.libraryHint')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Abstimmung')).toBeInTheDocument();
     // Not taken over without asking.
@@ -148,8 +163,7 @@ describe('„Material“ in the planner', () => {
     const fields = Array.from({ length: MAX_FIELDS }, (_, i): PlanField => ({ id: `f${i}`, name: `F${i}`, type: 'longtext' }));
     const served = open(makeWorkshop({ fields, items: [makeBlock({ id: 'b1', title: 'Wahlgang' })] }), (s) => libraryWith(s, { material: 'Stimmkarten' }));
     await screen.findByDisplayValue('Wahlgang');
-    openSection(/sidebar\.blockTemplates/);
-    fireEvent.click(await within(sidebar()).findByText('Abstimmung'));
+    fireEvent.click(await templateRow('Abstimmung'));
     fireEvent.click(await screen.findByRole('button', { name: 'material.addField' }));
     expect(await screen.findByText('material.toNotes')).toBeInTheDocument();
     await waitFor(() => {
@@ -162,9 +176,8 @@ describe('„Material“ in the planner', () => {
   it('takes the material over without asking when the plan has the field „Material“', async () => {
     open(makeWorkshop({ fields: [MATERIAL], items: [makeBlock({ id: 'b1', title: 'Wahlgang' })] }), (s) => libraryWith(s, { material: 'Stimmkarten' }));
     await screen.findByDisplayValue('Wahlgang');
-    openSection(/sidebar\.blockTemplates/);
-    fireEvent.click(await within(sidebar()).findByText('Abstimmung'));
-    expect(await screen.findByText('dialog.addedFromLibrary')).toBeInTheDocument();
+    fireEvent.click(await templateRow('Abstimmung'));
+    expect(await screen.findByDisplayValue('Abstimmung')).toBeInTheDocument();
     expect(screen.queryByText('material.libraryHint')).toBeNull();
     expect(screen.getByText('Stimmkarten')).toBeInTheDocument();
   });

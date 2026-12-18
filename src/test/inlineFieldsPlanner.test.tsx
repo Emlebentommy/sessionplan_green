@@ -106,9 +106,12 @@ describe('text fields on cards in the planner', () => {
     fireEvent.keyDown(preview, { key: 'Escape', code: 'Escape' });
     expect(screen.queryByText('Übersicht')).toBeNull();
 
-    // A second Escape outside any field closes the session.
+    // A second Escape outside any field keeps the session open: Escape never closes it (✕ does).
     fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
-    expect(await screen.findByText('Übersicht')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape' });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByText('Übersicht')).toBeNull();
+    expect(screen.getByDisplayValue('Begrüßung')).toBeInTheDocument();
   });
 
   it('takes back a whole burst of typing with one Ctrl+Z after leaving the field', async () => {

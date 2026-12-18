@@ -226,11 +226,14 @@ describe('Planner tab', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'planner.shortcuts.label' }));
     expect(getPrefs().planner).toEqual({ playModeSounds: true, showFullPreviewText: false, keyboardShortcutsEnabled: false });
 
-    fireEvent.click(screen.getByRole('switch', { name: 'planner.device.sidebarCollapsed' }));
-    expect(JSON.parse(localStorage.getItem('sp:prefs')!)).toEqual({ sidebarCollapsed: false });
+    // The card „Dieses Gerät“ is gone: the open tool panel and the collapsed tool bar are remembered by
+    // themselves; resetting forgets them too.
+    expect(screen.queryByRole('switch', { name: 'planner.device.sidebarCollapsed' })).toBeNull();
+    localStorage.setItem('sp:prefs', JSON.stringify({ plannerPanel: 'people', plannerToolsCollapsed: true }));
 
     fireEvent.click(screen.getByRole('button', { name: 'planner.reset' }));
     expect(getPrefs().planner).toEqual({});
+    expect(JSON.parse(localStorage.getItem('sp:prefs')!)).toEqual({ plannerPanel: null, plannerToolsCollapsed: false });
   });
 });
 

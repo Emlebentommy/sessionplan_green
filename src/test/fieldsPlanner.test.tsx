@@ -1,6 +1,6 @@
 /**
- * Own fields in the real planner: the sidebar section "Felder" adds and
- * deletes fields (Undo brings values back), every card offers the new field
+ * Own fields in the real planner: „Session einrichten“ › „Felder auf den
+ * Karten“ adds and deletes fields (Undo brings values back), every card offers the new field
  * in its slot row (hover scope `group/item`), the details dialog adds fields
  * for all blocks, the upload limit comes from the auth state, and
  * "Als Kopie speichern" copies the files on the server while taking over a
@@ -16,6 +16,7 @@ import type { WorkshopSource } from '@/lib/workshopServer';
 import type { PlanField, WorkshopData } from '@/types/workshop';
 import { clearAllStorage, makeBlock, makeGroup, makeWorkshop } from './test-helpers';
 import { serveSession, stopServing, type ServeSessionOptions, type ServedSession } from './planner-session';
+import { openRowMenu, openTool, resetScreen, setScreen } from './planner-tools';
 
 const TEXT: PlanField = { id: 'f-text', name: 'Ansprechperson', type: 'longtext' };
 const FILE: PlanField = { id: 'f-file', name: 'Anhänge', type: 'file' };
@@ -40,26 +41,30 @@ const open = (data: WorkshopData, options?: ServeSessionOptions, prepare?: (serv
 };
 
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-item-id="${id}"]`);
-const sidebar = () => document.querySelector('aside')!;
-const openFieldsSection = () => fireEvent.click(within(sidebar()).getByRole('button', { name: /panel\.title/ }));
+const sidebar = () => document.getElementById('tool-panel-setup')!;
+const openFieldsSection = () => openTool('setup');
 
 describe('own fields in the planner', () => {
   beforeEach(() => {
     clearAllStorage();
     window.history.replaceState(null, '', '/');
+    setScreen({ width: 1440 });
   });
-  afterEach(stopServing);
+  afterEach(() => {
+    stopServing();
+    resetScreen();
+  });
 
-  it('adds a field in the sidebar that every card offers in its slot row', async () => {
+  it('adds a field in „Session einrichten“ that every card offers in its slot row', async () => {
     open(makeWorkshop({ items: [makeBlock({ id: 'b1', title: 'Wahlgang' }), makeGroup([], { id: 'g1', title: 'TOP 1' })] }));
     await screen.findByDisplayValue('Wahlgang');
     openFieldsSection();
 
-    fireEvent.click(within(sidebar()).getByRole('button', { name: 'panel.add' }));
-    const form = within(sidebar()).getByRole('group', { name: 'panel.add' });
-    fireEvent.change(within(form).getByRole('textbox', { name: 'form.name' }), { target: { value: 'Unterlagen' } });
-    fireEvent.click(within(form).getByRole('radio', { name: 'types.link' }));
-    fireEvent.click(within(form).getByRole('button', { name: 'form.add' }));
+    fireEvent.click(within(sidebar()).getByRole('button', { name: 'tools.setup.addField' }));
+    const form = within(sidebar()).getByRole('form', { name: 'tools.view.fieldNew' });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'tools.view.name' }), { target: { value: 'Unterlagen' } });
+    fireEvent.click(within(form).getByRole('radio', { name: /types\.link$/ }));
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.add' }));
 
     expect(await within(sidebar()).findByText('Unterlagen')).toBeInTheDocument();
     // The block row and the group's title card are hover scopes with the new slot.
@@ -80,7 +85,8 @@ describe('own fields in the planner', () => {
     expect(await screen.findByText('Alex')).toBeInTheDocument();
     openFieldsSection();
 
-    fireEvent.click(within(sidebar()).getByRole('button', { name: 'panel.delete' }));
+    const menu = openRowMenu(sidebar().querySelector<HTMLElement>('[data-field-id="f-text"]')!, 'tools.rowActions');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /panel\.delete$/ }));
     await waitFor(() => expect(screen.queryByText('Alex')).toBeNull());
     expect(within(sidebar()).queryByText('Ansprechperson')).toBeNull();
     // Saved without the field and without the values of the other day.
@@ -128,8 +134,8 @@ describe('own fields in the planner', () => {
     expect(card('b1')!.querySelector(`[data-field-slot="${FILE.id}"]`)).toBeNull();
 
     openFieldsSection();
-    fireEvent.click(within(sidebar()).getByRole('button', { name: 'panel.add' }));
-    expect(within(sidebar()).getByRole('radio', { name: 'types.file' })).toBeDisabled();
+    fireEvent.click(within(sidebar()).getByRole('button', { name: 'tools.setup.addField' }));
+    expect(within(sidebar()).getByRole('radio', { name: /types\.file$/ })).toBeDisabled();
   });
 
   it('saves a copy with its files copied on the server', async () => {

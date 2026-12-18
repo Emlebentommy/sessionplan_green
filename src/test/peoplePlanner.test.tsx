@@ -6,7 +6,7 @@
  * - viewers see those pictures too, the public link shows initials only and
  *   never carries the account links;
  * - a category's default duration is used when a block is added from the
- *   sidebar (click and digit shortcut);
+ *   „Hinzufügen“ (click and digit shortcut);
  * - a whole team shows as a team pill on the card (a button for viewers).
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -20,6 +20,7 @@ import { resetPrefs } from '@/lib/userPrefsStore';
 import { avatarColor } from '@/lib/userAvatar';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import type { WorkshopData } from '@/types/workshop';
+import { resetScreen, setScreen } from './planner-tools';
 import { clearAllStorage, makeBlock, makeWorkshop } from './test-helpers';
 import { createFakeApi, type FakeApi } from './fake-api';
 
@@ -123,7 +124,7 @@ describe('accounts with access in the planner', () => {
 });
 
 describe('default duration of a category in the planner', () => {
-  it('gives blocks added from the sidebar (click and digit shortcut) the category default', async () => {
+  it('gives blocks added from „Hinzufügen“ (click and digit shortcut) the category default', async () => {
     const data = makeWorkshop({
       blockTypes: [
         { id: 'talk', name: 'Vortrag', color: '#123456', defaultDuration: 25 },
@@ -131,15 +132,18 @@ describe('default duration of a category in the planner', () => {
       ],
       items: [],
     });
+    setScreen({ width: 1440 });
     const { api, session, source } = setup(data, OWNER);
     renderPlanner(api, source);
+    // An empty session opens „Hinzufügen“ by itself (from md).
     const aside = await waitFor(() => {
-      const element = document.querySelector('aside');
+      const element = document.getElementById('tool-panel-add');
       expect(element).not.toBeNull();
+      expect(element).not.toHaveAttribute('hidden');
       return element!;
     });
     const row = await within(aside).findByText('Vortrag');
-    expect(within(row.closest('.sidebar-item') as HTMLElement).getByText('units.minutes')).toBeInTheDocument();
+    expect(within(row.closest('[data-tool-row]') as HTMLElement).getByText('units.minutes')).toBeInTheDocument();
 
     fireEvent.click(row);
     fireEvent.click(within(aside).getByText('Frei'));
@@ -153,6 +157,7 @@ describe('default duration of a category in the planner', () => {
     fireEvent.keyDown(window, { key: '1', code: 'Digit1' });
     await waitFor(() => expect(api.sessions.get(session.id)!.data.items).toHaveLength(3), { timeout: 4000 });
     expect(api.sessions.get(session.id)!.data.items[2]).toMatchObject({ blockTypeId: 'talk', duration: 25 });
+    resetScreen();
   });
 });
 

@@ -108,8 +108,9 @@ function session_store_versioned(string $id, SpActor $actor, ?string &$json, arr
         if ($json === null || !session_prepare_write($id, $userId, $json, $baseVersion, $removed, $stored)) {
             return false;
         }
-        // Datenformat-Umstellung erst jetzt: Für andere als die Eigentümer*in enthält
-        // $json erst nach dem Zusammenführen die unsichtbaren Felder (20-Felder-Grenze).
+        // Datenformat-Umstellung: Für andere als die Eigentümer*in mit unsichtbaren Feldern hat
+        // session_prepare_write() sie schon vor dem Zusammenführen gemacht (unsichtbare Felder sind
+        // nie Ziel); hier für alle übrigen Fälle (und gespeicherte unsichtbare Felder vom Typ "text").
         $upgraded = plan_upgrade_json($json);
         if ($upgraded !== null) {
             if (strlen($upgraded) > SP_SESSION_DATA_MAX) {
@@ -118,6 +119,16 @@ function session_store_versioned(string $id, SpActor $actor, ?string &$json, arr
             $json = $upgraded;
         }
         unset($upgraded);
+        // Neue oder geänderte Texte höchstens 100 000 Zeichen; gespeicherte, unveränderte bleiben
+        // (z. B. umgestelltes altes Material). Der Vorfilter erspart fast immer das Dekodieren.
+        if (json_has_long_string($json, SP_MAX_LONGTEXT_LENGTH)) {
+            $new = json_decode_stored($json);
+            if ($new instanceof stdClass) {
+                $old = plan_data_decoded((string) q_val('SELECT data_json FROM sessions WHERE id = ?', [$id]));
+                session_long_texts_check($new, $old instanceof stdClass ? $old : null);
+            }
+            unset($new, $old);
+        }
         $changed = q('UPDATE sessions
                       SET data_json = ?, title = ?, plan_date = ?, item_count = ?, total_duration = ?, day_count = ?,
                           version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?'
@@ -252,7 +263,11 @@ function h_sessions_create(Request $request): ApiResponse
     // bis auf die Person der Eigentümer*in.
     $data = has_prop($body, 'data') && prop($body, 'data') !== null ? prop($body, 'data') : new_session_data();
     if ($data instanceof stdClass) {
+        // Höchstens 20 eigene Felder, auch für die Eigentümer*in – vor der Umstellung.
+        session_field_limit_check($data);
         plan_upgrade($data);
+        // Texte höchstens 100 000 Zeichen (nach der Umstellung: auch altes Material).
+        session_long_texts_check($data, null);
         // Die Eigentümer*in steht von Anfang an bei den Mitwirkenden (member_persons.php).
         session_data_with_owner_person($data, $userId, (string) ($request->user['name'] ?? ''));
     }
@@ -350,6 +365,13 @@ function h_session_put(Request $request): ApiResponse
     }
     throw_if_errors($errors);
 
+    // Höchstens 20 eigene Felder, auch für die Eigentümer*in, vor der Umstellung (Nicht-Eigentümer*innen:
+    // mit den unsichtbaren Feldern, session_prepare_write()). Mehr nur, wenn es schon mehr waren.
+    if ($data instanceof stdClass && is_array($data->fields ?? null) && count($data->fields) > SP_MAX_PLAN_FIELDS) {
+        $stored = json_decode_stored((string) (q_val('SELECT data_json FROM sessions WHERE id = ?', [(string) $session['id']]) ?? ''));
+        session_field_limit_check($data, $stored instanceof stdClass && is_array($stored->fields ?? null) ? count($stored->fields) : 0);
+        unset($stored);
+    }
     $meta = session_meta_from_data($data);
     unset($body, $data); // vor dem erneuten Lesen freigeben
     $userId = $request->userId();

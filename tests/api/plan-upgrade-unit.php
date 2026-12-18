@@ -103,7 +103,7 @@ if (($argv[1] ?? '') === '--batch') {
         $data = json_decode(json_encode($case->input, SP_JSON_FLAGS), false, 512, JSON_THROW_ON_ERROR);
         $maxFields = (int) $case->options->maxFields;
         $drop = (bool) $case->options->dropLibraryMaterial;
-        $report = plan_upgrade($data, $maxFields, $drop);
+        $report = plan_upgrade($data, $maxFields, $drop, (array) ($case->options->reservedIds ?? []));
         $out[] = ['data' => $data, 'report' => $report, 'problem' => invariant_problem($before, $data, $report, $maxFields, $drop)];
     }
     echo json_encode($out, SP_JSON_FLAGS);
@@ -144,7 +144,8 @@ foreach ($files as $file) {
     check((string) $fx->name, static function () use ($fx): void {
         $data = json_decode(json_encode($fx->input, SP_JSON_FLAGS), false, 512, JSON_THROW_ON_ERROR);
         $options = $fx->options ?? new stdClass();
-        $report = plan_upgrade($data, (int) ($options->maxFields ?? 20), (bool) ($options->dropLibraryMaterial ?? true));
+        $report = plan_upgrade($data, (int) ($options->maxFields ?? 20), (bool) ($options->dropLibraryMaterial ?? true),
+            (array) ($options->reservedIds ?? []));
         same($fx->expected, $data, 'Daten');
         same($fx->report, $report, 'Bericht');
     });
@@ -159,7 +160,7 @@ foreach ($files as $file) {
         $drop = (bool) ($options->dropLibraryMaterial ?? true);
         $before = json_decode(json_encode($fx->input, SP_JSON_FLAGS), false, 512, JSON_THROW_ON_ERROR);
         $data = json_decode(json_encode($fx->input, SP_JSON_FLAGS), false, 512, JSON_THROW_ON_ERROR);
-        $report = plan_upgrade($data, $maxFields, $drop);
+        $report = plan_upgrade($data, $maxFields, $drop, (array) ($options->reservedIds ?? []));
         $problem = invariant_problem($before, $data, $report, $maxFields, $drop);
         if ($problem !== null) {
             throw new RuntimeException($problem);
@@ -183,6 +184,75 @@ check('plan_upgrade_verify erkennt verlorenes Material', static function (): voi
     $data2->items = array_values($data2->items);
     if (plan_upgrade_verify($before, json_encode_stored($data2), $report2) === null) {
         throw new RuntimeException('fehlender Eintrag nicht erkannt');
+    }
+});
+
+check('Feldsuche linear: 20 000 Felder material-field, material-field-2, … (Typ link) in unter 1 s', static function (): void {
+    $fields = [];
+    for ($n = 1; $n <= 20000; $n++) {
+        $fields[] = (object) ['id' => $n === 1 ? 'material-field' : 'material-field-' . $n, 'name' => 'L', 'type' => 'link'];
+    }
+    $data = (object) ['fields' => $fields, 'items' => [(object) ['id' => 'a', 'material' => 'Beamer']]];
+    $start = microtime(true);
+    $report = plan_upgrade($data, 100000);
+    $elapsed = microtime(true) - $start;
+    if ($report['materialFieldId'] !== 'material-field-20001' || $elapsed > 1.0) {
+        throw new RuntimeException('Ziel ' . var_export($report['materialFieldId'], true) . ' nach ' . round($elapsed, 2) . ' s');
+    }
+});
+check('reservierte IDs: nie Ziel, nie neu vergeben', static function (): void {
+    $data = json_decode_stored('{"fields":[{"id":"material-field","name":"Geheim","type":"longtext"}],"items":[{"id":"a","material":"Beamer","fieldValues":{"material-field":"x"}}]}');
+    $report = plan_upgrade($data, 20, true, ['material-field', 'material-field-2']);
+    same('material-field-3', $report['materialFieldId'], 'Ziel');
+    same('x', $data->items[0]->fieldValues->{'material-field'}, 'reserviertes Feld unverändert');
+    same('Beamer', $data->items[0]->fieldValues->{'material-field-3'}, 'neues Feld');
+});
+check('Anhängen über 100 000 Zeichen: nächste freie ID statt Wachsen', static function (): void {
+    $long = str_repeat('a', 99990);
+    $data = (object) ['fields' => [(object) ['id' => 'material-field', 'name' => 'Material', 'type' => 'longtext']],
+        'items' => [(object) ['id' => 'a', 'material' => 'Beamer und Kabel', 'fieldValues' => (object) ['material-field' => $long]],
+            (object) ['id' => 'b', 'material' => 'Stifte']]];
+    $report = plan_upgrade($data);
+    same('material-field-2', $report['materialFieldId'], 'Ziel');
+    same($long, $data->items[0]->fieldValues->{'material-field'}, 'langer Wert unverändert');
+    same('Beamer und Kabel', $data->items[0]->fieldValues->{'material-field-2'}, 'Material im neuen Feld');
+    // Genau an der Grenze (Codepunkte, nicht Bytes): passt noch.
+    $emoji = str_repeat('🎤', 49999); // 49 999 Zeichen, 199 996 Bytes
+    $data2 = (object) ['fields' => [(object) ['id' => 'material-field', 'name' => 'Material', 'type' => 'longtext']],
+        'items' => [(object) ['id' => 'a', 'material' => str_repeat('b', 50000 - 1), 'fieldValues' => (object) ['material-field' => $emoji]]]];
+    $report2 = plan_upgrade($data2);
+    same('material-field', $report2['materialFieldId'], 'Ziel an der Grenze');
+    same(100000, mb_strlen($data2->items[0]->fieldValues->{'material-field'}), 'Länge');
+});
+check('Migration 14: zu viele Objekte → übersprungen, ohne zu dekodieren', static function (): void {
+    $json = '{"items":[' . implode(',', array_fill(0, SP_MIGRATION_MAX_CONTAINERS, '{"material":"x"}')) . ']}';
+    try {
+        plan_upgrade_migration_row($json);
+        throw new RuntimeException('nicht übersprungen');
+    } catch (PlanUpgradeSkipped $e) {
+        if (!str_contains($e->getMessage(), 'Objekte')) {
+            throw $e;
+        }
+    }
+    $report = null;
+    $after = plan_upgrade_migration_row('{"items":[{"id":"a","material":"Beamer"}]}', $report);
+    same('{"items":[{"id":"a","fieldValues":{"material-field":"Beamer"}}],"fields":[{"id":"material-field","name":"Material","type":"longtext","width":"half"}]}', $after, 'umgestellt');
+    same('field', $report['materialTarget'] ?? null, 'Bericht');
+    if (plan_upgrade_migration_row('{"items":[{"id":"a","fieldValues":{"material-field":"Beamer"}}]}') !== null) {
+        throw new RuntimeException('aktuelles Format umgestellt');
+    }
+    same(128 * 1024 * 1024, plan_upgrade_memory_bytes('128M'), 'memory_limit');
+    same(-1, plan_upgrade_memory_bytes('-1'), 'unbegrenzt');
+    same(1024 * 1024 * 1024, plan_upgrade_memory_bytes('1g'), 'G');
+});
+check('plan_upgrade_leftover = plan_upgrade ändert etwas', static function (): void {
+    foreach (['{"items":[]}', '{"items":[{"material":null}]}', '{"builtinFields":{"material":1},"items":[]}', '{"fields":[{"type":"text"}],"items":[]}',
+        '{"days":[{"items":[{"children":[{"material":""}]}]}]}', '{"fields":[{"type":"longtext","name":"material"}],"items":[{"fieldValues":{"material":"x"}}]}'] as $json) {
+        $a = json_decode_stored($json);
+        $leftover = plan_upgrade_leftover($a);
+        if ($leftover !== plan_upgrade($a)['changed']) {
+            throw new RuntimeException($json);
+        }
     }
 });
 

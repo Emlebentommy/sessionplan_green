@@ -45,6 +45,17 @@ describe("plan upgrade (PHP ↔ TypeScript)", () => {
   it("gives identical results in PHP and TypeScript for 400 random legacy plans", () => {
     const rnd = seededRandom(20261218);
     const cases = Array.from({ length: 400 }, () => randomUpgradeCase(rnd));
+    // The 100 000-character guard (code points in both languages) and reserved ids.
+    const field = { id: "material-field", name: "Material", type: "longtext" };
+    const options = { maxFields: 20, dropLibraryMaterial: true };
+    cases.push(
+      { input: { fields: [field], items: [{ id: "a", material: "Beamer", fieldValues: { "material-field": "a".repeat(99_992) } }] }, options },
+      { input: { fields: [field], items: [{ id: "a", material: "Beamer", fieldValues: { "material-field": "a".repeat(99_991) } }] }, options },
+      { input: { fields: [field], items: [{ id: "a", material: "b".repeat(49_999), fieldValues: { "material-field": "🎤".repeat(49_999) } }] }, options },
+      { input: { fields: [field], items: [{ id: "a", material: "bb".repeat(25_000), fieldValues: { "material-field": "🎤".repeat(49_999) } }] }, options },
+      { input: { fields: [field], items: [{ id: "a", material: "x", fieldValues: { "material-field": "ä".repeat(99_997) } }] }, options },
+      { input: { fields: [field], items: [{ id: "a", material: "x" }] }, options: { ...options, reservedIds: ["material-field"] } },
+    );
     const dir = mkdtempSync(join(tmpdir(), "plan-upgrade-"));
     try {
       const file = join(dir, "cases.json");

@@ -19,7 +19,8 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { LibraryProvider } from '@/contexts/LibraryContext';
 import { AiConnectDialog } from '@/components/ai/AiConnectDialog';
 import { claudeCodeCommand } from '@/components/ai/mcpConnect';
-import { Sidebar } from '@/modules/sidebar/Sidebar';
+import { PlannerMoreMenu } from '@/modules/planner/PlannerMoreMenu';
+import { openMoreMenu } from './planner-tools';
 import { setCsrfToken } from '@/lib/api/client';
 import { absoluteUrl, sessionPath } from '@/lib/routes';
 import { resetPrefs } from '@/lib/userPrefsStore';
@@ -169,44 +170,16 @@ describe('AiConnectDialog', () => {
   });
 });
 
-describe('Planner sidebar entry point', () => {
-  const noop = () => {};
-  const renderSidebar = (api: FakeApi, aiSession: { id: string; title: string } | null) =>
-    renderWithApp(
-      api,
-      <Sidebar
-        blockTypes={[]}
-        persons={[]}
-        onAddBlock={noop}
-        onAddGroup={noop}
-        onAddBreakout={noop}
-        onAddFromLibrary={noop}
-        onLoadTemplate={noop}
-        onAddBlockType={noop}
-        onUpdateBlockType={noop}
-        onDeleteBlockType={noop}
-        onAddPerson={noop}
-        onUpdatePerson={noop}
-        onDeletePerson={noop}
-        onImport={async () => {}}
-        aiSession={aiSession}
-        isOpen
-        onClose={noop}
-        isCollapsed={false}
-        onToggleCollapse={noop}
-      />,
-    );
-
-  const openSettings = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'Einstellungen' }));
-  };
+describe('Planner entry point: the header\'s „…“', () => {
+  const renderMenu = (api: FakeApi, aiSession: { id: string; title: string } | null) =>
+    renderWithApp(api, <PlannerMoreMenu aiSession={aiSession} />);
 
   it('opens the dialog with the prompt for the open session', async () => {
     const api = setup();
-    renderSidebar(api, { id: 'abcdefghijkl', title: 'Sommerfest' });
-    await openSettings();
+    renderMenu(api, { id: 'abcdefghijkl', title: 'Sommerfest' });
+    const menu = openMoreMenu(await screen.findByRole('button', { name: 'Weitere Aktionen' }).then(() => 'Weitere Aktionen'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mit KI bearbeiten …' }));
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Mit KI bearbeiten …' }));
     const view = await dialog();
     expect((view.getByLabelText('Prompt für diese Session') as HTMLTextAreaElement).value).toContain('„Sommerfest“ (');
     expect(await view.findByLabelText('Server-Adresse (MCP)')).toHaveValue(SERVER_URL);
@@ -214,18 +187,18 @@ describe('Planner sidebar entry point', () => {
     expect(view.queryByText(/JSON/)).toBeNull();
   });
 
-  it('offers no AI editing while MCP is off or without a stored session', async () => {
+  it('offers no AI editing while MCP is off or without a stored session (and never a JSON import)', async () => {
     const off = setup({ mcpEnabled: false });
-    renderSidebar(off, { id: 'abcdefghijkl', title: 'Sommerfest' });
-    await openSettings();
-    expect(screen.getByText('JSON als neue Session importieren')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Mit KI bearbeiten …' })).toBeNull();
+    renderMenu(off, { id: 'abcdefghijkl', title: 'Sommerfest' });
+    let menu = openMoreMenu(await screen.findByRole('button', { name: 'Weitere Aktionen' }).then(() => 'Weitere Aktionen'));
+    expect(within(menu).queryByRole('menuitem', { name: 'Mit KI bearbeiten …' })).toBeNull();
+    expect(within(menu).queryByText('JSON als neue Session importieren')).toBeNull();
     cleanup();
     vi.unstubAllGlobals();
 
     const on = setup();
-    renderSidebar(on, null);
-    await openSettings();
-    expect(screen.queryByRole('button', { name: 'Mit KI bearbeiten …' })).toBeNull();
+    renderMenu(on, null);
+    menu = openMoreMenu(await screen.findByRole('button', { name: 'Weitere Aktionen' }).then(() => 'Weitere Aktionen'));
+    expect(within(menu).queryByRole('menuitem', { name: 'Mit KI bearbeiten …' })).toBeNull();
   });
 });

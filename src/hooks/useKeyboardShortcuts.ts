@@ -3,13 +3,13 @@
  *
  * Role: Binds window-level keydown handlers for major planner actions
  *       (add block / group / breakout, Enter appends a block and opens its
- *       title, block types 1-9, play mode,
- *       session close, focus session title/description, open date/start-time/
+ *       title, block types 1-9, play mode, the tool panels H / M / S,
+ *       focus session title/description, open date/start-time/
  *       share popovers, history and versions, switch to day 1-9, add a day). Skips when focus is inside an editable element
  *       (input, textarea, contenteditable) so text editing is never
- *       hijacked. Esc additionally blurs the current input (so the user
- *       can leave a field) and is skipped when any Radix dialog or popover
- *       is open so the user can dismiss those first. While Live Mode runs,
+ *       hijacked. Esc only blurs the current input (so the user can leave a
+ *       field); it never closes the session (the ✕ in the header does) –
+ *       menus, dialogs, panels and drags handle their own Escape. While Live Mode runs,
  *       → / PageDown and ← / PageUp (presenter clickers send these) move on and
  *       back, + / − change the current step by a minute, E adds five, P pauses,
  *       J opens the jump menu and F the presenter view; otherwise these keys
@@ -19,6 +19,7 @@
  */
 import { useEffect } from 'react';
 import type { BlockType } from '@/types/workshop';
+import type { ToolId } from '@/modules/tools/toolsLayout';
 import { isEditableTarget, isRadixOverlayOpen, isUntouchedTextField } from '@/lib/keyboard-shortcuts';
 
 /** What the Live Mode keys do; pass it only while Live Mode runs. */
@@ -43,7 +44,8 @@ export interface KeyboardShortcutsOptions {
   onAddBlockOfType: (blockTypeId: string) => void;
   /** Returns false when it did nothing (the key then keeps its default, e.g. scrolling). */
   onTogglePlayMode: () => boolean | void;
-  onCloseSession: () => void;
+  /** H / M / S: the tool panels Hinzufügen, Mitwirkende, Session einrichten (absent: the keys do nothing). */
+  onOpenTool?: (tool: ToolId) => void;
   onFocusSessionTitle: () => void;
   onFocusSessionDescription: () => void;
   onOpenStartTime: () => void;
@@ -73,7 +75,10 @@ const INTERACTIVE_SELECTOR =
 
 /** Controls that use the arrow keys themselves (menus, tabs, sliders, radio groups, lists). */
 const ARROW_KEY_SELECTOR =
-  '[role="slider"], [role="tab"], [role="tablist"], [role="radio"], [role="radiogroup"], [role="menu"], [role="menuitem"], [role="option"], [role="listbox"], [role="combobox"]';
+  '[role="slider"], [role="tab"], [role="tablist"], [role="radio"], [role="radiogroup"], [role="menu"], [role="menuitem"], [role="option"], [role="listbox"], [role="combobox"], [role="toolbar"], [data-roving-list]';
+
+/** Bare keys of the tool panels. */
+const TOOL_KEYS: Record<string, ToolId> = { h: 'add', m: 'people', s: 'setup' };
 
 /** The letter of an Alt chord. Option on a Mac turns N into a dead key or a
  *  symbol, so that falls back to the physical key. */
@@ -88,7 +93,7 @@ export const useKeyboardShortcuts = ({
   onAddBreakout,
   onAddBlockOfType,
   onTogglePlayMode,
-  onCloseSession,
+  onOpenTool,
   onFocusSessionTitle,
   onFocusSessionDescription,
   onOpenStartTime,
@@ -112,16 +117,13 @@ export const useKeyboardShortcuts = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       // A control or the drag sensor may already own this key.
       if (event.defaultPrevented) return;
-      // Esc: blur current input, otherwise close session (unless a dialog/popover is open).
+      // Esc: leaves a text field (blur). Nothing else: it never closes the session.
       if (event.key === 'Escape' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (event.isComposing) return;
         if (isEditableTarget(event.target)) {
           (event.target as HTMLElement).blur();
           event.preventDefault();
-          return;
         }
-        if (!characterKeysEnabled || isRadixOverlayOpen()) return;
-        event.preventDefault();
-        onCloseSession();
         return;
       }
 
@@ -269,6 +271,13 @@ export const useKeyboardShortcuts = ({
         onFocusSessionTitle();
         return;
       }
+      const tool = TOOL_KEYS[bareKey];
+      if (tool) {
+        if (!onOpenTool) return;
+        event.preventDefault();
+        onOpenTool(tool);
+        return;
+      }
       const liveKeys: Record<string, () => void> = live
         ? { e: live.onExtend5, p: live.onTogglePause, j: live.onOpenJump, f: live.onTogglePresenter }
         : {};
@@ -284,7 +293,7 @@ export const useKeyboardShortcuts = ({
         return;
       }
 
-      // Digit 1-9 → nth block type in the sidebar's display order.
+      // Digit 1-9 → nth category in the order of „Hinzufügen“.
       if (event.code.startsWith('Digit') && event.code.length === 6) {
         const digit = Number(event.code.slice(5));
         if (Number.isInteger(digit) && digit >= 1 && digit <= 9) {
@@ -308,7 +317,7 @@ export const useKeyboardShortcuts = ({
     onAddBreakout,
     onAddBlockOfType,
     onTogglePlayMode,
-    onCloseSession,
+    onOpenTool,
     onFocusSessionTitle,
     onFocusSessionDescription,
     onOpenStartTime,

@@ -1,6 +1,6 @@
 /**
- * Field visibility in the UI (components): the owner's "Sichtbar für" in the
- * Fields panel, lock badges with the audience, the field limit counting hidden
+ * Field visibility in the UI (components): the owner's "Sichtbar für" in
+ * „Session einrichten“ › „Feld bearbeiten“, lock badges with the audience, the field limit counting hidden
  * fields, the team hint in the persons form, the rejected-save banner with the
  * server's reason and the notes of the share dialog.
  */
@@ -8,8 +8,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { FieldsPanel } from '@/modules/sidebar/FieldsPanel';
-import { PersonsPanel } from '@/modules/sidebar/PersonsPanel';
+import { PeoplePanelHarness, SetupPanelHarness } from './panel-harness';
 import { CustomFieldValue } from '@/modules/timeline/fields/CustomFieldValue';
 import { FieldEditor } from '@/modules/timeline/fields/FieldEditor';
 import { FieldVisibilityPicker } from '@/modules/timeline/fields/FieldVisibilityPicker';
@@ -68,24 +67,42 @@ const withFields = (value: Partial<PlanFieldsContextValue>, children: ReactNode)
 );
 const audienceText = (field: PlanField) => (field.visibleTo ? `Sichtbar für ${field.visibleTo.teamIds?.join(', ') ?? ''}` : null);
 
-const renderPanel = (props: Partial<Parameters<typeof FieldsPanel>[0]> = {}) => {
+const renderPanel = (props: Partial<Parameters<typeof SetupPanelHarness>[0]> = {}) => {
   const handlers = {
-    onToggle: vi.fn(),
-    onAddField: vi.fn(),
+    onAddField: vi.fn(() => 'f-new'),
     onUpdateField: vi.fn(),
     onMoveField: vi.fn(),
     onDeleteField: vi.fn(),
   };
-  render(withFields({ fieldAudience: audienceText }, <FieldsPanel fields={FIELDS} isOpen canUploadFiles {...handlers} {...props} />));
+  render(withFields({ fieldAudience: audienceText }, (
+    <SetupPanelHarness
+      blockTypes={[]}
+      categoryUsage={() => 0}
+      fields={FIELDS}
+      onAddBlockType={vi.fn(() => 'bt')}
+      onUpdateBlockType={vi.fn()}
+      onDeleteBlockType={vi.fn()}
+      onUpdateNotes={vi.fn()}
+      canUploadFiles
+      maxFields={MAX_FIELDS}
+      fieldAudience={audienceText}
+      wideView={false}
+      onSetWideView={vi.fn()}
+      {...handlers}
+      {...props}
+    />
+  )));
   return handlers;
 };
 
+/** A field's row opens „Feld bearbeiten“. */
 const editForm = (name: string) => {
-  fireEvent.click(screen.getByRole('button', { name: `panel.edit ${name}` }));
-  return screen.getByRole('group', { name: `panel.edit ${name}` });
+  const id = FIELDS.find((field) => field.name === name)!.id;
+  fireEvent.click(document.querySelector<HTMLElement>(`[data-field-id="${id}"] [data-tool-row]`)!);
+  return screen.getByRole('form', { name: 'tools.view.fieldEdit' });
 };
 
-describe('"Sichtbar für" in the Fields panel', () => {
+describe('"Sichtbar für" in „Feld bearbeiten“', () => {
   it('lets the owner restrict a field to a team', () => {
     const handlers = renderPanel({ visibility: { persons, teams } });
     const form = editForm('Raum');
@@ -96,24 +113,26 @@ describe('"Sichtbar für" in the Fields panel', () => {
     expect(within(form).getByText('visibility.onlyOwner')).toBeInTheDocument();
     fireEvent.click(within(picker).getByRole('checkbox', { name: 'visibility.teamOption Technik 1' }));
     expect(within(form).queryByText('visibility.onlyOwner')).toBeNull();
-    fireEvent.click(within(form).getByRole('button', { name: 'common:dialog.save' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.save' }));
     expect(handlers.onUpdateField).toHaveBeenCalledWith('f-pub', { name: 'Raum', type: 'longtext', width: 'auto', visibleTo: { teamIds: ['t-tech'] } });
   });
 
-  it('lets the owner lift a restriction ("everyone" = null) and keeps an unchanged one', () => {
+  it('lets the owner lift a restriction ("everyone" = null); saving an unchanged one changes nothing', () => {
     const handlers = renderPanel({ visibility: { persons, teams } });
     let form = editForm('Regie');
     expect(within(form).getByRole('radio', { name: 'visibility.selected' })).toBeChecked();
     expect(within(form).getByRole('checkbox', { name: 'visibility.teamOption Technik 1' })).toBeChecked();
-    // Unchanged: saving is not offered.
-    expect(within(form).getByRole('button', { name: 'common:dialog.save' })).toBeDisabled();
+    // Unchanged: „Speichern“ only goes back.
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.save' }));
+    expect(handlers.onUpdateField).not.toHaveBeenCalled();
+    form = editForm('Regie');
     fireEvent.click(within(form).getByRole('radio', { name: 'visibility.everyone' }));
-    fireEvent.click(within(form).getByRole('button', { name: 'common:dialog.save' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.save' }));
     expect(handlers.onUpdateField).toHaveBeenLastCalledWith('f-tech', { name: 'Regie', type: 'longtext', width: 'auto', visibleTo: null });
 
     form = editForm('Regie');
-    fireEvent.change(within(form).getByRole('textbox', { name: 'form.name' }), { target: { value: 'Technik-Regie' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'common:dialog.save' }));
+    fireEvent.change(within(form).getByRole('textbox', { name: 'tools.view.name' }), { target: { value: 'Technik-Regie' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.save' }));
     expect(handlers.onUpdateField).toHaveBeenLastCalledWith('f-tech', {
       name: 'Technik-Regie', type: 'longtext', width: 'auto', visibleTo: { teamIds: ['t-tech'] },
     });
@@ -121,37 +140,43 @@ describe('"Sichtbar für" in the Fields panel', () => {
 
   it('adds a restricted field and names entries without an account', () => {
     const handlers = renderPanel({ visibility: { persons, teams } });
-    fireEvent.click(screen.getByRole('button', { name: 'panel.add' }));
-    const form = screen.getByRole('group', { name: 'panel.add' });
-    fireEvent.change(within(form).getByRole('textbox', { name: 'form.name' }), { target: { value: 'Honorar' } });
+    fireEvent.click(screen.getByRole('button', { name: 'tools.setup.addField' }));
+    const form = screen.getByRole('form', { name: 'tools.view.fieldNew' });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'tools.view.name' }), { target: { value: 'Honorar' } });
     fireEvent.click(within(form).getByRole('radio', { name: 'visibility.selected' }));
     const cleo = within(form).getByRole('checkbox', { name: /Cleo/ });
     expect(cleo.closest('label')).toHaveTextContent('visibility.noAccount');
     fireEvent.click(cleo);
     expect(within(form).getByText('visibility.noAccountHint Cleo')).toBeInTheDocument();
-    fireEvent.click(within(form).getByRole('button', { name: 'form.add' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.add' }));
     expect(handlers.onAddField).toHaveBeenCalledWith({ name: 'Honorar', type: 'longtext', visibleTo: { personIds: ['p-cleo'] } });
   });
 
-  it('offers no visibility control to anyone else; restricted fields show their lock', () => {
+  it('shows anyone else who sees a field (read-only); restricted fields show their lock', () => {
     const handlers = renderPanel();
     const row = document.querySelector('[data-field-id="f-tech"]')!;
     const lock = row.querySelector('[data-field-lock]')!;
     expect(lock).toHaveAttribute('title', 'Sichtbar für t-tech');
     expect(document.querySelector('[data-field-id="f-pub"] [data-field-lock]')).toBeNull();
 
-    const form = editForm('Regie');
+    let form = editForm('Regie');
     expect(within(form).queryByRole('group', { name: 'visibility.legend' })).toBeNull();
-    fireEvent.change(within(form).getByRole('textbox', { name: 'form.name' }), { target: { value: 'Regie 2' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'common:dialog.save' }));
+    const readOnly = form.querySelector('[data-visibility-readonly]')!;
+    expect(readOnly).toHaveTextContent('Sichtbar für t-tech');
+    expect(readOnly).toHaveTextContent('tools.view.visibilityOwnerOnly');
+    fireEvent.change(within(form).getByRole('textbox', { name: 'tools.view.name' }), { target: { value: 'Regie 2' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.save' }));
     // No visibleTo key at all: the restriction stays as stored.
     expect(handlers.onUpdateField).toHaveBeenCalledWith('f-tech', { name: 'Regie 2', type: 'longtext', width: 'auto' });
+
+    form = editForm('Raum');
+    expect(form.querySelector('[data-visibility-readonly]')).toHaveTextContent('visibility.everyone');
   });
 
   it('counts fields hidden from this person towards the limit', () => {
     renderPanel({ maxFields: 2 });
-    expect(screen.queryByRole('button', { name: 'panel.add' })).toBeNull();
-    expect(screen.getByText(`panel.limit ${MAX_FIELDS} visibility.limitHidden ${MAX_FIELDS - 2}`)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'tools.setup.addField' })).toBeNull();
+    expect(screen.getByText(`fields:panel.limit ${MAX_FIELDS} fields:visibility.limitHidden ${MAX_FIELDS - 2}`)).toBeInTheDocument();
   });
 });
 
@@ -196,39 +221,36 @@ describe('moving a person into a team (not the owner)', () => {
     const onUpdatePerson = vi.fn();
     const twoTeams: Team[] = [...teams, { id: 't-press', name: 'Presse', color: '#6B7280' }];
     render(
-      <PersonsPanel
+      <PeoplePanelHarness
         persons={[{ id: 'p-ben', name: 'Ben', color: '#222222', userId: 3 }]}
         teams={twoTeams}
-        isOpen
-        onToggle={vi.fn()}
-        onAddPerson={vi.fn()}
-        editingPersonId="p-ben"
-        onStartEditPerson={vi.fn()}
+        onAddPerson={vi.fn(() => 'p')}
         onUpdatePerson={onUpdatePerson}
         onDeletePerson={vi.fn()}
-        teamChangeWarning={(_person, teamId) => (teamId === 't-tech' ? 'blocked' : null)}
-        showNewPersonForm={false}
-        newPersonColor="#000000"
-        onShowNewPersonForm={vi.fn()}
-        onHideNewPersonForm={vi.fn()}
+        onAddTeam={vi.fn(() => 't')}
+        onUpdateTeam={vi.fn()}
+        onDeleteTeam={vi.fn()}
+        personTeamWarning={(_person, teamId) => (teamId === 't-tech' ? 'blocked' : null)}
+        mergeEnv={null}
       />,
     );
-    const form = screen.getByRole('group', { name: 'sidebar.editPerson' });
+    fireEvent.click(screen.getByRole('button', { name: /^tools\.people\.rowEdit Ben/ }));
+    const form = screen.getByRole('form', { name: 'tools.view.personEdit' });
     const choose = (option: string) => {
-      fireEvent.keyDown(within(form).getByRole('combobox', { name: 'sidebar.team' }), { key: 'Enter' });
+      fireEvent.keyDown(within(form).getByRole('combobox', { name: 'tools.view.team' }), { key: 'Enter' });
       fireEvent.click(screen.getByRole('option', { name: option }));
     };
     choose('Technik');
     expect(within(form).getByText('blocked')).toBeInTheDocument();
-    expect(within(form).getByRole('combobox', { name: 'sidebar.team' })).toHaveAccessibleDescription('blocked');
-    expect(within(form).getByRole('button', { name: 'dialog.save' })).toBeDisabled();
-    fireEvent.keyDown(within(form).getByRole('textbox', { name: 'sidebar.personNameLabel' }), { key: 'Enter' });
+    expect(within(form).getByRole('combobox', { name: 'tools.view.team' })).toHaveAccessibleDescription('blocked');
+    expect(within(form).getByRole('button', { name: 'tools.view.save' })).toBeDisabled();
+    fireEvent.submit(form);
     expect(onUpdatePerson).not.toHaveBeenCalled();
 
     choose('Presse');
     expect(within(form).queryByText('blocked')).toBeNull();
-    fireEvent.click(within(form).getByRole('button', { name: 'dialog.save' }));
-    expect(onUpdatePerson).toHaveBeenCalledWith('p-ben', 'Ben', '#222222', 't-press');
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.save' }));
+    expect(onUpdatePerson).toHaveBeenCalledWith('p-ben', { name: 'Ben', color: '#222222', teamId: 't-press' });
   });
 });
 

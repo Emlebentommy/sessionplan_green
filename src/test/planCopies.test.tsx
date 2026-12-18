@@ -1,7 +1,7 @@
 /**
- * Plans that come from elsewhere — a JSON file, a template, a
- * snapshot link — always become a new own session and open it; they never
- * overwrite the open one. Saving to the library uses the library context.
+ * Plans that come from elsewhere — a snapshot link — always become a new own
+ * session and open it; they never overwrite the open one. Saving a block or
+ * the session as a template uses the library context.
  */
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
@@ -53,7 +53,9 @@ afterEach(() => {
   resetPrefs();
 });
 
-describe('importing in the planner', () => {
+// Importing a file or starting from a template creates another session: that lives on the overview
+// (dashboard tests), not in the planner (SIDEBAR_SPEC §4 rows 40, 54, 82).
+describe('library actions in the planner', () => {
   const renderActions = (plan: WorkshopData) => {
     const ref: { current: Actions | null } = { current: null };
     const Probe = () => {
@@ -71,48 +73,6 @@ describe('importing in the planner', () => {
     );
     return () => ref.current!;
   };
-  const jsonFile = (content: unknown) => new File([JSON.stringify(content)], 'plan.json', { type: 'application/json' });
-
-  it('turns an imported file into a new session and opens it', async () => {
-    const actions = renderActions(named('Open'));
-    await act(() => actions().handleImport(jsonFile(named('Imported', 2))));
-
-    const [created] = [...api.sessions.values()];
-    expect(created.data.workshop.title).toBe('Imported');
-    expect(created.data.items).toHaveLength(2);
-    expect(api.requestsTo('POST', '/sessions')[0].body).toMatchObject({ stats: { itemCount: 2, totalDuration: 30, dayCount: null } });
-    expect(screen.getByTestId('where').textContent).toBe(`/s/${created.id}`);
-    expect(toast.success).toHaveBeenCalledWith('planner.importSuccess');
-    // The activity log says where the session came from.
-    expect(api.requestsTo('POST', '/sessions')[0].body).toMatchObject({ origin: 'import' });
-    expect(created.activity.map((entry) => entry.changes)).toEqual([[{ type: 'session.imported' }]]);
-  });
-
-  it('refuses an invalid file without creating anything', async () => {
-    const actions = renderActions(named('Open'));
-    await act(() => actions().handleImport(jsonFile({ items: 'none' })));
-    expect(api.sessions.size).toBe(0);
-    expect(toast.error).toHaveBeenCalledWith('planner.importFailed');
-  });
-
-  it('starts a new session from a template', async () => {
-    const actions = renderActions(named('Open'));
-    act(() => actions().handleLoadTemplate({ id: 't', name: 'Tagesworkshop', createdAt: '', data: named('Template', 3) }));
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toMatch(/^\/s\//));
-    expect([...api.sessions.values()][0].data.items).toHaveLength(3);
-    // A template starts a new session (no origin: `new`).
-    expect(api.requestsTo('POST', '/sessions')[0].body).not.toHaveProperty('origin');
-    expect([...api.sessions.values()][0].activity[0].changes).toEqual([{ type: 'session.created' }]);
-  });
-
-  it('says so when the plan is too large for a session', async () => {
-    api.fail({ method: 'POST', path: '/sessions', status: 413 });
-    const actions = renderActions(named('Open'));
-    await act(() => actions().handleImport(jsonFile(named('Huge'))));
-    expect(toast.error).toHaveBeenCalledWith('planner.createSession.tooLarge');
-    expect(screen.queryByTestId('where')).toBeNull();
-  });
-
   it('saves blocks and templates to the library', async () => {
     const plan = named('Open');
     const actions = renderActions(plan);

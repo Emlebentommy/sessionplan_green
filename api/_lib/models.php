@@ -379,6 +379,77 @@ function session_data_json(mixed $data, array &$errors): ?string
 }
 
 /**
+ * Ruft $fn($item, $fieldId, $value) für jeden Text in fieldValues auf, der
+ * länger als SP_MAX_LONGTEXT_LENGTH Zeichen ist (alle Tage, alle Ebenen).
+ *
+ * @param callable(stdClass, string, string):void $fn
+ */
+function session_long_texts_walk(stdClass $data, callable $fn): void
+{
+    field_visibility_walk_items($data, static function (stdClass $item) use ($fn): void {
+        $values = ($item->fieldValues ?? null) instanceof stdClass ? $item->fieldValues : null;
+        if ($values === null) {
+            return;
+        }
+        foreach (get_object_vars($values) as $key => $value) {
+            if (is_string($value) && strlen($value) > SP_MAX_LONGTEXT_LENGTH && mb_strlen($value) > SP_MAX_LONGTEXT_LENGTH) {
+                $fn($item, (string) $key, $value);
+            }
+        }
+    });
+}
+
+/**
+ * Zu lange Texte, die gespeichert sein dürfen: "Eintrags-ID\0Feld-ID" → Text
+ * (z. B. aus der Umstellung alter Material-Werte; Einträge ohne ID zählen nicht).
+ *
+ * @return array<string,string>
+ */
+function session_long_texts(stdClass $data): array
+{
+    $out = [];
+    session_long_texts_walk($data, static function (stdClass $item, string $key, string $value) use (&$out): void {
+        if (is_string($item->id ?? null)) {
+            $out[$item->id . "\0" . $key] ??= $value;
+        }
+    });
+    return $out;
+}
+
+/**
+ * Neue oder geänderte Texte in fieldValues dürfen höchstens
+ * SP_MAX_LONGTEXT_LENGTH Zeichen lang sein (wie Schema und MCP); ein
+ * gespeicherter, unveränderter Wert (gleicher Eintrag, gleiches Feld, gleicher
+ * Text) bleibt erlaubt. Sonst 422 (reason text_too_long).
+ */
+function session_long_texts_check(stdClass $data, ?stdClass $stored): void
+{
+    $allowed = null;
+    session_long_texts_walk($data, static function (stdClass $item, string $key, string $value) use (&$allowed, $stored): void {
+        $allowed ??= $stored !== null ? session_long_texts($stored) : [];
+        if (is_string($item->id ?? null) && ($allowed[$item->id . "\0" . $key] ?? null) === $value) {
+            return;
+        }
+        $message = 'Ein Text darf höchstens ' . number_format(SP_MAX_LONGTEXT_LENGTH, 0, ',', '.') . ' Zeichen lang sein.';
+        fail(422, 'validation', $message, ['data' => $message], ['reason' => 'text_too_long']);
+    });
+}
+
+/**
+ * Höchstens SP_MAX_PLAN_FIELDS eigene Felder (REST, auch für die
+ * Eigentümer*in). Mehr nur, wenn es gespeichert schon mehr waren
+ * ($storedCount; dann nicht noch mehr). Sonst 422 (reason field_limit).
+ */
+function session_field_limit_check(mixed $data, int $storedCount = 0): void
+{
+    $count = $data instanceof stdClass && is_array($data->fields ?? null) ? count($data->fields) : 0;
+    if ($count > SP_MAX_PLAN_FIELDS && $count > $storedCount) {
+        $message = 'Eine Session kann höchstens ' . SP_MAX_PLAN_FIELDS . ' eigene Felder haben.';
+        fail(422, 'validation', $message, ['fields' => $message], ['reason' => 'field_limit']);
+    }
+}
+
+/**
  * Titel und Datum aus data.workshop.
  *
  * @return array{title: string, date: ?string}

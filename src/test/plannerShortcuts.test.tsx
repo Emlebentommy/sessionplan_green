@@ -22,7 +22,7 @@ const setup = (overrides: { isPlayModeActive: boolean; isPlayModeSharedControl?:
       addBlockOfType: vi.fn(),
       addDay: vi.fn(() => null),
       selectDay: vi.fn(),
-      closeSession: vi.fn(),
+      openTool: vi.fn(),
       openStartTime: vi.fn(),
       undo: vi.fn(),
       redo: vi.fn(),

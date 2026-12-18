@@ -1,35 +1,16 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Input } from '@/components/primitives/input';
 import { cn } from '@/lib/utils';
-import {
-  FIELD_TYPES,
-  MAX_FIELD_NAME_LENGTH,
-  fieldWidthChoice,
-  normalizeFieldVisibility,
-  sameFieldVisibility,
-  type FieldWidthChoice,
-} from '@/lib/plan-fields';
+import { FIELD_TYPES, MAX_FIELD_NAME_LENGTH } from '@/lib/plan-fields';
 import type { FieldType, FieldVisibility, FieldWidth, Person, Team } from '@/types/workshop';
 import { FIELD_TYPE_ICONS } from './fieldIcons';
 import { FieldChoiceOption } from './FieldChoiceOption';
 import { FieldWidthPicker } from './FieldWidthPicker';
 import { FieldVisibilityPicker } from './FieldVisibilityPicker';
-
-/**
- * What the form submits. `width` is absent for "Automatisch". `visibleTo`
- * only with the `visibility` prop (the owner): null = everyone, else the
- * chosen persons and teams. New settings of a field go here too, each with
- * its own fieldset.
- */
-export interface FieldFormValues {
-  name: string;
-  type: FieldType;
-  width?: FieldWidth;
-  visibleTo?: FieldVisibility | null;
-}
+import { useFieldFormState, type FieldFormValues } from './useFieldFormState';
 
 interface FieldFormProps {
   /** Accessible name of the form, e.g. "Feld hinzufügen". */
@@ -57,7 +38,7 @@ interface FieldFormProps {
  * Name, type, width and (for the owner) visibility of a field (new or changed). Enter saves, Escape
  * cancels; key presses stay in the form, so Enter never saves a dialog
  * around it.
- * Used by: FieldsPanel (sidebar) and the details dialog ("+ Feld für alle Blöcke").
+ * Used by: the details dialog ("+ Feld für alle Blöcke"). The tool panel has its own view (FieldView).
  */
 export const FieldForm = ({
   label,
@@ -74,12 +55,13 @@ export const FieldForm = ({
 }: FieldFormProps) => {
   const { t } = useTranslation('fields');
   const id = useId();
-  const [name, setName] = useState(initialName);
-  const [type, setType] = useState<FieldType>(initialType);
-  const initialWidthChoice = fieldWidthChoice(initialWidth);
-  const [width, setWidth] = useState<FieldWidthChoice>(initialWidthChoice);
-  const initialVisibleTo = visibility?.initial !== undefined ? normalizeFieldVisibility(visibility.initial) : null;
-  const [visibleTo, setVisibleTo] = useState<FieldVisibility | null>(initialVisibleTo);
+  const { name, setName, type, setType, width, setWidth, visibleTo, setVisibleTo, unchanged, valid, values } = useFieldFormState({
+    initialName,
+    initialType,
+    initialWidth,
+    canUploadFiles,
+    visibility: visibility && { initial: visibility.initial },
+  });
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -87,23 +69,11 @@ export const FieldForm = ({
     return () => clearTimeout(timer);
   }, []);
 
-  const trimmed = name.trim();
-  const sameVisibility = sameFieldVisibility(
-    { visibleTo: initialVisibleTo ?? undefined },
-    { visibleTo: visibleTo ?? undefined },
-  );
-  const unchanged = trimmed === initialName.trim() && type === initialType && width === initialWidthChoice && sameVisibility;
-  const canSubmit = trimmed.length > 0 && !(initialName && unchanged) && (type !== 'file' || canUploadFiles);
+  const canSubmit = valid && !(initialName && unchanged);
 
   const submit = () => {
-    if (canSubmit) {
-      onSubmit({
-        name: trimmed,
-        type,
-        ...(width !== 'auto' && { width }),
-        ...(visibility && { visibleTo }),
-      });
-    } else if (initialName && unchanged) onCancel();
+    if (canSubmit) onSubmit(values());
+    else if (initialName && unchanged) onCancel();
   };
 
   return (

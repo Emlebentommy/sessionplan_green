@@ -3,12 +3,13 @@
  *
  * Role: Shows one plan from its source (a stored session, the public read
  *       link or a snapshot link) and orchestrates the planning UI: owns the
- *       DndContext (drag handling, reordering, imports from the sidebar, persons
- *       and teams dragged from „Mitwirkende“ onto cards, rooms and teams),
- *       renders header, timeline, sidebar, share dialog and banners, and wires
- *       useWorkshop + Live Mode together (bar, presenter view, the cards' live
- *       context, follow/auto-scroll, its keys). Without edit permission it renders
- *       a read-only planner: no sidebar, drag and drop, inline editing or
+ *       DndContext (drag handling, reordering, blocks, templates, persons and
+ *       teams dragged from the tool panels onto cards, rooms and teams),
+ *       renders header, timeline, the tools (tool bar and panels, src/modules/tools),
+ *       share dialog and banners, and wires useWorkshop + Live Mode together (bar,
+ *       presenter view, the cards' live context, follow/auto-scroll, its keys).
+ *       Live keeps the tools as they are. Without edit permission it renders
+ *       a read-only planner: no tools, drag and drop, inline editing or
  *       editing shortcuts; Live Mode, day switching, print and export stay.
  *       Editors of a stored session get „Verlauf und Versionen“ (activity log
  *       and saved versions, usePlannerHistory). A saved version is previewed
@@ -18,7 +19,6 @@
  */
 import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { useFirstBlockAdded } from '@/hooks/useFirstBlockAdded';
 import { useMobileHeaderHidden } from '@/hooks/useMobileHeaderHidden';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -45,8 +45,6 @@ import { DragDropProvider } from '@/hooks/useDragDropContext';
 import { useDragHandlers } from '@/hooks/useDragHandlers';
 import { usePlannerDataActions } from '@/hooks/usePlannerDataActions';
 import { useCreateSessionFromPlan } from '@/hooks/useCreateSessionFromPlan';
-import { useJsonFileDrop } from '@/hooks/useJsonFileDrop';
-import { FileDropOverlay } from '@/components/atoms/FileDropOverlay';
 import { Button } from '@/components/primitives/button';
 import { usePlannerPreferences } from '@/hooks/usePlannerPreferences';
 import { usePlannerShortcuts } from '@/hooks/usePlannerShortcuts';
@@ -58,7 +56,10 @@ import { parseWorkshopJson } from '@/lib/workshopLocalStorage';
 import { generateId, type FieldVisibility, type Person, type PlanField, type WorkshopItem } from '@/types/workshop';
 import { WorkshopHeader } from '@/modules/planner/WorkshopHeader';
 import { Timeline } from '@/modules/timeline/Timeline';
-import { Sidebar } from '@/modules/sidebar/Sidebar';
+import { PlannerTools } from '@/modules/tools/PlannerTools';
+import { useToolsState } from '@/modules/tools/useToolsState';
+import { chromeInset, contentInset, CSS_VARS } from '@/modules/tools/toolsLayout';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { DragOverlayContent } from '@/modules/timeline/DragOverlayContent';
 import { PageFooter } from '../layout/PageFooter';
 import { useLiveDay } from '@/hooks/useLiveDay';
@@ -67,12 +68,12 @@ import { PlannerLiveContext, type PlannerLive } from '@/modules/planner/plannerL
 import { LiveTabTitle } from '@/modules/planner/LiveTabTitle';
 import type { LiveShortcutHandlers } from '@/hooks/useKeyboardShortcuts';
 import { MINUTE_MS } from '@/lib/liveSchedule';
-import { getDay, getDayLabel, getDayParamValue, hasAnyItems } from '@/lib/workshop-days';
+import { getAllItems, getDay, getDayLabel, getDayParamValue, hasAnyItems } from '@/lib/workshop-days';
 import { DayBoxes } from '@/modules/planner/DayBoxes';
 import { DayStrip } from '@/modules/planner/DayStrip';
 import { DayControls } from '@/modules/planner/DayControls';
 import { focusLastBlockTitleInput, scrollToLastBlock } from '@/lib/domUtils';
-import { createBlockOfType, createItemFromLibrary, createNewBreakout, createNewGroup, droppedLibraryMaterial, findItemById, getWorkshopTitle, isBlankItem, isBreakoutLaneFilled } from '@/lib/workshopUtils';
+import { createBlockOfType, createItemFromLibrary, createNewBlock, createNewBreakout, createNewGroup, droppedLibraryMaterial, findItemById, getWorkshopTitle, isBlankItem, isBreakoutLaneFilled } from '@/lib/workshopUtils';
 import type { ItemConversionKind } from '@/lib/item-conversions';
 import { conversionLabelKey } from '@/modules/timeline/conversionDisplay';
 import { HeaderActionButtons } from '@/modules/planner/HeaderActionButtons';
@@ -149,7 +150,6 @@ const keyboardShortcutsDialogLoader = createModuleLoader(() => import('@/compone
 const playModeBarLoader = createModuleLoader(() => import('@/modules/planner/PlayModeBar'));
 const livePresenterLoader = createModuleLoader(() => import('@/modules/planner/LivePresenterView'));
 const shareDialogLoader = createModuleLoader(() => import('@/modules/planner/ShareDialog'));
-const mergePersonDialogLoader = createModuleLoader(() => import('@/components/share/MergePersonDialog'));
 
 const POINTER_DRAG_ACTIVATION_DISTANCE_PX = 8;
 const TOUCH_DRAG_ACTIVATION_DELAY_MS = 250;
@@ -269,7 +269,6 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   // A saved version's preview: read-only, no Live Mode, its own banner and way back.
   const isVersionPreview = source.kind === 'version';
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [startTimePopoverOpen, setStartTimePopoverOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<WorkshopItem | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
@@ -284,8 +283,6 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     playModeSounds,
     timeVisualizationStrip,
   } = preferences;
-  // A read-only plan has no sidebar: it takes no room either.
-  const sidebarCollapsed = readOnly || preferences.sidebarCollapsed;
 
   const closeFlow = useSessionCloseFlow({
     getHasUnsavedCloseRisk,
@@ -294,6 +291,8 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
 
   const isLg = useIsLg();
   const isMobile = useIsMobile();
+  const isMd = useMediaQuery('(min-width: 768px)');
+  const isXl = useMediaQuery('(min-width: 1280px)');
 
   const totalDuration = calculateEffectiveDuration(activeDay.items, activeDay.workshop.startTime);
   // „Breite Ansicht“: a setting of the session (plan root, not per day), for everyone who views it.
@@ -426,10 +425,6 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     };
   }, [liveActive, liveCanControl, liveNext, livePrevious, liveExtend, liveTogglePause]);
 
-  // Auto-expand sidebar when first block is added, but only if the user hasn't
-  // explicitly set a sidebar preference yet (don't persist this expansion).
-  useFirstBlockAdded(activeDay.items.length, activeDayId, preferences.expandSidebarByDefault);
-
   // "New session" from the overview: start with a first block, as if the user
   // had pressed "Add block". Router state, so reload or Back adds no other.
   const location = useLocation();
@@ -487,11 +482,6 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   }, [activeDayFields, tFields, addLibraryMaterial]);
 
   const dataActions = usePlannerDataActions({ plan });
-  // Dropping an exported JSON anywhere on the planner imports it as a new session.
-  const { isDraggingJson } = useJsonFileDrop({
-    enabled: !isLoading && !loadError && !readOnly,
-    onDropFile: dataActions.handleImport,
-  });
 
   const { createSessionFromPlan, isCreating: isSavingCopy } = useCreateSessionFromPlan();
   /** The shown plan becomes a new session of the logged-in person (and is opened). */
@@ -538,36 +528,30 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     navigate(loginPath(source.kind === 'snapshot' ? ROUTES.snapshot : `${location.pathname}${location.search}`));
   };
 
-  const handleAddBlock = useCallback((blockTypeId: string) => {
+  // „Hinzufügen“ (and the keys 1–9): appends at the end of the shown day; the panel stays open and
+  // shows the new item (each returns it).
+  const appendItem = useCallback((item: Omit<WorkshopItem, 'id'>): WorkshopItem => {
+    const added: WorkshopItem = { ...item, id: generateId() };
+    addItem(added, undefined, 'end', added.id);
+    return added;
+  }, [addItem]);
+
+  const handleAddBlock = useCallback((blockTypeId: string): WorkshopItem | null => {
     const blockType = activeDay.blockTypes.find(bt => bt.id === blockTypeId);
-    if (!blockType) return;
-    addItem(createBlockOfType(blockType, t));
-    setSidebarOpen(false);
-  }, [addItem, activeDay.blockTypes, t]);
+    if (!blockType) return null;
+    return appendItem(createBlockOfType(blockType, t));
+  }, [appendItem, activeDay.blockTypes, t]);
 
-  const handleAddGroup = () => {
-    addItem(createNewGroup(t));
-    setSidebarOpen(false);
-  };
+  const handleAddBlockWithoutCategory = () => appendItem(createNewBlock(t));
+  const handleAddGroup = () => appendItem(createNewGroup(t));
+  const handleAddBreakout = () => appendItem(createNewBreakout(t));
 
-  const handleAddBreakout = () => {
-    addItem(createNewBreakout(t));
-    setSidebarOpen(false);
-  };
-
-  const handleAddFromLibrary = (item: WorkshopItem) => {
+  // A library entry with material in a plan without that field shows its toast (no success toast otherwise).
+  const handleAddFromLibrary = (item: WorkshopItem): WorkshopItem => {
     const added: WorkshopItem = { ...createItemFromLibrary(item, planFields), id: generateId() };
     addItem(added, undefined, 'end', added.id);
-    setSidebarOpen(false);
-    if (!handleLibraryItemAdded(added, item)) toast.success(t('dialog.addedFromLibrary'));
-  };
-
-  const handleMenuClick = () => {
-    if (sidebarCollapsed && isLg) {
-      preferences.setSidebarCollapsed(false);
-    } else {
-      setSidebarOpen(true);
-    }
+    handleLibraryItemAdded(added, item);
+    return added;
   };
 
   const handleConvertItem = (id: string, kind: ItemConversionKind) => {
@@ -668,9 +652,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
         return { ok: false, message: personLinkErrorMessage(outcome.error, tShare, personLinkFailedText(request, tShare)) };
     }
   }, [linkPersonToAccount, showUndoToast, tShare]);
-  // The person (without account) whose „Mit Konto zusammenlegen …“ dialog is open.
-  const [mergePersonId, setMergePersonId] = useState<string | null>(null);
-  const mergePerson = mergePersonId ? (plan.persons ?? []).find((person) => person.id === mergePersonId) ?? null : null;
+  // „Mit Konto zusammenlegen …“ in „Mitwirkende“ (a view of the panel): owner and editors of a stored session.
   const plannerMergeEnv = useMemo<PersonMergeEnv | null>(() => (sessionId && canEdit && planMembers.loaded
     ? {
       plan,
@@ -750,7 +732,6 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
 
   const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
   const dayIds = useMemo(() => days.map((day) => day.id), [days]);
-  const ignoreClose = useCallback(() => {}, []);
 
   // „Verlauf und Versionen“: editors of a stored session, on a server that has it.
   const plannerHistory = usePlannerHistory({
@@ -855,6 +836,15 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     [activeId, activeData, activeParentId, dropIndicator, isDuplicating],
   );
 
+  // The tool bar and its panels (editors of a loaded plan); Live changes nothing about them.
+  const tools = useToolsState({
+    available: canEdit && !isLoading && !loadError,
+    isLg,
+    isMd,
+    emptySession: !!sessionId && !planHasItems,
+    startPlan: pendingStartPlan,
+  });
+
   const shortcuts = usePlannerShortcuts({
     blockTypes: activeDay.blockTypes,
     dayIds,
@@ -871,7 +861,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     addBlockOfType: handleAddBlock,
     addDay,
     selectDay,
-    closeSession: sessionId ? closeFlow.handleClose : onBackToCurrent ?? ignoreClose,
+    openTool: tools.visible ? tools.shortcut : undefined,
     openStartTime: handleOpenStartTime,
     openHistory: plannerHistory.available ? openHistoryFromKey : undefined,
     undo,
@@ -882,7 +872,28 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   const PlayModeBar = useLoadedModule(playModeBarLoader, playMode.isActive)?.PlayModeBar;
   const LivePresenterView = useLoadedModule(livePresenterLoader, presenterOpen)?.LivePresenterView;
   const ShareDialog = useLoadedModule(shareDialogLoader, shareOpen)?.ShareDialog;
-  const MergePersonDialog = useLoadedModule(mergePersonDialogLoader, mergePersonId !== null)?.MergePersonDialog;
+
+  // The panel starts below the sticky chrome (its height changes with banners and the Live bar).
+  useEffect(() => {
+    if (!plannerHeaderHeight) return;
+    document.documentElement.style.setProperty(CSS_VARS.chromeHeight, `${plannerHeaderHeight}px`);
+  }, [plannerHeaderHeight]);
+  useEffect(() => () => {
+    document.documentElement.style.removeProperty(CSS_VARS.chromeHeight);
+  }, []);
+
+  // Blocks of a category on every day (Kategorie bearbeiten: their durations stay).
+  const categoryUsage = useCallback((blockTypeId: string): number => {
+    let count = 0;
+    const visit = (items: readonly WorkshopItem[]) => {
+      for (const item of items) {
+        if (item.blockTypeId === blockTypeId) count += 1;
+        if (item.children?.length) visit(item.children);
+      }
+    };
+    visit(getAllItems(plan));
+    return count;
+  }, [plan]);
 
   // Read by the effect below: it must not re-run for each new shortcuts object.
   const addFirstBlockRef = useRef<() => void>(() => {});
@@ -901,8 +912,19 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   if (loadError) return <DynamicLinkErrorPage kind={loadError} onRetry={retryLoad} />;
 
   const currentSharing = sharing ?? sessionInfo;
-  const isShared = !!currentSharing
-    && (currentSharing.isPublic || !!currentSharing.hasAgendaLink || currentSharing.hasEditLink || currentSharing.shareCount > 0);
+  // Teilen shows how many people it is shared with (owner and editors) or that a link is out.
+  const sharedByLink = !!currentSharing && (currentSharing.isPublic || !!currentSharing.hasAgendaLink || currentSharing.hasEditLink);
+  const shareCount = currentSharing && sessionInfo?.permission !== 'view' ? currentSharing.shareCount : null;
+
+  // Room for the tools from lg: the chrome starts right of the bar; the spacer pushes the plan by the bar and an open panel.
+  const toolsShown = tools.visible;
+  const chromePadding = isLg ? chromeInset({ toolBar: toolsShown, collapsed: tools.collapsed }) : 0;
+  const planInset = contentInset({
+    toolBar: toolsShown,
+    collapsed: tools.collapsed,
+    panelOpen: tools.placement === 'side',
+    width: isXl ? 1280 : 1024,
+  });
 
   // The conflict comes from someone's restore of a saved version: say so (editors only get `restore`).
   const incomingRestore = incomingUpdate?.restore ?? null;
@@ -985,15 +1007,17 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
         <div
           ref={plannerHeaderRef}
           data-planner-chrome=""
-          style={{ '--planner-header-top': mobileHeaderHidden ? `-${actionBarHeight}px` : '0px' } as CSSProperties}
-          className={`sticky top-[var(--planner-header-top)] md:top-0 z-30 print:static print:px-0 print:pt-0 transition-[top,padding-left] duration-200 ease-out motion-reduce:transition-none ${sidebarCollapsed ? '' : 'lg:pl-72'}`}
+          style={{
+            '--planner-header-top': mobileHeaderHidden ? `-${actionBarHeight}px` : '0px',
+            ...(chromePadding > 0 && { paddingLeft: `${chromePadding}px` }),
+          } as CSSProperties}
+          className="sticky top-[var(--planner-header-top)] md:top-0 z-30 print:static print:!pl-0 print:px-0 print:pt-0 transition-[top,padding-left] duration-200 ease-out motion-reduce:transition-none"
         >
           <div ref={plannerControlsRef} className="planner-chrome-row flex flex-col items-stretch gap-0 md:flex-row md:items-start md:gap-3 md:px-4 bg-card/95 backdrop-blur-sm supports-[backdrop-filter]:bg-card/80 md:bg-transparent md:backdrop-blur-none md:border-0">
             <WorkshopHeader
               metadata={activeDay.workshop}
               totalDuration={totalDuration}
               onUpdate={updateMetadata}
-              isSidebarCollapsed={sidebarCollapsed}
               startTimePopoverOpen={startTimePopoverOpen}
               onStartTimePopoverOpenChange={setStartTimePopoverOpen}
               asHeading
@@ -1001,7 +1025,6 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
               dayTabs={multiDay && isMobile ? <DayStrip {...dayTabsProps} /> : null}
               onAddDay={canEdit && planHasItems && !multiDay ? addFirstExtraDay : undefined}
               printDayLabel={multiDay ? getDayLabel(days, activeDayId, t) : undefined}
-              onMenuClick={readOnly ? undefined : handleMenuClick}
             />
             {multiDay && !isMobile && (
               <DayBoxes
@@ -1029,20 +1052,25 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
               canRedo={canRedo}
               onRedo={redo}
               onAddDay={canEdit && planHasItems && !multiDay ? addFirstExtraDay : undefined}
-              onMenuClick={readOnly ? undefined : handleMenuClick}
-              isSidebarCollapsed={sidebarCollapsed}
               onOpenShare={sessionId ? () => setShareOpen(true) : undefined}
-              isShared={isShared}
-              onExportJson={dataActions.handleExport}
-              onExportCsv={dataActions.handleExportCsv}
+              shareCount={shareCount}
+              sharedByLink={sharedByLink}
               onClose={sessionId ? closeFlow.handleClose : onBackToCurrent}
               closeLabel={isVersionPreview ? backLabel : undefined}
               showLive={!isVersionPreview}
-              exportExtra={isVersionPreview && isLoggedIn
-                ? { label: t('history:preview.saveAsSession'), onClick: handleSaveCopy, disabled: isSavingCopy }
-                : undefined}
-              onOpenHistory={plannerHistory.available ? openHistoryFromKey : undefined}
-              isHistoryOpen={plannerHistory.isOpen}
+              moreMenu={{
+                onOpenHistory: plannerHistory.available ? () => openHistory(undefined, { fromMenu: true }) : undefined,
+                onExportCsv: dataActions.handleExportCsv,
+                onExportJson: dataActions.handleExport,
+                onSaveTemplate: canEdit && isLoggedIn && planHasItems ? () => dataActions.setSaveTemplateDialogOpen(true) : undefined,
+                saveAsSession: isVersionPreview && isLoggedIn
+                  ? { label: t('history:preview.saveAsSession'), onClick: handleSaveCopy, disabled: isSavingCopy }
+                  : undefined,
+                timeStrip: { checked: timeVisualizationStrip, onChange: preferences.setTimeVisualizationStrip },
+                truncate: { checked: !showFullPreviewText, onChange: (checked) => preferences.setShowFullPreviewText(!checked) },
+                aiSession: sessionId && canEdit ? { id: sessionId, title: displayTitle || t('planner.titlePlaceholder') } : null,
+                onOpenShortcuts: shortcuts.showShortcutsHelpFromSettings,
+              }}
             />
           </div>
           {playMode.isActive && PlayModeBar && (
@@ -1065,65 +1093,59 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
         {/* Not in the sticky chrome: the note scrolls away with the page and never covers the plan. */}
         {readOnlyNotice && <ReadOnlyNotice notice={readOnlyNoticeState} content={readOnlyNotice} />}
         <div className="flex w-full bg-background min-h-screen">
-          {!readOnly && (
-            <>
-              {/* Spacer: reserves horizontal space for the fixed sidebar on desktop */}
-              <div className={`hidden lg:block flex-shrink-0 transition-all duration-200 ease-out ${sidebarCollapsed ? 'w-0' : 'w-72'}`} />
-              <Sidebar
-                blockTypes={activeDay.blockTypes}
-                persons={activeDay.persons || []}
-                onAddBlock={handleAddBlock}
-                onAddGroup={handleAddGroup}
-                onAddBreakout={handleAddBreakout}
-                onAddFromLibrary={handleAddFromLibrary}
-                onLoadTemplate={dataActions.handleLoadTemplate}
-                onAddBlockType={addBlockType}
-                onUpdateBlockType={updateBlockType}
-                onDeleteBlockType={handleDeleteBlockType}
-                onAddPerson={addPerson}
-                onUpdatePerson={updatePerson}
-                onDeletePerson={handleDeletePerson}
-                teams={teams}
-                onAddTeam={addTeam}
-                onUpdateTeam={updateTeam}
-                onDeleteTeam={handleDeleteTeam}
-                fields={planFields}
-                builtinFields={builtins}
-                onUpdateBuiltinField={updateBuiltinField}
-                onAddField={addField}
-                onUpdateField={updateField}
-                onMoveField={moveField}
-                onDeleteField={handleDeleteField}
-                canUploadFiles={attachmentMaxBytes > 0}
-                maxFields={fieldLimit}
-                canChangeFieldVisibility={isOwner}
-                personTeamWarning={sessionId && !isOwner ? personTeamWarning : undefined}
-                onLinkPersonAccount={sessionId ? (person) => setMergePersonId(person.id) : undefined}
-                showFullPreviewText={showFullPreviewText}
-                onSetShowFullPreviewText={preferences.setShowFullPreviewText}
-                playModeSounds={playModeSounds}
-                onSetPlayModeSounds={preferences.setPlayModeSounds}
-                timeVisualizationStrip={timeVisualizationStrip}
-                onSetTimeVisualizationStrip={preferences.setTimeVisualizationStrip}
-                wideView={wideView}
-                onSetWideView={setWideView}
-                onExport={dataActions.handleExport}
-                onExportCsv={dataActions.handleExportCsv}
-                onImport={dataActions.handleImport}
-                aiSession={sessionId ? { id: sessionId, title: displayTitle || t('planner.titlePlaceholder') } : null}
-                onSaveAsTemplate={planHasItems ? () => dataActions.setSaveTemplateDialogOpen(true) : undefined}
-                isOpen={sidebarOpen}
-                onClose={() => setSidebarOpen(false)}
-                isCollapsed={sidebarCollapsed}
-                onToggleCollapse={() => preferences.setSidebarCollapsed(!sidebarCollapsed)}
-                onOpenKeyboardShortcuts={shortcuts.showShortcutsHelpFromSettings}
-                onOpenHistory={plannerHistory.available ? () => {
-                  setSidebarOpen(false);
-                  openHistory(undefined, { fromSidebar: true });
-                } : undefined}
-              />
-            </>
-          )}
+          {/* Spacer (from lg): the tool bar and an open panel push the plan; the header never moves. */}
+          <div
+            aria-hidden="true"
+            className="hidden lg:block flex-shrink-0 transition-[width] duration-200 ease-out motion-reduce:transition-none print:!hidden"
+            style={{ width: `${planInset}px` }}
+            data-tools-spacer=""
+          />
+          <PlannerTools
+            tools={tools}
+            isLg={isLg}
+            isPhone={isMobile}
+            dayLabel={multiDay ? getDayLabel(days, activeDayId, t) : null}
+            add={{
+              blockTypes: activeDay.blockTypes,
+              onAddBlockOfType: handleAddBlock,
+              onAddBlock: handleAddBlockWithoutCategory,
+              onAddGroup: handleAddGroup,
+              onAddBreakout: handleAddBreakout,
+              onAddFromLibrary: handleAddFromLibrary,
+            }}
+            people={{
+              persons: activeDay.persons || [],
+              teams,
+              onAddPerson: addPerson,
+              onUpdatePerson: updatePerson,
+              onDeletePerson: handleDeletePerson,
+              onAddTeam: addTeam,
+              onUpdateTeam: updateTeam,
+              onDeleteTeam: handleDeleteTeam,
+              personTeamWarning: sessionId && !isOwner ? personTeamWarning : undefined,
+              mergeEnv: plannerMergeEnv,
+            }}
+            setup={{
+              blockTypes: activeDay.blockTypes,
+              categoryUsage,
+              fields: planFields,
+              notesWidth: builtins.notes.width,
+              onAddBlockType: addBlockType,
+              onUpdateBlockType: updateBlockType,
+              onDeleteBlockType: handleDeleteBlockType,
+              onAddField: addField,
+              onUpdateField: updateField,
+              onMoveField: moveField,
+              onDeleteField: handleDeleteField,
+              onUpdateNotes: (updates) => updateBuiltinField('notes', updates),
+              canUploadFiles: attachmentMaxBytes > 0,
+              maxFields: fieldLimit,
+              visibility: isOwner ? { persons: activeDay.persons || [], teams } : undefined,
+              fieldAudience,
+              wideView,
+              onSetWideView: setWideView,
+            }}
+          />
           {KeyboardShortcutsDialog && (
             <KeyboardShortcutsDialog open={shortcuts.shortcutsHelpOpen} onOpenChange={shortcuts.setShortcutsHelpOpen} />
           )}
@@ -1134,9 +1156,8 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
               ref={timelineContentRef}
               data-testid="timeline-content"
               // Layout hooks for `src/index.css` (screens from lg): „Breite Ansicht“ widens the timeline column;
-              // the collapsed sidebar rail (wide view) and the time strip (always) get room reserved so they never cover cards.
+              // the time strip (always) gets room reserved so it never covers cards.
               data-wide-view={wideView ? '' : undefined}
-              data-sidebar-rail={!readOnly && sidebarCollapsed && isLg ? '' : undefined}
               data-time-strip={timeVisualizationStrip && isLg ? '' : undefined}
               className="timeline-content mx-auto px-4 sm:px-6 md:px-0 overflow-x-clip lg:overflow-x-visible"
             >
@@ -1180,7 +1201,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
       </DragDropProvider>
 
       {/* Drag Overlay */}
-      {/* Persons and teams: no drop animation (it would fly back into the sidebar), never hit by the pointer. */}
+      {/* Persons and teams: no drop animation (it would fly back into the panel), never hit by the pointer. */}
       <DragOverlay dropAnimation={dragOverlay.dropAnimation} className={dragOverlay.className}>
         {activeId && (
           <DragOverlayContent
@@ -1238,14 +1259,8 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
           hiddenFieldAudiences={hiddenFieldAudiences}
           // A share added or removed, a transfer: the server changed the persons – show it now.
           onSessionDataChanged={() => void pollNow()}
-        />
-      )}
-      {MergePersonDialog && (
-        <MergePersonDialog
-          personId={mergePerson ? mergePerson.id : null}
-          personName={mergePerson?.name ?? ''}
-          env={plannerMergeEnv}
-          onClose={() => setMergePersonId(null)}
+          // The planner has its exports in the header's „…“.
+          showExports={false}
         />
       )}
       {plannerHistory.sheet}
@@ -1269,7 +1284,6 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
         </Suspense>
       )}
     </DndContext>
-    {isDraggingJson && <FileDropOverlay label={t('planner.dropJsonToImport')} />}
     </PlannerTextBurstContext.Provider>
     </PlanPeopleActionsContext.Provider>
     </PlanFieldsContext.Provider>

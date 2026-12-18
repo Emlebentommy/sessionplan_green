@@ -4,7 +4,7 @@
 
 This is a fork of [Sessionplan](https://github.com/tim-peters/sessionplan) by Tim J. Peters. The original runs in the browser without accounts. This version adds a server with user accounts, so a team can keep its plans in one place, edit them together and follow them live.
 
-![A session on the timeline with blocks, a group and assigned people](docs/images/planner.webp)
+![A session on the timeline with the tool bar on the left and the „Add“ panel open](docs/images/planner.webp)
 
 ## What is different from the original?
 
@@ -30,6 +30,8 @@ The landing pages and blog of sessionplan.de are not part of this fork.
 
 Arrange blocks, groups and parallel breakouts by drag and drop. Start times and durations update automatically. A plan can span up to 14 days. Reusable blocks and templates live in a personal library.
 
+A labelled tool bar holds everything for editing, one panel at a time: **Add** (click a category, a group, a breakout or a block template to append it at the end, or drag it to a spot), **People** (people and teams, drag them onto blocks) and **Set up** (categories, fields on the cards, wide view). On desktops the panel opens next to the plan; on tablets and phones the tool bar sits at the bottom and the panels open as a dock above it. Live mode leaves the tools as they are, so you can keep adjusting the plan while it runs. You can collapse the tool bar by hand when you need the room. Keys: H, M and S open the panels; Escape never closes the session.
+
 ### Keep an overview
 
 Search, sort, pin and archive your own sessions and those shared with you.
@@ -38,9 +40,9 @@ Search, sort, pin and archive your own sessions and those shared with you.
 
 ### Share
 
-Invite people to view or edit, or create links that need no login. The agenda link shows only titles, times and categories, so it is safe to hand to participants. Export as JSON, CSV or PDF.
+Invite people to view or edit, or create links that need no login. The agenda link shows only titles, times and categories, so it is safe to hand to participants. Export as JSON, CSV or PDF from the „…“ menu in the planner's header.
 
-Everyone with access, the owner included, is listed among the session's people automatically. When someone loses access, their entry disappears unless it is assigned somewhere; then it stays, greyed out as inactive. A person you added by hand can later be merged with their account, from the share dialog or the person's menu (owners and editors).
+Everyone with access, the owner included, is listed among the session's people automatically. When someone loses access, their entry disappears unless it is assigned somewhere; then it stays, greyed out as inactive. A person you added by hand can later be merged with their account, from the share dialog or the person's „…“ under People (owners and editors).
 
 ![Share dialog with people and link options](docs/images/share.webp)
 
@@ -52,10 +54,10 @@ Start live mode to see the time left, what comes next and how far you are ahead 
 
 ### More
 
-- **History:** see who changed what, save versions and restore them.
-- **Own fields:** text, links or files, optionally visible only to certain people or teams. A new session starts with notes and a text field „Regie“ side by side. Type into text fields right on the block; empty ones appear when you point at the block. If someone else edits another part of the plan while you type, both changes are kept.
+- **History:** see who changed what, save versions and restore them („…“ › History and versions).
+- **Own fields:** text, links or files, optionally visible only to certain people or teams. A new session starts with notes and a second text field („Regie“, “Direction” in the English interface) side by side. Type into text fields right on the block; empty ones appear when you point at the block. If someone else edits another part of the plan while you type, both changes are kept.
 - **AI connection (MCP):** assistants such as Claude or ChatGPT can read and edit sessions with your permission. They cannot delete or share them.
-- **Look:** light and dark mode, accent colour, font size, and your own logo and app name.
+- **Look:** light and dark mode (switch it right in the planner's „…“ menu), accent colour, font size, and your own logo and app name.
 - **Languages:** German (default) and English.
 
 ## Install

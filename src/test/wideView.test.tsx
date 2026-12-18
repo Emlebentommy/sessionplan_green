@@ -1,11 +1,10 @@
 /**
  * „Breite Ansicht“ in the real planner (fake API): an editor switches it in
- * „Einstellungen“ → „Diese Session“; it is stored in the session data
+ * „Session einrichten“ › Ansicht; it is stored in the session data
  * (`layout.wide`), undoable, and shown to everyone who views the session
  * (viewers and snapshots get the layout without the switch). The layout hooks
- * on the timeline content (`data-wide-view`, `data-sidebar-rail`,
- * `data-time-strip`) follow the screen size; on large screens breakouts put
- * more rooms side by side.
+ * on the timeline content (`data-wide-view`, `data-time-strip`) follow the
+ * screen size; on large screens breakouts put more rooms side by side.
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -13,11 +12,11 @@ import { Toaster } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { WorkshopPlanner } from '@/components/states/WorkshopPlanner';
-import { setSidebarCollapsed } from '@/lib/workshopLocalStorage';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import type { PlanField, WorkshopData, WorkshopItem } from '@/types/workshop';
 import { clearAllStorage, makeBlock, makeBreakout, makeWorkshop } from './test-helpers';
 import { serveSession, stopServing, type ServeSessionOptions, type ServedSession } from './planner-session';
+import { openMoreMenu, openTool, resetScreen, setScreen } from './planner-tools';
 
 const renderPlanner = (served: ServedSession | null, source: WorkshopSource) => {
   const tree = (
@@ -39,32 +38,15 @@ const open = (data: WorkshopData, options?: ServeSessionOptions) => {
 
 const stored = (served: ServedSession) => served.api.sessions.get(served.sessionId)!.data;
 const timelineContent = () => screen.getByTestId('timeline-content');
-const sidebar = () => document.querySelector('aside');
-const openSettings = () =>
-  fireEvent.click(within(sidebar()!).getAllByRole('button', { name: /settings\.sectionTitle/ })[0]);
+const tools = () => document.querySelector('[data-planner-tools]');
+/** „Session einrichten“ (from lg the side panel; every test starts at 1440 px unless it says otherwise). */
+const openSetup = () => openTool('setup');
 const wideSwitch = () => screen.getByRole('switch', { name: 'settings.wideView' });
 
 // ── Screen size and measuring (jsdom has neither) ─────────────────────────────
 
-const defaultMatchMedia = window.matchMedia;
 /** Pretends a screen this wide: media queries with min-width/max-width answer accordingly. */
-const setScreenWidth = (width: number) => {
-  window.matchMedia = ((query: string) => {
-    const min = /min-width:\s*(\d+)px/.exec(query);
-    const max = /max-width:\s*(\d+(?:\.\d+)?)px/.exec(query);
-    const matches = (!min || width >= Number(min[1])) && (!max || width <= Number(max[1])) && !/hover|pointer|prefers/.test(query);
-    return {
-      matches,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    };
-  }) as typeof window.matchMedia;
-};
+const setScreenWidth = (width: number) => setScreen({ width });
 
 let roomsGridWidth = 0;
 const defaultRect = HTMLElement.prototype.getBoundingClientRect;
@@ -73,6 +55,7 @@ const defaultResizeObserver = globalThis.ResizeObserver;
 beforeEach(() => {
   clearAllStorage();
   window.history.replaceState(null, '', '/');
+  setScreen({ width: 1440 });
   roomsGridWidth = 0;
   // The rooms grid of a breakout is as wide as the test says; everything else measures 0 (jsdom).
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
@@ -89,7 +72,7 @@ beforeEach(() => {
 
 afterEach(() => {
   stopServing();
-  window.matchMedia = defaultMatchMedia;
+  resetScreen();
   HTMLElement.prototype.getBoundingClientRect = defaultRect;
   globalThis.ResizeObserver = defaultResizeObserver;
 });
@@ -102,9 +85,8 @@ describe('„Breite Ansicht“ switch', () => {
     await screen.findByDisplayValue('Begrüßung');
     expect(timelineContent()).not.toHaveAttribute('data-wide-view');
 
-    openSettings();
-    const group = screen.getByRole('group', { name: 'settings.groupSession' });
-    const toggle = within(group).getByRole('switch', { name: 'settings.wideView' });
+    const panel = openSetup();
+    const toggle = within(panel).getByRole('switch', { name: 'settings.wideView' });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
 
     fireEvent.click(toggle);
@@ -121,7 +103,7 @@ describe('„Breite Ansicht“ switch', () => {
   it('is its own undo step: Rückgängig switches it back, Wiederholen on again', async () => {
     const served = open(makeWorkshop({ items: [makeBlock({ id: 'b1', title: 'Begrüßung' })] }));
     await screen.findByDisplayValue('Begrüßung');
-    openSettings();
+    openSetup();
     fireEvent.click(wideSwitch());
     expect(timelineContent()).toHaveAttribute('data-wide-view');
 
@@ -138,7 +120,7 @@ describe('„Breite Ansicht“ switch', () => {
   it('an editor with an edit share can switch it too', async () => {
     const served = open(makeWorkshop({ items: [makeBlock({ id: 'b1', title: 'Begrüßung' })] }), { as: 'edit' });
     await screen.findByDisplayValue('Begrüßung');
-    openSettings();
+    openSetup();
     fireEvent.click(wideSwitch());
     await waitFor(() => expect(stored(served).layout).toEqual({ wide: true }), { timeout: 4000 });
   });
@@ -147,7 +129,7 @@ describe('„Breite Ansicht“ switch', () => {
     const served = open(makeWorkshop({ layout: { wide: true }, items: [makeBlock({ id: 'b1', title: 'Begrüßung' })] }), { as: 'view' });
     expect(await screen.findByText('Begrüßung')).toBeInTheDocument();
     expect(timelineContent()).toHaveAttribute('data-wide-view');
-    expect(sidebar()).toBeNull();
+    expect(tools()).toBeNull();
     expect(screen.queryByRole('switch', { name: 'settings.wideView' })).toBeNull();
     expect(stored(served).layout).toEqual({ wide: true });
   });
@@ -169,32 +151,27 @@ describe('„Breite Ansicht“ switch', () => {
 // ── Layout hooks for the CSS ─────────────────────────────────────────────────
 
 describe('layout hooks on the timeline content', () => {
-  it('reserves room for the collapsed sidebar rail only for editors on large screens', async () => {
-    setScreenWidth(1600);
-    setSidebarCollapsed(true);
-    open(makeWorkshop({ layout: { wide: true }, items: [makeBlock({ id: 'b1', title: 'Begrüßung' })] }));
-    await screen.findByDisplayValue('Begrüßung');
-    expect(timelineContent()).toHaveAttribute('data-wide-view');
-    expect(timelineContent()).toHaveAttribute('data-sidebar-rail');
-  });
-
-  it('no rail reserve with the sidebar open, below lg, or for viewers', async () => {
+  it('pushes the plan by the tool bar and an open panel from lg; read-only views get the plain inset', async () => {
     setScreenWidth(1600);
     open(makeWorkshop({ items: [makeBlock({ id: 'b1', title: 'Begrüßung' })] }));
     await screen.findByDisplayValue('Begrüßung');
-    expect(timelineContent()).not.toHaveAttribute('data-sidebar-rail');
+    const spacer = () => document.querySelector<HTMLElement>('[data-tools-spacer]')!;
+    expect(spacer().style.width).toBe('84px');
+    openTool('add');
+    expect(spacer().style.width).toBe('396px');
     stopServing();
 
-    setScreenWidth(900);
-    setSidebarCollapsed(true);
+    setScreenWidth(1100);
     open(makeWorkshop({ items: [makeBlock({ id: 'b1', title: 'Begrüßung' })] }));
     await screen.findByDisplayValue('Begrüßung');
-    expect(timelineContent()).not.toHaveAttribute('data-sidebar-rail');
+    openTool('people');
+    expect(spacer().style.width).toBe('372px');
     stopServing();
 
     setScreenWidth(1600);
     open(makeWorkshop({ items: [makeBlock({ id: 'b1', title: 'Begrüßung' })] }), { as: 'view' });
     await screen.findByText('Begrüßung');
+    expect(spacer().style.width).toBe('16px');
     expect(timelineContent()).not.toHaveAttribute('data-sidebar-rail');
   });
 
@@ -203,8 +180,9 @@ describe('layout hooks on the timeline content', () => {
     open(makeWorkshop({ items: [makeBlock({ id: 'b1', title: 'Begrüßung' })] }));
     await screen.findByDisplayValue('Begrüßung');
     expect(timelineContent()).not.toHaveAttribute('data-time-strip');
-    openSettings();
-    fireEvent.click(screen.getByRole('switch', { name: 'settings.timeVisualizationStrip' }));
+    // A personal switch: „…“ › Meine Ansicht.
+    const menu = openMoreMenu();
+    fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'settings.timeVisualizationStrip' }));
     await waitFor(() => expect(timelineContent()).toHaveAttribute('data-time-strip'));
     expect(timelineContent()).not.toHaveAttribute('data-wide-view');
   });
@@ -213,8 +191,9 @@ describe('layout hooks on the timeline content', () => {
     setScreenWidth(900);
     open(makeWorkshop({ items: [makeBlock({ id: 'b1', title: 'Begrüßung' })] }));
     await screen.findByDisplayValue('Begrüßung');
-    openSettings();
-    fireEvent.click(screen.getByRole('switch', { name: 'settings.timeVisualizationStrip' }));
+    // Below lg „…“ does not even offer the switch (the strip is not shown there).
+    const menu = openMoreMenu();
+    expect(within(menu).queryByRole('menuitemcheckbox', { name: 'settings.timeVisualizationStrip' })).toBeNull();
     await act(async () => {});
     expect(timelineContent()).not.toHaveAttribute('data-time-strip');
   });

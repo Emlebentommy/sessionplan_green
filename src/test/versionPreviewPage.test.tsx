@@ -16,6 +16,7 @@ import SessionPage from '@/pages/SessionPage';
 import VersionPreviewPage from '@/pages/VersionPreviewPage';
 import type { WorkshopData } from '@/types/workshop';
 import { createHistoryI18n } from './historyI18n';
+import { openMoreMenu } from './planner-tools';
 import { clearAllStorage, makeBlock, makeWorkshop } from './test-helpers';
 import { serveSession, stopServing, type ServeSessionOptions, type ServedSession } from './planner-session';
 
@@ -80,11 +81,13 @@ describe('the version preview', () => {
     expect(document.title).toContain('Vorschau: Parteitag');
   });
 
-  it('offers print, the downloads and „Als neue Session speichern“', async () => {
+  it('offers print, the downloads and „Als neue Session speichern“ in „…“ (⇧C opens it)', async () => {
     await openPreview();
-    fireEvent.click(screen.getByRole('button', { name: 'Drucken und exportieren' }));
-    expect(await screen.findByRole('button', { name: /Als neue Session speichern/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Als neue Session speichern/ }));
+    expect(screen.getByRole('button', { name: 'Weitere Aktionen' })).toHaveAttribute('data-share-trigger');
+    const menu = openMoreMenu('Weitere Aktionen');
+    expect(within(menu).getByRole('menuitem', { name: 'Drucken / PDF' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Daten sichern (JSON)' })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Als neue Session speichern' }));
     await waitFor(() => expect(served.api.requestsTo('POST', '/sessions')).toHaveLength(1));
     expect((served.api.requestsTo('POST', '/sessions')[0].body as { data: WorkshopData }).data.items[0].title).toBe('Alter Titel');
   });
@@ -97,7 +100,7 @@ describe('the version preview', () => {
 
   it('„Zur aktuellen Fassung“ goes back and reopens „Versionen“ on that version', async () => {
     await openPreview();
-    // In the banner and as the close button of the header (also Esc).
+    // In the banner and as the close button of the header (Escape no longer leaves).
     const buttons = screen.getAllByRole('button', { name: 'Zur aktuellen Fassung' });
     expect(buttons).toHaveLength(2);
     expect(buttons.some((button) => button.hasAttribute('data-reset-trigger'))).toBe(true);

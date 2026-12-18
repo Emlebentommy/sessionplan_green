@@ -46,7 +46,9 @@ describe('useShortcutLabels', () => {
       'data-shortcut': 'openShare',
       'aria-keyshortcuts': 'Shift+C',
     });
-    expect(result.current.hintAttrs('closeSession')['aria-keyshortcuts']).toBe('Escape');
+    expect(result.current.hintAttrs('openPeopleTool')['aria-keyshortcuts']).toBe('M');
+    // Escape never closes the session any more: it is no shortcut of the registry.
+    expect(SHORTCUTS.some((shortcut) => shortcut.keys.includes('Esc'))).toBe(false);
   });
 
   it('stops advertising keys that are switched off, except undo', () => {

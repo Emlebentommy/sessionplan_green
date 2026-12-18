@@ -1,8 +1,9 @@
 /**
  * usePlannerShortcuts — Connects the planner's keyboard shortcuts and the Alt
  * overlay to their actions. A read-only plan keeps only the shortcuts that
- * change nothing: Live Mode, switching days, sharing/export, help and closing
- * („Verlauf und Versionen“ is for editors of a stored session only).
+ * change nothing: Live Mode, switching days, sharing/export and help
+ * („Verlauf und Versionen“ and the tool panels H / M / S are for editors).
+ * Escape never closes the session (SIDEBAR_SPEC §7.6).
  * The Live Mode keys are passed in while Live Mode runs (already limited to
  * what this person may do with the run).
  */
@@ -15,12 +16,27 @@ import { useKeyboardShortcutsEnabled } from '@/hooks/useKeyboardShortcutsEnabled
 import { focusLastBlockTitleInput, focusSessionElement, focusSessionInput, scrollToLastBlock } from '@/lib/domUtils';
 import { createNewBlock, createNewBreakout, createNewGroup } from '@/lib/workshopUtils';
 import { MAX_DAYS, type BlockType, type WorkshopItem } from '@/types/workshop';
+import type { ToolId } from '@/modules/tools/toolsLayout';
 
 const focusSessionTitle = () => focusSessionInput('data-session-title-input');
 const focusSessionDescription = () => focusSessionElement('data-session-description');
 const clickTrigger = (selector: string) => document.querySelector<HTMLElement>(selector)?.click();
 const openDatePicker = () => clickTrigger('[data-date-trigger]');
-const openSharePopover = () => clickTrigger('[data-share-trigger]');
+/**
+ * ⇧C: the share dialog, or in public views the header's „…“ (print and
+ * downloads). That one is a menu, which opens by key rather than by a click
+ * (its first entry then has the focus).
+ */
+const openSharePopover = () => {
+  const trigger = document.querySelector<HTMLElement>('[data-share-trigger]');
+  if (!trigger) return;
+  if (!trigger.hasAttribute('data-more-menu-trigger')) {
+    trigger.click();
+    return;
+  }
+  trigger.focus();
+  trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+};
 const ignore = () => {};
 
 interface UsePlannerShortcutsArgs {
@@ -44,7 +60,8 @@ interface UsePlannerShortcutsArgs {
   addBlockOfType: (blockTypeId: string) => void;
   addDay: () => string | null;
   selectDay: (dayId: string) => void;
-  closeSession: () => void;
+  /** H / M / S: the tool panels (editors; absent: the keys do nothing). */
+  openTool?: (tool: ToolId) => void;
   openStartTime: () => void;
   /** Opens „Verlauf und Versionen“; absent where it is not offered (read-only, no session, older server). */
   openHistory?: () => void;
@@ -75,7 +92,7 @@ export const usePlannerShortcuts = ({
   addBlockOfType,
   addDay,
   selectDay,
-  closeSession,
+  openTool,
   openStartTime,
   openHistory,
   undo,
@@ -137,7 +154,7 @@ export const usePlannerShortcuts = ({
     onAddBreakout: editing(addBreakout),
     onAddBlockOfType: editing(addBlockOfType),
     onTogglePlayMode: togglePlayMode,
-    onCloseSession: closeSession,
+    onOpenTool: readOnly ? undefined : openTool,
     onFocusSessionTitle: editing(focusSessionTitle),
     onFocusSessionDescription: editing(focusSessionDescription),
     onOpenStartTime: editing(openStartTime),

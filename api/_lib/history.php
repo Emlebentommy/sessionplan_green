@@ -1299,10 +1299,17 @@ function version_restore(string $sessionId, int $versionId, SpActor $actor, ?str
             $json = version_json($version);
             $json = plan_upgrade_json($json) ?? $json;
         } else {
-            $incoming = plan_data_decoded(version_json($version));
+            $incoming = json_decode_stored(version_json($version));
             $currentData = plan_data_decoded($currentJson);
             if (!$incoming instanceof stdClass || !$currentData instanceof stdClass) {
                 throw new RuntimeException('Version oder Session ist kein Objekt.');
+            }
+            // Altes Material nie in ein Feld, das die Person damals oder heute nicht sehen kann.
+            if (plan_upgrade_leftover($incoming)) {
+                $hiddenIds = history_hidden_field_ids($incoming, $currentData, $userId);
+                $hiddenNow = count(field_hidden_entries($currentData->fields ?? null, field_audience($currentData, $userId))['indexes']);
+                plan_upgrade($incoming, max(0, SP_MAX_PLAN_FIELDS - $hiddenNow), true, array_map('strval', array_keys($hiddenIds)));
+                unset($hiddenIds);
             }
             version_restore_incoming($incoming, $currentData, $userId, $skipped, $extraHidden);
             unset($currentData);

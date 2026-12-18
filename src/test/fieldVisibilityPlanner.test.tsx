@@ -17,6 +17,7 @@ import { resetPrefs } from '@/lib/userPrefsStore';
 import { readUnsavedEdits } from '@/lib/unsavedSessionEdits';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import type { PlanField, WorkshopData } from '@/types/workshop';
+import { openMenuOf, openTool, resetScreen, setScreen, toolPanel } from './planner-tools';
 import { clearAllStorage, makeBlock, makeWorkshop } from './test-helpers';
 import { createFakeApi, type FakeApi } from './fake-api';
 
@@ -75,12 +76,22 @@ const renderPlanner = (api: FakeApi, source: WorkshopSource) => {
 };
 
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-item-id="${id}"]`)!;
-const sidebar = () => document.querySelector('aside')!;
-const openFields = () => fireEvent.click(within(sidebar()).getByRole('button', { name: /panel\.title/ }));
+/** The tools (from lg): „Session einrichten“ for the fields, „Mitwirkende“ for persons and teams. */
+const sidebar = () => document.querySelector<HTMLElement>('[data-planner-tools]')!;
+const openFields = () => openTool('setup');
+const fieldRow = (name: string) => within(toolPanel('setup')).getByText(name).closest<HTMLElement>('[data-tool-item]')!;
+const editField = (name: string) => {
+  fireEvent.click(fieldRow(name).querySelector<HTMLElement>('[data-tool-row]')!);
+  return within(toolPanel('setup')).getByRole('form', { name: 'tools.view.fieldEdit' });
+};
 const stored = (api: FakeApi, id: string) => api.sessions.get(id)!.data;
 
-beforeEach(() => clearAllStorage());
+beforeEach(() => {
+  clearAllStorage();
+  setScreen({ width: 1440 });
+});
 afterEach(() => {
+  resetScreen();
   vi.unstubAllGlobals();
   setCsrfToken(null);
   resetPrefs();
@@ -135,18 +146,15 @@ describe('editing with restricted fields', () => {
     renderPlanner(owner.api, owner.source);
     await screen.findByDisplayValue('Eröffnung');
     openFields();
-    const row = within(sidebar()).getByText('Honorar').closest('li')!;
-    expect(row.querySelector('[data-field-lock]')).toHaveAttribute('title', 'visibility.badgeOwnerOnly');
-    fireEvent.click(within(row).getByRole('button', { name: 'panel.edit' }));
-    const form = within(sidebar()).getByRole('group', { name: 'panel.edit' });
+    expect(fieldRow('Honorar').querySelector('[data-field-lock]')).toHaveAttribute('title', 'visibility.badgeOwnerOnly');
+    const form = editField('Honorar');
     expect(within(form).getByRole('group', { name: 'visibility.legend' })).toBeInTheDocument();
     // Make "Raum" visible to the owner and team Technik only.
-    fireEvent.click(within(form).getByRole('button', { name: 'actions.cancel' }));
-    fireEvent.click(within(within(sidebar()).getByText('Raum').closest('li')!).getByRole('button', { name: 'panel.edit' }));
-    const roomForm = within(sidebar()).getByRole('group', { name: 'panel.edit' });
+    fireEvent.click(within(form).getByRole('button', { name: 'tools.view.cancel' }));
+    const roomForm = editField('Raum');
     fireEvent.click(within(roomForm).getByRole('radio', { name: 'visibility.selected' }));
     fireEvent.click(within(roomForm).getByRole('checkbox', { name: 'visibility.teamOption' }));
-    fireEvent.click(within(roomForm).getByRole('button', { name: 'dialog.save' }));
+    fireEvent.click(within(roomForm).getByRole('button', { name: 'tools.view.save' }));
     await waitFor(() => expect(stored(owner.api, owner.sessionId).fields![0]).toEqual({ ...ROOM, visibleTo: { teamIds: ['t-tech'] } }), { timeout: 4000 });
   });
 
@@ -155,11 +163,13 @@ describe('editing with restricted fields', () => {
     renderPlanner(api, source);
     await screen.findByDisplayValue('Eröffnung');
     openFields();
-    const row = within(sidebar()).getByText('Regie').closest('li')!;
-    expect(row.querySelector('[data-field-lock]')).toHaveAttribute('title', 'visibility.badge');
-    expect(within(sidebar()).queryByText('Honorar')).toBeNull();
-    fireEvent.click(within(row).getByRole('button', { name: 'panel.edit' }));
-    expect(within(sidebar()).queryByRole('group', { name: 'visibility.legend' })).toBeNull();
+    expect(fieldRow('Regie').querySelector('[data-field-lock]')).toHaveAttribute('title', 'visibility.badge');
+    expect(within(toolPanel('setup')).queryByText('Honorar')).toBeNull();
+    const form = editField('Regie');
+    expect(within(form).queryByRole('group', { name: 'visibility.legend' })).toBeNull();
+    // Read-only: who sees it, and that only the owner decides.
+    expect(form.querySelector('[data-visibility-readonly]')).toHaveTextContent('visibility.badge');
+    expect(form.querySelector('[data-visibility-readonly]')).toHaveTextContent('tools.view.visibilityOwnerOnly');
   });
 
   it('offers no empty editor on the card for a field hidden from the editor', async () => {
@@ -188,8 +198,8 @@ describe('editing with restricted fields', () => {
     renderPlanner(api, source);
     await screen.findByDisplayValue('Eröffnung');
     openFields();
-    expect(within(sidebar()).queryByRole('button', { name: 'panel.add' })).toBeNull();
-    expect(within(sidebar()).getByText(/panel\.limit.*visibility\.limitHidden/)).toBeInTheDocument();
+    expect(within(toolPanel('setup')).queryByRole('button', { name: 'tools.setup.addField' })).toBeNull();
+    expect(within(toolPanel('setup')).getByText(/panel\.limit.*visibility\.limitHidden/)).toBeInTheDocument();
   });
 
   it('treats a refused visibility change as a rejected save: local state and editing stay, the next edit is saved', async () => {
@@ -236,9 +246,10 @@ describe('editing with restricted fields', () => {
 
 describe('undo, deletions and refused saves with fields hidden from the editor', () => {
   const deleteTeam = async () => {
-    fireEvent.click(within(sidebar()).getByRole('button', { name: /sidebar\.persons/ }));
-    const team = await within(sidebar()).findByRole('group', { name: 'Technik' });
-    fireEvent.click(within(team).getByRole('button', { name: 'sidebar.deleteTeamNamed' }));
+    const panel = openTool('people');
+    const team = await within(panel).findByRole('group', { name: 'Technik' });
+    const menu = openMenuOf(team.querySelector<HTMLElement>('[data-team-id] [data-row-menu-trigger]')!);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'tools.people.deleteTeam' }));
   };
 
   it('refuses an Undo the server would refuse (a hidden field names the team) and keeps saving', async () => {
@@ -318,20 +329,20 @@ describe('undo, deletions and refused saves with fields hidden from the editor',
     const { api, source } = setup(BEN, data);
     renderPlanner(api, source);
     await screen.findByDisplayValue('Eröffnung');
-    fireEvent.click(within(sidebar()).getByRole('button', { name: /sidebar\.persons/ }));
-    const ben = (await within(sidebar()).findAllByText('Ben')).map((el) => el.closest<HTMLElement>('.sidebar-item')).find(Boolean)!;
-    fireEvent.click(within(ben).getByRole('button', { name: 'sidebar.editPersonNamed' }));
-    const form = within(sidebar()).getByRole('group', { name: 'sidebar.editPerson' });
+    const panel = openTool('people');
+    const ben = (await within(panel).findAllByText('Ben')).map((el) => el.closest<HTMLElement>('[data-person-id]')).find(Boolean)!;
+    fireEvent.click(ben.querySelector<HTMLElement>('[data-tool-row]')!);
+    const form = within(panel).getByRole('form', { name: 'tools.view.personEdit' });
     const choose = (option: string) => {
-      fireEvent.keyDown(within(form).getByRole('combobox', { name: 'sidebar.team' }), { key: 'Enter' });
+      fireEvent.keyDown(within(form).getByRole('combobox', { name: 'tools.view.team' }), { key: 'Enter' });
       fireEvent.click(screen.getByRole('option', { name: option }));
     };
     // "Regie" is hidden from Ben and readable by team Technik: the server would refuse the move.
     choose('Technik');
     expect(within(form).getByText('visibility.teamChangeBlocked')).toBeInTheDocument();
-    expect(within(form).getByRole('button', { name: 'dialog.save' })).toBeDisabled();
+    expect(within(form).getByRole('button', { name: 'tools.view.save' })).toBeDisabled();
     choose('Presse');
     expect(within(form).queryByText('visibility.teamChangeBlocked')).toBeNull();
-    expect(within(form).getByRole('button', { name: 'dialog.save' })).toBeEnabled();
+    expect(within(form).getByRole('button', { name: 'tools.view.save' })).toBeEnabled();
   });
 });

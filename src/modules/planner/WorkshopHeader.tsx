@@ -3,7 +3,7 @@ import { ReactNode } from 'react';
 import { WorkshopMetadata } from '@/types/workshop';
 import { formatDuration } from '@/lib/workshopStorage';
 import { getWorkshopTitle } from '@/lib/workshopUtils';
-import { CalendarPlus, PanelLeft } from 'lucide-react';
+import { CalendarPlus } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { DayControls } from '@/modules/planner/DayControls';
@@ -17,9 +17,6 @@ interface WorkshopHeaderProps {
   metadata: WorkshopMetadata;
   totalDuration: number;
   onUpdate: (updates: Partial<WorkshopMetadata>) => void;
-  /** Opens the sidebar; absent when there is none (read-only plan). */
-  onMenuClick?: () => void;
-  isSidebarCollapsed?: boolean;
   startTimePopoverOpen?: boolean;
   onStartTimePopoverOpenChange?: (open: boolean) => void;
   asHeading?: boolean;
@@ -37,8 +34,6 @@ export const WorkshopHeader = ({
   metadata,
   totalDuration,
   onUpdate,
-  onMenuClick,
-  isSidebarCollapsed = false,
   startTimePopoverOpen,
   onStartTimePopoverOpenChange,
   asHeading = false,
@@ -70,17 +65,6 @@ export const WorkshopHeader = ({
       <div className="planner-header-content">
         <div className="flex items-stretch flex-row justify-between gap-0 print:w-full">
           <div className="flex min-w-0 items-center gap-1 md:gap-2">
-            {onMenuClick && (
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={onMenuClick}
-                className={cn('hidden md:flex shrink-0 print:hidden h-8 w-8 -ml-1', !isSidebarCollapsed && 'lg:hidden')}
-                aria-label={t('planner.menu')}
-              >
-                <PanelLeft className="h-5 w-5" />
-              </Button>
-            )}
             {readOnly ? (
               <TitleWrapper className="min-w-0 self-center truncate px-1 text-lg font-semibold">
                 {displayTitle || t('planner.titlePlaceholder')}

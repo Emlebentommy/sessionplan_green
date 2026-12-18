@@ -15,7 +15,9 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
-import { PersonsPanel } from '@/modules/sidebar/PersonsPanel';
+import { PeoplePanelHarness } from './panel-harness';
+import { openRowMenu, toolPanel } from './planner-tools';
+import type { PersonMergeEnv } from '@/lib/personMerge';
 import { BlockEditDialog } from '@/modules/timeline/BlockEditDialog';
 import { PersonAvatarList } from '@/modules/timeline/atoms/PersonAvatarList';
 import { BlockTypeSelector } from '@/modules/timeline/BlockTypeSelector';
@@ -380,90 +382,86 @@ describe('category selector on the card', () => {
   });
 });
 
-describe('persons panel: linked accounts', () => {
+describe('„Mitwirkende“: linked accounts', () => {
   const linked: Person[] = [
     { id: 'o', name: 'Olga (Moderation)', color: '#111111', userId: 1 },
     { id: 'x', name: 'Ehemals', color: '#000000', userId: 99 },
     { id: 'c', name: 'Cem Dal', color: '#3B82F6' },
   ];
+  const mergeEnv = (): PersonMergeEnv => ({
+    plan: { workshop: { title: '', description: '', date: null, startTime: null }, items: [], blockTypes: [], persons: linked } as unknown as PersonMergeEnv['plan'],
+    members,
+    ownerId: 1,
+    currentUserId: 1,
+    isOwner: true,
+    hiddenAudiences: [],
+    link: vi.fn(async () => ({ ok: true as const })),
+  });
 
-  const renderPanel = ({ editingPersonId = null, memberList = members }: { editingPersonId?: string | null; memberList?: SessionMember[] | null } = {}) => {
-    const onChangePersonAccount = vi.fn();
+  const renderPanel = ({ memberList = members, merge = false }: { memberList?: SessionMember[] | null; merge?: boolean } = {}) => {
+    const handlers = { onUpdatePerson: vi.fn(), onDeletePerson: vi.fn() };
     render(withPlan(
-      <PersonsPanel
+      <PeoplePanelHarness
         persons={linked}
-        isOpen
-        onToggle={vi.fn()}
-        onAddPerson={vi.fn()}
-        editingPersonId={editingPersonId}
-        onStartEditPerson={vi.fn()}
-        onUpdatePerson={vi.fn()}
-        onDeletePerson={vi.fn()}
-        onChangePersonAccount={onChangePersonAccount}
-        showNewPersonForm={false}
-        newPersonColor="#6B7280"
-        onShowNewPersonForm={vi.fn()}
-        onHideNewPersonForm={vi.fn()}
+        teams={[]}
+        onAddPerson={vi.fn(() => 'p')}
+        onAddTeam={vi.fn(() => 't')}
+        onUpdateTeam={vi.fn()}
+        onDeleteTeam={vi.fn()}
+        mergeEnv={merge ? mergeEnv() : null}
+        {...handlers}
       />,
       { memberList },
     ));
-    return { onChangePersonAccount };
+    return handlers;
   };
+  const rowMenu = (name: string) => openRowMenu(toolPanel('people'), `tools.rowActions ${name}`);
+  const items = (menu: HTMLElement) => within(menu).getAllByRole('menuitem').map((item) => item.textContent);
+  const editPerson = (name: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^tools\\.people\\.rowEdit ${name.replace(/[()]/g, '\\$&')}`) }));
+  const accountBox = () => document.querySelector<HTMLElement>('[data-account-box]');
 
-  it('marks linked persons and greys out those whose account has no access any more („Inaktiv“, wave 6)', () => {
+  it('marks linked persons and greys out those whose account has no access any more („Inaktiv“), sorted last', () => {
     renderPanel();
     const badges = [...document.querySelectorAll('[data-account-badge]')].map((badge) => [badge.getAttribute('data-account-badge'), badge.getAttribute('title')]);
     expect(badges).toEqual([
-      ['linked', 'sidebar.linkedAccount Olga Owner'],
+      ['linked', 'tools.people.linked Olga Owner'],
       ['inactive', 'people.inactive'],
     ]);
-    expect(screen.getAllByTitle('people.accountSuffix Olga (Moderation) Olga Owner')[0]).toHaveAttribute('data-avatar', 'image');
-    // The inactive person: greyed avatar, muted name, the short badge visible and the full text read out.
-    const inactiveAvatar = screen.getAllByTitle('people.inactiveSuffix Ehemals').find((node) => node.hasAttribute('data-avatar'))!;
+    // Inactive persons sort last in their group.
+    expect([...document.querySelectorAll('[data-person-id] [data-row-name]')].map((row) => row.textContent)).toEqual(['Olga (Moderation)', 'Cem Dal', 'Ehemals']);
+    const inactiveAvatar = document.querySelector('[data-person-id="x"] [data-avatar]')!;
     expect(inactiveAvatar).toHaveAttribute('data-inactive');
     expect(inactiveAvatar).toHaveClass('person-avatar--inactive');
     expect(screen.getByText('Ehemals')).toHaveClass('person-name--inactive');
     const badge = document.querySelector('[data-account-badge="inactive"]')!;
     expect(badge).toHaveTextContent('people.inactiveShort');
     expect(badge.querySelector('.sr-only')).toHaveTextContent('people.inactive');
-    // Persons with access and persons without account are never greyed out.
+    // The row's name says it too (and that it opens „Person bearbeiten“).
+    expect(screen.getByRole('button', { name: /^tools\.people\.rowEdit Ehemals, tools\.people\.inactiveTitle$/ })).toHaveAttribute('data-person-drag', 'x');
+    expect(screen.getByRole('button', { name: /^tools\.people\.rowEdit Olga \(Moderation\), tools\.people\.rowLinked$/ })).toBeInTheDocument();
     expect(screen.getByText('Cem Dal')).not.toHaveClass('person-name--inactive');
     expect(document.querySelectorAll('[data-avatar][data-inactive]')).toHaveLength(1);
   });
 
-  it('keeps an inactive person deletable and offers „Mit Konto zusammenlegen …“ only for persons without account', () => {
-    const onLinkAccount = vi.fn();
-    const onDeletePerson = vi.fn();
-    render(withPlan(
-      <PersonsPanel
-        persons={linked}
-        isOpen
-        onToggle={vi.fn()}
-        onAddPerson={vi.fn()}
-        editingPersonId={null}
-        onStartEditPerson={vi.fn()}
-        onUpdatePerson={vi.fn()}
-        onDeletePerson={onDeletePerson}
-        onChangePersonAccount={vi.fn()}
-        onLinkAccount={onLinkAccount}
-        showNewPersonForm={false}
-        newPersonColor="#6B7280"
-        onShowNewPersonForm={vi.fn()}
-        onHideNewPersonForm={vi.fn()}
-      />,
-    ));
-    fireEvent.click(screen.getByRole('button', { name: 'sidebar.mergeWithAccountOf Cem Dal' }));
-    expect(onLinkAccount).toHaveBeenCalledWith(linked[2]);
+  it('keeps an inactive person deletable; „Mit Konto zusammenlegen …“ only for persons without account', () => {
+    const { onDeletePerson } = renderPanel({ merge: true });
+    expect(items(rowMenu('Cem Dal'))).toEqual(['tools.edit', 'tools.people.merge', 'tools.people.deletePerson Cem Dal']);
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'tools.people.merge' }));
+    expect(document.querySelector('[data-panel-view="merge"]')).not.toBeNull();
+    expect(document.querySelector('[data-merge-form="person"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /tools\.back/ }));
     // Linked persons (with or without access) are already linked: no merge entry.
-    expect(screen.queryByRole('button', { name: 'sidebar.mergeWithAccountOf Olga (Moderation)' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'sidebar.mergeWithAccountOf Ehemals' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'sidebar.deletePersonNamed Ehemals' }));
+    expect(items(rowMenu('Olga (Moderation)'))).not.toContain('tools.people.merge');
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    const inactive = rowMenu('Ehemals');
+    expect(items(inactive)).toEqual(['tools.edit', 'tools.people.unlink', 'tools.people.deletePerson Ehemals']);
+    fireEvent.click(within(inactive).getByRole('menuitem', { name: 'tools.people.deletePerson Ehemals' }));
     expect(onDeletePerson).toHaveBeenCalledWith('x');
   });
 
-  it('offers no merge entry without the merge action', () => {
+  it('offers no merge entry without the merge environment (members not loaded, no stored session)', () => {
     renderPanel();
-    expect(screen.queryByRole('button', { name: 'sidebar.mergeWithAccountOf Cem Dal' })).toBeNull();
+    expect(items(rowMenu('Cem Dal'))).toEqual(['tools.edit', 'tools.people.deletePerson Cem Dal']);
   });
 
   it('claims nothing about access before the members have loaded', () => {
@@ -472,50 +470,61 @@ describe('persons panel: linked accounts', () => {
   });
 
   it('offers "Kontonamen übernehmen" when the names differ, and unlinking only without access', () => {
-    const { onChangePersonAccount } = renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'sidebar.useAccountNameOf Olga (Moderation) Olga Owner' }));
-    expect(onChangePersonAccount).toHaveBeenCalledWith('o', { name: 'Olga Owner' });
-    // Linked to an account WITH access: the link stays, nothing to unlink (Requirement 5).
-    expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Olga (Moderation)' })).toBeNull();
+    const { onUpdatePerson } = renderPanel();
+    const olga = rowMenu('Olga (Moderation)');
+    expect(items(olga)).toEqual(['tools.edit', 'tools.people.useAccountName', 'tools.people.deletePerson Olga (Moderation)']);
+    fireEvent.click(within(olga).getByRole('menuitem', { name: 'tools.people.useAccountName' }));
+    expect(onUpdatePerson).toHaveBeenCalledWith('o', { name: 'Olga Owner' });
     // Linked to an account that has no access any more: unlinking cleans up.
-    fireEvent.click(screen.getByRole('button', { name: 'sidebar.unlinkAccountOf Ehemals' }));
-    expect(onChangePersonAccount).toHaveBeenCalledWith('x', { userId: undefined });
-    // Not linked: no account actions.
-    expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Cem Dal' })).toBeNull();
+    fireEvent.click(within(rowMenu('Ehemals')).getByRole('menuitem', { name: 'tools.people.unlink' }));
+    expect(onUpdatePerson).toHaveBeenCalledWith('x', { userId: undefined });
   });
 
-  it('shows the account in the edit form, without „Verknüpfung lösen“ while it has access', () => {
-    const { onChangePersonAccount } = renderPanel({ editingPersonId: 'o' });
-    const footer = document.querySelector('[data-account-footer]')!;
-    expect(footer).toHaveTextContent('sidebar.accountLabel Olga Owner');
-    fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: 'sidebar.useAccountName' }));
-    expect(onChangePersonAccount).toHaveBeenCalledWith('o', { name: 'Olga Owner' });
-    expect(within(footer as HTMLElement).queryByRole('button', { name: 'sidebar.unlinkAccount' })).toBeNull();
-    expect(onChangePersonAccount).toHaveBeenCalledTimes(1);
+  it('shows the account box in „Person bearbeiten“: linked with „Kontonamen übernehmen“, no unlinking while it has access', () => {
+    const { onUpdatePerson } = renderPanel();
+    editPerson('Olga (Moderation)');
+    const box = accountBox()!;
+    expect(box).toHaveAttribute('data-account-box', 'linked');
+    expect(box).toHaveTextContent('tools.account.linked Olga Owner');
+    expect(box).toHaveTextContent('tools.account.linkedHint');
+    fireEvent.click(within(box).getByRole('button', { name: 'tools.people.useAccountName' }));
+    expect(onUpdatePerson).toHaveBeenCalledWith('o', { name: 'Olga Owner' });
+    expect(within(box).queryByRole('button', { name: 'tools.people.unlink' })).toBeNull();
   });
 
-  it('offers „Verknüpfung lösen“ in the edit form of a person whose account has no access any more', () => {
-    const { onChangePersonAccount } = renderPanel({ editingPersonId: 'x' });
-    const footer = document.querySelector('[data-account-footer]')!;
-    expect(footer).toHaveTextContent('people.inactive');
-    expect(footer).toHaveTextContent('sidebar.inactiveHint');
-    expect(within(footer as HTMLElement).queryByRole('button', { name: 'sidebar.useAccountName' })).toBeNull();
-    fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: 'sidebar.unlinkAccount' }));
-    expect(onChangePersonAccount).toHaveBeenCalledWith('x', { userId: undefined });
+  it('offers „Verknüpfung lösen“ in the account box of a person whose account has no access any more', () => {
+    const { onUpdatePerson } = renderPanel();
+    editPerson('Ehemals');
+    const box = accountBox()!;
+    expect(box).toHaveAttribute('data-account-box', 'inactive');
+    expect(box).toHaveTextContent('tools.account.inactive');
+    expect(box).toHaveTextContent('tools.account.inactiveHint');
+    fireEvent.click(within(box).getByRole('button', { name: 'tools.people.unlink' }));
+    expect(onUpdatePerson).toHaveBeenCalledWith('x', { userId: undefined });
   });
 
-  it('offers no unlinking and no account footer before the members have loaded', () => {
+  it('a person without account: „Kein Konto verknüpft“ and „Mit Konto zusammenlegen …“ (with merging)', () => {
+    renderPanel({ merge: true });
+    editPerson('Cem Dal');
+    const box = accountBox()!;
+    expect(box).toHaveAttribute('data-account-box', 'none');
+    fireEvent.click(within(box).getByRole('button', { name: 'tools.people.merge' }));
+    expect(document.querySelector('[data-panel-view="merge"]')).not.toBeNull();
+  });
+
+  it('offers no unlinking and no account box before the members have loaded', () => {
     renderPanel({ memberList: null });
-    expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Ehemals' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Olga (Moderation)' })).toBeNull();
+    expect(items(rowMenu('Ehemals'))).not.toContain('tools.people.unlink');
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     cleanup();
-    renderPanel({ memberList: null, editingPersonId: 'x' });
-    expect(document.querySelector('[data-account-footer]')).toBeNull();
+    renderPanel({ memberList: null });
+    editPerson('Ehemals');
+    expect(accountBox()).toBeNull();
   });
 
   it('counts a read-only share as access: no unlinking', () => {
     renderPanel({ memberList: [...members, { id: 99, name: 'Ehemals Konto', permission: 'view' } as SessionMember] });
-    expect(screen.queryByRole('button', { name: 'sidebar.unlinkAccountOf Ehemals' })).toBeNull();
+    expect(items(rowMenu('Ehemals'))).not.toContain('tools.people.unlink');
   });
 });
 
