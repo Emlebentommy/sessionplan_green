@@ -438,7 +438,8 @@ describe('shared with the caller', () => {
     renderDialog(api, { sessionId, plan: twoDays(), permission: 'edit', owner: { id: OLGA, name: 'Olga' } });
 
     expect(screen.getByText(/shared\.ownedBy Olga/)).toHaveTextContent('shared.yourPermission.edit');
-    expect(api.requests).toHaveLength(0);
+    // The session is not loaded; an editor only asks who has access (wave 6: „Bei den Mitwirkenden“).
+    expect(api.requests.map((request) => `${request.method} ${request.path}`)).toEqual([`GET /sessions/${sessionId}/members`]);
   });
 
   it('removes the session from the own list after asking', async () => {

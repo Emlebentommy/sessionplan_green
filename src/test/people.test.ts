@@ -129,8 +129,11 @@ describe('getInitials', () => {
 
 // ── Accounts (Person.userId) ─────────────────────────────────────────────────
 
-const t = ((key: string, options?: Record<string, unknown>) =>
-  key === 'people.accountSuffix' ? `${options?.name} (Konto: ${options?.account})` : key) as unknown as TFunction;
+const t = ((key: string, options?: Record<string, unknown>) => {
+  if (key === 'people.accountSuffix') return `${options?.name} (Konto: ${options?.account})`;
+  if (key === 'people.inactiveSuffix') return `${options?.name} (Inaktiv – kein Zugriff mehr)`;
+  return key;
+}) as unknown as TFunction;
 
 const members: SessionMember[] = [
   { id: 1, name: 'Tom Owner', avatarUrl: '/api/users/1/avatar?v=3f9a0c1b2d4e5f60', permission: 'owner' },
@@ -176,14 +179,27 @@ describe('account links', () => {
       member: members[0],
       imageUrl: '/api/users/1/avatar?v=3f9a0c1b2d4e5f60',
       title: 'Tom Owner · Moderation',
+      inactive: false,
     });
     expect(personDisplay(linked[1], teams, byId, t)).toMatchObject({ imageUrl: null, title: 'Alex Meier (Konto: alex.m)' });
-    expect(personDisplay(linked[2], teams, byId, t)).toEqual({ member: null, imageUrl: null, title: 'Ehemals' });
-    expect(personDisplay(linked[3], teams, byId, t)).toEqual({ member: null, imageUrl: null, title: 'Gast' });
+    // Nothing is claimed about access before the members have loaded.
+    expect(personDisplay(linked[2], teams, byId, t)).toEqual({ member: null, imageUrl: null, title: 'Ehemals', inactive: false });
+    expect(personDisplay(linked[3], teams, byId, t)).toEqual({ member: null, imageUrl: null, title: 'Gast', inactive: false });
     // A foreign picture URL is never used.
     expect(personDisplay(linked[4], teams, byId, t).imageUrl).toBeNull();
     // Without members (public and snapshot links) nobody has a picture.
     expect(personDisplay(linked[0], teams, new Map(), t)).toMatchObject({ imageUrl: null, title: 'Tom Owner · Moderation' });
+  });
+
+  it('marks a person linked to an account without access as inactive once the members have loaded (wave 6)', () => {
+    expect(personDisplay(linked[2], teams, byId, t, true)).toEqual({
+      member: null, imageUrl: null, title: 'Ehemals (Inaktiv – kein Zugriff mehr)', inactive: true,
+    });
+    // Members and persons without account are never inactive.
+    expect(personDisplay(linked[0], teams, byId, t, true).inactive).toBe(false);
+    expect(personDisplay(linked[3], teams, byId, t, true)).toMatchObject({ title: 'Gast', inactive: false });
+    // Public and snapshot links never load members: nobody is inactive there.
+    expect(personDisplay(linked[2], teams, new Map(), t, false).inactive).toBe(false);
   });
 
   it('removes account links for anonymous views and keeps everything else', () => {

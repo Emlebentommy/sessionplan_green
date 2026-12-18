@@ -1,3 +1,4 @@
+import type { HTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 
@@ -7,10 +8,10 @@ import { cn } from '@/lib/utils';
  * readers get „Inaktiv – kein Zugriff mehr“. Used in the person lists
  * (sidebar „Mitwirkende“, the assign pickers, the presenter).
  */
-export const InactivePersonBadge = ({ className }: { className?: string }) => {
+export const InactivePersonBadge = ({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) => {
   const { t } = useTranslation('common');
   return (
-    <span className={cn('person-inactive-badge', className)} title={t('people.inactive')} data-person-inactive="">
+    <span {...rest} className={cn('person-inactive-badge', className)} title={t('people.inactive')} data-person-inactive="">
       <span aria-hidden="true">{t('people.inactiveShort')}</span>
       <span className="sr-only">{t('people.inactive')}</span>
     </span>

@@ -34,7 +34,7 @@ import {
   passkeysSupported,
   signalCurrentUserDetails,
 } from '@/lib/webauthn';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { SettingsCard } from './SettingsParts';
 import { errorMessage, formatDateTime } from './settingsUtils';
 

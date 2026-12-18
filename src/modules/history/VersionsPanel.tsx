@@ -27,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/primitives/dropdown-menu';
 import { UserAvatar } from '@/components/atoms/UserAvatar';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { isApiError } from '@/lib/api/client';
 import type { SavedVersion, VersionKind } from '@/lib/api/types';
 import { versionPreviewPath } from '@/lib/routes';

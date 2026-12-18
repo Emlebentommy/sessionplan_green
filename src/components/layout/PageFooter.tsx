@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ThemeToggleIcon } from '@/modules/sidebar/atoms/ThemeToggle';
+import { ThemeToggleIcon } from '@/components/atoms/ThemeToggleIcon';
 import { cn } from '@/lib/utils';
 
 export interface PageFooterProps {

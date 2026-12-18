@@ -13,7 +13,7 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Info, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 
 type BannerTone = 'info' | 'warning' | 'error';
 

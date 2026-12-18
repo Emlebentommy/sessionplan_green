@@ -40,7 +40,7 @@ Search, sort, pin and archive your own sessions and those shared with you.
 
 Invite people to view or edit, or create links that need no login. The agenda link shows only titles, times and categories, so it is safe to hand to participants. Export as JSON, CSV or PDF.
 
-Everyone with access, the owner included, is listed among the session's people automatically. When someone loses access, their entry disappears unless it is assigned somewhere. A person you added by hand can later be merged with their account.
+Everyone with access, the owner included, is listed among the session's people automatically. When someone loses access, their entry disappears unless it is assigned somewhere; then it stays, greyed out as inactive. A person you added by hand can later be merged with their account, from the share dialog or the person's menu (owners and editors).
 
 ![Share dialog with people and link options](docs/images/share.webp)
 

@@ -122,12 +122,13 @@
     "defaultDurationHint": "Neue Blöcke dieser Kategorie starten mit dieser Dauer.",
     "defaultDurationTitle": "Standarddauer {{count}} Min.",
     "linkedAccount": "Verknüpft mit dem Konto „{{name}}“",
-    "linkedNoAccess": "Hat keinen Zugriff mehr auf diese Session",
+    "inactiveHint": "Das Konto hat keinen Zugriff mehr auf diese Session. Die Person bleibt, solange sie eingeplant ist.",
     "accountLabel": "Konto: {{name}}",
     "useAccountName": "Kontonamen übernehmen",
     "useAccountNameOf": "Kontonamen „{{account}}“ für „{{name}}“ übernehmen",
     "unlinkAccount": "Verknüpfung lösen",
-    "unlinkAccountOf": "Verknüpfung von „{{name}}“ mit dem Konto lösen"
+    "unlinkAccountOf": "Verknüpfung von „{{name}}“ mit dem Konto lösen",
+    "mergeWithAccountOf": "„{{name}}“ mit einem Konto zusammenlegen …"
   },
   "actions": {
     "undo": "Rückgängig",

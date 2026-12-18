@@ -11,7 +11,7 @@ import { useLocale } from '@/contexts/LocaleContext';
 import * as adminApi from '@/lib/api/admin';
 import type { Invite, MailResult, Role } from '@/lib/api/types';
 import { absoluteUrl, registerPath, settingsPath } from '@/lib/routes';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { CopyField, OptionGroup, SettingsCard, SettingsSection, SwitchRow } from '../SettingsParts';
 import { errorMessage, formatDateTime } from '../settingsUtils';
 import { AdminLoadState } from './AdminLoadState';

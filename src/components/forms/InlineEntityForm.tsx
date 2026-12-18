@@ -1,4 +1,4 @@
-import { useState, useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Trash2, X } from 'lucide-react';
 import { Input } from '@/components/primitives/input';
@@ -11,9 +11,9 @@ import {
   SelectValue,
 } from '@/components/primitives/select';
 import { NumberInput } from '@/components/atoms/NumberInput';
-import type { Team } from '@/types/workshop';
 import { DEFAULT_BLOCK_DURATION, MAX_DEFAULT_DURATION, MIN_DEFAULT_DURATION } from '@/lib/workshopDefaults';
-import { ColorPicker } from './atoms/ColorPicker';
+import { ColorPicker } from '@/components/atoms/ColorPicker';
+import { useEntityFormState, type EntityTeamSelect } from './useEntityFormState';
 
 /** Value of the "Ohne Team" option (a Radix Select item cannot have an empty value). */
 const NO_TEAM = '__none__';
@@ -41,7 +41,7 @@ interface InlineEntityFormProps {
    * there are teams. `warning` names why a chosen team cannot be saved (e.g.
    * field visibility); the form then shows it and cannot be saved.
    */
-  teamSelect?: { teams: Team[]; initialTeamId: string | null; warning?: (teamId: string | null) => string | null };
+  teamSelect?: EntityTeamSelect;
   /** Categories: a "Standarddauer" field (minutes; null = none, shown as 15). */
   durationInput?: { initial: number | null };
   /** Extra content below the fields (e.g. the account a person is linked to). */
@@ -63,54 +63,21 @@ export const InlineEntityForm = ({
   footer,
 }: InlineEntityFormProps) => {
   const { t } = useTranslation('common');
-  const [name, setName] = useState(initialName);
-  const [color, setColor] = useState(initialColor);
-  const initialTeamId = teamSelect?.initialTeamId ?? null;
-  const [teamId, setTeamId] = useState<string | null>(initialTeamId);
+  const form = useEntityFormState({ initialName, initialColor, teamSelect, durationInput });
+  const {
+    name, setName, color, setColor, teamId, setTeamId, showTeamSelect, duration, setDuration, durationRef,
+    initialDuration, trimmedName, isDirtyExceptDuration, isDirty, teamWarning, canSave,
+  } = form;
   const inputRef = useRef<HTMLInputElement>(null);
   const teamLabelId = useId();
   const nameInputId = useId();
   const durationId = useId();
-  const showTeamSelect = !!teamSelect && teamSelect.teams.length > 0;
-  const initialDuration = durationInput?.initial ?? null;
-  const [duration, setDurationState] = useState<number | null>(initialDuration);
-  // The settled minutes, also right after the field applied them on Enter (before a re-render).
-  const durationRef = useRef<number | null>(initialDuration);
-  const setDuration = (value: number | null) => {
-    durationRef.current = value;
-    setDurationState(value);
-  };
   const submitAfterDurationBlurRef = useRef(false);
-
-  useEffect(() => {
-    setName(initialName);
-    setColor(initialColor);
-  }, [initialName, initialColor]);
-
-  useEffect(() => {
-    setTeamId(initialTeamId);
-  }, [initialTeamId]);
-
-  useEffect(() => {
-    durationRef.current = initialDuration;
-    setDurationState(initialDuration);
-  }, [initialDuration]);
 
   useEffect(() => {
     const timer = setTimeout(() => inputRef.current?.focus(), 0);
     return () => clearTimeout(timer);
   }, []);
-
-  const isValid = name.trim().length > 0;
-  const trimmedName = name.trim();
-  const isDirtyExceptDuration =
-    trimmedName !== initialName ||
-    color.toLowerCase() !== initialColor.toLowerCase() ||
-    (showTeamSelect && teamId !== initialTeamId);
-  const isDirty = isDirtyExceptDuration || (!!durationInput && duration !== initialDuration);
-  // Only a changed team can be refused; the team the person already has always stays possible.
-  const teamWarning = showTeamSelect && teamId !== initialTeamId ? teamSelect.warning?.(teamId) ?? null : null;
-  const canSave = isValid && !teamWarning;
 
   const handleSubmit = () => {
     if (!canSave) return;
@@ -213,7 +180,7 @@ export const InlineEntityForm = ({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={NO_TEAM}>{t('sidebar.noTeam')}</SelectItem>
-              {teamSelect.teams.map((team) => (
+              {(teamSelect?.teams ?? []).map((team) => (
                 <SelectItem key={team.id} value={team.id}>{team.name}</SelectItem>
               ))}
             </SelectContent>

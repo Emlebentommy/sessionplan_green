@@ -91,6 +91,14 @@ import { NO_MEMBERS, PlanMembersContext, planMembersOf } from '@/modules/planner
 import { PlanPeopleActionsContext, type PlanPeopleActions } from '@/modules/planner/planPeople';
 import { PlannerTextBurstContext, type PlannerTextBurst } from '@/modules/planner/plannerTextBurst';
 import { useSessionMembers } from '@/hooks/useSessionMembers';
+import {
+  personLinkErrorMessage,
+  personLinkFailedText,
+  personLinkSuccessMessage,
+  type PersonLinkFeedback,
+  type PersonLinkRequest,
+  type PersonMergeEnv,
+} from '@/lib/personMerge';
 import { PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
 import {
   collectAttachmentIds,
@@ -106,7 +114,7 @@ import { publicAttachmentUrl, sessionAttachmentUrl, uploadAttachment } from '@/l
 import { versionAttachmentUrl } from '@/lib/api/history';
 import { usePlannerHistory } from '@/modules/history/usePlannerHistory';
 import { safeT, versionSentenceLabel, type HistoryT } from '@/modules/history/historyFormat';
-import { getTeams } from '@/lib/people';
+import { getTeams, isAccountId } from '@/lib/people';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { encodeWorkshopToUrl } from '@/lib/workshopUrl';
 import { savePendingSnapshotImport } from '@/lib/pendingSnapshotImport';
@@ -141,6 +149,7 @@ const keyboardShortcutsDialogLoader = createModuleLoader(() => import('@/compone
 const playModeBarLoader = createModuleLoader(() => import('@/modules/planner/PlayModeBar'));
 const livePresenterLoader = createModuleLoader(() => import('@/modules/planner/LivePresenterView'));
 const shareDialogLoader = createModuleLoader(() => import('@/modules/planner/ShareDialog'));
+const mergePersonDialogLoader = createModuleLoader(() => import('@/components/share/MergePersonDialog'));
 
 const POINTER_DRAG_ACTIVATION_DISTANCE_PX = 8;
 const TOUCH_DRAG_ACTIVATION_DELAY_MS = 250;
@@ -172,6 +181,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   const { dateLocale } = useLocale();
   const navigate = useNavigate();
   const { t: tFields } = useTranslation('fields');
+  const { t: tShare } = useTranslation('share');
   const auth = useOptionalAuth();
   const isLoggedIn = !!auth?.user;
   // Largest upload the server takes (auth state); 0 = uploads off.
@@ -247,6 +257,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     latestUndoKey,
     flushPendingSave,
     restoreVersion,
+    linkPersonToAccount,
     isReplacing,
     subscribeServerVersion,
     restoreNotice,
@@ -610,9 +621,15 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   // Accounts with access (pictures of linked persons, the dialog's person picker). Stored
   // sessions (and their version previews) only: public and snapshot links never request or show account data.
   const membersSessionId = sessionId ?? (source.kind === 'version' ? source.sessionId : null);
+  // A person linked to an account appears or goes (the server added it for a share, a join, a
+  // transfer, or someone merged): the list of who has access may have changed too.
+  const linkedAccountsKey = useMemo(
+    () => (plan.persons ?? []).map((person) => person?.userId).filter(isAccountId).sort((a, b) => a - b).join(','),
+    [plan.persons],
+  );
   const sessionMembers = useSessionMembers(membersSessionId, {
     enabled: !isLoading && !loadError,
-    refreshKey: `${sharing ? `${sharing.isPublic}|${sharing.hasEditLink}|${sharing.shareCount}` : ''}|${shareDialogCloses}`,
+    refreshKey: `${sharing ? `${sharing.isPublic}|${sharing.hasEditLink}|${sharing.shareCount}` : ''}|${shareDialogCloses}|${linkedAccountsKey}`,
   });
   const currentUserId = auth?.user?.id ?? null;
   const planMembers = useMemo(
@@ -624,6 +641,47 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   const isOwner = sessionInfo?.permission === 'owner';
   const ownerId = sessionInfo?.owner?.id ?? null;
   const hiddenFieldAudiences = sessionInfo?.hiddenFieldAudiences ?? NO_AUDIENCES;
+
+  // „Hinzufügen“ / „Zusammenlegen“ of a person with an account (wave 6, R5): on the server, as ONE
+  // undo step; the toast offers Undo. Owner and editors (the server refuses an editor's merge that
+  // would change who reads a restricted field).
+  const handleLinkPerson = useCallback(async (request: PersonLinkRequest): Promise<PersonLinkFeedback> => {
+    const outcome = await linkPersonToAccount({
+      userId: request.userId,
+      ...(request.personId !== undefined && { personId: request.personId, useAccountName: request.useAccountName ?? false }),
+    });
+    switch (outcome.status) {
+      case 'linked': {
+        const message = personLinkSuccessMessage(request, outcome.result, tShare);
+        if (outcome.stepKey) showUndoToast(message, outcome.stepKey);
+        else toast.success(message);
+        return { ok: true };
+      }
+      case 'blocked':
+        return {
+          ok: false,
+          message: tShare(outcome.reason === 'offline' ? 'merge.blockedOffline' : outcome.reason === 'busy' ? 'merge.blockedBusy' : 'merge.blockedUnsaved'),
+        };
+      case 'notLinked':
+        return { ok: false, message: `${personLinkFailedText(request, tShare)} ${tShare('errors.network')}` };
+      default:
+        return { ok: false, message: personLinkErrorMessage(outcome.error, tShare, personLinkFailedText(request, tShare)) };
+    }
+  }, [linkPersonToAccount, showUndoToast, tShare]);
+  // The person (without account) whose „Mit Konto zusammenlegen …“ dialog is open.
+  const [mergePersonId, setMergePersonId] = useState<string | null>(null);
+  const mergePerson = mergePersonId ? (plan.persons ?? []).find((person) => person.id === mergePersonId) ?? null : null;
+  const plannerMergeEnv = useMemo<PersonMergeEnv | null>(() => (sessionId && canEdit && planMembers.loaded
+    ? {
+      plan,
+      members: planMembers.list,
+      ownerId,
+      currentUserId,
+      isOwner,
+      hiddenAudiences: hiddenFieldAudiences,
+      link: handleLinkPerson,
+    }
+    : null), [sessionId, canEdit, planMembers, plan, ownerId, currentUserId, isOwner, hiddenFieldAudiences, handleLinkPerson]);
 
   // A field goes with its values on every day; Undo brings both back. A restricted field deleted by
   // someone else cannot come back: re-adding it would change who sees it, which only the owner may.
@@ -824,6 +882,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   const PlayModeBar = useLoadedModule(playModeBarLoader, playMode.isActive)?.PlayModeBar;
   const LivePresenterView = useLoadedModule(livePresenterLoader, presenterOpen)?.LivePresenterView;
   const ShareDialog = useLoadedModule(shareDialogLoader, shareOpen)?.ShareDialog;
+  const MergePersonDialog = useLoadedModule(mergePersonDialogLoader, mergePersonId !== null)?.MergePersonDialog;
 
   // Read by the effect below: it must not re-run for each new shortcuts object.
   const addFirstBlockRef = useRef<() => void>(() => {});
@@ -1039,6 +1098,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
                 maxFields={fieldLimit}
                 canChangeFieldVisibility={isOwner}
                 personTeamWarning={sessionId && !isOwner ? personTeamWarning : undefined}
+                onLinkPersonAccount={sessionId ? (person) => setMergePersonId(person.id) : undefined}
                 showFullPreviewText={showFullPreviewText}
                 onSetShowFullPreviewText={preferences.setShowFullPreviewText}
                 playModeSounds={playModeSounds}
@@ -1174,6 +1234,18 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
           onExportJson={dataActions.handleExport}
           onExportCsv={dataActions.handleExportCsv}
           onSharingChanged={setSharing}
+          onLinkPerson={handleLinkPerson}
+          hiddenFieldAudiences={hiddenFieldAudiences}
+          // A share added or removed, a transfer: the server changed the persons – show it now.
+          onSessionDataChanged={() => void pollNow()}
+        />
+      )}
+      {MergePersonDialog && (
+        <MergePersonDialog
+          personId={mergePerson ? mergePerson.id : null}
+          personName={mergePerson?.name ?? ''}
+          env={plannerMergeEnv}
+          onClose={() => setMergePersonId(null)}
         />
       )}
       {plannerHistory.sheet}

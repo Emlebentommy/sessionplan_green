@@ -19,7 +19,7 @@ import {
   type WorkshopTemplate,
 } from '@/lib/libraryApi';
 import { clearLegacyLibrary, readLegacyLibrary } from '@/lib/workshopLocalStorage';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { SettingsCard, SettingsSection } from './SettingsParts';
 import { downloadTextFile, formatDateTime, readFileAsText } from './settingsUtils';
 

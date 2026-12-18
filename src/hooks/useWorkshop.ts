@@ -22,6 +22,7 @@
  */
 import { useState, useCallback, useRef, useMemo } from 'react';
 import { restoreSessionVersion } from '@/lib/api/history';
+import { linkSessionPerson, type LinkSessionPersonInput, type LinkSessionPersonResult } from '@/lib/api/sessions';
 import type { LastRestore, RestoreResult } from '@/lib/api/types';
 import i18next from 'i18next';
 import { toast } from 'sonner';
@@ -145,6 +146,20 @@ export type RestoreOutcome =
   /** The connection broke and the reloaded state shows no restore: nothing was restored. */
   | { status: 'notRestored' };
 
+/** Outcome of {@link useWorkshop}'s `linkPersonToAccount`. */
+export type LinkPersonOutcome =
+  /**
+   * Done. `stepKey`: the undo step that takes it back (null when nothing
+   * changed, or when the answer got lost and the reloaded state shows it).
+   */
+  | { status: 'linked'; stepKey: string | null; result: LinkSessionPersonResult | null }
+  /** Nothing was sent (pending edits could not be saved first, read-only, offline, busy). */
+  | { status: 'blocked'; reason: Extract<ReplaceOutcome, { status: 'blocked' }>['reason'] }
+  /** The server refused it (e.g. 403 visibility_owner_only, 422); nothing changed. */
+  | { status: 'failed'; error: unknown }
+  /** The connection broke and the reloaded state shows nothing linked. */
+  | { status: 'notLinked' };
+
 /**
  * Opens `source` in the planner. The source is read on mount: render the
  * planner with a `key` per source to switch to another one.
@@ -185,6 +200,8 @@ export const useWorkshop = (source: WorkshopSource) => {
   }, []);
   // Someone else restored a version (shown once as a notice by the planner).
   const [restoreNotice, setRestoreNotice] = useState<LastRestore | null>(null);
+  // Renders after an undo step recorded outside a state change (canUndo, latestUndoKey).
+  const [, setHistoryRevision] = useState(0);
 
   const userId = useOptionalAuth()?.user?.id ?? null;
   const sync = useWorkshopServerSync({ source, workshop, setWorkshop, onExternalUpdate, onPersonsRebase, userId });
@@ -1033,6 +1050,37 @@ export const useWorkshop = (source: WorkshopSource) => {
     return { status: 'failed', error: outcome.error };
   }, [sessionId, replacePlanOnServer, clearHistory]);
 
+  /**
+   * „Zusammenlegen“ / „Hinzufügen“ (wave 6, R5): the server makes a person
+   * stand for an account with access, or adds one for it
+   * (`POST …/persons/link`). Like a restore, pending edits are saved first and
+   * the answer becomes the synced state; unlike a restore it is ONE undo step:
+   * Undo puts the state before back and saves it as a normal edit.
+   */
+  const linkPersonToAccount = useCallback(async (input: Omit<LinkSessionPersonInput, 'commitId'>): Promise<LinkPersonOutcome> => {
+    if (!sessionId) return { status: 'blocked', reason: 'readOnly' };
+    let before: WorkshopData | null = null;
+    let result: LinkSessionPersonResult | null = null;
+    const outcome = await replacePlanOnServer(async (commitId) => {
+      // Pending edits are saved by now: this is the state the server changes.
+      before = workshopRef.current;
+      result = await linkSessionPerson(sessionId, { ...input, commitId });
+      return result.session;
+    });
+    if (outcome.status === 'replaced') {
+      const linked = result as LinkSessionPersonResult | null;
+      const previous = before as WorkshopData | null;
+      if (!linked?.changed || !previous) return { status: 'linked', stepKey: null, result: linked };
+      const stepKey = nextUndoStepKey(`person-link:${linked.person.id}`);
+      recordUndoState(previous, stepKey);
+      setHistoryRevision((revision) => revision + 1);
+      return { status: 'linked', stepKey, result: linked };
+    }
+    if (outcome.status === 'uncertain') return outcome.replaced ? { status: 'linked', stepKey: null, result: null } : { status: 'notLinked' };
+    if (outcome.status === 'blocked') return { status: 'blocked', reason: outcome.reason };
+    return { status: 'failed', error: outcome.error };
+  }, [sessionId, replacePlanOnServer, nextUndoStepKey, recordUndoState]);
+
   const clearRestoreNotice = useCallback(() => setRestoreNotice(null), []);
 
   const days = useMemo(() => getDays(workshop), [workshop]);
@@ -1120,6 +1168,8 @@ export const useWorkshop = (source: WorkshopSource) => {
     flushPendingSave: sync.flushPendingSave,
     /** Restores a saved version of this session (see {@link RestoreOutcome}). */
     restoreVersion,
+    /** Merges a person with an account, or adds one for it, on the server (see {@link LinkPersonOutcome}). */
+    linkPersonToAccount,
     /** A restore runs: the history sheet shows it busy, edits wait. */
     isReplacing: sync.isReplacing,
     /** Calls back whenever the synced version rises (no renders); returns the unsubscribe function. */

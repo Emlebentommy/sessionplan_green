@@ -26,7 +26,7 @@ export const KEYS = {
   lib: (locale: string) => `sp:lib:${locale}`,
   /** Per-locale "default library seeded" flag of earlier versions. */
   libInit: (locale: string) => `sp:lib-init:${locale}`,
-  /** Device-local UI state (`sidebarCollapsed`; earlier versions also planner preferences). */
+  /** Device-local UI state (`plannerPanel`; earlier versions also planner preferences and `sidebarCollapsed`). */
   prefs: 'sp:prefs',
   /** Theme preference (`light` / `dark` / `system`), managed by next-themes. */
   theme: 'sp:theme',
@@ -81,14 +81,11 @@ export const migrateStorageKeys = (): void => {
     localStorage.removeItem('temp-current-workshop');
 
     // Migrate UI prefs (taken over into the account later, see takeLegacyPlannerPrefs).
-    const sidebarOld = localStorage.getItem('sidebarCollapsed');
+    // The collapsed sidebar of earlier versions has no successor (the tool panel is remembered anew).
+    localStorage.removeItem('sidebarCollapsed');
     const previewOld = localStorage.getItem('showFullPreviewText');
-    if (sidebarOld !== null || previewOld !== null) {
-      const prefs: Record<string, boolean> = {};
-      if (sidebarOld !== null) prefs.sidebarCollapsed = sidebarOld === 'true';
-      if (previewOld !== null) prefs.showFullPreviewText = previewOld === 'true';
-      localStorage.setItem(KEYS.prefs, JSON.stringify(prefs));
-      localStorage.removeItem('sidebarCollapsed');
+    if (previewOld !== null) {
+      localStorage.setItem(KEYS.prefs, JSON.stringify({ showFullPreviewText: previewOld === 'true' }));
       localStorage.removeItem('showFullPreviewText');
     }
 
@@ -173,17 +170,29 @@ export const takeLegacyPlannerPrefs = (): LegacyPlannerPrefs | null => {
   return Object.keys(legacy).length > 0 ? legacy : null;
 };
 
-/** Whether the sidebar starts collapsed on this device (default: collapsed). */
-export const getSidebarCollapsed = (): boolean => readDevicePrefs().sidebarCollapsed !== false;
+/** Device-local keys that earlier versions stored and that are no longer read (dropped on the next write). */
+const OBSOLETE_DEVICE_KEYS = ['sidebarCollapsed'] as const;
 
-/** True once the person collapsed or expanded the sidebar on this device. */
-export const hasSidebarPreference = (): boolean => typeof readDevicePrefs().sidebarCollapsed === 'boolean';
+/** The planner's tool panel that was open last on this device (≥ lg): Hinzufügen, Mitwirkende, Session einrichten. */
+export type PlannerPanelPreference = 'add' | 'people' | 'setup';
 
-export const setSidebarCollapsed = (collapsed: boolean): void => {
+const isPlannerPanel = (value: unknown): value is PlannerPanelPreference =>
+  value === 'add' || value === 'people' || value === 'setup';
+
+/** The tool panel to open on this device (≥ lg), or null for none (default). */
+export const getPlannerPanel = (): PlannerPanelPreference | null => {
+  const value = readDevicePrefs().plannerPanel;
+  return isPlannerPanel(value) ? value : null;
+};
+
+/** Remembers the open tool panel on this device (null: none is open). Earlier keys go with the write. */
+export const setPlannerPanel = (panel: PlannerPanelPreference | null): void => {
   try {
-    localStorage.setItem(KEYS.prefs, JSON.stringify({ ...readDevicePrefs(), sidebarCollapsed: collapsed }));
+    const prefs = { ...readDevicePrefs(), plannerPanel: panel };
+    for (const key of OBSOLETE_DEVICE_KEYS) delete (prefs as Record<string, unknown>)[key];
+    localStorage.setItem(KEYS.prefs, JSON.stringify(prefs));
   } catch {
-    // Storage unavailable: the state applies until the page is reloaded.
+    // Storage unavailable: the panel is not remembered.
   }
 };
 

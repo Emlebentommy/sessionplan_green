@@ -18,7 +18,7 @@ import { createModuleLoader, useLoadedModule } from '@/lib/lazy-module';
 import type { SessionSummary } from '@/lib/api/types';
 import { getWorkshopTitle } from '@/lib/workshopUtils';
 import { FileDropOverlay } from '@/components/atoms/FileDropOverlay';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { describeSessionError } from '@/components/dashboard/dashboardErrors';
 import { ArchivedMatchesHint, LoadFailed, NoMatches, NoSessions } from '@/components/dashboard/DashboardEmptyState';
 import { LegacyImportBanner } from '@/components/dashboard/LegacyImportBanner';

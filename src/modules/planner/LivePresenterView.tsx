@@ -11,7 +11,7 @@
  * `/p/:token?present=1` opens it directly, e.g. for a projector.
  * Used by: WorkshopPlanner
  */
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Maximize, Minimize, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
@@ -27,7 +27,10 @@ import { getFileValues, getLinkValues, getTextValue, linkText } from '@/lib/plan
 import { parseFormatting } from '@/lib/textFormatting';
 import { usePlanFields } from '@/modules/planner/planFields';
 import { usePlanTeams } from '@/modules/planner/planTeams';
+import { usePlanMembers } from '@/modules/planner/planMembers';
 import { segmentAssignedPersons } from '@/lib/people';
+import { isInactivePerson } from '@/lib/personAccounts';
+import { InactivePersonBadge } from '@/components/atoms/InactivePersonBadge';
 import { cn } from '@/lib/utils';
 import type { Person, WorkshopItem } from '@/types/workshop';
 import { LiveCountdown } from './LiveCountdown';
@@ -85,6 +88,7 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
   const { t } = useTranslation('live');
   const { t: tCommon } = useTranslation('common');
   const teams = usePlanTeams();
+  const members = usePlanMembers();
   const { dateLocale } = useLocale();
   const { fields } = usePlanFields();
   const [variant, setVariant] = useState<PresenterVariant>('audience');
@@ -117,13 +121,24 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
   const delay = schedule ? delayMinutes(schedule.delayMs) : 0;
   const item = current ? findItemById(items, current.step.id) : null;
   // As on the cards: a whole team (at least two members) as "Technik (Anna, Ben)", everyone else by name.
-  const personsText = item
-    ? segmentAssignedPersons(item.personIds ?? [], persons, teams)
-      .map((segment) => (segment.kind === 'team'
-        ? tCommon('people.teamWithMembers', { team: segment.team.name, names: segment.members.map((member) => member.name).join(', ') })
-        : segment.person.name))
-      .join(', ')
-    : '';
+  // A person whose account has no access any more is greyed out and marked „Inaktiv“ (wave 6).
+  const personSegments = item ? segmentAssignedPersons(item.personIds ?? [], persons, teams) : [];
+  const personsText: ReactNode[] = personSegments.map((segment, index) => {
+    const separator = index > 0 ? ', ' : '';
+    if (segment.kind === 'team') {
+      const names = segment.members.map((member) => member.name).join(', ');
+      return <Fragment key={`team-${segment.team.id}`}>{separator}{tCommon('people.teamWithMembers', { team: segment.team.name, names })}</Fragment>;
+    }
+    if (!isInactivePerson(segment.person, members)) return <Fragment key={segment.person.id}>{separator}{segment.person.name}</Fragment>;
+    return (
+      <Fragment key={segment.person.id}>
+        {separator}
+        <span className="person-name--inactive">{segment.person.name}</span>
+        {' '}
+        <InactivePersonBadge className="align-middle" />
+      </Fragment>
+    );
+  });
 
   // The Live Mode keys, inside the dialog (the planner's own shortcuts pause while it is open).
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -249,7 +264,7 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
 
               {variant === 'moderation' && item && (
                 <aside className="flex w-full flex-col gap-4 overflow-y-auto rounded-lg border bg-card p-4 text-left lg:max-w-md">
-                  {personsText !== '' && (
+                  {personsText.length > 0 && (
                     <section>
                       <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('presenter.persons')}</h2>
                       <p>{personsText}</p>

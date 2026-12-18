@@ -3,19 +3,16 @@
  *
  * The switches (description preview, sounds, time strip) belong to the
  * person: they live in `prefs.planner` (userPrefsStore, saved to the server
- * when logged in). Whether the sidebar is collapsed depends on the screen,
- * so it stays on the device (`workshopLocalStorage`). „Breite Ansicht“ is no
+ * when logged in). Which tool panel was open last depends on the screen, so
+ * it stays on the device (`plannerPanel` in `workshopLocalStorage`, read and
+ * written by src/modules/tools/useToolsState.ts). „Breite Ansicht“ is no
  * preference: it is a setting of the session for everyone who views it
  * (`layout.wide`, `src/lib/plan-layout.ts`).
  */
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { setPrefs, useUserPrefs } from '@/lib/userPrefsStore';
 import type { UserPrefs } from '@/lib/api/types';
-import {
-  getSidebarCollapsed,
-  hasSidebarPreference,
-  setSidebarCollapsed as persistSidebarCollapsed,
-} from '@/lib/workshopLocalStorage';
+import { setPlannerPanel } from '@/lib/workshopLocalStorage';
 
 export type PlannerPrefs = Required<NonNullable<UserPrefs['planner']>>;
 
@@ -35,8 +32,9 @@ export const setPlannerPref = <K extends keyof PlannerPrefs>(key: K, value: Plan
 export const usePlannerPref = <K extends keyof PlannerPrefs>(key: K): PlannerPrefs[K] =>
   useUserPrefs((prefs) => prefs.planner?.[key] ?? PLANNER_DEFAULTS[key]);
 
-/** Removes all stored planner preferences (back to {@link PLANNER_DEFAULTS}). */
-export const resetPlannerPrefs = (): void =>
+/** Removes all stored planner preferences (back to {@link PLANNER_DEFAULTS}), also the tool panel remembered on this device. */
+export const resetPlannerPrefs = (): void => {
+  setPlannerPanel(null);
   setPrefs({
     planner: {
       showFullPreviewText: undefined,
@@ -45,46 +43,32 @@ export const resetPlannerPrefs = (): void =>
       keyboardShortcutsEnabled: undefined,
     },
   });
+};
 
 interface PlannerPreferences {
-  sidebarCollapsed: boolean;
   showFullPreviewText: boolean;
   playModeSounds: boolean;
   timeVisualizationStrip: boolean;
-  setSidebarCollapsed: (collapsed: boolean) => void;
-  /** Expands the sidebar for a first block, unless the user chose a state. Not persisted. */
-  expandSidebarByDefault: () => void;
   setShowFullPreviewText: (value: boolean) => void;
   setPlayModeSounds: (value: boolean) => void;
   setTimeVisualizationStrip: (value: boolean) => void;
-  /** Planner switches back to their defaults (the sidebar state on this device stays). */
+  /** Planner switches back to their defaults (and no tool panel remembered on this device). */
   resetToDefaults: () => void;
 }
 
 export const usePlannerPreferences = (): PlannerPreferences => {
-  const [sidebarCollapsed, setSidebarCollapsedState] = useState(getSidebarCollapsed);
   const showFullPreviewText = usePlannerPref('showFullPreviewText');
   const playModeSounds = usePlannerPref('playModeSounds');
   const timeVisualizationStrip = usePlannerPref('timeVisualizationStrip');
 
-  const setSidebarCollapsed = useCallback((collapsed: boolean) => {
-    setSidebarCollapsedState(collapsed);
-    persistSidebarCollapsed(collapsed);
-  }, []);
-  const expandSidebarByDefault = useCallback(() => {
-    if (!hasSidebarPreference()) setSidebarCollapsedState(false);
-  }, []);
   const setShowFullPreviewText = useCallback((value: boolean) => setPlannerPref('showFullPreviewText', value), []);
   const setPlayModeSounds = useCallback((value: boolean) => setPlannerPref('playModeSounds', value), []);
   const setTimeVisualizationStrip = useCallback((value: boolean) => setPlannerPref('timeVisualizationStrip', value), []);
 
   return {
-    sidebarCollapsed,
     showFullPreviewText,
     playModeSounds,
     timeVisualizationStrip,
-    setSidebarCollapsed,
-    expandSidebarByDefault,
     setShowFullPreviewText,
     setPlayModeSounds,
     setTimeVisualizationStrip,

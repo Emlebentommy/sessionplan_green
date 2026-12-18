@@ -122,12 +122,13 @@
     "defaultDurationHint": "New blocks of this category start with this duration.",
     "defaultDurationTitle": "Default duration {{count}} min",
     "linkedAccount": "Linked to the account “{{name}}”",
-    "linkedNoAccess": "No longer has access to this session",
+    "inactiveHint": "The account no longer has access to this session. The person stays as long as they are assigned.",
     "accountLabel": "Account: {{name}}",
     "useAccountName": "Use account name",
     "useAccountNameOf": "Use the account name “{{account}}” for “{{name}}”",
     "unlinkAccount": "Unlink account",
-    "unlinkAccountOf": "Unlink “{{name}}” from the account"
+    "unlinkAccountOf": "Unlink “{{name}}” from the account",
+    "mergeWithAccountOf": "Merge “{{name}}” with an account …"
   },
   "actions": {
     "undo": "Undo",

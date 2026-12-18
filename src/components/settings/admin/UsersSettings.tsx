@@ -37,7 +37,7 @@ import { removeUserAvatar } from '@/lib/api/avatar';
 import { UserAvatar } from '@/components/atoms/UserAvatar';
 import type { AdminUser, Role } from '@/lib/api/types';
 import { absoluteUrl, resetPath } from '@/lib/routes';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { CopyField, OptionGroup, SettingsSection } from '../SettingsParts';
 import { errorMessage, formatDateTime } from '../settingsUtils';
 import { AdminLoadState } from './AdminLoadState';

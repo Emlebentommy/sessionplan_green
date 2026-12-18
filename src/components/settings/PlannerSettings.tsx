@@ -1,20 +1,17 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/primitives/button';
 import { resetPlannerPrefs, setPlannerPref, usePlannerPref } from '@/hooks/usePlannerPreferences';
-import { getSidebarCollapsed, setSidebarCollapsed } from '@/lib/workshopLocalStorage';
 import { SettingsCard, SettingsSection, SwitchRow } from './SettingsParts';
 
-/** Settings tab "Planer": view switches of the planner (personal) and the sidebar start state (this device). */
+/** Settings tab "Planer": view switches of the planner (personal). The open tool panel is remembered by itself; „Zurücksetzen“ forgets it too. */
 export function PlannerSettings() {
   const { t } = useTranslation('account');
   const timeStrip = usePlannerPref('timeVisualizationStrip');
   const showFullPreviewText = usePlannerPref('showFullPreviewText');
   const sounds = usePlannerPref('playModeSounds');
   const shortcuts = usePlannerPref('keyboardShortcutsEnabled');
-  const [sidebarCollapsed, setSidebarCollapsedState] = useState(getSidebarCollapsed);
 
   return (
     <SettingsSection
@@ -64,18 +61,6 @@ export function PlannerSettings() {
             onCheckedChange={(checked) => setPlannerPref('keyboardShortcutsEnabled', checked)}
           />
         </div>
-      </SettingsCard>
-
-      <SettingsCard title={t('planner.device.title')} description={t('planner.device.description')}>
-        <SwitchRow
-          id="planner-sidebar-collapsed"
-          label={t('planner.device.sidebarCollapsed')}
-          checked={sidebarCollapsed}
-          onCheckedChange={(checked) => {
-            setSidebarCollapsed(checked);
-            setSidebarCollapsedState(checked);
-          }}
-        />
       </SettingsCard>
     </SettingsSection>
   );

@@ -157,9 +157,13 @@ describe('PersonAvatarList and team pills', () => {
     expect(avatars.map((avatar) => avatar.getAttribute('data-avatar'))).toEqual(['image', 'initials', 'initials']);
     expect(avatars.map((avatar) => avatar.getAttribute('title'))).toEqual([
       'people.accountSuffix Olga (Moderation) · Technik Olga Owner',
-      'Ehemals',
+      // Wave 6: linked to an account without access – greyed out and named inactive.
+      'people.inactiveSuffix Ehemals',
       'people.accountSuffix Alex Meier Alex',
     ]);
+    expect(avatars.map((avatar) => avatar.hasAttribute('data-inactive'))).toEqual([false, true, false]);
+    expect(avatars[1]).toHaveClass('person-avatar--inactive');
+    expect(avatars[1]).toHaveTextContent('people.inactive');
     unmount();
 
     // Public and snapshot links have no members: initials only.
@@ -406,14 +410,60 @@ describe('persons panel: linked accounts', () => {
     return { onChangePersonAccount };
   };
 
-  it('marks linked persons and those whose account has no access any more', () => {
+  it('marks linked persons and greys out those whose account has no access any more („Inaktiv“, wave 6)', () => {
     renderPanel();
     const badges = [...document.querySelectorAll('[data-account-badge]')].map((badge) => [badge.getAttribute('data-account-badge'), badge.getAttribute('title')]);
     expect(badges).toEqual([
       ['linked', 'sidebar.linkedAccount Olga Owner'],
-      ['no-access', 'sidebar.linkedNoAccess'],
+      ['inactive', 'people.inactive'],
     ]);
     expect(screen.getAllByTitle('people.accountSuffix Olga (Moderation) Olga Owner')[0]).toHaveAttribute('data-avatar', 'image');
+    // The inactive person: greyed avatar, muted name, the short badge visible and the full text read out.
+    const inactiveAvatar = screen.getAllByTitle('people.inactiveSuffix Ehemals').find((node) => node.hasAttribute('data-avatar'))!;
+    expect(inactiveAvatar).toHaveAttribute('data-inactive');
+    expect(inactiveAvatar).toHaveClass('person-avatar--inactive');
+    expect(screen.getByText('Ehemals')).toHaveClass('person-name--inactive');
+    const badge = document.querySelector('[data-account-badge="inactive"]')!;
+    expect(badge).toHaveTextContent('people.inactiveShort');
+    expect(badge.querySelector('.sr-only')).toHaveTextContent('people.inactive');
+    // Persons with access and persons without account are never greyed out.
+    expect(screen.getByText('Cem Dal')).not.toHaveClass('person-name--inactive');
+    expect(document.querySelectorAll('[data-avatar][data-inactive]')).toHaveLength(1);
+  });
+
+  it('keeps an inactive person deletable and offers „Mit Konto zusammenlegen …“ only for persons without account', () => {
+    const onLinkAccount = vi.fn();
+    const onDeletePerson = vi.fn();
+    render(withPlan(
+      <PersonsPanel
+        persons={linked}
+        isOpen
+        onToggle={vi.fn()}
+        onAddPerson={vi.fn()}
+        editingPersonId={null}
+        onStartEditPerson={vi.fn()}
+        onUpdatePerson={vi.fn()}
+        onDeletePerson={onDeletePerson}
+        onChangePersonAccount={vi.fn()}
+        onLinkAccount={onLinkAccount}
+        showNewPersonForm={false}
+        newPersonColor="#6B7280"
+        onShowNewPersonForm={vi.fn()}
+        onHideNewPersonForm={vi.fn()}
+      />,
+    ));
+    fireEvent.click(screen.getByRole('button', { name: 'sidebar.mergeWithAccountOf Cem Dal' }));
+    expect(onLinkAccount).toHaveBeenCalledWith(linked[2]);
+    // Linked persons (with or without access) are already linked: no merge entry.
+    expect(screen.queryByRole('button', { name: 'sidebar.mergeWithAccountOf Olga (Moderation)' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'sidebar.mergeWithAccountOf Ehemals' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'sidebar.deletePersonNamed Ehemals' }));
+    expect(onDeletePerson).toHaveBeenCalledWith('x');
+  });
+
+  it('offers no merge entry without the merge action', () => {
+    renderPanel();
+    expect(screen.queryByRole('button', { name: 'sidebar.mergeWithAccountOf Cem Dal' })).toBeNull();
   });
 
   it('claims nothing about access before the members have loaded', () => {
@@ -447,7 +497,8 @@ describe('persons panel: linked accounts', () => {
   it('offers „Verknüpfung lösen“ in the edit form of a person whose account has no access any more', () => {
     const { onChangePersonAccount } = renderPanel({ editingPersonId: 'x' });
     const footer = document.querySelector('[data-account-footer]')!;
-    expect(footer).toHaveTextContent('sidebar.linkedNoAccess');
+    expect(footer).toHaveTextContent('people.inactive');
+    expect(footer).toHaveTextContent('sidebar.inactiveHint');
     expect(within(footer as HTMLElement).queryByRole('button', { name: 'sidebar.useAccountName' })).toBeNull();
     fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: 'sidebar.unlinkAccount' }));
     expect(onChangePersonAccount).toHaveBeenCalledWith('x', { userId: undefined });

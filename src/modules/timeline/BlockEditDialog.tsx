@@ -29,8 +29,8 @@ import { InactivePersonBadge } from '@/components/atoms/InactivePersonBadge';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
 import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { DEFAULT_LANES, MIN_LANES, MAX_LANES, DEFAULT_PERSON_COLOR } from '@/lib/workshopDefaults';
-import { InlineEntityForm } from '@/modules/sidebar/InlineEntityForm';
-import { ColorPicker } from '@/modules/sidebar/atoms/ColorPicker';
+import { InlineEntityForm } from '@/components/forms/InlineEntityForm';
+import { ColorPicker } from '@/components/atoms/ColorPicker';
 import { containerColorOf, DEFAULT_CONTAINER_COLORS } from '@/lib/theme/containerColor';
 import {
   findPersonByUserId,

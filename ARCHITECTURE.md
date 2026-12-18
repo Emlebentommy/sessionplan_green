@@ -236,6 +236,27 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   wer nicht Eigentümer\*in ist, nur ohne Änderung daran, wer eingeschränkte Felder liest – sonst
   403 `visibility_owner_only`); die reine Operation `session_data_link_person()` und ihr
   TypeScript-Spiegel teilen die Fixtures unter `tests/api/fixtures/person-link/`.
+- **Inaktive Personen und Zusammenlegen im Client** (Welle 6): `src/lib/personAccounts.ts`
+  spiegelt `member_persons.php` (Anlegen, Aufräumen, Zusammenlegen, Leser eingeschränkter
+  Felder, öffentlicher/Snapshot-Strip) und liefert die Vorschau (`linkPreview`,
+  `memberPersonStatus`, `accountCandidates`). Eine Person mit Konto ohne Zugriff ist
+  **inaktiv** (`personDisplay(…, membersLoaded).inactive`, erst nach dem Laden der Mitglieder):
+  grau (`.person-avatar--inactive`, `.person-name--inactive`) mit Abzeichen „Inaktiv“ und
+  Tooltip/Vorlesetext „Inaktiv – kein Zugriff mehr“ (`InactivePersonBadge`) in „Mitwirkende“,
+  auf Karten, in den Zuordnungs-Pickern, im Ziehen und in der Präsentation; sie bleibt
+  zuordenbar, löschbar und lösbar. Zusammenlegen: `MergePersonForm`
+  (`src/components/share/`) ist von beiden Seiten nutzbar – im Teilen-Dialog ist das Konto
+  fest (`MemberPersonStatus` je Konto: Hinweis bei gleichem Namen, „Hinzufügen“,
+  „Zusammenlegen …“; Owner in der Personenliste, Bearbeitende in „Bei den Mitwirkenden“), im
+  Zeilenmenü von „Mitwirkende“ ist die Person fest (`MergePersonDialog`). Wer nicht Owner ist,
+  sieht vorab, wenn der Server ablehnen würde (`readersChanged` mit `hiddenFieldAudiences`);
+  jede Ablehnung erscheint im Formular. Im Planer läuft es über
+  `useWorkshop().linkPersonToAccount` (`replacePlanOnServer`: erst speichern, dann schreiben,
+  Antwort übernehmen) als **ein** Undo-Schritt mit Toast „Rückgängig“; auf der Übersicht ruft der
+  Dialog den Endpunkt selbst und zeigt die Antwort. Nach Freigabe hinzufügen/entziehen und
+  Übertragen fragt der Planer sofort nach (`onSessionDataChanged` → `pollNow`), die Übersicht
+  lädt ihre Kopie neu; ändert sich die Menge der verknüpften Konten im Plan, lädt der Planer
+  die Mitglieder neu.
 - **Ganzes Team als Team-Pill**: Sind alle Mitglieder eines Teams mit mindestens zwei
   Mitgliedern zugeordnet, zeigen Karten eine Blase in der Teamfarbe mit Namen und Bildern
   (`segmentAssignedPersons`, `TeamPill`); abgeleitet, nicht gespeichert. Wie viele Bilder zu

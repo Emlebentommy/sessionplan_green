@@ -61,6 +61,43 @@ afterEach(() => {
 });
 
 describe('useSessionSharing', () => {
+  it('reports the share changes that can change the persons of the plan (wave 6), only once confirmed', async () => {
+    const { api, sessionId } = setup({ [BEA]: 'view' });
+    const onSessionDataChanged = vi.fn();
+    const { result } = renderSharing(sessionId, { onSessionDataChanged });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    // A permission change adds or removes nobody.
+    await act(async () => {
+      await result.current.changePermission(BEA, 'edit');
+    });
+    expect(onSessionDataChanged).not.toHaveBeenCalled();
+
+    // A new share: the server adds the account to the persons.
+    await act(async () => {
+      await result.current.addShare({ id: ALEX, name: 'Alex', email: 'alex@example.org' }, 'view');
+    });
+    expect(onSessionDataChanged).toHaveBeenCalledTimes(1);
+    expect(api.sessions.get(sessionId)!.data.persons!.some((person) => person.userId === ALEX)).toBe(true);
+
+    // A failed removal changes nothing; a confirmed one may take an unassigned person away.
+    api.fail({ method: 'DELETE', path: `/sessions/${sessionId}/shares/${ALEX}`, status: 500, times: 1 });
+    await act(async () => {
+      await result.current.removeShare(ALEX);
+    });
+    expect(onSessionDataChanged).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await result.current.removeShare(ALEX);
+    });
+    expect(onSessionDataChanged).toHaveBeenCalledTimes(2);
+    expect(api.sessions.get(sessionId)!.data.persons!.some((person) => person.userId === ALEX)).toBe(false);
+
+    await act(async () => {
+      await result.current.transfer({ id: BEA, name: 'Bea' });
+    });
+    expect(onSessionDataChanged).toHaveBeenCalledTimes(3);
+  });
+
   it('loads only while enabled', async () => {
     const { api, sessionId } = setup({ [BEA]: 'view' });
     const { result, rerender } = renderSharing(sessionId, { enabled: false });

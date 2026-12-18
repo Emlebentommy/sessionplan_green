@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowRightLeft, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import type { UserSearchResult } from '@/lib/api/types';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { ShareSection } from './ShareParts';
 import { UserSearchField } from './UserSearchField';

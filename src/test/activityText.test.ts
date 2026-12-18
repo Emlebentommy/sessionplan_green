@@ -170,6 +170,27 @@ describe('plan-wide lists', () => {
     expect(one({ type: 'team.renamed', from: 'Vorstand', to: 'Präsidium' })).toBe('Team „Vorstand“ umbenannt in „Präsidium“');
   });
 
+  it('persons of accounts with access and merging (wave 6)', () => {
+    expect(one({ type: 'person.added', name: 'Bea', auto: true })).toBe('„Bea“ automatisch zu den Mitwirkenden hinzugefügt');
+    expect(one({ type: 'person.removed', name: 'Bea', auto: true })).toBe('„Bea“ automatisch entfernt – kein Zugriff mehr');
+    expect(one({ type: 'person.added', name: 'Bea', auto: true }, ctxEn)).toBe('Added “Bea” to the cast automatically');
+    expect(one({ type: 'person.removed', name: 'Bea', auto: true }, ctxEn)).toBe('Removed “Bea” automatically – no access any more');
+    // Without `auto` (or anything else in it) the plain sentence stays.
+    expect(one({ type: 'person.added', name: 'Bea', auto: 'yes' } as unknown as KnownActivityChange)).toBe('Person „Bea“ hinzugefügt');
+
+    expect(one({ type: 'person.merged', name: 'Bea Berg', account: 'Bea Berg', from: ['Bea Berg'] }))
+      .toBe('„Bea Berg“ mit dem Konto von Bea Berg zusammengelegt');
+    expect(one({ type: 'person.merged', name: 'Bea Berg', account: null, from: ['Bea Berg'] })).toBe('„Bea Berg“ mit einem Konto zusammengelegt');
+    // Other names of the absorbed entries are named once each.
+    expect(one({ type: 'person.merged', name: 'Bea', account: 'Bea Berg', from: ['Bea Berg', 'Bea Berg', 'B. Berg', 'Bea'] }))
+      .toBe('„Bea“ mit dem Konto von Bea Berg zusammengelegt (vorher auch „Bea Berg, B. Berg“)');
+    expect(one({ type: 'person.merged', name: 'Bea', account: 'Bea Berg', from: ['Bea Berg'] }, ctxEn))
+      .toBe('Merged “Bea” with the account of Bea Berg (also “Bea Berg” before)');
+    // A malformed `from` is ignored.
+    expect(one({ type: 'person.merged', name: 'Bea', account: null, from: 'x' } as unknown as KnownActivityChange))
+      .toBe('„Bea“ mit einem Konto zusammengelegt');
+  });
+
   it('fields, built-in fields, wide view, bulk', () => {
     expect(one({ type: 'field.added', name: 'Link' })).toBe('Feld „Link“ angelegt');
     expect(one({ type: 'field.removed', name: 'Link' })).toBe('Feld „Link“ gelöscht');

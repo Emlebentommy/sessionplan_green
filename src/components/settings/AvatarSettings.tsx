@@ -15,7 +15,7 @@ import { describeAuthError } from '@/components/auth/authFormUtils';
 import { useAuth } from '@/contexts/AuthContext';
 import { deleteAvatar, uploadAvatar } from '@/lib/api/avatar';
 import { AvatarImageError, createAvatarBlob, decodeImage, MAX_SOURCE_BYTES, type CropView, type DecodedImage } from '@/lib/imageResize';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { AvatarCropDialog } from './AvatarCropDialog';
 import { SettingsCard } from './SettingsParts';
 

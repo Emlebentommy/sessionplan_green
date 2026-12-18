@@ -22,7 +22,7 @@ import { useLocale } from '@/contexts/LocaleContext';
 import { ApiError } from '@/lib/api/client';
 import { getMcpOverview, revokeConnection, revokeToken } from '@/lib/api/mcp';
 import type { McpConnection, McpOverview, McpScope, McpToken } from '@/lib/api/types';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { DEFAULT_TOKEN_EXPIRY_DAYS } from '@/components/ai/mcpConnect';
 import { CreateTokenDialog } from './CreateTokenDialog';
 import { CopyField, SettingsCard, SettingsSection } from './SettingsParts';

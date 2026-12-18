@@ -13,7 +13,7 @@ import { AlertTriangle, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Switch } from '@/components/primitives/switch';
 import type { SharingLink, SharingLinkAction, SharingLinkKind } from '@/hooks/useSessionSharing';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
 import { CopyLinkField, ShareSection } from './ShareParts';
 
 interface LinkSectionProps {

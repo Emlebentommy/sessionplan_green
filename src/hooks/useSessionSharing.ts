@@ -73,6 +73,12 @@ export interface UseSessionSharingOptions {
   enabled: boolean;
   /** Called whenever the shown sharing state changes (also after the first load). */
   onSharingChanged?(summary: SharingSummary): void;
+  /**
+   * The server may have changed the plan's persons (wave 6): after a new
+   * share was confirmed (the account is added), a share was removed (an
+   * unassigned person goes) and a transfer. E.g. the planner polls at once.
+   */
+  onSessionDataChanged?(): void;
 }
 
 export interface SessionSharing {
@@ -241,11 +247,13 @@ interface ShareChange {
   /** Toast after the server confirmed the change; none when the list says it all. */
   success?: string;
   failure: string;
+  /** The change can change the plan's persons (see onSessionDataChanged). */
+  changesPersons?: boolean;
 }
 
 export function useSessionSharing(
   sessionId: string,
-  { enabled, onSharingChanged }: UseSessionSharingOptions,
+  { enabled, onSharingChanged, onSessionDataChanged }: UseSessionSharingOptions,
 ): SessionSharing {
   const { t } = useTranslation('share');
   const [store, setStore] = useState<SharingStore>(() => emptyStore(sessionId));
@@ -262,6 +270,8 @@ export function useSessionSharing(
   sessionIdRef.current = sessionId;
   const onSharingChangedRef = useRef(onSharingChanged);
   onSharingChangedRef.current = onSharingChanged;
+  const onSessionDataChangedRef = useRef(onSessionDataChanged);
+  onSessionDataChangedRef.current = onSessionDataChanged;
 
   // Requests run one after another; `queued` counts those not finished yet.
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -320,6 +330,7 @@ export function useSessionSharing(
         pendingUsers: withPending(s.pendingUsers, change.userId, -1),
       }));
       if (change.success) toast.success(change.success);
+      if (change.changesPersons) onSessionDataChangedRef.current?.();
       return true;
     } catch (error) {
       update(id, (s) => ({
@@ -341,6 +352,8 @@ export function useSessionSharing(
       request: (id) => setShare(id, user.id, permission),
       success: t('people.added', { name: user.name }),
       failure: t('people.addFailed', { name: user.name }),
+      // A new share adds the account to the persons (server, member_persons.php).
+      changesPersons: true,
     });
   }, [runShareChange, t]);
 
@@ -371,6 +384,8 @@ export function useSessionSharing(
       request: (id) => removeShareRequest(id, userId),
       success: editLinkActive ? t('people.removedRejoinHint', { name }) : t('people.removed', { name }),
       failure: t('people.removeFailed', { name }),
+      // Its person goes when nothing refers to it (server, member_persons.php).
+      changesPersons: true,
     });
   }, [current.data.shares, current.data.tokens.edit, current.linkPending.edit, runShareChange, t]);
 
@@ -418,6 +433,7 @@ export function useSessionSharing(
         shareCount: session.shareCount,
       });
       toast.success(t('transfer.done', { name: to.name }));
+      onSessionDataChangedRef.current?.();
       return session;
     } catch (error) {
       reportFailure(t('transfer.failed', { name: to.name }), error);

@@ -11,9 +11,15 @@
  *
  * Without `plan` (session overview) the dialog loads the session itself for
  * the snapshot link and the exports; printing is only offered with `plan`.
+ *
+ * Wave 6: everyone who may edit sees, per account with access, how it stands
+ * among the persons of the plan („Mitwirkende“) and can add it or merge it
+ * with a person without account (owner: in the people list; editors: in
+ * their own section). In the planner that runs through `onLinkPerson` (one
+ * undo step); on the overview the dialog sends it and shows the answer.
  * Used by: WorkshopPlanner (with the open plan), the session overview.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useNavigate } from 'react-router-dom';
@@ -24,6 +30,7 @@ import { Button } from '@/components/primitives/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/primitives/dialog';
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/primitives/drawer';
 import { LinkSection } from '@/components/share/LinkSection';
+import { MemberPersonsSection } from '@/components/share/MemberPersonsSection';
 import { PeopleSection } from '@/components/share/PeopleSection';
 import { ShareSection } from '@/components/share/ShareParts';
 import { TransferSection } from '@/components/share/TransferSection';
@@ -33,15 +40,26 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useCopiedState } from '@/hooks/useCopiedState';
 import { usePlanExports } from '@/hooks/usePlanExports';
 import { describeShareError, useSessionSharing, type SharingSummary } from '@/hooks/useSessionSharing';
-import { getSession } from '@/lib/api/sessions';
+import { useSessionMembers } from '@/hooks/useSessionMembers';
+import { getSession, linkSessionPerson } from '@/lib/api/sessions';
 import type { SessionDetail, SessionPermission, UserRef, UserSearchResult } from '@/lib/api/types';
+import {
+  personLinkErrorMessage,
+  personLinkFailedText,
+  personLinkSuccessMessage,
+  type MergeMember,
+  type PersonLinkFeedback,
+  type PersonLinkRequest,
+  type PersonMergeEnv,
+} from '@/lib/personMerge';
+import { usePlanMembers } from '@/modules/planner/planMembers';
 import { ROUTES } from '@/lib/routes';
 import { getDayParamValue, getDays } from '@/lib/workshop-days';
 import { buildSnapshotUrl } from '@/lib/workshopUrl';
 import { hasAttachmentValues, hasRestrictedFields } from '@/lib/plan-fields';
 import { normalizeInboundPlan } from '@/lib/workshopUtils';
-import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
-import type { WorkshopData } from '@/types/workshop';
+import { ConfirmDialog } from '@/components/atoms/ConfirmDialog';
+import type { FieldVisibility, WorkshopData } from '@/types/workshop';
 import { CopyButton } from './CopyButton';
 
 export interface ShareDialogProps {
@@ -66,6 +84,19 @@ export interface ShareDialogProps {
   onLeft?(): void;
   /** After the owner handed the session over; `session` is the caller's new view (`edit`). */
   onTransferred?(session: SessionDetail): void;
+  /**
+   * Planner: „Hinzufügen“ / „Zusammenlegen“ of a person with an account
+   * through the open plan (one undo step, toast). Absent (overview): the
+   * dialog sends it itself and shows the answer.
+   */
+  onLinkPerson?(request: PersonLinkRequest): Promise<PersonLinkFeedback>;
+  /** Audiences of the fields hidden from the caller (planner: the session info); default: from the loaded session. */
+  hiddenFieldAudiences?: readonly FieldVisibility[];
+  /**
+   * The server changed the plan's persons (a share added or removed, a
+   * transfer): e.g. the planner polls at once. The overview reloads its copy.
+   */
+  onSessionDataChanged?(): void;
 }
 
 /** Leaves the closing dialog's overlay out of the printout. */
@@ -73,10 +104,33 @@ const PRINT_AFTER_CLOSE_MS = 300;
 
 type DetailState = { status: 'idle' | 'loading' | 'error' } | { status: 'ready'; session: SessionDetail };
 
-/** Loads the session when the caller lacks the plan or the owner. */
+const withNormalizedData = (session: SessionDetail): SessionDetail => ({ ...session, data: normalizeInboundPlan(session.data) });
+
+/**
+ * Loads the session when the caller lacks the plan or the owner. `refresh`
+ * loads it again in the background (the shown copy stays until then);
+ * `replace` takes a session the server answered with.
+ */
 const useSessionDetail = (enabled: boolean, sessionId: string) => {
   const [state, setState] = useState<DetailState>({ status: 'idle' });
   const [attempt, setAttempt] = useState(0);
+  const [refreshes, setRefreshes] = useState(0);
+
+  useEffect(() => {
+    if (!enabled || refreshes === 0) return;
+    let cancelled = false;
+    getSession(sessionId, { retries: 1 }).then(
+      (session) => {
+        if (!cancelled) setState({ status: 'ready', session: withNormalizedData(session) });
+      },
+      () => {
+        // A failed refresh keeps the copy shown.
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, sessionId, refreshes]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -95,12 +149,19 @@ const useSessionDetail = (enabled: boolean, sessionId: string) => {
     };
   }, [enabled, sessionId, attempt]);
 
+  const refresh = useCallback(() => setRefreshes((value) => value + 1), []);
+  const replace = useCallback((session: SessionDetail) => setState({ status: 'ready', session: withNormalizedData(session) }), []);
+
   return {
     session: state.status === 'ready' && state.session.id === sessionId ? state.session : null,
     hasError: state.status === 'error',
     retry: () => setAttempt((value) => value + 1),
+    refresh,
+    replace,
   };
 };
+
+const NO_AUDIENCES: readonly FieldVisibility[] = [];
 
 /** "Stand: heute, 14:32 Uhr" or "Stand: 24.11.2026, 14:32". */
 const formatStand = (lastModified: string, dateLocale: string, t: TFunction<'share'>) => {
@@ -280,6 +341,9 @@ export const ShareDialog = ({
   owner: ownerProp,
   onLeft,
   onTransferred,
+  onLinkPerson,
+  hiddenFieldAudiences,
+  onSessionDataChanged,
 }: ShareDialogProps) => {
   const { t } = useTranslation('share');
   const { t: tFields } = useTranslation('fields');
@@ -293,12 +357,58 @@ export const ShareDialog = ({
   const permission = handedOver?.permission ?? permissionProp;
   const isOwner = permission === 'owner';
 
-  const sharing = useSessionSharing(sessionId, { enabled: open && isOwner, onSharingChanged });
   const needsDetail = !plan || (!isOwner && !handedOver && ownerProp === undefined);
   const detail = useSessionDetail(open && needsDetail, sessionId);
+  const { refresh: refreshDetail, replace: replaceDetail } = detail;
+  // After a share change the server may have changed the persons: the planner polls, the overview reloads its copy.
+  const handleSessionDataChanged = useCallback(() => {
+    onSessionDataChanged?.();
+    if (!plan) refreshDetail();
+  }, [onSessionDataChanged, plan, refreshDetail]);
+  const sharing = useSessionSharing(sessionId, { enabled: open && isOwner, onSharingChanged, onSessionDataChanged: handleSessionDataChanged });
   const shownPlan = plan ?? detail.session?.data ?? null;
   const owner = handedOver?.owner ?? (ownerProp === undefined ? detail.session?.owner ?? null : ownerProp);
   const isLoadingOwner = !isOwner && !handedOver && ownerProp === undefined && !detail.session && !detail.hasError;
+
+  // ── Persons for accounts with access („Mitwirkende“, wave 6) ──
+  const canEdit = permission === 'owner' || permission === 'edit';
+  // Editors: the accounts with access (the planner knows them already; the overview loads them).
+  const planMembers = usePlanMembers();
+  const fetchedMembers = useSessionMembers(sessionId, { enabled: open && permission === 'edit' && !planMembers.loaded });
+  const ownerMembers = useMemo<MergeMember[] | null>(() => {
+    if (!isOwner || sharing.status !== 'ready') return null;
+    const self = currentUser ? [{ id: currentUser.id, name: currentUser.name, avatarUrl: currentUser.avatarUrl }] : [];
+    return [...self, ...sharing.shares.map((share) => share.user)];
+  }, [isOwner, sharing.status, sharing.shares, currentUser]);
+  const editorMembers = planMembers.loaded ? planMembers.list : fetchedMembers;
+  const mergeMembers = isOwner ? ownerMembers : editorMembers;
+  const ownerId = isOwner ? currentUser?.id ?? null : owner?.id ?? detail.session?.owner?.id ?? null;
+  const audiences = hiddenFieldAudiences ?? detail.session?.hiddenFieldAudiences ?? NO_AUDIENCES;
+  const linkOnServer = useCallback(async (request: PersonLinkRequest): Promise<PersonLinkFeedback> => {
+    try {
+      const result = await linkSessionPerson(sessionId, {
+        userId: request.userId,
+        ...(request.personId !== undefined && { personId: request.personId, useAccountName: request.useAccountName ?? false }),
+      });
+      replaceDetail(result.session);
+      toast.success(personLinkSuccessMessage(request, result, t));
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: personLinkErrorMessage(error, t, personLinkFailedText(request, t)) };
+    }
+  }, [sessionId, replaceDetail, t]);
+  const link = onLinkPerson ?? linkOnServer;
+  const mergeEnv = useMemo<PersonMergeEnv | null>(() => (canEdit && shownPlan && mergeMembers
+    ? {
+      plan: shownPlan,
+      members: mergeMembers,
+      ownerId,
+      currentUserId: currentUser?.id ?? null,
+      isOwner,
+      hiddenAudiences: audiences,
+      link,
+    }
+    : null), [canEdit, shownPlan, mergeMembers, ownerId, currentUser, isOwner, audiences, link]);
 
   const handleTransfer = async (to: UserSearchResult) => {
     const session = await sharing.transfer({ id: to.id, name: to.name });
@@ -324,7 +434,7 @@ export const ShareDialog = ({
     if (sharing.status === 'ready') {
       ownerControls = (
         <>
-          <PeopleSection sharing={sharing} owner={currentUser} />
+          <PeopleSection sharing={sharing} owner={currentUser} merge={mergeEnv} />
           <LinkSection
             kind="public"
             link={sharing.publicLink}
@@ -381,6 +491,7 @@ export const ShareDialog = ({
           onLeave={handleLeave}
         />
       )}
+      {permission === 'edit' && <MemberPersonsSection env={mergeEnv} failed={!plan && detail.hasError} />}
       <CopiesSections
         plan={shownPlan}
         hasError={detail.hasError}
@@ -396,12 +507,13 @@ export const ShareDialog = ({
     </div>
   );
 
-  // Escape in an open people search closes the result list, not the dialog.
+  // Escape in an open people search closes the result list, not the dialog; in a merge form it closes the form.
   const keepOpenForCombobox = (event: KeyboardEvent) => {
     const target = event.target;
     if (target instanceof HTMLElement && target.getAttribute('role') === 'combobox' && target.getAttribute('aria-expanded') === 'true') {
       event.preventDefault();
     }
+    if (target instanceof Element && target.closest('[data-inline-form]')) event.preventDefault();
   };
 
   if (isMobile) {
