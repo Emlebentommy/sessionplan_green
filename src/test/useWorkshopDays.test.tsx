@@ -23,7 +23,6 @@ const newBlock = (title: string) => ({
   title,
   duration: 20,
   notes: '',
-  material: '',
 });
 
 const twoDayPlan = (): WorkshopData => ({

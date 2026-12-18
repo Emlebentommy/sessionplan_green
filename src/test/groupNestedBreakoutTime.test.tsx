@@ -22,7 +22,6 @@ const block = (id: string, duration: number, laneIndex?: number): WorkshopItem =
   title: `Block ${id}`,
   duration,
   notes: '',
-  material: '',
   ...(laneIndex !== undefined && { laneIndex }),
 });
 
@@ -33,7 +32,6 @@ const group: WorkshopItem = {
   title: 'Review',
   duration: 40,
   notes: '',
-  material: '',
   children: [
     block('first', 20),
     {
@@ -43,7 +41,6 @@ const group: WorkshopItem = {
       title: 'Small groups',
       duration: 20,
       notes: '',
-      material: '',
       parallel: true,
       lanes: 2,
       children: [block('room1', 20, 0), block('room2', 15, 1)],

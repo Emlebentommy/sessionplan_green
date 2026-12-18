@@ -42,7 +42,7 @@ const OWNER = 1;
 const EDITOR = 2;
 const VIEWER = 3;
 
-const REGIE: PlanField = { id: 'f-tech', name: 'Regie', type: 'text', visibleTo: { teamIds: ['tech'] } };
+const REGIE: PlanField = { id: 'f-tech', name: 'Regie', type: 'longtext', visibleTo: { teamIds: ['tech'] } };
 
 const plan = (fields?: PlanField[]): WorkshopData => makeWorkshop({
   teams: [

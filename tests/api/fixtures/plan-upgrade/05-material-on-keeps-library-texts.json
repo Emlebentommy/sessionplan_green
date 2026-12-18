@@ -1,0 +1,94 @@
+{
+    "name": "05-material-on-keeps-library-texts",
+    "description": "Material eingeschaltet: auch Bibliothekstexte bleiben (sie waren sichtbar).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "material": {
+                "enabled": true,
+                "width": "half"
+            },
+            "notes": {
+                "width": "half"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": "Stimmkarten"
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "notes": {
+                "width": "half"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Stimmkarten"
+                }
+            }
+        ],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Material",
+                "type": "longtext",
+                "width": "half"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 1,
+        "materialDropped": 0,
+        "materialEnabled": true,
+        "materialTarget": "field",
+        "materialFieldId": "material-field",
+        "builtinMaterialRemoved": true,
+        "textFields": []
+    }
+}

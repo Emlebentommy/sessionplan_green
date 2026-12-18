@@ -4,7 +4,9 @@
  *
  * 1. Normalisieren wie der JSON-Import im Frontend (normalizeImportedWorkshop):
  *    fehlende Pflichtfelder auffüllen, die der Server sinnvoll setzen kann
- *    (IDs, notes, material, blockTypeId, Standardkategorien …).
+ *    (IDs, notes, blockTypeId, Standardkategorien …). Vorher bringt
+ *    plan_upgrade() Daten im alten Format (Material, Feldtyp "text") ins
+ *    aktuelle Format (mit Warnungen für das Modell).
  * 2. Schema: ein kleiner Interpreter für JSON Schema 2020-12 über das
  *    kanonische public/data/sessionplan.schema.json (die Datei wird gelesen,
  *    nicht kopiert, damit Änderungen am Datenmodell sofort greifen). Unbekannte
@@ -500,11 +502,11 @@ function mcp_format_valid(string $format, string $value): bool
 /**
  * Füllt, was der Server sicher ergänzen kann (wie der Frontend-Import):
  * version, workshop.description/date/startTime, blockTypes (Standard),
- * persons, je Eintrag id, blockTypeId, notes, material. Setzt
+ * persons, je Eintrag id, blockTypeId, notes. Setzt
  * workshop.lastModified. Entfernt teams/fields/builtinFields/layout = null, Breiten
  * „auto“/null (fields[].width, builtinFields.*.width), fields[].visibleTo =
- * null (mit Warnung: Einschränkung aufgehoben), leere Einstellungen von
- * notes/material, layout.wide = false/null (gespeichert wird nur
+ * null (mit Warnung: Einschränkung aufgehoben), leere Einstellungen der
+ * Notizen, layout.wide = false/null (gespeichert wird nur
  * `{ "wide": true }`), Farben an Blöcken und leere Feldwerte; schreibt das Schema
  * von Link-URLs klein. Falsche Typen bleiben stehen (meldet die
  * Schema-Prüfung).
@@ -556,19 +558,13 @@ function mcp_session_normalize(stdClass $data, array &$warnings): stdClass
         }
     }
     if (($data->builtinFields ?? null) instanceof stdClass) {
-        foreach (['notes', 'material'] as $key) {
-            if (!property_exists($data->builtinFields, $key)) {
-                continue;
-            }
-            $entry = $data->builtinFields->{$key};
+        if (property_exists($data->builtinFields, 'notes')) {
+            $entry = $data->builtinFields->notes;
             if ($entry instanceof stdClass) {
                 $dropAutoWidth($entry);
-                if (property_exists($entry, 'enabled') && $entry->enabled === null) {
-                    unset($entry->enabled);
-                }
             }
             if ($entry === null || ($entry instanceof stdClass && get_object_vars($entry) === [])) {
-                unset($data->builtinFields->{$key});
+                unset($data->builtinFields->notes);
             }
         }
         if (get_object_vars($data->builtinFields) === []) {
@@ -608,9 +604,6 @@ function mcp_session_normalize(stdClass $data, array &$warnings): stdClass
             }
             if (!property_exists($item, 'notes')) {
                 $item->notes = '';
-            }
-            if (!property_exists($item, 'material')) {
-                $item->material = '';
             }
             if (($item->type ?? null) === 'block' && property_exists($item, 'color')) {
                 unset($item->color); // Blöcke nehmen die Farbe ihrer Kategorie
@@ -873,7 +866,7 @@ function mcp_check_field_value(stdClass $field, mixed $value, string $path, stri
     $type = $field->type ?? null;
     $fieldId = (string) ($field->id ?? '');
     $shapeKey = 'field-shape:' . $itemKey . ':' . $fieldId;
-    if ($type === 'text' || $type === 'longtext') {
+    if ($type === 'longtext') {
         if (!is_string($value)) {
             $add($shapeKey, $path . ': must be a string (field "' . $fieldId . '" has type ' . $type . ')');
         }
@@ -957,17 +950,26 @@ function mcp_session_apply_attachment_meta(stdClass $data, array $attachments): 
  *
  * @param array<string,array<string,mixed>> $attachments Anhänge der Session (leer beim Anlegen)
  * @param stdClass|null                     $stored      gespeicherter Stand (update): dessen Verstöße werden geduldet
+ * @param int                               $maxFields   höchstens so viele Felder, bevor altes Material an die
+ *                                                       Notizen geht (20 minus die für die Person unsichtbaren)
  * @return array{data: stdClass, errors: list<string>, warnings: list<string>}
  */
-function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $stored): array
+function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $stored, int $maxFields = SP_MAX_PLAN_FIELDS): array
 {
     $warnings = [];
-    // Einstellungen von Notizen/Material (z. B. „Material an“) gehen nicht
-    // verloren, wenn ein Modell den Plan neu aufbaut und den Schlüssel
-    // weglässt; null setzt sie ausdrücklich zurück.
+    // Datenformat-Umstellung (plan_upgrade.php) vor allem anderen, auch für den gespeicherten Stand
+    // (damit die geduldeten Verstöße beider Stände dieselbe Form haben). Ausdrücklich geschickte
+    // Material-Texte bleiben alle erhalten (auch solche aus der eingebauten Bibliothek).
+    if ($stored !== null) {
+        plan_upgrade($stored);
+    }
+    $upgrade = plan_upgrade($data, $maxFields, false);
+    array_push($warnings, ...mcp_session_upgrade_warnings($upgrade, $maxFields));
+    // Die Einstellung der Notizen (Breite) geht nicht verloren, wenn ein Modell den Plan neu
+    // aufbaut und den Schlüssel weglässt; null setzt sie ausdrücklich zurück.
     if ($stored !== null && !property_exists($data, 'builtinFields') && ($stored->builtinFields ?? null) instanceof stdClass) {
         $data->builtinFields = json_decode(json_encode($stored->builtinFields, JSON_THROW_ON_ERROR), false, 512, JSON_THROW_ON_ERROR);
-        $warnings[] = 'builtinFields was missing: the stored settings of notes and material were kept (send builtinFields: null to reset them).';
+        $warnings[] = 'builtinFields was missing: the stored settings of the notes were kept (send builtinFields: null to reset them).';
     }
     // Ebenso „Breite Ansicht“ (layout.wide). Übernommen wird nur, was
     // gespeichert sein darf (`{ "wide": true }`): Ein über REST
@@ -1027,44 +1029,35 @@ function mcp_session_validate(stdClass $data, array $attachments, ?stdClass $sto
     if ($errors === []) {
         mcp_session_apply_attachment_meta($data, $attachments);
     }
-    $hiddenMaterial = mcp_session_material_count($data);
-    if ($hiddenMaterial > 0 && !mcp_session_material_enabled($data)) {
-        $warnings[] = $hiddenMaterial . ' item(s) carry material, but material is switched off in this session'
-            . ' (builtinFields.material.enabled is not true): it is stored but not shown.'
-            . ' Set builtinFields.material.enabled to true if the user wants to see it.';
-    }
     return ['data' => $data, 'errors' => $errors, 'warnings' => $warnings];
 }
 
-/** Ob Material angezeigt wird: nur mit builtinFields.material.enabled = true (sonst aus). */
-function mcp_session_material_enabled(stdClass $data): bool
+/**
+ * Warnungen für das Modell, wenn plan_upgrade() Daten im alten Format umgestellt hat.
+ *
+ * @param array<string,mixed> $report Bericht von plan_upgrade()
+ * @return list<string>
+ */
+function mcp_session_upgrade_warnings(array $report, int $maxFields): array
 {
-    $builtin = $data->builtinFields ?? null;
-    $material = $builtin instanceof stdClass ? ($builtin->material ?? null) : null;
-    return $material instanceof stdClass && ($material->enabled ?? null) === true;
-}
-
-/** Einträge (alle Tage, alle Ebenen) mit Material, das nicht nur aus Leerraum besteht. */
-function mcp_session_material_count(stdClass $data): int
-{
-    $count = 0;
-    $walk = static function (mixed $items) use (&$walk, &$count): void {
-        foreach (is_array($items) ? $items : [] as $item) {
-            if ($item instanceof stdClass) {
-                if (is_string($item->material ?? null) && trim($item->material) !== '') {
-                    $count++;
-                }
-                $walk($item->children ?? null);
-            }
-        }
-    };
-    $walk($data->items ?? null);
-    foreach (is_array($data->days ?? null) ? $data->days : [] as $day) {
-        if ($day instanceof stdClass) {
-            $walk($day->items ?? null);
-        }
+    $warnings = [];
+    $items = (int) $report['materialItems'];
+    if (in_array($report['materialTarget'], ['field', 'existing'], true)) {
+        $id = (string) $report['materialFieldId'];
+        $warnings[] = $items . ' item(s) carried "material", which is no longer part of the format: it was moved into the own field "'
+            . SP_MATERIAL_FIELD_NAME . '" (fields[].id "' . $id . '"). Use fieldValues["' . $id . '"] instead.';
+    } elseif ($report['materialTarget'] === 'notes') {
+        $warnings[] = $items . ' item(s) carried "material", which is no longer part of the format: the session already has the maximum of '
+            . SP_MAX_PLAN_FIELDS . ' fields' . ($maxFields < SP_MAX_PLAN_FIELDS ? ' (including fields hidden from this user)' : '')
+            . ', so it was appended to the notes of those items ("' . SP_MATERIAL_NOTES_PREFIX . '…").';
     }
-    return $count;
+    if ($report['builtinMaterialRemoved']) {
+        $warnings[] = 'builtinFields.material is no longer part of the format and was dropped (notes are the only built-in field).';
+    }
+    foreach ($report['textFields'] as $index) {
+        $warnings[] = 'fields[' . $index . '].type "text" is no longer supported: it was stored as "longtext" (a field without width gets width "half").';
+    }
+    return $warnings;
 }
 
 // ── Werkzeug-Schema ──────────────────────────────────────────────────────────
@@ -1115,7 +1108,7 @@ function mcp_tool_session_schema(): array
         $relax($defs->workshop, ['description']);
     }
     if (($defs->item ?? null) instanceof stdClass) {
-        $relax($defs->item, ['id', 'blockTypeId', 'notes', 'material']);
+        $relax($defs->item, ['id', 'blockTypeId', 'notes']);
     }
     unset($root->{'$defs'}, $root->title);
     return $cached = ['data' => $root, 'defs' => $defs];

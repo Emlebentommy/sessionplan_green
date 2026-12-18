@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
 import { Label } from '@/components/primitives/label';
 import { autoLinkUrls } from '@/lib/textFormatting';
-import { getFileValues, getLinkValues, getTextValue, MAX_LONGTEXT_LENGTH, MAX_TEXT_LENGTH } from '@/lib/plan-fields';
+import { getFileValues, getLinkValues, getTextValue, MAX_LONGTEXT_LENGTH } from '@/lib/plan-fields';
 import type { FieldValue, PlanField } from '@/types/workshop';
 import { FIELD_TYPE_ICONS } from './fieldIcons';
 import { FileFieldValue } from './FileFieldValue';
@@ -44,8 +44,8 @@ export const FieldEditor = ({ field, values, onDraft, onCommit, uploads, classNa
     </span>
   );
 
-  if (field.type === 'text' || field.type === 'longtext') {
-    const max = field.type === 'text' ? MAX_TEXT_LENGTH : MAX_LONGTEXT_LENGTH;
+  if (field.type === 'longtext') {
+    const max = MAX_LONGTEXT_LENGTH;
     return (
       <div className={cn('space-y-2', className)} data-field-id={field.id}>
         <Label htmlFor={id}>{heading}</Label>
@@ -53,9 +53,9 @@ export const FieldEditor = ({ field, values, onDraft, onCommit, uploads, classNa
           id={id}
           value={getTextValue(source, field)}
           onChange={(v) => onDraft(field.id, v.slice(0, max))}
-          onBlur={(v) => onCommit(field.id, (field.type === 'longtext' ? autoLinkUrls(v) : v).slice(0, max))}
-          multiline={field.type === 'longtext'}
-          rows={field.type === 'longtext' ? 3 : 1}
+          onBlur={(v) => onCommit(field.id, autoLinkUrls(v).slice(0, max))}
+          multiline
+          rows={3}
           toolbarSize="sm"
         />
       </div>

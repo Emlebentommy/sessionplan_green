@@ -107,7 +107,7 @@ describe('DayTabs', () => {
 
   it('asks before deleting a day with blocks, not an empty one', async () => {
     const onRemove = vi.fn();
-    const filled = { ...day('b', 'Deep Dive'), items: [{ id: 'x', type: 'block' as const, blockTypeId: null, title: 'X', duration: 5, notes: '', material: '' }] };
+    const filled = { ...day('b', 'Deep Dive'), items: [{ id: 'x', type: 'block' as const, blockTypeId: null, title: 'X', duration: 5, notes: '' }] };
     renderStrip({ days: [days[0], filled, days[2]], onRemove });
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'days.options' }), { key: 'Enter' });

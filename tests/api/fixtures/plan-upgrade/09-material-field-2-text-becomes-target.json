@@ -1,0 +1,102 @@
+{
+    "name": "09-material-field-2-text-becomes-target",
+    "description": "material-field ist ein Link-Feld, material-field-2 ein einzeiliges Textfeld: es wird longtext (half) und Ziel.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Links",
+                "type": "link"
+            },
+            {
+                "id": "material-field-2",
+                "name": "Material",
+                "type": "text"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": "Beamer",
+                "fieldValues": {
+                    "material-field-2": "alt"
+                }
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Links",
+                "type": "link"
+            },
+            {
+                "id": "material-field-2",
+                "name": "Material",
+                "type": "longtext",
+                "width": "half"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field-2": "alt\n\nBeamer"
+                }
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 1,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": "existing",
+        "materialFieldId": "material-field-2",
+        "builtinMaterialRemoved": false,
+        "textFields": [
+            1
+        ]
+    }
+}

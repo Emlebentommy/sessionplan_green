@@ -30,7 +30,6 @@ const block = (id: string, duration = 30): WorkshopItem => ({
   title: id,
   duration,
   notes: '',
-  material: '',
 });
 
 const singleDay = (): WorkshopData => ({

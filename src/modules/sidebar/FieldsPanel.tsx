@@ -1,8 +1,7 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, Columns3, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
-import { Switch } from '@/components/primitives/switch';
 import {
   canChangeFieldType,
   FIELD_TYPES,
@@ -23,11 +22,9 @@ import { BuiltinFieldWidthForm } from './BuiltinFieldWidthForm';
 
 interface FieldsPanelProps {
   fields: PlanField[];
-  /** Notes and material: material on/off, widths. */
+  /** The notes: their width. */
   builtinFields?: PlanBuiltinFields;
-  /** Items with material while it is off: the panel says it is hidden. */
-  hiddenMaterialCount?: number;
-  /** Switches material or sets a width; without it the built-in rows have no controls. */
+  /** Sets the width of the notes; without it the notes row has no controls. */
   onUpdateBuiltinField?: (key: BuiltinFieldKey, updates: BuiltinFieldUpdates) => void;
   isOpen: boolean;
   onToggle: () => void;
@@ -55,12 +52,10 @@ const builtinEditKey = (key: BuiltinFieldKey) => `builtin:${key}`;
 
 /**
  * Sidebar section "Felder": the columns every block, group and breakout of
- * the session has. Notes are built in and always shown; material is built in
- * and switched on or off here (off by default; its values stay stored). Own
- * fields (text, longer text, links, files) are added, renamed, reordered and
- * deleted here. Every field has a width on the cards. Deleting removes the
- * values on all days without asking; the planner offers Undo. The type of a
- * field stays, except text ↔ longer text. Only the session's owner chooses
+ * the session has. Notes are built in and always shown. Own fields (text,
+ * links, files) are added, renamed, reordered and deleted here. Every field
+ * has a width on the cards. Deleting removes the values on all days without
+ * asking; the planner offers Undo. The type of a field stays. Only the session's owner chooses
  * who sees a field ("Sichtbar für", `visibility`); restricted fields show a
  * lock for everyone who sees them. Fields hidden from this person count
  * towards the limit (`maxFields`).
@@ -68,7 +63,6 @@ const builtinEditKey = (key: BuiltinFieldKey) => `builtin:${key}`;
 export const FieldsPanel = ({
   fields,
   builtinFields = DEFAULT_PLAN_BUILTINS,
-  hiddenMaterialCount = 0,
   onUpdateBuiltinField,
   isOpen,
   onToggle,
@@ -83,9 +77,7 @@ export const FieldsPanel = ({
   const { t } = useTranslation(['fields', 'common']);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const hiddenHintId = useId();
   const atLimit = fields.length >= Math.min(maxFields, MAX_FIELDS);
-  const materialEnabled = builtinFields.material.enabled;
 
   const startEditing = (id: string) => {
     setShowAddForm(false);
@@ -135,35 +127,6 @@ export const FieldsPanel = ({
     </li>
   );
 
-  // Material: a switch (off by default). While it is off, values stay stored and the hint counts them.
-  const materialName = t('common:dialog.material');
-  const showHiddenHint = !materialEnabled && hiddenMaterialCount > 0;
-  const materialRows = widthForm('material', materialName) ?? [
-    <li key="material" className="sidebar-item sidebar-item-static text-muted-foreground" data-builtin-row="material">
-      <BUILTIN_FIELD_ICONS.material className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate">{materialName}</span>
-      {onUpdateBuiltinField ? (
-        <>
-          {materialEnabled && widthAction('material', materialName)}
-          <Switch
-            checked={materialEnabled}
-            onCheckedChange={(enabled) => onUpdateBuiltinField('material', { enabled })}
-            aria-label={t('panel.showMaterial')}
-            title={t('panel.showMaterial')}
-            aria-describedby={showHiddenHint ? hiddenHintId : undefined}
-          />
-        </>
-      ) : (
-        <span className="text-xs">{t('panel.builtin')}</span>
-      )}
-    </li>,
-    showHiddenHint && (
-      <li key="material-hint" id={hiddenHintId} className="px-3 pb-1 text-xs text-muted-foreground" data-material-hidden-hint="">
-        {t('panel.materialHidden', { count: hiddenMaterialCount })}
-      </li>
-    ),
-  ];
-
   return (
     <div className="sidebar-panel">
       <SidebarSectionHeader
@@ -185,7 +148,6 @@ export const FieldsPanel = ({
           <p className="px-3 pb-1 text-xs text-muted-foreground">{t('panel.hint')}</p>
           <ul aria-label={t('panel.title')}>
             {notesRow}
-            {materialRows}
             {fields.map((field, index) => {
               const Icon = FIELD_TYPE_ICONS[field.type];
               if (editingId === field.id) {

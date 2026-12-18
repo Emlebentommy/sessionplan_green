@@ -1,0 +1,83 @@
+{
+    "name": "15-keep-library-material-option",
+    "description": "dropLibraryMaterial false (MCP): auch Bibliothekstexte bleiben.",
+    "options": {
+        "dropLibraryMaterial": false
+    },
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": "Stimmkarten"
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Stimmkarten"
+                }
+            }
+        ],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Material",
+                "type": "longtext",
+                "width": "half"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 1,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": "field",
+        "materialFieldId": "material-field",
+        "builtinMaterialRemoved": false,
+        "textFields": []
+    }
+}

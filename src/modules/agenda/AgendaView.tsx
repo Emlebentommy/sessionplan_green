@@ -5,7 +5,7 @@
  * chronological list of the blocks with start time, title, duration and
  * category. Blocks of a breakout run side by side with the same time and
  * their room; a small day heading appears only when the session has more
- * than one day. No groups, people, notes, material or fields, and no
+ * than one day. No groups, people, notes or fields, and no
  * export or copy: the print button prints the list.
  *
  * Follows the session like the public link (useAgendaSession polls) and its

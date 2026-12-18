@@ -170,7 +170,7 @@ describe('PersonAvatarList and team pills', () => {
 
 describe('details dialog: accounts with access', () => {
   const item: WorkshopItem = {
-    id: 'i', type: 'block', blockTypeId: null, title: 'Wahlgang', duration: 15, notes: '', material: '', personIds: [],
+    id: 'i', type: 'block', blockTypeId: null, title: 'Wahlgang', duration: 15, notes: '', personIds: [],
   };
 
   const Harness = ({
@@ -306,7 +306,7 @@ describe('details dialog: category change and default duration', () => {
     { id: 'talk', name: 'Vortrag', color: '#123456', defaultDuration: 30 },
     { id: 'pause', name: 'Pause', color: '#654321', defaultDuration: 10 },
   ];
-  const block: WorkshopItem = { id: 'i', type: 'block', blockTypeId: 'talk', title: 'Vortrag', duration: 30, notes: '', material: '' };
+  const block: WorkshopItem = { id: 'i', type: 'block', blockTypeId: 'talk', title: 'Vortrag', duration: 30, notes: '' };
 
   const Harness = ({ onAutoSave }: { onAutoSave: (updates: Partial<WorkshopItem>) => void }) => {
     const [current, setCurrent] = useState(block);
@@ -357,7 +357,7 @@ describe('category selector on the card', () => {
   ];
   const pick = (name: string) => {
     fireEvent.keyDown(screen.getByRole('button', { name: /Vortrag|block\.typePlaceholder/ }), { key: 'Enter' });
-    fireEvent.click(screen.getByRole('menuitemcheckbox', { name }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name }));
   };
 
   it('changes category and an untouched duration in one update', () => {

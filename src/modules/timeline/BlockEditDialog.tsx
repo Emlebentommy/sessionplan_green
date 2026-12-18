@@ -1,5 +1,4 @@
 import { useId, useRef, useEffect, useState, type KeyboardEvent } from 'react';
-import { changeBlockTypeUpdate, getBlockTypeName } from '@/lib/workshopUtils';
 import { WorkshopItem, BlockType, Person, MAX_FIELDS, type FieldValue, type FieldWidth } from '@/types/workshop';
 import { cn } from '@/lib/utils';
 import { useBlockFormState } from '@/hooks/useBlockFormState';
@@ -26,13 +25,6 @@ import { Label } from '@/components/primitives/label';
 import { Switch } from '@/components/primitives/switch';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
 import { Check, Lock, Unlock, Trash2, Plus, Users } from 'lucide-react';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/primitives/select';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
 import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { DEFAULT_LANES, MIN_LANES, MAX_LANES, DEFAULT_PERSON_COLOR } from '@/lib/workshopDefaults';
@@ -55,6 +47,7 @@ import { usePlanMembers } from '@/modules/planner/planMembers';
 import type { SessionMember } from '@/lib/api/types';
 import type { ItemConversionKind, ItemConversionOption } from '@/lib/item-conversions';
 import { ItemTypeTitle } from './ItemTypeTitle';
+import { BlockCategorySelect } from './BlockCategorySelect';
 import { usePlanFields } from '@/modules/planner/planFields';
 import { getFileValues, withFieldValue } from '@/lib/plan-fields';
 import { FieldEditor } from './fields/FieldEditor';
@@ -332,31 +325,13 @@ export const BlockEditDialog = ({
 
       {/* Block Type - nur für Blöcke */}
       {item?.type === 'block' && (
-        <div className="space-y-2">
-          <Label>{t('dialog.blockType')}</Label>
-          <Select
-            value={formData.blockTypeId || ''}
-            // The duration follows the new category's default while it is still the old one's.
-            onValueChange={(value) => handleFieldsChange(changeBlockTypeUpdate(
-              { blockTypeId: formData.blockTypeId ?? null, duration: formData.duration ?? 0 },
-              value,
-              blockTypes,
-            ))}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={t('dialog.selectType')} />
-            </SelectTrigger>
-            <SelectContent>
-              {blockTypes.map(type => (
-                <SelectItem key={type.id} value={type.id}>
-                  <span className="flex items-center gap-2">
-                    <span>{getBlockTypeName(type, t)}</span>
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        // The duration follows the new category's default while it is still the old one's.
+        <BlockCategorySelect
+          blockTypes={blockTypes}
+          blockTypeId={formData.blockTypeId ?? null}
+          duration={formData.duration ?? 0}
+          onChange={handleFieldsChange}
+        />
       )}
 
       {/* Breakout-spezifische Felder */}
@@ -476,7 +451,7 @@ export const BlockEditDialog = ({
         </div>
       </div>
 
-      {/* Notes, material (only when switched on) and the plan's own fields (the same for every item):
+      {/* Notes and the plan's own fields (the same for every item):
           half and third fields side by side from `sm` (thirds as halves: the dialog is narrow), the rest across. */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-dialog-fields="">
         <div className={cn('space-y-2', dialogColumnSpan(builtins.notes.width))}>
@@ -495,26 +470,6 @@ export const BlockEditDialog = ({
             toolbarSize="sm"
           />
         </div>
-
-        {/* Material: switched off, it is not offered; the stored value stays in the form and is saved unchanged. */}
-        {builtins.material.enabled && (
-          <div className={cn('space-y-2', dialogColumnSpan(builtins.material.width))}>
-            <Label htmlFor="material">{t('dialog.material')}</Label>
-            <FormattedTextField
-              id="material"
-              value={formData.material || ''}
-              onChange={(v) => setFormData(prev => ({ ...prev, material: v }))}
-              onBlur={(v) => {
-                handleTextareaBlur('material', v);
-                if (isMobile) autoSave({ ...formData, material: v });
-              }}
-              placeholder={t('dialog.materialPlaceholder')}
-              multiline
-              rows={2}
-              toolbarSize="sm"
-            />
-          </div>
-        )}
 
         {fields.map((field) => (
           <FieldEditor

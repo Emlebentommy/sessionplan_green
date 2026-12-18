@@ -14,7 +14,16 @@
 declare(strict_types=1);
 
 /**
- * @return array<int, array{sqlite: list<string>, mysql: list<string>}>
+ * Eine Version kann zusätzlich einen Datenschritt haben: 'php' = Name einer
+ * Funktion, die nach den SQL-Statements außerhalb der umschließenden
+ * Transaktion läuft (eigene Transaktionen in Stapeln, wiederholbar und
+ * fortsetzbar); die Zeile in schema_migrations entsteht erst danach.
+ * 'php_needed' = Funktion, die sagt, ob der Schritt etwas umschreiben würde:
+ * Nur dann wird unter SQLite vorher gesichert (sp_migration_backup()).
+ * SQL-Statements einer Version mit Datenschritt müssen wiederholbar sein
+ * (CREATE … IF NOT EXISTS), denn ein abgebrochener Lauf beginnt von vorn.
+ *
+ * @return array<int, array{sqlite: list<string>, mysql: list<string>, php?: string, php_needed?: string}>
  */
 function sp_migrations(): array
 {
@@ -830,6 +839,18 @@ function sp_migrations(): array
                 )$mysqlTable",
             ],
         ],
+        // 14: Datenformat-Umstellung (Welle 6, plan_upgrade.php): eingebautes
+        //     Material → eigenes Feld „Material“, Feldtyp text → longtext. Nur
+        //     Daten (sessions.data_json), keine Spalten; Version und updated_at
+        //     bleiben. SQLite: vorher eine Sicherung (VACUUM INTO, siehe
+        //     sp_migration_backup()); scheitert sie, wartet die Migration auf
+        //     den nächsten Request.
+        14 => [
+            'sqlite' => [],
+            'mysql' => [],
+            'php' => 'sp_migration_14_upgrade_sessions',
+            'php_needed' => 'sp_migration_14_needed',
+        ],
     ];
 }
 
@@ -888,7 +909,8 @@ function sp_run_migrations(?int $upTo = null): int
             if ($upTo !== null && $version > $upTo) {
                 break;
             }
-            $apply = static function () use ($statements, $driver, $version): void {
+            $dataStep = $statements['php'] ?? null;
+            $apply = static function () use ($statements, $driver, $version, $dataStep): void {
                 foreach ($statements[$driver] as $sql) {
                     try {
                         db()->exec($sql);
@@ -900,12 +922,24 @@ function sp_run_migrations(?int $upTo = null): int
                         }
                     }
                 }
-                q('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [$version, now_iso()]);
+                if ($dataStep === null) {
+                    q('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [$version, now_iso()]);
+                }
             };
             if ($driver === 'sqlite') {
                 db_tx($apply); // DDL ist in SQLite transaktional.
             } else {
                 $apply(); // MySQL-DDL committet implizit; Statements sind wiederholbar.
+            }
+            if ($dataStep !== null) {
+                $needed = isset($statements['php_needed']) ? (bool) ($statements['php_needed'])() : true;
+                // Datenschritt nur mit Sicherung (SQLite); sonst wartet er (und alle späteren
+                // Versionen) auf den nächsten Request bzw. `php api/cli.php migrate`.
+                if ($needed && $driver === 'sqlite' && !sp_migration_backup($version)) {
+                    break;
+                }
+                $dataStep();
+                q('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [$version, now_iso()]);
             }
             $current = $version;
         }
@@ -948,6 +982,107 @@ function sp_with_migration_lock(callable $fn): mixed
     } finally {
         flock($handle, LOCK_UN);
         fclose($handle);
+    }
+}
+
+/** Höchstzahl aufbewahrter Sicherungen vor Datenmigrationen (sessionplan-before-m*.sqlite). */
+const SP_MIGRATION_BACKUPS_KEEP = 3;
+
+/** Die SQLite-Datei der Datenbank, oder null (im Speicher, file:-URI oder kein SQLite). */
+function sp_sqlite_db_file(): ?string
+{
+    $dsn = sp_env('SP_DB_DSN');
+    if ($dsn === '') {
+        return sp_data_dir() . '/sessionplan.sqlite';
+    }
+    if (db_driver_from_dsn($dsn) !== 'sqlite') {
+        return null;
+    }
+    $file = substr($dsn, strlen('sqlite:'));
+    return $file === '' || $file === ':memory:' || str_starts_with($file, 'file:') ? null : $file;
+}
+
+/**
+ * Sicherung vor dem Datenschritt einer Migration (nur SQLite): eine
+ * konsistente Kopie der Datenbank mit VACUUM INTO in SP_DATA_DIR
+ * (außerhalb des Webroots; *.sqlite verweigern die .htaccess-Dateien
+ * zusätzlich), Name sessionplan-before-m<Version>-<UTC-Zeit>.sqlite,
+ * Dateirechte 0600. Erst unter einem versteckten Namen geschrieben und dann
+ * umbenannt, damit nie eine halbe Datei wie eine Sicherung aussieht. Gibt es
+ * für diese Version schon eine (ein früherer Lauf wurde abgebrochen), bleibt
+ * es bei ihr: Sie zeigt den Stand vor jeder Änderung. Behalten werden die
+ * neuesten SP_MIGRATION_BACKUPS_KEEP Sicherungen. true = gesichert (oder
+ * nichts zu sichern: Datenbank im Speicher); false = gescheitert (protokolliert).
+ */
+function sp_migration_backup(int $version): bool
+{
+    $file = sp_sqlite_db_file();
+    if ($file === null) {
+        return true;
+    }
+    $dir = sp_data_dir();
+    $prefix = 'sessionplan-before-m' . $version . '-';
+    try {
+        ensure_private_dir($dir);
+        foreach (glob($dir . '/.' . $prefix . '*.tmp.sqlite') ?: [] as $stale) {
+            @unlink($stale); // Rest eines abgebrochenen Versuchs
+        }
+        $existing = glob($dir . '/' . $prefix . '*.sqlite') ?: [];
+        if ($existing !== []) {
+            error_log('[sessionplan] Migration ' . $version . ': Sicherung von vorher vorhanden: ' . end($existing));
+            return true;
+        }
+        $size = is_file($file) ? (int) @filesize($file) + (int) @filesize($file . '-wal') : 0;
+        $free = @disk_free_space($dir);
+        if ($free !== false && $free < 2 * $size + 1024 * 1024) {
+            throw new RuntimeException('zu wenig freier Speicher in ' . $dir . ' (frei: ' . (int) $free . ' Bytes, Datenbank: ' . $size . ' Bytes)');
+        }
+        $stamp = gmdate('Ymd\THis\Z');
+        $target = $dir . '/' . $prefix . $stamp . '.sqlite';
+        $temp = $dir . '/.' . $prefix . $stamp . '.tmp.sqlite';
+        $umask = umask(0077);
+        try {
+            db()->exec('VACUUM INTO ' . db()->quote($temp));
+        } finally {
+            umask($umask);
+        }
+        if (!@chmod($temp, 0600) || !@rename($temp, $target)) {
+            throw new RuntimeException('Sicherung konnte nicht abgelegt werden: ' . $target);
+        }
+        error_log('[sessionplan] Migration ' . $version . ': Sicherung der Datenbank angelegt: ' . $target);
+        sp_migration_backups_prune($dir);
+        return true;
+    } catch (Throwable $e) {
+        foreach (glob($dir . '/.' . $prefix . '*.tmp.sqlite') ?: [] as $partial) {
+            @unlink($partial);
+        }
+        error_log('[sessionplan] Migration ' . $version . ': Sicherung vor der Datenumstellung gescheitert ('
+            . $e->getMessage() . '); die Umstellung wartet, bis eine Sicherung gelingt (SQLite ' . sp_sqlite_version() . ').');
+        return false;
+    }
+}
+
+/** Löscht alle bis auf die neuesten SP_MIGRATION_BACKUPS_KEEP Sicherungen vor Datenmigrationen. */
+function sp_migration_backups_prune(string $dir): void
+{
+    $files = glob($dir . '/sessionplan-before-m*-*.sqlite') ?: [];
+    usort($files, static function (string $a, string $b): int {
+        $byTime = (int) @filemtime($b) <=> (int) @filemtime($a);
+        return $byTime !== 0 ? $byTime : strcmp(basename($b), basename($a));
+    });
+    foreach (array_slice($files, SP_MIGRATION_BACKUPS_KEEP) as $old) {
+        if (@unlink($old)) {
+            error_log('[sessionplan] Alte Sicherung gelöscht: ' . $old);
+        }
+    }
+}
+
+function sp_sqlite_version(): string
+{
+    try {
+        return (string) q_val('SELECT sqlite_version()');
+    } catch (Throwable) {
+        return '?';
     }
 }
 

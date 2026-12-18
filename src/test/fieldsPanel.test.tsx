@@ -5,14 +5,14 @@ import { MAX_FIELDS, type PlanField } from '@/types/workshop';
 import { DEFAULT_PLAN_BUILTINS, type PlanBuiltinFields } from '@/modules/planner/planFields';
 
 const FIELDS: PlanField[] = [
-  { id: 'f-text', name: 'Ansprechperson', type: 'text' },
+  { id: 'f-text', name: 'Ansprechperson', type: 'longtext' },
   { id: 'f-link', name: 'Unterlagen', type: 'link' },
 ];
 
 const setup = (
   fields = FIELDS,
   canUploadFiles = true,
-  { builtinFields = DEFAULT_PLAN_BUILTINS, hiddenMaterialCount = 0 }: { builtinFields?: PlanBuiltinFields; hiddenMaterialCount?: number } = {},
+  { builtinFields = DEFAULT_PLAN_BUILTINS }: { builtinFields?: PlanBuiltinFields } = {},
 ) => {
   const props = {
     onToggle: vi.fn(),
@@ -28,27 +28,26 @@ const setup = (
       isOpen
       canUploadFiles={canUploadFiles}
       builtinFields={builtinFields}
-      hiddenMaterialCount={hiddenMaterialCount}
       {...props}
     />,
   );
   return props;
 };
 
-const MATERIAL_ON: PlanBuiltinFields = { notes: {}, material: { enabled: true } };
 const typeRadios = (form: HTMLElement) =>
   within(within(form).getByRole('group', { name: 'form.type' })).getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value);
 
 describe('FieldsPanel', () => {
-  it('lists notes and material as built-in fields before the own ones', () => {
+  it('lists the notes as the only built-in field before the own ones (no „Material“ any more)', () => {
     setup();
     const list = screen.getByRole('list', { name: 'panel.title' });
     expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       expect.stringContaining('dialog.notes'),
-      expect.stringContaining('dialog.material'),
       expect.stringContaining('Ansprechperson'),
       expect.stringContaining('Unterlagen'),
     ]);
+    expect(document.querySelector('[data-builtin-row="material"]')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 
   it('moves fields up and down', () => {
@@ -63,17 +62,29 @@ describe('FieldsPanel', () => {
     expect(props.onMoveField).toHaveBeenCalledWith('f-link', 0);
   });
 
-  it('adds a field with name and type', () => {
+  it('adds a field with name and type: Text (the default), Links or Dateien', () => {
     const props = setup();
     fireEvent.click(screen.getByRole('button', { name: 'panel.add' }));
     const form = screen.getByRole('group', { name: 'panel.add' });
+    // The former one-line type is gone; "Text" (longtext) is preselected.
+    expect(typeRadios(form)).toEqual(['longtext', 'link', 'file']);
+    expect(within(form).getByRole('radio', { name: 'types.longtext' })).toBeChecked();
     const name = within(form).getByRole('textbox', { name: 'form.name' });
     expect(within(form).getByRole('button', { name: 'form.add' })).toBeDisabled();
     fireEvent.change(name, { target: { value: '  Antragstext ' } });
-    fireEvent.click(within(form).getByRole('radio', { name: 'types.longtext' }));
     fireEvent.keyDown(name, { key: 'Enter' });
     // "Automatisch" (the default) stores no width.
     expect(props.onAddField).toHaveBeenCalledWith({ name: 'Antragstext', type: 'longtext' });
+  });
+
+  it('adds a links field', () => {
+    const props = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'panel.add' }));
+    const form = screen.getByRole('group', { name: 'panel.add' });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'form.name' }), { target: { value: 'Unterlagen' } });
+    fireEvent.click(within(form).getByRole('radio', { name: 'types.link' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'form.add' }));
+    expect(props.onAddField).toHaveBeenCalledWith({ name: 'Unterlagen', type: 'link' });
   });
 
   it('adds a field with a width chosen in the form', () => {
@@ -87,11 +98,11 @@ describe('FieldsPanel', () => {
     fireEvent.change(within(form).getByRole('textbox', { name: 'form.name' }), { target: { value: 'Redner*in' } });
     fireEvent.click(within(widths).getByRole('radio', { name: 'widths.half' }));
     fireEvent.click(within(form).getByRole('button', { name: 'form.add' }));
-    expect(props.onAddField).toHaveBeenCalledWith({ name: 'Redner*in', type: 'text', width: 'half' });
+    expect(props.onAddField).toHaveBeenCalledWith({ name: 'Redner*in', type: 'longtext', width: 'half' });
   });
 
   it('changes the width of a field and back to automatic', () => {
-    const props = setup([{ id: 'f-text', name: 'Ansprechperson', type: 'text', width: 'third' }]);
+    const props = setup([{ id: 'f-text', name: 'Ansprechperson', type: 'longtext', width: 'third' }]);
     fireEvent.click(screen.getByRole('button', { name: 'panel.edit' }));
     const form = screen.getByRole('group', { name: 'panel.edit' });
     expect(within(form).getByRole('radio', { name: 'widths.third' })).toBeChecked();
@@ -99,18 +110,18 @@ describe('FieldsPanel', () => {
     expect(within(form).getByRole('button', { name: /dialog\.save$/ })).toBeDisabled();
     fireEvent.click(within(form).getByRole('radio', { name: 'widths.auto' }));
     fireEvent.click(within(form).getByRole('button', { name: /dialog\.save$/ }));
-    expect(props.onUpdateField).toHaveBeenCalledWith('f-text', { name: 'Ansprechperson', type: 'text', width: 'auto' });
+    expect(props.onUpdateField).toHaveBeenCalledWith('f-text', { name: 'Ansprechperson', type: 'longtext', width: 'auto' });
   });
 
-  it('renames a field and offers only the types its values fit', () => {
+  it('renames a field; a field keeps its type (no type choice)', () => {
     const props = setup();
     const [editText, editLink] = screen.getAllByRole('button', { name: 'panel.edit' });
     fireEvent.click(editText);
     let form = screen.getByRole('group', { name: 'panel.edit' });
-    expect(typeRadios(form)).toEqual(['text', 'longtext']);
+    expect(within(form).queryByRole('group', { name: 'form.type' })).toBeNull();
     fireEvent.change(within(form).getByRole('textbox', { name: 'form.name' }), { target: { value: 'Kontakt' } });
     fireEvent.click(within(form).getByRole('button', { name: /dialog\.save$/ }));
-    expect(props.onUpdateField).toHaveBeenCalledWith('f-text', { name: 'Kontakt', type: 'text', width: 'auto' });
+    expect(props.onUpdateField).toHaveBeenCalledWith('f-text', { name: 'Kontakt', type: 'longtext', width: 'auto' });
 
     fireEvent.click(editLink);
     form = screen.getByRole('group', { name: 'panel.edit' });
@@ -152,36 +163,8 @@ describe('FieldsPanel', () => {
     expect(screen.getByText('form.uploadsOff')).toBeInTheDocument();
   });
 
-  it('switches material on (off by default) and says how much material is hidden', () => {
-    const props = setup(FIELDS, true, { hiddenMaterialCount: 3 });
-    const toggle = screen.getByRole('switch', { name: 'panel.showMaterial' });
-    expect(toggle).not.toBeChecked();
-    const hint = screen.getByText('panel.materialHidden');
-    expect(toggle).toHaveAttribute('aria-describedby', hint.id);
-    // Off: no width to change for material, notes keep theirs.
-    const material = document.querySelector<HTMLElement>('[data-builtin-row="material"]')!;
-    expect(within(material).queryByRole('button', { name: 'panel.editWidth' })).toBeNull();
-    fireEvent.click(toggle);
-    expect(props.onUpdateBuiltinField).toHaveBeenCalledWith('material', { enabled: true });
-  });
-
-  it('switches material off again and offers its width while it is on; no hint without hidden values', () => {
-    const props = setup(FIELDS, true, { builtinFields: MATERIAL_ON, hiddenMaterialCount: 0 });
-    const toggle = screen.getByRole('switch', { name: 'panel.showMaterial' });
-    expect(toggle).toBeChecked();
-    expect(screen.queryByText('panel.materialHidden')).toBeNull();
-    const material = document.querySelector<HTMLElement>('[data-builtin-row="material"]')!;
-    fireEvent.click(within(material).getByRole('button', { name: 'panel.editWidth' }));
-    const form = screen.getByRole('group', { name: 'panel.editWidth' });
-    fireEvent.click(within(form).getByRole('radio', { name: 'widths.half' }));
-    fireEvent.click(within(form).getByRole('button', { name: /dialog\.save$/ }));
-    expect(props.onUpdateBuiltinField).toHaveBeenCalledWith('material', { width: 'half' });
-    fireEvent.click(screen.getByRole('switch', { name: 'panel.showMaterial' }));
-    expect(props.onUpdateBuiltinField).toHaveBeenCalledWith('material', { enabled: false });
-  });
-
   it('gives the notes a width (they are always shown, no switch)', () => {
-    const props = setup(FIELDS, true, { builtinFields: { notes: { width: 'third' }, material: { enabled: false } } });
+    const props = setup(FIELDS, true, { builtinFields: { notes: { width: 'third' } } });
     const notes = document.querySelector<HTMLElement>('[data-builtin-row="notes"]')!;
     expect(within(notes).queryByRole('switch')).toBeNull();
     expect(notes).toHaveTextContent('panel.builtin');
@@ -212,11 +195,11 @@ describe('FieldsPanel', () => {
     );
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByRole('button', { name: 'panel.editWidth' })).toBeNull();
-    expect(document.querySelector('[data-builtin-row="material"]')).toHaveTextContent('panel.builtin');
+    expect(document.querySelector('[data-builtin-row="notes"]')).toHaveTextContent('panel.builtin');
   });
 
   it('shows the limit instead of the add button', () => {
-    setup(Array.from({ length: MAX_FIELDS }, (_, i) => ({ id: `f${i}`, name: `F${i}`, type: 'text' as const })));
+    setup(Array.from({ length: MAX_FIELDS }, (_, i) => ({ id: `f${i}`, name: `F${i}`, type: 'longtext' as const })));
     expect(screen.queryByRole('button', { name: 'panel.add' })).toBeNull();
     expect(screen.getByText('panel.limit')).toBeInTheDocument();
   });

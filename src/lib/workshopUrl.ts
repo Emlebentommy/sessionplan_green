@@ -1,6 +1,6 @@
 /** @file workshopUrl — URL encoding/decoding for workshop data (LZ-string compressed hash). */
 import { WorkshopData } from '@/types/workshop';
-import { withoutNegativeDurations } from '@/lib/workshopUtils';
+import { normalizeInboundPlan } from '@/lib/workshopUtils';
 import { withoutAccountLinks } from '@/lib/people';
 import { PUBLIC_AUDIENCE, redactPlanFields } from '@/lib/plan-fields';
 import LZString from 'lz-string';
@@ -44,7 +44,7 @@ const parseWorkshop = (json: string): WorkshopData => {
   if (!isObject(data) || !hasReadableItems(data.items) || !hasReadableDays(data.days)) {
     throw new Error('Unreadable plan structure');
   }
-  return withoutNegativeDurations(data as unknown as WorkshopData);
+  return normalizeInboundPlan(data as unknown as WorkshopData);
 };
 
 export const decodeWorkshopFromUrl = (encoded: string): WorkshopData | null => {

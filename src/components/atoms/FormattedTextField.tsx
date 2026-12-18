@@ -223,7 +223,7 @@ export const FormattedTextField = ({
 
   return (
     // text-foreground: the field is often mounted inside muted contexts
-    // (notes/material previews render in text-muted-foreground containers).
+    // (notes and text field previews render in text-muted-foreground containers).
     // While EDITING, the text must always read as regular foreground text,
     // regardless of what the resting preview looked like.
     <div className={cn('relative text-foreground', className)}>

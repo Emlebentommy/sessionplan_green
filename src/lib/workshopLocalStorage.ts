@@ -12,6 +12,7 @@
 import { MAX_DAYS, MAX_FIELDS, WorkshopData, WorkshopDay, WorkshopItem } from '@/types/workshop';
 import { isValidDefaultDuration, withoutNegativeDurations } from '@/lib/workshopUtils';
 import { isFieldType, sanitizePlanFields } from '@/lib/plan-fields';
+import { upgradePlanData } from '@/lib/plan-upgrade';
 import { sanitizeLayout } from '@/lib/plan-layout';
 
 // ── Storage keys ──────────────────────────────────────────────────────────────
@@ -225,7 +226,8 @@ export const parseWorkshopJson = (value: string): WorkshopData => {
     parsed = JSON.parse(cleanImportedJson(parsed));
   }
 
-  const data = normalizeImportedWorkshop(parsed);
+  // Older files (material, field type "text") are brought into today's format first (plan-upgrade.ts).
+  const data = upgradePlanData(normalizeImportedWorkshop(parsed));
   if (!isWorkshopData(data)) {
     throw new Error('Invalid workshop data');
   }
@@ -308,7 +310,6 @@ const normalizeImportedItem = (value: unknown): unknown => {
     ...(keepColor && { color }),
     blockTypeId: value.blockTypeId ?? null,
     notes: value.notes ?? '',
-    material: value.material ?? '',
     children: Array.isArray(value.children) ? value.children.map(normalizeImportedItem) : value.children,
   };
 };
@@ -357,7 +358,6 @@ const isWorkshopItem = (value: unknown): boolean => {
     typeof value.title !== 'string' ||
     typeof value.duration !== 'number' ||
     (value.notes !== undefined && typeof value.notes !== 'string') ||
-    (value.material !== undefined && typeof value.material !== 'string') ||
     (value.color !== undefined && typeof value.color !== 'string') ||
     // Own field values: an object (each value is checked against its field afterwards).
     (value.fieldValues !== undefined && value.fieldValues !== null &&

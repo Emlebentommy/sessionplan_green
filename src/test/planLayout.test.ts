@@ -27,7 +27,7 @@ describe('withWideView', () => {
   it('switching on stores exactly { wide: true } and keeps everything else', () => {
     const base = plan({
       days: [{ id: 'd1', title: 'Tag 1' }, { id: 'd2', title: 'Tag 2', items: [] }],
-      builtinFields: { material: { enabled: true } },
+      builtinFields: { notes: { width: 'half' } },
     });
     const next = withWideView(base, true);
     expect(next).not.toBe(base);

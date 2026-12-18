@@ -1,6 +1,9 @@
-import { crc32, deflateSync } from "node:zlib";
+import { spawnSync } from "node:child_process";
+import { readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { crc32, deflateSync, inflateRawSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
-import { Client, bearer, rawRequest, startServer, type Json, type TestServer } from "./helpers";
+import { Client, bearer, rawRequest, repoRoot, startServer, type Json, type TestServer } from "./helpers";
 
 /*
  * Schema migrations (api/_lib/migrations.php): a fresh database ends at the
@@ -9,7 +12,9 @@ import { Client, bearer, rawRequest, startServer, type Json, type TestServer } f
  * (9: sessions.agenda_token, 10: session_user_prefs, 11: mail_log) and 12
  * (sessions.removed_hidden_values) and the wave 5 version 13 (history: session_versions,
  * session_version_attachments, session_activity, sessions.auto_version_day/last_restore) on the
- * first request without losing data. With SP_DB_DSN=mysql:… this runs against MySQL/MariaDB.
+ * first request without losing data, and the wave 6 data migration 14 (plan_upgrade.php:
+ * built-in material → own field „Material“, field type text → longtext; SQLite: backup first).
+ * With SP_DB_DSN=mysql:… this runs against MySQL/MariaDB.
  */
 
 /**
@@ -17,8 +22,9 @@ import { Client, bearer, rawRequest, startServer, type Json, type TestServer } f
  * package (agenda link, per-person preferences), 11 is mail_log (e-mail
  * sending), 12 keeps the hidden field values of removed items for undo
  * (field visibility). Wave 5: 13 is the activity log and saved versions (history).
+ * Wave 6: 14 is the data format upgrade (no columns).
  */
-const VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+const VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 const LATEST = VERSIONS[VERSIONS.length - 1];
 const WAVE3_TABLES = ["passkeys", "webauthn_challenges", "oauth_clients", "mcp_grants", "mcp_tokens", "oauth_codes", "mcp_audit"];
 const WAVE4_TABLES = ["session_user_prefs", "mail_log"];
@@ -118,11 +124,156 @@ describe("schema migrations", () => {
     const after = (await user.get(`/api/sessions/${seed.sessionId}/activity`)).body;
     expect(after.entries[0].changes).toEqual([{ type: "item.duration", itemId: "b1", title: "Begrüßung", from: 15, to: 20 }]);
     if (isMysql) {
-      // Re-running 13 after an interrupted MySQL run is tolerated (1060 / IF NOT EXISTS).
-      server.sql("DELETE FROM schema_migrations WHERE version = 13");
-      expect(server.cli("migrate")).toContain("13");
+      // Re-running 13 after an interrupted MySQL run is tolerated (1060 / IF NOT EXISTS); the
+      // runner continues after the highest recorded version, so 14 (a data step) runs again too.
+      server.sql("DELETE FROM schema_migrations WHERE version >= 13");
+      expect(server.cli("migrate")).toContain(`Version ${LATEST}`);
       expect(versions(server)).toEqual(VERSIONS);
     }
+  });
+
+  it("upgrade a wave 5 database (schema 13) with legacy plans to 14: data upgraded, nothing lost, backup first", async () => {
+    let seed: Json = null;
+    const server = await startServer(
+      { SP_TRUSTED_PROXY_HEADER: "X-Forwarded-For" },
+      {
+        prepare: (php) => {
+          seed = JSON.parse(php("tests/api/migrate-to.php", "13", "--seed", "--legacy-plans"));
+        },
+      },
+    );
+    servers.push(server);
+    expect(seed).toMatchObject({ version: 13 });
+    expect(versions(server)).toEqual(VERSIONS);
+    const ids: Record<string, string> = seed.legacy;
+    const row = (key: string) => server.sql("SELECT data_json, version, updated_at, updated_by FROM sessions WHERE id = ?", ids[key]).rows[0];
+    const data = (key: string) => JSON.parse(row(key).data_json);
+
+    // Version, updated_at and updated_by stay (no conflicts for open planners, dashboard order unchanged).
+    for (const key of Object.keys(ids)) {
+      expect(row(key), key).toMatchObject({ version: 4, updated_at: seed.legacyUpdatedAt, updated_by: seed.userId });
+      expect(row(key).data_json, key).not.toContain('"material":');
+      expect(row(key).data_json, key).not.toContain('"type":"text"');
+    }
+    const on = data("on");
+    expect(on.fields).toEqual([{ id: "material-field", name: "Material", type: "longtext", width: "half" }]);
+    expect(on.builtinFields).toEqual({ notes: { width: "half" } });
+    expect(on.items[0]).toMatchObject({ notes: "Hallo", fieldValues: { "material-field": "Mikrofon, Beamer" } });
+    expect(on.items[1].children[0].fieldValues).toEqual({ "material-field": "Stimmkarten\nZählliste" });
+    expect(on.days[1].items[0].fieldValues).toEqual({ "material-field": "  Flipchart  " });
+    // Material off: the library text goes, the own text stays.
+    const off = data("off");
+    expect(off.items[0]).not.toHaveProperty("fieldValues");
+    expect(off.items[1].fieldValues).toEqual({ "material-field": "Saalmikrofon für die Rednerliste" });
+    expect(data("full").fields).toHaveLength(20);
+    expect(data("full").items[0].notes).toBe("Notiz\n\nMaterial: Beamer");
+    expect(data("text").fields).toEqual([{ id: "f-room", name: "Raum", type: "longtext", width: "half" }]);
+    expect(data("text").items[0].fieldValues).toEqual({ "f-room": "Saal 1" });
+    expect(data("library")).not.toHaveProperty("fields");
+    expect(data("library").builtinFields).toEqual({ notes: { width: "third" } });
+    expect(data("current").items[0].fieldValues).toEqual({ "material-field": "Kabel" });
+
+    // One system entry per session whose material moved; no edit entries.
+    const activity = server.sql("SELECT session_id, kind, actor_id, actor_key, via, changes_json FROM session_activity ORDER BY id").rows;
+    expect(activity.filter((a: Json) => a.kind === "edit")).toEqual([]);
+    const system = activity.filter((a: Json) => a.via === "system" && a.actor_key === "system");
+    expect(system.map((a: Json) => a.session_id).sort()).toEqual([ids.on, ids.off, ids.full].sort());
+    expect(system.every((a: Json) => a.kind === "session" && a.actor_id === null)).toBe(true);
+    expect(JSON.parse(system.find((a: Json) => a.session_id === ids.full).changes_json).r).toEqual([
+      { type: "builtin.converted", field: "material", to: "notes", name: "Material" },
+    ]);
+    // The library is not touched (the client upgrades it on load).
+    expect(server.sql("SELECT data_json FROM user_library WHERE user_id = ?", seed.adminId).rows[0].data_json).toContain('"material":"Moderationskoffer"');
+
+    // SQLite: a consistent backup of the state before the data step, 0600, in SP_DATA_DIR.
+    const backups = () => readdirSync(server.dataDir).filter((f) => /^sessionplan-before-m14-\d{8}T\d{6}Z\.sqlite$/.test(f));
+    if (!isMysql) {
+      expect(backups()).toHaveLength(1);
+      expect(statSync(join(server.dataDir, backups()[0])).mode & 0o777).toBe(0o600);
+      expect(readdirSync(server.dataDir).filter((f) => f.includes(".tmp."))).toEqual([]);
+      const backup = server.cli("data-upgrade-report");
+      expect(backup).toContain("Sessions im alten Format:                   0");
+    }
+
+    // Read paths: the activity shows the system entry; versions are upgraded when read, never rewritten.
+    const admin = new Client(server);
+    expect((await admin.login("admin@example.org", "upgrade-pass-1234")).status).toBe(200);
+    const page = (await admin.get(`/api/sessions/${ids.on}/activity`)).body;
+    expect(page.entries[0]).toMatchObject({
+      kind: "session",
+      actor: { key: "system", user: null, via: "system" },
+      changes: [{ type: "builtin.converted", field: "material", to: "field", name: "Material" }],
+    });
+    expect(page.actors.map((a: Json) => a.key)).toContain("system");
+    expect((await admin.get(`/api/sessions/${ids.on}/activity?actor=system`)).body.entries).toHaveLength(1);
+    const preview = (await admin.get(`/api/sessions/${ids.on}/versions/${seed.legacyVersionId}`)).body;
+    expect(preview.data.items[0].fieldValues).toEqual({ "material-field": "Mikrofon, Beamer" });
+    expect(preview.data.items[0]).not.toHaveProperty("material");
+    // The stored blob is still the old format (gzdeflate = raw deflate).
+    const blob = server.sql("SELECT HEX(data_blob) AS hex FROM session_versions WHERE id = ?", seed.legacyVersionId).rows[0];
+    expect(inflateRawSync(Buffer.from(blob.hex, "hex")).toString()).toContain('"material":"Mikrofon, Beamer"');
+    const compare = (await admin.get(`/api/sessions/${ids.on}/versions/${seed.legacyVersionId}/compare`)).body;
+    expect(compare.changes).toEqual([]);
+    const restore = await admin.post(`/api/sessions/${ids.on}/versions/${seed.legacyVersionId}/restore`, {});
+    expect(restore.status, JSON.stringify(restore.body)).toBe(200);
+    expect(restore.body.unchanged).toBe(true);
+
+    // The next edit records only what the person changed (no material flood).
+    const detail = (await admin.get(`/api/sessions/${ids.on}`)).body.session;
+    detail.data.items[0].duration = 20;
+    const saved = await admin.put(`/api/sessions/${ids.on}`, { data: detail.data, baseVersion: detail.version });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const after = (await admin.get(`/api/sessions/${ids.on}/activity`)).body;
+    expect(after.entries[0].changes).toEqual([{ type: "item.duration", itemId: "a", title: "Begrüßung", from: 10, to: 20 }]);
+
+    // Re-running is a no-op: no new backup, no new entries.
+    const entries = Number(server.sql("SELECT COUNT(*) AS n FROM session_activity").rows[0].n);
+    expect(server.cli("migrate")).toContain("14");
+    expect(Number(server.sql("SELECT COUNT(*) AS n FROM session_activity").rows[0].n)).toBe(entries);
+    if (!isMysql) expect(backups()).toHaveLength(1);
+
+    // An interrupted run continues: a row in the old format and no row for 14 → converted on the next run,
+    // with the backup of the first attempt (the state before any change) kept.
+    const legacyJson = JSON.stringify({ version: "1.0", workshop: { title: "Rest", description: "", date: null, startTime: null }, blockTypes: [], persons: [],
+      items: [{ id: "a", type: "block", title: "A", duration: 5, notes: "", material: "Pinnwand", blockTypeId: null }] });
+    server.sql("UPDATE sessions SET data_json = ? WHERE id = ?", legacyJson, ids.current);
+    server.sql("DELETE FROM schema_migrations WHERE version = 14");
+    expect(server.cli("migrate")).toContain("14");
+    expect(versions(server)).toEqual(VERSIONS);
+    expect(data("current").items[0].fieldValues).toEqual({ "material-field": "Pinnwand" });
+    if (!isMysql) expect(backups()).toHaveLength(1);
+  });
+
+  it("does not run the data step of 14 without a backup (SQLite) and retries on the next run", async () => {
+    if (isMysql) return; // MySQL/MariaDB: no backup (operators back up before updating, api/README.md)
+    let seed: Json = null;
+    const server = await startServer({}, { prepare: (php) => { seed = JSON.parse(php("tests/api/migrate-to.php", "13", "--seed", "--legacy-plans")); } });
+    servers.push(server);
+    expect(versions(server)).toEqual(VERSIONS);
+    // Back to "14 pending" with a row in the old format, the backup of the first run removed.
+    for (const file of readdirSync(server.dataDir).filter((f) => f.startsWith("sessionplan-before-m"))) rmSync(join(server.dataDir, file));
+    const legacy = JSON.stringify({ version: "1.0", workshop: { title: "Rest", description: "", date: null, startTime: null }, blockTypes: [], persons: [],
+      items: [{ id: "a", type: "block", title: "A", duration: 5, notes: "", material: "Pinnwand", blockTypeId: null }] });
+    server.sql("UPDATE sessions SET data_json = ? WHERE id = ?", legacy, seed.legacy.current);
+    server.sql("DELETE FROM schema_migrations WHERE version = 14");
+
+    // SP_DATA_DIR unusable (a file): the backup fails, so the data step does not run and 14 stays pending.
+    const blocked = join(server.dataDir, "not-a-directory");
+    writeFileSync(blocked, "x");
+    const env = { ...process.env, ...server.env, SP_DB_DSN: `sqlite:${join(server.dataDir, "sessionplan.sqlite")}`, SP_DATA_DIR: blocked };
+    const failed = spawnSync("php", [join(repoRoot, "api/cli.php"), "migrate"], { cwd: repoRoot, env, encoding: "utf8" });
+    expect(failed.status).not.toBe(0);
+    expect(failed.stderr).toContain("Migrationen ab Version 14 warten");
+    expect(failed.stderr).toContain("Sicherung vor der Datenumstellung gescheitert");
+    expect(versions(server)).toEqual(VERSIONS.filter((v) => v !== 14));
+    expect(server.sql("SELECT data_json FROM sessions WHERE id = ?", seed.legacy.current).rows[0].data_json).toBe(legacy);
+
+    // Next run with a usable data dir: backup first, then the data step.
+    expect(server.cli("migrate")).toContain("14");
+    expect(versions(server)).toEqual(VERSIONS);
+    expect(readdirSync(server.dataDir).filter((f) => /^sessionplan-before-m14-.*\.sqlite$/.test(f))).toHaveLength(1);
+    expect(JSON.parse(server.sql("SELECT data_json FROM sessions WHERE id = ?", seed.legacy.current).rows[0].data_json).items[0].fieldValues)
+      .toEqual({ "material-field": "Pinnwand" });
   });
 
   it("upgrade a wave 2 database (schema 5) to the latest version and keep its data", async () => {

@@ -91,7 +91,7 @@ describe('LibraryProvider', () => {
 
     await waitFor(() => expect(api.requestsTo('PUT', '/me/library')).toHaveLength(1));
     const stored = libraryOf(api);
-    expect(stored.defaultsVersion).toBe(2);
+    expect(stored.defaultsVersion).toBe(3);
     expect(stored.blocks.map((b) => b.id)).toEqual([...DEFAULT_DE.blocks.map((b: { id: string }) => b.id), own.id]);
     expect(stored.templates.map((t) => t.id)).toEqual(DEFAULT_DE.templates.map((t: { id: string }) => t.id));
     expect(hook.result.current.blocks.map((b) => b.id)).toEqual(stored.blocks.map((b) => b.id));
@@ -99,6 +99,30 @@ describe('LibraryProvider', () => {
     // Once migrated, a reload neither migrates nor stores again.
     await act(() => hook.result.current.refreshAll());
     expect(api.requestsTo('PUT', '/me/library')).toHaveLength(1);
+  });
+
+  it('replaces unchanged built-in entries of version 2 (with material) and upgrades own blocks with material on load', async () => {
+    const v2 = JSON.parse(readFileSync('public/data/defaultLibrary.v2.json', 'utf8'));
+    const own = { id: 'own', name: 'Abstimmung', createdAt: '2026-01-01T00:00:00Z', item: { ...makeBlock({ id: 'o1', title: 'Abstimmung' }), material: 'Stimmkarten und Urne' } };
+    const old: LibraryDocument = {
+      v: 1,
+      seededLocale: 'de',
+      defaultsVersion: 2,
+      blocks: [...v2.blocks.map((b: object) => ({ ...b, createdAt: '2026-01-01T00:00:00Z' })), own as never],
+      templates: v2.templates.map((t: object) => ({ ...t, createdAt: '2026-01-01T00:00:00Z' })),
+    };
+    const { api, hook } = setup(old);
+    await waitFor(() => expect(api.requestsTo('PUT', '/me/library')).toHaveLength(1));
+    const stored = libraryOf(api);
+    expect(stored.defaultsVersion).toBe(3);
+    expect(stored.blocks.map((b) => b.id)).toEqual([...DEFAULT_DE.blocks.map((b: { id: string }) => b.id), 'own']);
+    expect(stored.templates.map((t) => t.id)).toEqual(DEFAULT_DE.templates.map((t: { id: string }) => t.id));
+    // The own block keeps its material, now as a value of the field „Material“, and is stored that way.
+    const kept = stored.blocks.find((b) => b.id === 'own')!;
+    expect(kept.item).not.toHaveProperty('material');
+    expect(kept.item.fieldValues).toEqual({ 'material-field': 'Stimmkarten und Urne' });
+    expect(JSON.stringify(stored)).not.toContain('"material"');
+    expect(hook.result.current.blocks.find((b) => b.id === 'own')!.item.fieldValues).toEqual({ 'material-field': 'Stimmkarten und Urne' });
   });
 
   it('keeps an older library usable, unmigrated and unsaved, when the built-in files cannot be loaded', async () => {
@@ -137,7 +161,7 @@ describe('LibraryProvider', () => {
     await waitFor(() => expect(hook.result.current.status).toBe('ready'));
     const pdf = { attachmentId: 'a1B2c3D4e5F6g7H8', name: 'A1.pdf', size: 1, mime: 'application/pdf' };
     const fields = [
-      { id: 'f-text', name: 'Ansprechperson', type: 'text' as const },
+      { id: 'f-text', name: 'Ansprechperson', type: 'longtext' as const },
       { id: 'f-file', name: 'Anhänge', type: 'file' as const },
     ];
     const block = makeBlock({ title: 'Antrag', fieldValues: { 'f-text': 'Alex', 'f-file': [pdf] } });
@@ -152,16 +176,16 @@ describe('LibraryProvider', () => {
     expect(template.items[0].fieldValues).toEqual({ 'f-text': 'Alex' });
   });
 
-  it('a template carries the session settings „Breite Ansicht“ and material', async () => {
+  it('a template carries the session settings „Breite Ansicht“ and the notes width', async () => {
     const { api, hook } = setup(storedLibrary());
     await waitFor(() => expect(hook.result.current.status).toBe('ready'));
     await act(() => hook.result.current.saveTemplate('Breit', makeWorkshop({
       layout: { wide: true },
-      builtinFields: { material: { enabled: true } },
+      builtinFields: { notes: { width: 'half' } },
     })));
     const template = libraryOf(api).templates.at(-1)!.data;
     expect(template.layout).toEqual({ wide: true });
-    expect(template.builtinFields).toEqual({ material: { enabled: true } });
+    expect(template.builtinFields).toEqual({ notes: { width: 'half' } });
     expect(hook.result.current.templates.at(-1)!.data.layout).toEqual({ wide: true });
   });
 

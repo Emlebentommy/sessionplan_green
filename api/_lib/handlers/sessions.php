@@ -108,6 +108,16 @@ function session_store_versioned(string $id, SpActor $actor, ?string &$json, arr
         if ($json === null || !session_prepare_write($id, $userId, $json, $baseVersion, $removed, $stored)) {
             return false;
         }
+        // Datenformat-Umstellung erst jetzt: Für andere als die Eigentümer*in enthält
+        // $json erst nach dem Zusammenführen die unsichtbaren Felder (20-Felder-Grenze).
+        $upgraded = plan_upgrade_json($json);
+        if ($upgraded !== null) {
+            if (strlen($upgraded) > SP_SESSION_DATA_MAX) {
+                throw payload_too_large(SP_SESSION_DATA_MAX);
+            }
+            $json = $upgraded;
+        }
+        unset($upgraded);
         $changed = q('UPDATE sessions
                       SET data_json = ?, title = ?, plan_date = ?, item_count = ?, total_duration = ?, day_count = ?,
                           version = version + 1, updated_at = ?, updated_by = ?, commit_id = ?'
@@ -154,6 +164,7 @@ function session_rename(string $id, SpActor $actor, string $title): bool
         if (!$data instanceof stdClass) {
             $data = empty_session_data();
         }
+        plan_upgrade($data);
         if (!($data->workshop ?? null) instanceof stdClass) {
             $data->workshop = new stdClass();
         }
@@ -236,7 +247,12 @@ function h_sessions_create(Request $request): ApiResponse
     $body = $request->json(SP_SESSION_BODY_LIMIT);
     $errors = [];
     $userId = $request->userId();
-    $data = has_prop($body, 'data') && prop($body, 'data') !== null ? prop($body, 'data') : empty_session_data();
+    // Ohne data: eine neue Session mit den Standardfeldern; mitgeschickte Daten (Import,
+    // Kopie, Vorlage) nur ins aktuelle Format gebracht (plan_upgrade.php), sonst unverändert.
+    $data = has_prop($body, 'data') && prop($body, 'data') !== null ? prop($body, 'data') : new_session_data();
+    if ($data instanceof stdClass) {
+        plan_upgrade($data);
+    }
     $json = session_data_json($data, $errors);
     $stats = $data instanceof stdClass ? session_stats(prop($body, 'stats'), $data, $errors) : null;
     $source = attachments_source_from_body(prop($body, 'attachmentsFrom'), $userId, $errors);

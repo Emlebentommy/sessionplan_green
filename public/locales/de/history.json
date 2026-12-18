@@ -164,7 +164,9 @@
       "materialOn": "Material eingeblendet",
       "materialOff": "Material ausgeblendet",
       "notesWidth": "Breite der Notizen geändert",
-      "materialWidth": "Breite des Materials geändert"
+      "materialWidth": "Breite des Materials geändert",
+      "converted": "„Material“ ist jetzt ein eigenes Feld",
+      "convertedToNotes": "Material steht jetzt in den Notizen (die Session hatte schon 20 Felder)"
     },
     "layout": {
       "wideOn": "Breite Ansicht eingeschaltet",

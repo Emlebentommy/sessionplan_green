@@ -25,8 +25,8 @@ const OWNER = 1;
 const EDITOR = 2;
 const VIEWER = 3;
 
-const REGIE: PlanField = { id: 'f-tech', name: 'Regie', type: 'text', visibleTo: { teamIds: ['tech'] } };
-const SECRET: PlanField = { id: 'f-anna', name: 'Nur Anna', type: 'text', visibleTo: { personIds: ['a'] } };
+const REGIE: PlanField = { id: 'f-tech', name: 'Regie', type: 'longtext', visibleTo: { teamIds: ['tech'] } };
+const SECRET: PlanField = { id: 'f-anna', name: 'Nur Anna', type: 'longtext', visibleTo: { personIds: ['a'] } };
 
 const plan = (fields?: PlanField[]): WorkshopData => makeWorkshop({
   teams: [{ id: 'tech', name: 'Technik', color: '#0891B2' }],

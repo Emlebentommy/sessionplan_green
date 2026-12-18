@@ -118,7 +118,7 @@ function plan(array $extra = []): stdClass
 
 function blk(string $id, array $extra = []): array
 {
-    return array_merge(['id' => $id, 'type' => 'block', 'title' => $id, 'duration' => 10, 'notes' => '', 'material' => '', 'blockTypeId' => null], $extra);
+    return array_merge(['id' => $id, 'type' => 'block', 'title' => $id, 'duration' => 10, 'notes' => '', 'blockTypeId' => null], $extra);
 }
 
 const ANNA = 11;   // im Publikum von f-team (Team t1) und f-anna
@@ -247,7 +247,7 @@ check('Session, Tage, Listen, Einstellungen', function (): void {
 });
 
 check('Felder: hinzugefügt, umbenannt, Sichtbarkeit; Werte nur gesetzt/geändert/geleert mit Feld-ID und r', function (): void {
-    $a = plan(['fields' => [['id' => 'f1', 'name' => 'Raum', 'type' => 'text'], ['id' => 'f2', 'name' => 'Regie', 'type' => 'text', 'visibleTo' => ['teamIds' => ['t1']]]],
+    $a = plan(['fields' => [['id' => 'f1', 'name' => 'Raum', 'type' => 'longtext'], ['id' => 'f2', 'name' => 'Regie', 'type' => 'longtext', 'visibleTo' => ['teamIds' => ['t1']]]],
         'items' => [blk('a', ['fieldValues' => ['f1' => 'Saal 1', 'f2' => 'GEHEIM']]), blk('b', ['fieldValues' => ['f1' => 'Foyer']])]]);
     $b = copy_of($a);
     $b->fields[0]->name = 'Ort';
@@ -333,7 +333,7 @@ check('Mitwirkende: Mengen werden verrechnet', function (): void {
 });
 
 check('Feldwert gesetzt + geleert = nichts; geleert + gesetzt = geändert', function (): void {
-    $fields = [['id' => 'f1', 'name' => 'Raum', 'type' => 'text']];
+    $fields = [['id' => 'f1', 'name' => 'Raum', 'type' => 'longtext']];
     $a = plan(['fields' => $fields, 'items' => [blk('a')]]);
     $b = plan(['fields' => $fields, 'items' => [blk('a', ['fieldValues' => ['f1' => 'Saal']])]]);
     same([], merged_chain($a, $b, $a));
@@ -388,7 +388,7 @@ check('Verrechnet wird nur, was anschließt: fremde Änderung dazwischen → bei
 check('Rückgängig nach Verschieben und Umsortieren hinterlässt nichts (Gruppe, Reihenfolge, Raum, Breakout, Tage, Listen)', function (): void {
     $base = plan([
         'persons' => [['id' => 'p1', 'name' => 'Anna', 'color' => '#1'], ['id' => 'p2', 'name' => 'Ben', 'color' => '#2']],
-        'fields' => [['id' => 'f1', 'name' => 'Eins', 'type' => 'text'], ['id' => 'f2', 'name' => 'Zwei', 'type' => 'text']],
+        'fields' => [['id' => 'f1', 'name' => 'Eins', 'type' => 'longtext'], ['id' => 'f2', 'name' => 'Zwei', 'type' => 'longtext']],
         'days' => [['id' => 'd1', 'title' => 'Mo'], ['id' => 'd2', 'title' => 'Di', 'items' => []], ['id' => 'd3', 'title' => 'Mi', 'items' => []]],
         'items' => [blk('a'), blk('b'), blk('c'), blk('g', ['type' => 'group', 'title' => 'G', 'children' => [blk('x'), blk('y')]]),
             blk('br', ['type' => 'breakout', 'title' => 'BR', 'lanes' => 3, 'children' => [blk('r1', ['laneIndex' => 0]), blk('r2', ['laneIndex' => 1])]])],
@@ -497,10 +497,10 @@ function random_plan(): stdClass
             + ($id === 'p1' ? ['userId' => ANNA] : []) + ($id === 'p2' ? ['userId' => BEN] : []);
     }
     $fields = [
-        ['id' => 'f-open', 'name' => 'Raum', 'type' => 'text'],
-        ['id' => 'f-team', 'name' => 'Regie', 'type' => 'text', 'visibleTo' => ['teamIds' => ['t1']]],
-        ['id' => 'f-anna', 'name' => 'Anna', 'type' => 'text', 'visibleTo' => ['personIds' => ['p1']]],
-        ['id' => 'f-owner', 'name' => 'Intern', 'type' => 'text', 'visibleTo' => (object) []],
+        ['id' => 'f-open', 'name' => 'Raum', 'type' => 'longtext'],
+        ['id' => 'f-team', 'name' => 'Regie', 'type' => 'longtext', 'visibleTo' => ['teamIds' => ['t1']]],
+        ['id' => 'f-anna', 'name' => 'Anna', 'type' => 'longtext', 'visibleTo' => ['personIds' => ['p1']]],
+        ['id' => 'f-owner', 'name' => 'Intern', 'type' => 'longtext', 'visibleTo' => (object) []],
     ];
     $fields = array_values(array_filter($fields, static fn () => rnd(3) > 0));
     $items = [];
@@ -794,7 +794,7 @@ check('Eigentümer*in bekommt alles, ohne Einschränkungen gibt es nichts zu sch
     $plan = random_plan();
     $json = json_encode_stored($plan);
     same($plan, version_data_for_reader($json, $json, true, OWNER)['data']);
-    $open = plan(['fields' => [['id' => 'f', 'name' => 'Raum', 'type' => 'text']], 'items' => [blk('a', ['fieldValues' => ['f' => 'x']])]]);
+    $open = plan(['fields' => [['id' => 'f', 'name' => 'Raum', 'type' => 'longtext']], 'items' => [blk('a', ['fieldValues' => ['f' => 'x']])]]);
     $view = version_data_for_reader(json_encode_stored($open), json_encode_stored($open), false, BEN);
     same(0, $view['hiddenFieldCount']);
     same($open, $view['data']);
@@ -802,9 +802,9 @@ check('Eigentümer*in bekommt alles, ohne Einschränkungen gibt es nichts zu sch
 
 check('später eingeschränkt: in alten Versionen nicht offen; damals eingeschränkt, heute offen: bleibt verborgen', function (): void {
     $persons = [['id' => 'p1', 'name' => 'Anna', 'color' => '#1', 'userId' => ANNA]];
-    $then = plan(['persons' => $persons, 'fields' => [['id' => 'f1', 'name' => 'A', 'type' => 'text'], ['id' => 'f2', 'name' => 'B', 'type' => 'text', 'visibleTo' => ['personIds' => ['p1']]]],
+    $then = plan(['persons' => $persons, 'fields' => [['id' => 'f1', 'name' => 'A', 'type' => 'longtext'], ['id' => 'f2', 'name' => 'B', 'type' => 'longtext', 'visibleTo' => ['personIds' => ['p1']]]],
         'items' => [blk('a', ['fieldValues' => ['f1' => 'offen-damals', 'f2' => 'geheim-damals']])]]);
-    $now = plan(['persons' => $persons, 'fields' => [['id' => 'f1', 'name' => 'A', 'type' => 'text', 'visibleTo' => ['personIds' => ['p1']]], ['id' => 'f2', 'name' => 'B', 'type' => 'text']],
+    $now = plan(['persons' => $persons, 'fields' => [['id' => 'f1', 'name' => 'A', 'type' => 'longtext', 'visibleTo' => ['personIds' => ['p1']]], ['id' => 'f2', 'name' => 'B', 'type' => 'longtext']],
         'items' => [blk('a')]]);
     $view = version_data_for_reader(json_encode_stored($then), json_encode_stored($now), false, BEN);
     same(2, $view['hiddenFieldCount']);
@@ -854,10 +854,10 @@ function simulate_restore(stdClass $version, stdClass $current, int $user, array
 check('Felder, die die Person damals nicht sah, behalten heutige Definition und Werte; damals Geheimes kommt nicht zurück', function (): void {
     $persons = [['id' => 'p1', 'name' => 'Anna', 'color' => '#1', 'userId' => ANNA], ['id' => 'p2', 'name' => 'Ben', 'color' => '#2', 'userId' => BEN]];
     $then = plan(['persons' => $persons,
-        'fields' => [['id' => 'f-open', 'name' => 'Raum', 'type' => 'text'], ['id' => 'f-secret', 'name' => 'Regie', 'type' => 'text', 'visibleTo' => ['personIds' => ['p1']]]],
+        'fields' => [['id' => 'f-open', 'name' => 'Raum', 'type' => 'longtext'], ['id' => 'f-secret', 'name' => 'Regie', 'type' => 'longtext', 'visibleTo' => ['personIds' => ['p1']]]],
         'items' => [blk('a', ['title' => 'Alt', 'fieldValues' => ['f-open' => 'Saal alt', 'f-secret' => 'GEHEIM-ALT']]), blk('old', ['fieldValues' => ['f-secret' => 'GEHEIM-OLD']])]]);
     $now = plan(['persons' => $persons,
-        'fields' => [['id' => 'f-open', 'name' => 'Raum', 'type' => 'text'], ['id' => 'f-secret', 'name' => 'Regie', 'type' => 'text']],
+        'fields' => [['id' => 'f-open', 'name' => 'Raum', 'type' => 'longtext'], ['id' => 'f-secret', 'name' => 'Regie', 'type' => 'longtext']],
         'items' => [blk('a', ['title' => 'Neu', 'fieldValues' => ['f-open' => 'Saal neu', 'f-secret' => 'heute offen']])]]);
     $out = simulate_restore($then, $now, BEN);
     same(null, $out['violation']);
@@ -872,10 +872,10 @@ check('Felder, die die Person damals nicht sah, behalten heutige Definition und 
 
 check('Ausweitung über Personen der Version → visibility_owner_only (widened); gelöschtes eingeschränktes Feld → übersprungen', function (): void {
     $then = plan(['persons' => [['id' => 'p1', 'name' => 'Anna', 'color' => '#1', 'userId' => ANNA], ['id' => 'p2', 'name' => 'Ben', 'color' => '#2', 'userId' => BEN]],
-        'fields' => [['id' => 'f-secret', 'name' => 'Regie', 'type' => 'text', 'visibleTo' => ['personIds' => ['p1', 'p2']]], ['id' => 'f-gone', 'name' => 'Weg', 'type' => 'text', 'visibleTo' => ['personIds' => ['p1']]]],
+        'fields' => [['id' => 'f-secret', 'name' => 'Regie', 'type' => 'longtext', 'visibleTo' => ['personIds' => ['p1', 'p2']]], ['id' => 'f-gone', 'name' => 'Weg', 'type' => 'longtext', 'visibleTo' => ['personIds' => ['p1']]]],
         'items' => [blk('a')]]);
     $now = plan(['persons' => [['id' => 'p1', 'name' => 'Anna', 'color' => '#1', 'userId' => ANNA], ['id' => 'p2', 'name' => 'Ben', 'color' => '#2']],
-        'fields' => [['id' => 'f-secret', 'name' => 'Regie', 'type' => 'text', 'visibleTo' => ['personIds' => ['p1', 'p2']]]],
+        'fields' => [['id' => 'f-secret', 'name' => 'Regie', 'type' => 'longtext', 'visibleTo' => ['personIds' => ['p1', 'p2']]]],
         'items' => [blk('a')]]);
     // Anna stellt eine Version her, in der Ben mit p2 verknüpft war: Ben würde f-secret lesen.
     $out = simulate_restore($then, $now, ANNA);

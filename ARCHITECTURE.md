@@ -168,14 +168,16 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   7 MCP/OAuth, 8 Profilbilder, 9 Ablauf-Link (`sessions.agenda_token`), 10 Favoriten und Archiv
   (`session_user_prefs`), 11 E-Mail-Protokoll (`mail_log`), 12 Werte eingeschränkter Felder
   entfernter Einträge für Rückgängig (`sessions.removed_hidden_values`), 13 Verlauf (Versionen,
-  Aktivität, `sessions.auto_version_day`, `sessions.last_restore`); sie laufen beim ersten Request
+  Aktivität, `sessions.auto_version_day`, `sessions.last_restore`), 14 Datenformat-Umstellung
+  aller Sessions (kein Schema; ein `'php'`-Schritt, unter SQLite vorher Sicherung per
+  `VACUUM INTO`, siehe „Datenformat-Umstellung“); sie laufen beim ersten Request
   nach einem Update von selbst (`tests/api/migrations.test.ts` prüft das Upgrade einer
-  Datenbank auf Stand 5 und auf Stand 12).
+  Datenbank auf Stand 5, 12 und 13).
 
 ### Der Plan (`WorkshopData`)
 
 - **Metadaten** – Titel, Beschreibung, Startzeit, Datum
-- **Einträge** – geordnete Liste aus `block` (Titel, Dauer, Notizen, Material, Moderation),
+- **Einträge** – geordnete Liste aus `block` (Titel, Dauer, Notizen, eigene Felder, Moderation),
   `group` (aufklappbarer Container) und `breakout` (parallele Räume mit eigenen Spuren);
   Gruppen und Breakouts haben optional eine eigene Farbe (`color`, Kontrast über
   `src/lib/theme/containerColor.ts`)
@@ -190,6 +192,15 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   der alten, folgt die Dauer der neuen (`changeBlockTypeUpdate`, ein Undo-Schritt). Bestehende
   Blöcke ändert eine neue Standarddauer nie. Gelesen wird nur über `getDefaultDuration`
   (`src/lib/workshopUtils.ts`), die ungültige Werte ignoriert.
+- **Kategorie-Auswahl** (nur Client): Beide Auswahlen – das Kategorie-Menü auf der Blockkarte
+  (`BlockTypeSelector`, Einfachauswahl `menuitemradio`) und das Feld im Detail-Dialog/-Drawer
+  (`BlockCategorySelect`) – zeigen die Farbe jeder Kategorie als Streifen am linken Rand der
+  Option, wie die Karte selbst (`CategoryStripe`, `.category-stripe`/`.category-option`, Breite
+  `--category-stripe-width` wie `.block-type-indicator`); der Dialog zeigt ihn auch im Auslöser.
+  „Keine Kategorie“ steht als letzte Option nach einem Trenner und setzt `blockTypeId: null`.
+  Eine gelöschte Kategorie, deren ID noch am Block hängt, gilt überall als „keine“
+  (`findBlockType`); dieselbe Wahl noch einmal schreibt nichts (kein Undo-Schritt). Gruppen und
+  Breakouts haben keine Kategorie, sondern ihre eigene Farbe.
 - **Mitwirkende mit Konto** (`persons[].userId`): Eine Person kann für ein Konto mit Zugriff
   auf die Session stehen (Owner oder Freigabe). Der Plan speichert nur die ID; Name, Bild und
   Zugriff kommen zur Laufzeit aus `GET /api/sessions/{id}/members` (`useSessionMembers`,
@@ -284,8 +295,8 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   unteren Fensterrand (`usePeopleDragPointer` in `useDragHandlers`); Screenreader hören deutsche
   Ansagen mit Namen (`peopleAnnouncements`, andere Drags behalten die von dnd-kit). Namen
   gehen über `safePeopleT` in Texte (i18next liest sie nie).
-- **Eigene Felder** (`fields`, höchstens 20, planweit): zusätzliche Spalten neben Notizen und
-  Material für alle Einträge aller Tage – Text, langer Text, Links oder Dateien; Werte stehen in
+- **Eigene Felder** (`fields`, höchstens 20, planweit): zusätzliche Spalten neben den Notizen
+  für alle Einträge aller Tage – Text (`longtext`, bis 100 000 Zeichen), Links oder Dateien; Werte stehen in
   `item.fieldValues[<feldId>]`. Dateien liegen als Anhänge an der Session auf dem Server
   (`AttachmentRef`); JSON-Import, Vorlagen und Bibliothek tragen keine Dateien, „Als Kopie
   speichern“ kopiert sie serverseitig (`attachmentsFrom`), Snapshots zeigen nur Dateinamen.
@@ -294,16 +305,32 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   Felder als Platzhalter (`[data-field-slots]`, nicht im Nur-Lesen-Modus, beim Ziehen und im
   Druck verborgen).
 - **Breite und eingebaute Felder**: Jedes eigene Feld hat optional `width` (`full`/`half`/
-  `third`, ohne = automatisch); Notizen und Material über `builtinFields.notes|material.width`.
+  `third`, ohne = automatisch); die Notizen über `builtinFields.notes.width`.
   Auf der Karte stehen alle gefüllten Felder in einer umbrechenden Zeile (`.field-cell` mit
   `data-width`); der Feldbereich ist ein CSS-Container (`src/index.css`): Hälften ab 22rem
   Kartenbreite nebeneinander, Drittel ab 32rem, darunter eine Spalte (Telefone, schmale
   Karten, Räume, Druck folgen derselben Regel). Im Detaildialog stehen halbe und Drittel-Felder
-  ab `sm` zu zweit nebeneinander. **Material ist optional und standardmäßig aus** – auch in
-  älteren Sessions: Angezeigt (Karten, Platzhalter, Dialog, Live/Präsentation, Druck, CSV) wird
-  es nur mit `builtinFields.material.enabled === true` (`isMaterialEnabled`). Die Werte bleiben
-  in `item.material` und erscheinen beim Einschalten wieder; Import, Vorlagen und Bibliothek
-  behalten sie. Notizen sind immer da. Umschalten und Breiten im Seitenbereich „Felder“.
+  ab `sm` zu zweit nebeneinander. Notizen sind immer da; Breiten im Seitenbereich „Felder“.
+- **Standardfelder neuer Sessions** (Welle 6): „Neue Session“ in der Übersicht, `POST
+  /api/sessions` ohne `data`, MCP `create_session` ohne `fields`/`builtinFields` und die
+  eingebauten Vorlagen (Bibliothek v3) bekommen Notizen halb breit und das eigene Feld „Regie“
+  (`text-field`, Text, halb; `createNewSessionPlan` in `src/types/workshop.ts`,
+  `new_session_data()` in `api/_lib/models.php`). Importe, Kopien, eigene Vorlagen und
+  Snapshot-Links nicht; bestehende Sessions bleiben, wie sie sind.
+- **Datenformat-Umstellung** (Welle 6): Das eingebaute „Material“ und den Feldtyp „text“ gibt es
+  nicht mehr. `src/lib/plan-upgrade.ts` und `api/_lib/plan_upgrade.php` stellen alte Pläne
+  deterministisch und idempotent um (Material → eigenes Feld „Material“, bei ausgeschaltetem
+  Material ohne die unveränderten Texte der eingebauten Bibliothek, bei 20 Feldern in die
+  Notizen; `text` → `longtext`); gemeinsame Fixtures in `tests/api/fixtures/plan-upgrade/` und
+  ein Eigenschaftstest über beide Sprachen halten sie gleich. Der Client stellt alles um, was er
+  lädt (`normalizeInboundPlan` in `workshopUtils.ts`: Server, öffentlicher Link, Versionen,
+  JSON-Import, lokale Sicherungen, Snapshot-Links; `upgradeLibraryItem` für die Bibliothek); der
+  Server an allen Ein- und Ausgängen und im Verlauf auf beiden Seiten des Vergleichs (keine
+  Protokollflut), Versionen nur beim Lesen. Migration 14 schreibt die gespeicherten Sessions
+  einmal um (Stapel, nachgeprüft, fortsetzbar, ohne Versionssprung; je Session mit verschobenem
+  Material ein Eintrag des Servers `builtin.converted`). Ein Baustein der Bibliothek mit Material
+  in einem Plan ohne Feld „Material“: Hinweis mit Aktion „Feld anlegen“, die Feld und Werte in
+  einem Undo-Schritt ergänzt (`addLibraryMaterial` in `useWorkshop`).
 - **Breite Ansicht** (`layout: { wide: true }`, planweit, nicht je Tag; aus = kein `layout`):
   eine Einstellung der Session für alle, die sie ansehen – Bearbeitende, Lesende, öffentlicher
   Link, Snapshot-Links; jede bearbeitende Person schaltet sie in „Einstellungen“ → „Diese
@@ -364,7 +391,7 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   `session_agenda_data()` in `api/_lib/agenda.php`); `agendaModel` macht daraus eine flache,
   chronologische Liste der Blöcke mit denselben Zeiten wie Planer und Live-Modus
   (`buildLiveSteps`): parallele Breakout-Blöcke mit gleicher Uhrzeit und Raum, Tagesüberschriften
-  nur bei mehreren Tagen, keine Gruppen-/Breakout-Titel, Personen, Notizen, Material oder Felder.
+  nur bei mehreren Tagen, keine Gruppen-/Breakout-Titel, Personen, Notizen oder Felder.
   `useAgendaSession` lädt und pollt `/api/agenda/{token}/version` im Takt des öffentlichen Links;
   der Live-Modus folgt über `useLiveDay` („Jetzt“, Restzeit oben, einmaliges Scrollen zum
   laufenden Block, ohne Animation bei reduzierter Bewegung). Wird der Link deaktiviert, bleibt der
@@ -462,7 +489,7 @@ Der Live-Modus legt einen **Live-Lauf** über den Plan, statt ihn zu ändern:
   den Live-Modus, beendet aber keinen geteilten Lauf.
 - `useLiveDay` / `usePlayMode` liefern `PlayModeState` für die Oberfläche: `PlayModeBar`
   (Restzeit, Weiter/Zurück, +1/+5/−1, Pause, Springen, Folgen), `LivePresenterView`
-  (Vollbild, Wake Lock, Publikum/Moderation mit Notizen, Material (wenn eingeschaltet), eigenen Feldern und Personen;
+  (Vollbild, Wake Lock, Publikum/Moderation mit Notizen, eigenen Feldern und Personen;
   `?present=1` öffnet sie), `LiveTabTitle` (Countdown im Tab) und auf den Karten über
   `PlannerLiveContext` „Jetzt“, voraussichtliche Zeiten und „Jetzt hier weitermachen“.
 - Tastenkürzel der Gruppe `live` (→/Bild ab, ←/Bild auf, +, −, E, P, J, F) gelten nur im
@@ -601,8 +628,10 @@ Snapshot-Links sehen nichts davon (API: `docs/API.md` „Verlauf und Versionen�
 dort noch nichts gespeichert, wird die Standard-Bibliothek aus `public/data/defaultLibrary*.json`
 in der aktuellen Sprache übernommen. Ändern sich die Standard-Einträge, steigt `DEFAULTS_VERSION`
 (`src/lib/libraryApi.ts`): Eine ältere Bibliothek wird beim Laden einmal migriert, unveränderte
-Standard-Einträge werden ersetzt (Vergleich mit `public/data/defaultLibrary.v1*.json`), eigene und
-geänderte bleiben. Änderungen erscheinen sofort und werden nacheinander als
+Standard-Einträge werden ersetzt (Vergleich mit `public/data/defaultLibrary.v1*.json` und
+`.v2*.json`; aktuell ist v3 ohne Material, Vorlagen mit den Standardfeldern), eigene und
+geänderte bleiben; Material in eigenen Bausteinen wandert beim Laden in `fieldValues`
+(`upgradeLibraryItem`, nichts wird verworfen). Änderungen erscheinen sofort und werden nacheinander als
 Lesen-Ändern-Schreiben gespeichert, damit Änderungen von anderen Geräten erhalten bleiben.
 
 ## Lokale Speicherung im Browser
@@ -646,7 +675,8 @@ vom Service Worker zwischengespeichert, und Navigationen unter `/api/`, `/data/`
   mit der Content-Security-Policy aus `.htaccess` und den Upload-Grenzen der php.ini – von der
   Ersteinrichtung über Teams, Gruppenfarben, eigene Felder und Anhänge, Profilbild, PT Sans,
   Passkey (virtueller Authenticator über CDP), Zugriffstoken und OAuth-Freigabe mit MCP-Aufrufen
-  bis zum Live-Modus, dem der öffentliche Lese-Link folgt; danach Standarddauer, Material,
+  bis zum Live-Modus, dem der öffentliche Lese-Link folgt; danach Standarddauer, Standardfelder
+  einer neuen Session und Material als eigenes Feld,
   Feldbreiten, Konten als Mitwirkende, Feld-Sichtbarkeit (API-Antwort, Merge-back, 403),
   Team-Blase, Handy-Kontext (390 × 844, Touch: „Tag hinzufügen“, Hinweis des öffentlichen Links),
   Snapshot- und Ablauf-Link, Favoriten/Archiv; Welle 5: „Verknüpfung lösen“ nur ohne Zugriff,

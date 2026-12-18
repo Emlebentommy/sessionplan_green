@@ -34,8 +34,10 @@
  * without an "überschritten" message and without changing the plan, jump to a
  * block; the public link follows the jump and the stop with its next poll →
  * wave 4: a default duration for the category „Pause“ that a new „Pause“ block
- * gets → Material is off by default, switched on in the Fields panel it
- * appears in the dialog and on the card → two own fields with „Halbe Breite“
+ * gets → wave 6: a new session has the notes at half width and an own text
+ * field „Regie“; there is no built-in material any more (no switch in the
+ * Fields panel, nothing in the dialog), an own field „Material“ holds it on
+ * the card → two own fields with „Halbe Breite“
  * stand side by side on a desktop card → the second person adds a profile
  * picture and the owner picks them as a person („Mit Zugriff auf diese
  * Session“), shown with that picture → field visibility: a field restricted to
@@ -151,7 +153,8 @@ const HALF_FIELDS = [
   { name: 'Raum', value: 'Saal 1' },
   { name: 'Technik', value: 'Beamer' },
 ];
-const RESTRICTED_FIELD = { name: 'Regie', value: 'Funkstrecke 3' };
+/** Not „Regie“: a new session already has an own field of that name (wave 6). */
+const RESTRICTED_FIELD = { name: 'Bühnenfunk', value: 'Funkstrecke 3' };
 const GUEST_EDIT_TITLE = 'Begrüßung, Check-in und Ablauf';
 const INVITE_EMAIL = 'cleo@example.org';
 const MAIL_SENDER = 'sessionplan@example.org';
@@ -164,7 +167,7 @@ const W5_TEAMS = { tech: 'Technik', mod: 'Moderation' };
 const W5_SECRET = { name: 'Notfallnummer', before: '0171 5550', after: '0171 9999' };
 const W5_VERSION = 'Vor der Diskussion';
 const W5_RENAMED = 'Offene Diskussion';
-const w5Block = (id, title, extra = {}) => ({ id, type: 'block', blockTypeId: 'w5-talk', title, duration: 15, notes: '', material: '', personIds: [], ...extra });
+const w5Block = (id, title, extra = {}) => ({ id, type: 'block', blockTypeId: 'w5-talk', title, duration: 15, notes: '', personIds: [], ...extra });
 const W5_PLAN = {
   version: '1.0',
   workshop: { title: W5_TITLE, description: '', date: null, startTime: '09:00' },
@@ -178,7 +181,7 @@ const W5_PLAN = {
     { id: 'w5-tech', name: W5_TEAMS.tech, color: '#7c3aed' },
     { id: 'w5-mod', name: W5_TEAMS.mod, color: '#ea580c' },
   ],
-  fields: [{ id: 'w5-secret', name: W5_SECRET.name, type: 'text', visibleTo: { personIds: ['w5-anna'] } }],
+  fields: [{ id: 'w5-secret', name: W5_SECRET.name, type: 'longtext', visibleTo: { personIds: ['w5-anna'] } }],
   items: [
     w5Block('w5-b1', 'Eröffnung', { fieldValues: { 'w5-secret': W5_SECRET.before } }),
     w5Block('w5-b2', 'Diskussion'),
@@ -903,12 +906,12 @@ async function main() {
     const fieldData = await waitForData(
       owner,
       sessionId,
-      (data) => (data.fields ?? []).length === 2,
+      (data) => [TEXT_FIELD, FILE_FIELD].every((name) => (data.fields ?? []).some((field) => field.name === name)),
       'both fields to be saved',
     );
     const textField = fieldData.fields.find((field) => field.name === TEXT_FIELD);
     const fileField = fieldData.fields.find((field) => field.name === FILE_FIELD);
-    expect(textField?.type === 'text' && fileField?.type === 'file', 'fields saved: a text field and a file field');
+    expect(textField?.type === 'longtext' && fileField?.type === 'file', 'fields saved: a text field and a file field');
 
     const blockId = itemByTitle(fieldData, BLOCK_TITLE).id;
     const blockCard = owner.locator(`[data-item-id="${blockId}"]`);
@@ -1553,35 +1556,48 @@ async function main() {
     const pauseBlock = allItems(pauseData).filter((item) => item.blockTypeId === pauseType.id).pop();
     expect(pauseBlock.duration === PAUSE_DEFAULT_DURATION, `the new „Pause“ block lasts ${pauseBlock.duration} minutes`);
 
-    // ── Wave 4: Material optional ─────────────────────────────────────
-    step('Material is off by default; switched on in the Fields panel it appears in the dialog and on the card');
+    // ── Wave 6: defaults of a new session, no built-in material ───────
+    step('A new session: notes at half width and an own field „Regie“; no built-in material, an own field „Material“ holds it');
     const firstBlockId = itemByTitle(pauseData, EDITED_BLOCK_TITLE).id;
     const secondBlockId = itemByTitle(pauseData, SECOND_BLOCK_TITLE).id;
-    expect(!pauseData.builtinFields?.material?.enabled, 'the session has no material setting (off)');
+    const defaultField = (pauseData.fields ?? []).find((field) => field.id === 'text-field');
+    expect(
+      pauseData.builtinFields?.notes?.width === 'half' && defaultField?.name === 'Regie' && defaultField?.type === 'longtext' && defaultField?.width === 'half',
+      'the new session has the notes at half width and the own field „Regie“ (Text, half width)',
+    );
+    expect(
+      !('material' in (pauseData.builtinFields ?? {})) && allItems(pauseData).every((item) => !('material' in item)),
+      'the data has no built-in material',
+    );
     aside = await openSidebarSection(owner, 'Felder');
-    const materialSwitch = aside.getByRole('switch', { name: 'Material anzeigen', exact: true });
-    expect((await materialSwitch.getAttribute('aria-checked')) === 'false', 'the Fields panel lists „Material“, switched off');
+    expect((await aside.getByRole('switch', { name: 'Material anzeigen', exact: true }).count()) === 0, 'the Fields panel has no „Material“ switch');
     let itemDialog = await openItemDialog(owner, firstBlockId);
-    await itemDialog.getByLabel('Notizen', { exact: true }).waitFor();
-    expect((await itemDialog.getByLabel('Material', { exact: true }).count()) === 0, 'the details dialog has no „Material“');
-    await itemDialog.getByRole('button', { name: 'Abbrechen', exact: true }).click();
-    await itemDialog.waitFor({ state: 'detached' });
-    await materialSwitch.click();
-    await waitForData(owner, sessionId, (data) => data.builtinFields?.material?.enabled === true, 'material to be switched on');
-    ok('switched on: builtinFields.material.enabled is saved');
-    itemDialog = await openItemDialog(owner, firstBlockId);
     await itemDialog.getByLabel('Notizen', { exact: true }).fill(NOTES_TEXT);
-    await itemDialog.getByLabel('Material', { exact: true }).fill(MATERIAL_TEXT);
+    expect((await itemDialog.getByLabel('Material', { exact: true }).count()) === 0, 'the details dialog has no „Material“');
     await itemDialog.getByRole('button', { name: 'Speichern', exact: true }).click();
     await itemDialog.waitFor({ state: 'detached' });
+    await waitForData(owner, sessionId, (data) => itemByTitle(data, EDITED_BLOCK_TITLE)?.notes === NOTES_TEXT, 'the notes to be saved');
+    await aside.getByRole('button', { name: 'Feld hinzufügen', exact: true }).click();
+    const materialForm = aside.getByRole('group', { name: 'Feld hinzufügen', exact: true });
+    await materialForm.getByRole('textbox', { name: 'Name des Feldes' }).fill('Material');
+    await materialForm.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+    await materialForm.waitFor({ state: 'detached' });
+    const materialData = await waitForData(
+      owner,
+      sessionId,
+      (data) => (data.fields ?? []).some((field) => field.name === 'Material'),
+      'the own field „Material“ to be saved',
+    );
+    const materialField = materialData.fields.find((field) => field.name === 'Material');
+    expect(materialField.type === 'longtext', 'the own field „Material“ is a text field');
+    await fillFieldOnCard(owner, firstBlockId, materialField, MATERIAL_TEXT);
     await waitForData(
       owner,
       sessionId,
-      (data) => itemByTitle(data, EDITED_BLOCK_TITLE)?.material === MATERIAL_TEXT && itemByTitle(data, EDITED_BLOCK_TITLE)?.notes === NOTES_TEXT,
-      'notes and material to be saved',
+      (data) => itemByTitle(data, EDITED_BLOCK_TITLE)?.fieldValues?.[materialField.id] === MATERIAL_TEXT,
+      'the material to be saved',
     );
-    await owner.locator(`[data-item-id="${firstBlockId}"] [data-builtin-field="material"]`, { hasText: MATERIAL_TEXT }).first().waitFor();
-    ok('the card shows the material');
+    ok('the card holds the material in the own field „Material“');
 
     // ── Wave 4: field widths ──────────────────────────────────────────
     step('Two own fields with „Halbe Breite“ stand side by side on a desktop card');

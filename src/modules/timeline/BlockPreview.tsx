@@ -1,16 +1,15 @@
 /**
- * BlockPreview — The fields of an item on its card: notes, material and the
- * plan's own fields, the same for blocks, groups, breakouts and blocks in rooms.
+ * BlockPreview — The fields of an item on its card: notes and the plan's own
+ * fields, the same for blocks, groups, breakouts and blocks in rooms.
  *
- * - One wrapping row of cells, in panel order: notes, material (only when it
- *   is switched on for the plan), then the filled own fields, each with its
- *   name as a small label. Each cell has a width (`data-width`, see
- *   `ownCellWidth` / `builtinCellWidths`): content, full, half or third. The
+ * - One wrapping row of cells, in panel order: notes, then the filled own
+ *   fields, each with its name as a small label. Each cell has a width
+ *   (`data-width`, see `ownCellWidth` / `notesCellWidth`): content, full, half or third. The
  *   root is a CSS container: halves and thirds stand side by side on wide
  *   cards and below each other on narrow ones (phones, nested cards, print;
  *   `src/index.css`). Narrow rooms (`stackFields`) always use one column.
  * - Below (editable cards only): the empty fields as field-like slots
- *   ("Notizen…", "Material…", "<Feldname>…"). The row always keeps its place
+ *   ("Notizen…", "<Feldname>…"). The row always keeps its place
  *   and only fades in on hover anywhere over the card or on keyboard focus in
  *   it (`group/item` on the card), so nothing moves under the pointer. A text
  *   slot puts the cursor into its field, a link slot opens the link form, a
@@ -18,21 +17,20 @@
  *
  * Filled fields are edited where they are clicked. Read-only views and phones
  * show only filled fields (phones edit everything in the details drawer).
- * Material that is switched off is neither shown nor offered; its values stay.
+ * (The former built-in „Material“ is an own field since wave 6.)
  */
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Package } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 import { usePlanFields } from '@/modules/planner/planFields';
 import {
-  builtinCellWidths,
   getFieldValue,
   getFileValues,
   getLinkValues,
   hasFieldValue,
+  notesCellWidth,
   ownCellWidth,
   setFieldValue,
 } from '@/lib/plan-fields';
@@ -63,7 +61,6 @@ export const BlockPreview = ({
   const isMobile = useIsMobile();
   const readOnly = usePlannerReadOnly();
   const { fields, builtins } = usePlanFields();
-  const materialEnabled = builtins.material.enabled;
   const canEdit = !!onUpdate && !isMobile && !readOnly;
   const { t } = useTranslation(['fields', 'common']);
   // The field being edited (opened from its slot or its value): it stays shown while it is
@@ -93,23 +90,18 @@ export const BlockPreview = ({
   });
 
   const notes = item.notes || '';
-  // Material switched off: not shown and not offered, as if empty (the value stays in the item).
-  const material = materialEnabled ? item.material || '' : '';
   const notesActive = !!notes || (canEdit && activeKey === 'notes');
-  const materialActive = materialEnabled && (!!material || (canEdit && activeKey === 'material'));
   const notesName = t('common:dialog.notes');
-  const materialName = t('common:dialog.material');
 
   const filledFields = fields.filter((field) =>
     hasFieldValue(getFieldValue(item, field)) ||
-    (canEdit && activeKey === field.id && (field.type === 'text' || field.type === 'longtext')) ||
+    (canEdit && activeKey === field.id && field.type === 'longtext') ||
     (uploads.pending[field.id]?.length ?? 0) > 0,
   );
 
   const slots: FieldSlot[] = [];
   if (canEdit) {
     if (!notesActive) slots.push({ key: 'notes', name: notesName, type: 'longtext', icon: BUILTIN_FIELD_ICONS.notes });
-    if (materialEnabled && !materialActive) slots.push({ key: 'material', name: materialName, type: 'longtext', icon: BUILTIN_FIELD_ICONS.material });
     for (const field of fields) {
       if (filledFields.includes(field)) continue;
       // Without uploads there is nothing a file slot could do.
@@ -118,15 +110,8 @@ export const BlockPreview = ({
     }
   }
 
-  const hasCells = notesActive || materialActive || filledFields.length > 0;
+  const hasCells = notesActive || filledFields.length > 0;
   if (!hasCells && slots.length === 0) return null;
-
-  const builtinWidths = builtinCellWidths(
-    { shown: notesActive, width: builtins.notes.width },
-    { shown: materialActive, width: builtins.material.width },
-  );
-  // Automatic material stands at the end of its cell, except in narrow rooms (one column).
-  const materialAlign = builtinWidths.materialAlignEnd && !stackFields ? 'right' : 'left';
 
   const notesField = canEdit ? (
     <InlineEditableField
@@ -143,43 +128,11 @@ export const BlockPreview = ({
     <FieldText value={notes} showFullText={showFullText} />
   );
 
-  const materialField = (align: 'left' | 'right') => (
-    <div className={cn('field-cell-material flex items-start gap-1.5', align === 'right' && 'justify-end text-right')}>
-      {!!material && isMobile && <Package className="h-3.5 w-3.5 mt-1 shrink-0" aria-hidden="true" />}
-      {canEdit ? (
-        <InlineEditableField
-          value={material}
-          onChange={(v) => onUpdate!({ material: v })}
-          showFullText={showFullText}
-          multiline
-          startFocused={activeKey === 'material'}
-          onEditStart={() => setActiveKey('material')}
-          onBlur={closeActive('material')}
-          align={align}
-          label={materialName}
-        />
-      ) : (
-        <FieldText value={material} showFullText={showFullText} />
-      )}
-      {!!material && !isMobile && <Package className="h-3.5 w-3.5 mt-1 -mr-1.5 ml-1 shrink-0" aria-hidden="true" />}
-    </div>
-  );
-
   const cellsRow = hasCells && (
     <div className={cn('field-cells-row flex gap-x-4 gap-y-1.5', stackFields ? 'flex-col' : 'flex-wrap')}>
       {notesActive && (
-        <div className="field-cell text-sm text-muted-foreground" data-width={builtinWidths.notes} data-builtin-field="notes">
+        <div className="field-cell text-sm text-muted-foreground" data-width={notesCellWidth(builtins.notes.width)} data-builtin-field="notes">
           {notesField}
-        </div>
-      )}
-      {materialActive && (
-        <div
-          className="field-cell text-sm text-muted-foreground"
-          data-width={builtinWidths.material}
-          data-builtin-field="material"
-          data-align={materialAlign === 'right' ? 'end' : undefined}
-        >
-          {materialField(materialAlign)}
         </div>
       )}
       {filledFields.map((field) => (

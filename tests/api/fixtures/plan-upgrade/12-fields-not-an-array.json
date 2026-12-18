@@ -1,0 +1,75 @@
+{
+    "name": "12-fields-not-an-array",
+    "description": "fields ist kein Array: Material geht an die Notizen.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": {
+            "kaputt": true
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "Hallo",
+                "material": "Beamer"
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": {
+            "kaputt": true
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "Hallo\n\nMaterial: Beamer"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 1,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": "notes",
+        "materialFieldId": null,
+        "builtinMaterialRemoved": false,
+        "textFields": []
+    }
+}

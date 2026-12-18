@@ -31,7 +31,6 @@ const makeBreakout = (overrides: Partial<WorkshopItem> = {}): WorkshopItem => ({
   title: 'Test Breakout',
   duration: 30,
   notes: '',
-  material: '',
   children: [],
   parallel: true,
   lanes: 2,
@@ -46,7 +45,6 @@ const makeBlock = (id: string, laneIndex: number): WorkshopItem => ({
   title: `Block ${id}`,
   duration: 10,
   notes: '',
-  material: '',
   laneIndex,
 });
 

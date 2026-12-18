@@ -230,12 +230,12 @@ describe("Ablauf-Link", () => {
       { id: "motion", name: "Antrag", color: "#3B82F6" },
       { id: "vote", name: "Abstimmung", color: "#059669" },
     ]);
-    expect(data.items[0]).toEqual({ id: "b1", type: "block", title: "Begrüßung", blockTypeId: "motion", duration: 15, notes: "", material: "" });
+    expect(data.items[0]).toEqual({ id: "b1", type: "block", title: "Begrüßung", blockTypeId: "motion", duration: 15, notes: "" });
     const group = data.items[1];
     expect(group).toMatchObject({ id: "g1", type: "group", title: "", blockTypeId: null, duration: 40, durationLocked: false });
     expect(group).not.toHaveProperty("color");
     expect(group.children[0]).toEqual({
-      id: "b2", type: "block", title: "Rede", blockTypeId: "vote", duration: 25, notes: "", material: "", fixedStartTime: "09:20",
+      id: "b2", type: "block", title: "Rede", blockTypeId: "vote", duration: 25, notes: "", fixedStartTime: "09:20",
     });
     const breakout = data.items[2];
     expect(breakout).toMatchObject({ id: "r1", type: "breakout", title: "", lanes: 2, laneNames: { 0: "Saal A", 1: "Saal B" } });
@@ -249,7 +249,7 @@ describe("Ablauf-Link", () => {
       { id: "d1", title: "Freitag" },
       {
         id: "d2", title: "Samstag", date: "2027-03-02", startTime: "10:00",
-        items: [{ id: "b5", type: "block", title: "Abschluss", blockTypeId: "motion", duration: 20, notes: "", material: "" }],
+        items: [{ id: "b5", type: "block", title: "Abschluss", blockTypeId: "motion", duration: 20, notes: "" }],
       },
     ]);
   });
@@ -388,7 +388,7 @@ describe("Ablauf-Link", () => {
     expect(res.status).toBe(200);
     expect(JSON.stringify(res.body)).not.toContain("GEHEIM");
     const items = res.body.session.data.items;
-    expect(items[0]).toEqual({ id: "n", type: "block", title: "", blockTypeId: null, duration: 0, notes: "", material: "" });
+    expect(items[0]).toEqual({ id: "n", type: "block", title: "", blockTypeId: null, duration: 0, notes: "" });
     expect(items[1].laneNames).toEqual({ 1: "Saal" });
     expect(res.body.session.data).not.toHaveProperty("days");
   });

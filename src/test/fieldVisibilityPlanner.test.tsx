@@ -26,9 +26,9 @@ const BEN = 3; // edit, not in any audience
 const VERA = 4; // view, linked to p-vera in team Technik
 const UWE = 5; // view, not linked
 
-const REGIE: PlanField = { id: 'f-tech', name: 'Regie', type: 'text', visibleTo: { teamIds: ['t-tech'] } };
-const ROOM: PlanField = { id: 'f-room', name: 'Raum', type: 'text' };
-const FEE: PlanField = { id: 'f-fee', name: 'Honorar', type: 'text', visibleTo: {} };
+const REGIE: PlanField = { id: 'f-tech', name: 'Regie', type: 'longtext', visibleTo: { teamIds: ['t-tech'] } };
+const ROOM: PlanField = { id: 'f-room', name: 'Raum', type: 'longtext' };
+const FEE: PlanField = { id: 'f-fee', name: 'Honorar', type: 'longtext', visibleTo: {} };
 
 const plan = (fields: PlanField[] = [ROOM, REGIE, FEE]): WorkshopData => makeWorkshop({
   teams: [{ id: 't-tech', name: 'Technik', color: '#0891B2' }],
@@ -163,7 +163,7 @@ describe('editing with restricted fields', () => {
   });
 
   it('counts hidden fields towards the limit of 20', async () => {
-    const many = Array.from({ length: 18 }, (_, i): PlanField => ({ id: `f${i}`, name: `Feld ${i}`, type: 'text' }));
+    const many = Array.from({ length: 18 }, (_, i): PlanField => ({ id: `f${i}`, name: `Feld ${i}`, type: 'longtext' }));
     const { api, source } = setup(BEN, plan([...many, REGIE, FEE]));
     renderPlanner(api, source);
     await screen.findByDisplayValue('Eröffnung');

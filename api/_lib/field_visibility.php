@@ -289,7 +289,9 @@ function session_data_for_reader(string $json, string $permission, int $userId, 
 {
     $hiddenCount = 0;
     $hiddenAudiences = [];
-    $data = json_decode_stored($json);
+    // Datenformat-Umstellung vor dem Schwärzen (plan_upgrade.php): Das Feld „Material“
+    // muss existieren, bevor Werte ohne sichtbares Feld entfernt werden.
+    $data = plan_data_decoded($json);
     if ($permission === 'owner' || $userId === $ownerId || !field_visibility_in_json($json)) {
         return $data;
     }
@@ -299,7 +301,7 @@ function session_data_for_reader(string $json, string $permission, int $userId, 
 /** Die Plandaten für öffentliche Links: ohne eingeschränkte Felder und ohne Kontoverknüpfungen. */
 function session_public_data(string $json): mixed
 {
-    $data = json_decode_stored($json);
+    $data = plan_data_decoded($json);
     if (field_visibility_in_json($json)) {
         $data = session_data_redact($data, field_audience($data, null));
     }

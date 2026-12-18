@@ -16,8 +16,8 @@ import type { LastRestore, SavedVersion, SessionDetail, SessionPermission, Sessi
 import { toLiveSnapshot, type LiveSnapshot } from '@/lib/liveSync';
 import { getPlanStats } from '@/lib/workshop-days';
 import { normalizeFieldVisibility } from '@/lib/plan-fields';
-import { withoutNegativeDurations } from '@/lib/workshopUtils';
-import type { FieldVisibility, WorkshopData } from '@/types/workshop';
+import { normalizeInboundPlan } from '@/lib/workshopUtils';
+import { MAX_FIELDS, type FieldVisibility, type WorkshopData } from '@/types/workshop';
 
 /**
  * What the planner shows:
@@ -169,9 +169,13 @@ const infoOfSession = (session: SessionDetail): SessionInfo => ({
     : [],
 });
 
-/** The planner's view of a session detail (load, poll, conflict, restore answer). */
+/**
+ * The planner's view of a session detail (load, poll, conflict, restore
+ * answer), in today's format (plan-upgrade.ts; normally already so on the
+ * server). Fields hidden from the reader count towards the limit of 20.
+ */
 export const planOfSession = (session: SessionDetail, live: LiveSnapshot | null = null): LoadedPlan => ({
-  data: withoutNegativeDurations(session.data),
+  data: normalizeInboundPlan(session.data, { maxFields: MAX_FIELDS - infoOfSession(session).hiddenFieldCount }),
   version: session.version,
   commitId: session.commitId,
   info: infoOfSession(session),
@@ -203,7 +207,7 @@ export const loadPlan = async (source: ServerSource): Promise<LoadPlanResult> =>
     return {
       status: 'ok',
       plan: {
-        data: withoutNegativeDurations(session.data),
+        data: normalizeInboundPlan(session.data),
         version: session.version,
         commitId: null,
         info: {

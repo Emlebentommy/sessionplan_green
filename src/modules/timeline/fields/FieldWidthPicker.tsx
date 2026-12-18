@@ -11,7 +11,7 @@ interface FieldWidthPickerProps {
 
 /**
  * "Breite auf der Karte": automatic, full, half or a third of the card.
- * Used by the field forms (own fields) and the width form of notes/material.
+ * Used by the field forms (own fields) and the width form of the notes.
  */
 export const FieldWidthPicker = ({ value, onChange }: FieldWidthPickerProps) => {
   const { t } = useTranslation('fields');

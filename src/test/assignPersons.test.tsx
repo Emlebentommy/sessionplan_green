@@ -83,7 +83,6 @@ const block = (overrides: Partial<WorkshopItem> = {}): WorkshopItem => ({
   title: 'Begrüßung',
   duration: 15,
   notes: '',
-  material: '',
   ...overrides,
 });
 

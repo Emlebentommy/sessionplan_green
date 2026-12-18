@@ -162,7 +162,7 @@ describe('PersonsPanel', () => {
 
 describe('details dialog with teams', () => {
   const item: WorkshopItem = {
-    id: 'i', type: 'block', blockTypeId: null, title: 'Wahlgang', duration: 20, notes: '', material: '', personIds: ['c'],
+    id: 'i', type: 'block', blockTypeId: null, title: 'Wahlgang', duration: 20, notes: '', personIds: ['c'],
   };
 
   const Harness = ({ onAutoSave }: { onAutoSave: (updates: Partial<WorkshopItem>) => void }) => {

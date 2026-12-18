@@ -55,7 +55,17 @@ import type {
   User,
   UserPrefs,
 } from '@/lib/api/types';
-import { DEFAULT_BLOCK_TYPES, MAX_FIELDS, type AttachmentRef, type FieldValue, type WorkshopData, type WorkshopItem } from '@/types/workshop';
+import {
+  DEFAULT_BLOCK_TYPES,
+  DEFAULT_BUILTIN_FIELDS,
+  DEFAULT_TEXT_FIELD,
+  MAX_FIELDS,
+  type AttachmentRef,
+  type FieldValue,
+  type WorkshopData,
+  type WorkshopItem,
+} from '@/types/workshop';
+import { upgradePlanData } from '@/lib/plan-upgrade';
 import {
   PUBLIC_AUDIENCE,
   audienceForUser,
@@ -491,6 +501,17 @@ export const emptySessionData = (title = 'Neue Session'): WorkshopData => ({
   items: [],
 } as unknown as WorkshopData);
 
+/**
+ * What `POST /api/sessions` without `data` stores (`new_session_data()`): the
+ * empty plan plus the default text fields of a new session („Notizen“ and
+ * „Regie“, each half width; the server always uses the German name).
+ */
+export const newSessionData = (title = 'Neue Session'): WorkshopData => ({
+  ...emptySessionData(title),
+  fields: [{ ...DEFAULT_TEXT_FIELD }],
+  builtinFields: structuredClone(DEFAULT_BUILTIN_FIELDS),
+});
+
 /** A `SessionDetail` (summary + data + tokens + commitId). */
 export const makeSessionDetail = (overrides: Partial<SessionDetail> = {}): SessionDetail => {
   const summary = makeSessionSummary(overrides);
@@ -508,7 +529,7 @@ export const makeSessionDetail = (overrides: Partial<SessionDetail> = {}): Sessi
  * What `GET /api/agenda/{token}` serves: a mirror of the allowlist
  * session_agenda_data() in api/_lib/agenda.php (test-only; the PHP is the
  * contract). Block titles, durations, used categories, days, rooms and what
- * the times need; notes/material "", persons [], no fields, teams or
+ * the times need; notes "", persons [], no fields, teams or
  * descriptions; group and breakout titles "" and without colour.
  */
 export const toAgendaData = (data: WorkshopData): WorkshopData => {
@@ -527,7 +548,6 @@ export const toAgendaData = (data: WorkshopData): WorkshopData => {
       blockTypeId,
       duration: typeof raw.duration === 'number' && Number.isFinite(raw.duration) ? raw.duration : 0,
       notes: '',
-      material: '',
     };
     for (const key of ['durationLocked', 'parallel', 'sameInAllBreakouts']) if (typeof raw[key] === 'boolean') out[key] = raw[key];
     for (const key of ['lanes', 'laneIndex']) if (Number.isInteger(raw[key])) out[key] = raw[key];
@@ -801,11 +821,14 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   };
 
   // ── Field visibility, like api/_lib/field_visibility.php ──
-  /** The plan as `readerId` may read it: the owner everything, everyone else without the fields hidden from them. */
+  /**
+   * The plan as `readerId` may read it: the owner everything, everyone else without the fields hidden
+   * from them. Like session_data_for_reader(), a stored plan in the old format is upgraded first.
+   */
   const readableData = (session: FakeSession, readerId: number | null): WorkshopData =>
     readerId !== null && readerId === session.ownerId
-      ? structuredClone(session.data)
-      : redactPlanFields(structuredClone(session.data), audienceForUser(session.data, readerId));
+      ? structuredClone(upgradePlanData(session.data))
+      : redactPlanFields(structuredClone(upgradePlanData(session.data)), audienceForUser(session.data, readerId));
   const hiddenFieldCountFor = (session: FakeSession, readerId: number | null): number =>
     readerId !== null && readerId === session.ownerId ? 0 : countHiddenFields(session.data, audienceForUser(session.data, readerId));
   /** Who reads each field hidden from `readerId` (ids only), like hiddenFieldAudiences in session_detail_out(). */
@@ -950,6 +973,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     }
     return structuredClone(value) as unknown as WorkshopData;
   };
+  /** Like the server (plan_upgrade.php): old-format data (material, field type "text") is stored upgraded. */
+  const upgraded = (data: WorkshopData, maxFields = MAX_FIELDS): WorkshopData => upgradePlanData(data, { maxFields });
 
   const validateAccount = (body: Record<string, unknown>, fields: ('name' | 'email' | 'password')[], exceptUserId?: number) => {
     const errors: Record<string, string> = {};
@@ -1140,7 +1165,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (b.origin !== undefined && b.origin !== null && !['new', 'import', 'copy'].includes(b.origin as string)) {
       throw validation({ origin: 'origin muss "new", "import" oder "copy" sein.' });
     }
-    const data = b.data === undefined || b.data === null ? emptySessionData() : validData(b.data);
+    const data = b.data === undefined || b.data === null ? newSessionData() : upgraded(validData(b.data));
     const copies = b.attachmentsFrom === undefined ? [] : attachmentsToCopy(b.attachmentsFrom, data);
     const session = api.addSession({ ownerId: me(), data, updatedBy: me() });
     if (copies.length > 0) api.attachments.set(session.id, copies);
@@ -1227,6 +1252,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         throw new HttpError(403, 'visibility_owner_only', 'Nur die Eigentümer*in kann ändern, wer eingeschränkte Felder sieht.', undefined, { reason: violation });
       }
     }
+    // After the hidden fields came back (20-field limit), like session_store_versioned().
+    saved = upgraded(saved);
     if (hasRestrictedFields(session.data)) rememberRemovedHidden(session, session.data, saved);
     else session.removedHidden.clear();
     session.data = saved;
@@ -1634,7 +1661,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
    * fields hidden from them in the version or now, and without restricted
    * fields of the version that no longer exist.
    */
-  const versionReadable = (session: FakeSession, data: WorkshopData, readerId: number): { data: WorkshopData; hiddenFieldCount: number; hiddenIds: Set<string> } => {
+  const versionReadable = (session: FakeSession, stored: WorkshopData, readerId: number): { data: WorkshopData; hiddenFieldCount: number; hiddenIds: Set<string> } => {
+    // Versions are never rewritten; they are upgraded when read (version_data_for_reader()).
+    const data = upgradePlanData(stored);
     if (readerId === session.ownerId) return { data: structuredClone(data), hiddenFieldCount: 0, hiddenIds: new Set() };
     const thenAudience = audienceForUser(data, readerId);
     const nowAudience = audienceForUser(session.data, readerId);
@@ -1717,7 +1746,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   };
   /** The incoming data of a restore by `userId` (version_restore_incoming + session_prepare_write's merge-back). */
   const restoreIncoming = (session: FakeSession, version: FakeVersion, userId: number): WorkshopData => {
-    if (userId === session.ownerId) return structuredClone(version.data);
+    if (userId === session.ownerId) return structuredClone(upgradePlanData(version.data));
     const { data } = versionReadable(session, version.data, userId);
     // Restricted fields the person may still read keep today's audience (only the owner changes it).
     const nowFields = new Map(getPlanFields(session.data).map((field) => [field.id, field]));

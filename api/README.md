@@ -14,8 +14,8 @@ api/
 ├── .htaccess          Apache: leitet /api/* auf index.php, sperrt Interna, reicht
 │                      den Authorization-Header durch (CGIPassAuth)
 ├── .user.ini          PHP-Upload-Grenzen für PHP-FPM/Shared Hosting (wie im Dockerfile)
-├── cli.php            Kommandozeile (create-admin, reset-password, migrate, gc-attachments,
-│                      history-cleanup, mcp-revoke, mcp-cleanup, mail-test)
+├── cli.php            Kommandozeile (create-admin, reset-password, migrate, data-upgrade-report,
+│                      gc-attachments, history-cleanup, mcp-revoke, mcp-cleanup, mail-test)
 ├── dev-router.php     Router für `php -S` (nur Entwicklung, wird nicht deployt)
 └── _lib/              Interne Module (per .htaccess gesperrt)
     ├── bootstrap.php  Lädt alles, prüft PHP-Version, liest .env
@@ -371,6 +371,37 @@ Abschnitt „E-Mail-Versand (SMTP)“.
 - **Limits:** 30 E-Mails je Admin und 5 je Empfänger*in in 15 Minuten, 10 Testmails je Admin,
   `SP_MAIL_DAILY_LIMIT` (200) je Tag für die Instanz. Jede E-Mail steht 90 Tage in `mail_log`
   (ohne Zugangsdaten); die letzten 20 zeigt die Oberfläche.
+
+## Update mit Datenformat-Umstellung (Migration 14)
+
+Migration 14 ändert kein Schema, sondern schreibt die Pläne aller Sessions in das neue Format um
+(eingebautes „Material“ → eigenes Feld „Material“, Feldtyp „text“ → „Text“/`longtext`; Regeln in
+`docs/API.md`, „Datenformat-Umstellung (Version 14)“). Sie läuft wie alle Migrationen beim ersten
+Request nach dem Update (mit Lock), in Stapeln, ohne Versionssprung der Sessions; bricht sie ab
+(Zeitlimit, Neustart), setzt der nächste Request fort. Zeilen, deren Umstellung die Nachprüfung
+nicht besteht, bleiben unverändert und stehen im Fehlerprotokoll (`[sessionplan] Migration 14:
+…`); sie werden beim Lesen weiter umgestellt.
+
+- **Vorher prüfen (nur lesend):** `php api/cli.php data-upgrade-report` zählt Sessions im alten
+  Format, Einträge mit Material, was davon wegfallen bzw. in ein Feld oder die Notizen wandern
+  würde, Felder vom Typ „text“ und Bausteine der Bibliotheken mit Material.
+- **Große Installationen:** vor dem Freischalten `php api/cli.php migrate` ausführen, dann
+  wartet kein Request auf die Umstellung.
+- **SQLite:** Bevor die Umstellung etwas schreibt, sichert der Server die Datenbank mit
+  `VACUUM INTO` nach `SP_DATA_DIR/sessionplan-before-m14-<UTC-Zeit>.sqlite` (Rechte `0600`,
+  die neuesten 3 solcher Sicherungen bleiben, Pfad im Fehlerprotokoll). Gibt es schon eine
+  Sicherung für Migration 14 (z. B. nach einem abgebrochenen Lauf), nimmt er keine neue. Prüft
+  vorher, ob im Verzeichnis Platz für die doppelte Datenbankgröße ist. Misslingt die Sicherung
+  (kein Platz, keine Schreibrechte), läuft die Umstellung nicht – ebenso keine spätere Migration
+  –, der Fehler steht im Protokoll, und der nächste Request versucht es erneut; die App läuft
+  solange mit den alten Daten weiter (sie stellt beim Lesen um). Braucht SQLite ≥ 3.27 (PHP 8.3
+  bringt das mit). Die Sicherung nach erfolgreichem Update von Hand löschen, wenn sie nicht mehr
+  gebraucht wird.
+- **MySQL/MariaDB:** Der Server legt **keine** Sicherung an. Vor dem Update ein Backup machen
+  (siehe „Backups“, `mysqldump --single-transaction --hex-blob …`).
+- Gespeicherte Versionen werden nicht umgeschrieben; die App stellt sie beim Anzeigen,
+  Vergleichen und Wiederherstellen um. Wurde Material einer Session verschoben, steht im
+  Aktivitätsprotokoll ein Eintrag „Automatisch“ (der Server selbst).
 
 ## Backups
 

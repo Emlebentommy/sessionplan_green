@@ -44,10 +44,10 @@ const sample = (): WorkshopData => makeWorkshop({
   ],
   teams: [{ id: 't-tech', name: 'Technik', color: '#0891B2' }],
   fields: [
-    { id: 'f-pub', name: 'Raum', type: 'text' },
+    { id: 'f-pub', name: 'Raum', type: 'longtext' },
     { id: 'f-tech', name: 'Regie', type: 'longtext', visibleTo: { teamIds: ['t-tech'] } },
-    { id: 'f-ben', name: 'Ben', type: 'text', visibleTo: { personIds: ['p-ben'] } },
-    { id: 'f-owner', name: 'Nur ich', type: 'text', visibleTo: {} },
+    { id: 'f-ben', name: 'Ben', type: 'longtext', visibleTo: { personIds: ['p-ben'] } },
+    { id: 'f-owner', name: 'Nur ich', type: 'longtext', visibleTo: {} },
   ],
   items: [
     makeBlock({ id: 'a', fieldValues: { 'f-pub': 'Saal 1', 'f-tech': 'GEHEIM-a', 'f-ben': 'GEHEIM-ben', 'f-owner': 'GEHEIM-owner', orphan: 'GEHEIM-x' } }),
@@ -128,7 +128,7 @@ describe('redactPlanFields', () => {
 
   it('drops the fields key and empty fieldValues when nothing is left', () => {
     const data = makeWorkshop({
-      fields: [{ id: 'x', name: 'X', type: 'text', visibleTo: {} }],
+      fields: [{ id: 'x', name: 'X', type: 'longtext', visibleTo: {} }],
       items: [makeBlock({ id: 'i', fieldValues: { x: 'GEHEIM' } })],
     });
     const out = redactPlanFields(data, PUBLIC_AUDIENCE);
@@ -138,7 +138,7 @@ describe('redactPlanFields', () => {
 
   it('hides every definition sharing an id with a hidden one (fail closed)', () => {
     const data = makeWorkshop({
-      fields: [{ id: 'x', name: 'a', type: 'text' }, { id: 'x', name: 'b', type: 'text', visibleTo: {} }],
+      fields: [{ id: 'x', name: 'a', type: 'longtext' }, { id: 'x', name: 'b', type: 'longtext', visibleTo: {} }],
       items: [makeBlock({ id: 'i', fieldValues: { x: 'GEHEIM' } })],
     });
     expect(JSON.stringify(redactPlanFields(data, PUBLIC_AUDIENCE))).not.toContain('GEHEIM');
@@ -147,7 +147,7 @@ describe('redactPlanFields', () => {
 
   it('returns the same object without restricted fields (fast path)', () => {
     const data = makeWorkshop({
-      fields: [{ id: 'x', name: 'X', type: 'text' }],
+      fields: [{ id: 'x', name: 'X', type: 'longtext' }],
       items: [makeBlock({ fieldValues: { x: '1', orphan: '2' } })],
     });
     expect(redactPlanFields(data, PUBLIC_AUDIENCE)).toBe(data);
@@ -185,9 +185,9 @@ describe('visibleTo in field mutations', () => {
   });
 
   it('creates, adds, changes and lifts restrictions', () => {
-    const created = createPlanField('Regie', 'text', { visibleTo: { teamIds: ['t', 't'] } });
+    const created = createPlanField('Regie', 'longtext', { visibleTo: { teamIds: ['t', 't'] } });
     expect(created.visibleTo).toEqual({ teamIds: ['t'] });
-    expect('visibleTo' in createPlanField('Raum', 'text', { visibleTo: null })).toBe(false);
+    expect('visibleTo' in createPlanField('Raum', 'longtext', { visibleTo: null })).toBe(false);
 
     let data = addField(makeWorkshop(), created);
     expect(field(data, created.id).visibleTo).toEqual({ teamIds: ['t'] });
@@ -203,26 +203,26 @@ describe('visibleTo in field mutations', () => {
   });
 
   it('counts fields hidden from this person towards the limit', () => {
-    const data = makeWorkshop({ fields: Array.from({ length: 18 }, (_, i) => ({ id: `f${i}`, name: `F${i}`, type: 'text' as const })) });
+    const data = makeWorkshop({ fields: Array.from({ length: 18 }, (_, i) => ({ id: `f${i}`, name: `F${i}`, type: 'longtext' as const })) });
     expect(canAddField(data)).toBe(true);
     expect(canAddField(data, 18)).toBe(false);
-    expect(ids(addField(data, createPlanField('Neu', 'text'), 18))).toHaveLength(18);
-    expect(ids(addField(data, createPlanField('Neu', 'text'), 19))).toHaveLength(19);
+    expect(ids(addField(data, createPlanField('Neu', 'longtext'), 18))).toHaveLength(18);
+    expect(ids(addField(data, createPlanField('Neu', 'longtext'), 19))).toHaveLength(19);
   });
 
   it('keeps visibleTo on import and never turns a malformed one into "everyone"', () => {
     const data = makeWorkshop({
       fields: [
-        { id: 'a', name: 'A', type: 'text', visibleTo: { teamIds: ['t', 't'] } },
-        { id: 'b', name: 'B', type: 'text', visibleTo: 'kaputt' as unknown as PlanField['visibleTo'] },
-        { id: 'c', name: 'C', type: 'text' },
+        { id: 'a', name: 'A', type: 'longtext', visibleTo: { teamIds: ['t', 't'] } },
+        { id: 'b', name: 'B', type: 'longtext', visibleTo: 'kaputt' as unknown as PlanField['visibleTo'] },
+        { id: 'c', name: 'C', type: 'longtext' },
       ],
     });
     const cleaned = sanitizePlanFields(data);
     expect(cleaned.fields).toEqual([
-      { id: 'a', name: 'A', type: 'text', visibleTo: { teamIds: ['t'] } },
-      { id: 'b', name: 'B', type: 'text', visibleTo: {} },
-      { id: 'c', name: 'C', type: 'text' },
+      { id: 'a', name: 'A', type: 'longtext', visibleTo: { teamIds: ['t'] } },
+      { id: 'b', name: 'B', type: 'longtext', visibleTo: {} },
+      { id: 'c', name: 'C', type: 'longtext' },
     ]);
   });
 });
@@ -243,7 +243,7 @@ describe('the access rule (only the owner changes who reads a restricted field)'
 
   it('allows edits that leave every restriction and its readers alone', () => {
     expect(visibilityViolation(sample(), after((d) => d.items.pop()), OWNER)).toBeNull();
-    expect(visibilityViolation(sample(), after((d) => d.fields!.push({ id: 'n', name: 'N', type: 'text' })), OWNER)).toBeNull();
+    expect(visibilityViolation(sample(), after((d) => d.fields!.push({ id: 'n', name: 'N', type: 'longtext' })), OWNER)).toBeNull();
     expect(visibilityViolation(sample(), after((d) => d.fields!.splice(1, 1)), OWNER)).toBeNull();
     expect(visibilityViolation(sample(), after((d) => { delete d.persons[0].userId; }), OWNER)).toBeNull();
     expect(visibilityViolation(sample(), after((d) => { d.fields![1].visibleTo = { teamIds: ['t-tech', 't-tech'] }; }), OWNER)).toBeNull();
@@ -255,7 +255,7 @@ describe('the access rule (only the owner changes who reads a restricted field)'
     expect(visibilityViolation(sample(), after((d) => { d.fields![1].visibleTo = { personIds: ['p-ben'] }; }), OWNER)).toBe('changed');
     expect(visibilityViolation(sample(), after((d) => { delete d.fields![1].visibleTo; }), OWNER)).toBe('changed');
     expect(visibilityViolation(sample(), after((d) => { d.fields![0].visibleTo = {}; }), OWNER)).toBe('changed');
-    expect(visibilityViolation(sample(), after((d) => d.fields!.push({ id: 'n', name: 'N', type: 'text', visibleTo: {} })), OWNER)).toBe('added');
+    expect(visibilityViolation(sample(), after((d) => d.fields!.push({ id: 'n', name: 'N', type: 'longtext', visibleTo: {} })), OWNER)).toBe('added');
   });
 
   it('refuses changes that let another account read a restricted field', () => {

@@ -238,7 +238,7 @@ describe('session endpoints', () => {
       data: {
         ...emptySessionData('Parteitag'),
         persons: [{ id: 'p1', name: 'Geheimname', color: '#1d4ed8', userId: 3 }],
-        fields: [{ id: 'f1', name: 'Geheimfeld', type: 'text' }],
+        fields: [{ id: 'f1', name: 'Geheimfeld', type: 'longtext' }],
         items: [makeBlock({ id: 'b1', title: 'Begrüßung', duration: 15, notes: 'Geheime Notiz', personIds: ['p1'], fieldValues: { f1: 'geheim' } })],
       },
     });
@@ -253,7 +253,7 @@ describe('session endpoints', () => {
     expect(api.requestsTo('GET', `/agenda/${agendaToken}`)).toHaveLength(1);
     expect(agenda).toMatchObject({ title: 'Parteitag', version: 1 });
     expect(agenda.data.items).toEqual([
-      { id: 'b1', type: 'block', title: 'Begrüßung', blockTypeId: null, duration: 15, notes: '', material: '' },
+      { id: 'b1', type: 'block', title: 'Begrüßung', blockTypeId: null, duration: 15, notes: '' },
     ]);
     expect(agenda.data.persons).toEqual([]);
     expect(agenda.data).not.toHaveProperty('fields');
@@ -395,7 +395,7 @@ describe('attachment endpoints', () => {
     expect(list.usage.sessionBytes).toBe(10);
     // A saved version that mentions the file holds it (AttachmentInfo.inVersions).
     const held = structuredClone(api.sessions.get(session.id)!.data);
-    held.items = [{ id: 'b1', type: 'block', title: 'B', duration: 10, notes: '', material: '', blockTypeId: null, fieldValues: { f1: [ref] } }];
+    held.items = [{ id: 'b1', type: 'block', title: 'B', duration: 10, notes: '', blockTypeId: null, fieldValues: { f1: [ref] } }];
     api.addVersion(session.id, { data: held });
     expect((await listAttachments(session.id)).attachments).toEqual([expect.objectContaining({ referenced: false, inVersions: true })]);
     expect(sessionAttachmentUrl(session.id, ref.attachmentId)).toBe(`/api/sessions/${session.id}/attachments/${ref.attachmentId}`);

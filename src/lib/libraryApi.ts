@@ -22,6 +22,7 @@ import { ApiError } from '@/lib/api/client';
 import { getLibrary, putLibrary } from '@/lib/api/me';
 import type { Locale } from '@/lib/i18n';
 import type { WorkshopData, WorkshopItem } from '@/types/workshop';
+import { upgradeLibraryItem, upgradePlanData } from '@/lib/plan-upgrade';
 
 export interface BlockTemplate {
   id: string;
@@ -70,17 +71,22 @@ export const DEFAULT_LIBRARY_PATHS: Record<Locale, string> = {
  * whenever they change, and keep the previous files to recognise unchanged
  * entries (see {@link LEGACY_DEFAULT_LIBRARY_PATHS}).
  * 2: categories and entries for assemblies (Antrag, Wahl, Abstimmung …).
+ * 3: without the built-in „Material“; templates start with „Notizen“ and
+ *    „Regie“ side by side, like a new session (wave 6).
  */
-export const DEFAULTS_VERSION = 2;
+export const DEFAULTS_VERSION = 3;
 
 /**
- * The built-in library of version 1 (workshop categories), per language. Only
- * read by {@link migrateDefaults} to tell unchanged built-in entries apart.
+ * The built-in libraries of the older versions (1: workshop categories,
+ * 2: assemblies with material), every language. Only read by
+ * {@link migrateDefaults} to tell unchanged built-in entries apart.
  */
-export const LEGACY_DEFAULT_LIBRARY_PATHS: Record<Locale, string> = {
-  de: '/data/defaultLibrary.v1.json',
-  en: '/data/defaultLibrary.v1.en.json',
-};
+export const LEGACY_DEFAULT_LIBRARY_PATHS: readonly string[] = [
+  '/data/defaultLibrary.v1.json',
+  '/data/defaultLibrary.v1.en.json',
+  '/data/defaultLibrary.v2.json',
+  '/data/defaultLibrary.v2.en.json',
+];
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
@@ -96,7 +102,8 @@ const toBlock = (raw: unknown, fallbackDate: string): BlockTemplate | null => {
     id: raw.id,
     name: raw.name,
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : fallbackDate,
-    item: raw.item as unknown as WorkshopItem,
+    // Entries saved before wave 6 may carry material: it moves into fieldValues["material-field"].
+    item: upgradeLibraryItem(raw.item) as unknown as WorkshopItem,
     ...(raw.isDefault === true ? { isDefault: true } : {}),
   };
 };
@@ -108,7 +115,7 @@ const toTemplate = (raw: unknown, fallbackDate: string): WorkshopTemplate | null
     id: raw.id,
     name: raw.name,
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : fallbackDate,
-    data: raw.data as unknown as WorkshopData,
+    data: upgradePlanData(raw.data) as unknown as WorkshopData,
     ...(raw.isDefault === true ? { isDefault: true } : {}),
   };
 };
@@ -229,8 +236,8 @@ export const loadDefaultLibrary = async (locale: Locale): Promise<LibraryDocumen
 
 // ── Migration of the built-in entries ───────────────────────────────────────
 
-/** IDs of the built-in entries of version 1 (`default-block-1`, `default-template-2` …). */
-const LEGACY_DEFAULT_ID = /^default-(block|template)-\d+$/;
+/** IDs of the built-in entries of versions 1 and 2 (`default-block-1`, `default-template-v2-2` …). */
+const LEGACY_DEFAULT_ID = /^default-(block|template)-(v2-)?\d+$/;
 
 /**
  * True when the library may still hold built-in entries of an older version,
@@ -301,8 +308,7 @@ export const migrateDefaults = async (library: LibraryDocument, fallbackLocale: 
   const locale = library.seededLocale ?? fallbackLocale;
   const [defaults, ...legacy] = await Promise.all([
     loadDefaultLibrary(locale),
-    loadLibraryFile(LEGACY_DEFAULT_LIBRARY_PATHS.de),
-    loadLibraryFile(LEGACY_DEFAULT_LIBRARY_PATHS.en),
+    ...LEGACY_DEFAULT_LIBRARY_PATHS.map(loadLibraryFile),
   ]);
   return replaceLegacyDefaults(library, legacy, defaults);
 };

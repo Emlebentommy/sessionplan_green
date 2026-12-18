@@ -73,7 +73,7 @@ function h_activity_list(Request $request): ApiResponse
     if ($actor === '') {
         $actor = null;
     }
-    if ($actor !== null && !preg_match('/^(?:u:[1-9][0-9]{0,9}(?::g:[1-9][0-9]{0,9})?|deleted)$/D', $actor)) {
+    if ($actor !== null && !preg_match('/^(?:u:[1-9][0-9]{0,9}(?::g:[1-9][0-9]{0,9})?|deleted|system)$/D', $actor)) {
         fail(400, 'bad_request', 'actor ist ungültig.');
     }
     return ok(activity_page($session, $request->userId(), $limit, $before, $actor));

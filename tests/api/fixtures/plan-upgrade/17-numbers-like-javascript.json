@@ -1,0 +1,226 @@
+{
+    "name": "17-numbers-like-javascript",
+    "description": "Zahlen als Material werden wie String(n) in JavaScript zu Text.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "material": {
+                "enabled": true,
+                "width": "full"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": 1.5
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "material": 1.0e+21
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": "",
+                "material": 1.0e-7
+            },
+            {
+                "id": "d",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "d",
+                "duration": 10,
+                "notes": "",
+                "material": 1.2345678901234568e+20
+            },
+            {
+                "id": "e",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "e",
+                "duration": 10,
+                "notes": "",
+                "material": -42
+            },
+            {
+                "id": "f",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "f",
+                "duration": 10,
+                "notes": "",
+                "material": 0.1
+            },
+            {
+                "id": "g",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "g",
+                "duration": 10,
+                "notes": "",
+                "material": 100
+            },
+            {
+                "id": "h",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "h",
+                "duration": 10,
+                "notes": "",
+                "material": 0
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "1.5"
+                }
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "1e+21"
+                }
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "1e-7"
+                }
+            },
+            {
+                "id": "d",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "d",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "123456789012345680000"
+                }
+            },
+            {
+                "id": "e",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "e",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "-42"
+                }
+            },
+            {
+                "id": "f",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "f",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "0.1"
+                }
+            },
+            {
+                "id": "g",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "g",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "100"
+                }
+            },
+            {
+                "id": "h",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "h",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "0"
+                }
+            }
+        ],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Material",
+                "type": "longtext",
+                "width": "full"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 8,
+        "materialDropped": 0,
+        "materialEnabled": true,
+        "materialTarget": "field",
+        "materialFieldId": "material-field",
+        "builtinMaterialRemoved": true,
+        "textFields": []
+    }
+}

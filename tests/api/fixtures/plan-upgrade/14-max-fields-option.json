@@ -1,0 +1,96 @@
+{
+    "name": "14-max-fields-option",
+    "description": "maxFields 2 (z. B. 20 minus unsichtbare Felder): bei 2 Feldern gehen die Werte an die Notizen.",
+    "options": {
+        "maxFields": 2
+    },
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "x",
+                "name": "X",
+                "type": "longtext"
+            },
+            {
+                "id": "y",
+                "name": "Y",
+                "type": "link"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": "Beamer"
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "fields": [
+            {
+                "id": "x",
+                "name": "X",
+                "type": "longtext"
+            },
+            {
+                "id": "y",
+                "name": "Y",
+                "type": "link"
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "Material: Beamer"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 1,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": "notes",
+        "materialFieldId": null,
+        "builtinMaterialRemoved": false,
+        "textFields": []
+    }
+}

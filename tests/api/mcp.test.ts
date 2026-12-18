@@ -539,7 +539,12 @@ describe("tools", () => {
     expect(session.data.workshop).toMatchObject({ description: "", date: null, startTime: "09:00" });
     expect(session.data.workshop.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     const first = session.data.items[0];
-    expect(first).toMatchObject({ type: "block", title: "Ankommen", notes: "", material: "", blockTypeId: "break" });
+    expect(first).toMatchObject({ type: "block", title: "Ankommen", notes: "", blockTypeId: "break" });
+    expect(first).not.toHaveProperty("material");
+    // Without fields and builtinFields: the defaults of a new session („Notizen“ + „Regie“, half width each).
+    expect(session.data.fields).toEqual([{ id: "text-field", name: "Regie", type: "longtext", width: "half" }]);
+    expect(session.data.builtinFields).toEqual({ notes: { width: "half" } });
+    expect(created.warnings.join(" ")).toContain('the own text field "Regie" (id "text-field", half width)');
     expect(first.id).toMatch(/^mcp-[A-Za-z0-9]{8}$/);
     expect(session.data.items[1].children[0].blockTypeId).toBeNull();
     const ids = [first.id, session.data.items[1].id, ...session.data.items[1].children.map((c: Json) => c.id)];
@@ -627,7 +632,7 @@ describe("tools", () => {
         teams: [{ id: "t1", name: "Moderation", color: "#0891B2" }],
         persons: [{ id: "p1", name: "Kim", color: "#123456", teamId: "t1" }],
         fields: [
-          { id: "f-text", name: "Ansprechperson", type: "text" },
+          { id: "f-text", name: "Ansprechperson", type: "longtext" },
           { id: "f-link", name: "Unterlagen", type: "link" },
           { id: "f-file", name: "Dateien", type: "file" },
         ],
@@ -649,7 +654,7 @@ describe("tools", () => {
       data: workshop("Felder kaputt", {
         teams: [{ id: "t1", name: "A", color: "#000000" }],
         persons: [{ id: "p1", name: "Kim", color: "#123456", teamId: "t9" }],
-        fields: [{ id: "f1", name: "Text", type: "text" }, { id: "f2", name: "Link", type: "link" }, { id: "f3", name: "Datei", type: "file" }],
+        fields: [{ id: "f1", name: "Text", type: "longtext" }, { id: "f2", name: "Link", type: "link" }, { id: "f3", name: "Datei", type: "file" }],
         items: [
           { id: "g", type: "group", title: "G", duration: 5, color: "lila", children: [] },
           item("a", "A", {
@@ -692,7 +697,7 @@ describe("tools", () => {
     expect(await check({ fl: { url: "https://example.org" } })).toContain("data.items[0].fieldValues.fl: must be string or array, got object");
   });
 
-  it("accepts field widths and the settings of notes and material, and normalises automatic away", async () => {
+  it("accepts field widths and the notes width and normalises automatic away; older data is upgraded with warnings", async () => {
     const res = await toolOk(users.owner.pat, "create_session", {
       data: workshop("Breiten", {
         fields: [
@@ -704,21 +709,31 @@ describe("tools", () => {
         items: [item("a", "A", { material: "Stimmkarten" })],
       }),
     });
-    // Material is on: no warning about hidden material.
-    expect(res.warnings.join(" ")).not.toContain("material");
+    const warnings = res.warnings.join("\n");
+    expect(warnings).toContain('fields[0].type "text" is no longer supported');
+    expect(warnings).toContain('fields[1].type "text" is no longer supported');
+    expect(warnings).toContain('1 item(s) carried "material", which is no longer part of the format: it was moved into the own field "Material" (fields[].id "material-field")');
+    expect(warnings).toContain("builtinFields.material is no longer part of the format");
+    expect(warnings).not.toContain("default fields");
     const data = (await users.owner.client.get(`/api/sessions/${res.sessionId}`)).body.session.data;
+    // The former one-line type is stored as longtext; an automatic width becomes half.
     expect(data.fields).toEqual([
-      { id: "f1", name: "Redner*in", type: "text", width: "half" },
-      { id: "f2", name: "Antragsnummer", type: "text" },
+      { id: "f1", name: "Redner*in", type: "longtext", width: "half" },
+      { id: "f2", name: "Antragsnummer", type: "longtext", width: "half" },
       { id: "f3", name: "Antragstext", type: "longtext" },
+      { id: "material-field", name: "Material", type: "longtext", width: "half" },
     ]);
-    expect(data.builtinFields).toEqual({ notes: { width: "third" }, material: { enabled: true } });
+    expect(data.builtinFields).toEqual({ notes: { width: "third" } });
+    expect(data.items[0]).not.toHaveProperty("material");
+    expect(data.items[0].fieldValues).toEqual({ "material-field": "Stimmkarten" });
 
-    // Empty settings and null go away entirely.
+    // Empty settings and null go away entirely (and with them the defaults of a new session: the key was sent).
     const empty = await toolOk(users.owner.pat, "create_session", {
       data: workshop("Leer", { builtinFields: { notes: { width: "auto" }, material: null }, items: [item("a", "A")] }),
     });
-    expect((await users.owner.client.get(`/api/sessions/${empty.sessionId}`)).body.session.data).not.toHaveProperty("builtinFields");
+    const emptyData = (await users.owner.client.get(`/api/sessions/${empty.sessionId}`)).body.session.data;
+    expect(emptyData).not.toHaveProperty("builtinFields");
+    expect(emptyData).not.toHaveProperty("fields");
     const none = await toolOk(users.owner.pat, "create_session", { data: workshop("Null", { builtinFields: null, items: [item("a", "A")] }) });
     expect((await users.owner.client.get(`/api/sessions/${none.sessionId}`)).body.session.data).not.toHaveProperty("builtinFields");
   });
@@ -726,37 +741,55 @@ describe("tools", () => {
   it("rejects unknown widths and unknown settings with path messages", async () => {
     const bad = await toolError(users.owner.pat, "create_session", {
       data: workshop("Breiten kaputt", {
-        fields: [{ id: "f1", name: "Text", type: "text", width: "quarter" }],
-        builtinFields: { notes: { width: "half", hidden: true }, material: { enabled: "ja" }, foo: {} },
+        fields: [{ id: "f1", name: "Text", type: "longtext", width: "quarter" }, { id: "f2", name: "Datum", type: "date" }],
+        builtinFields: { notes: { width: "half", hidden: true }, foo: {} },
         items: [item("a", "A")],
       }),
     });
     expect(bad).toContain("data.fields[0].width");
+    expect(bad).toContain("data.fields[1].type");
     expect(bad).toContain("data.builtinFields.notes.hidden: unknown property");
-    expect(bad).toContain("data.builtinFields.material.enabled: must be boolean");
     expect(bad).toContain("data.builtinFields.foo: unknown property");
+    // The schema itself knows no material any more (the validator upgrades it before the check).
+    const schema = (await toolOk(users.owner.pat, "get_session_format")).schema;
+    expect(schema.$defs.item.properties).not.toHaveProperty("material");
+    expect(schema.$defs.item.required).not.toContain("material");
+    expect(schema.properties.builtinFields.properties).not.toHaveProperty("material");
+    expect(schema.$defs.field.properties.type.enum).toEqual(["longtext", "link", "file"]);
   });
 
-  it("warns when items carry material while it is switched off (it stays stored)", async () => {
-    const off = await toolOk(users.owner.pat, "create_session", {
-      data: workshop("Material aus", {
-        items: [item("a", "A", { material: "Stimmkarten" }), { id: "g", type: "group", title: "G", duration: 5, material: "  ", children: [item("b", "B", { material: "Mikrofon" })] }],
+  it("moves material of older data into the own field „Material“ and keeps every text, also library texts", async () => {
+    const res = await toolOk(users.owner.pat, "create_session", {
+      data: workshop("Material", {
+        items: [item("a", "A", { material: "Stimmkarten" }), { id: "g", type: "group", title: "G", duration: 5, material: "  ", children: [item("b", "B", { material: 7 })] }],
         days: [{ id: "day-1" }, { id: "day-2", items: [item("c", "C", { material: "Flipchart" })] }],
       }),
     });
-    const warning = off.warnings.find((w: string) => w.includes("material"));
-    expect(warning).toContain("3 item(s) carry material");
-    expect(warning).toContain("builtinFields.material.enabled");
-    const data = (await users.owner.client.get(`/api/sessions/${off.sessionId}`)).body.session.data;
-    expect(data.items[0].material).toBe("Stimmkarten");
-    expect(data).not.toHaveProperty("builtinFields");
+    const warnings = res.warnings.join("\n");
+    expect(warnings).toContain('3 item(s) carried "material"');
+    // No fields or builtinFields were sent: the defaults of a new session come first, then „Material“.
+    expect(warnings).toContain("default fields of a new session");
+    const data = (await users.owner.client.get(`/api/sessions/${res.sessionId}`)).body.session.data;
+    expect(data.fields.map((f: Json) => f.id)).toEqual(["text-field", "material-field"]);
+    expect(data.items[0].fieldValues).toEqual({ "material-field": "Stimmkarten" });
+    expect(data.items[1]).not.toHaveProperty("fieldValues");
+    expect(data.items[1].children[0].fieldValues).toEqual({ "material-field": "7" });
+    expect(data.days[1].items[0].fieldValues).toEqual({ "material-field": "Flipchart" });
+    expect(JSON.stringify(data)).not.toContain('"material"');
 
-    const disabled = await toolOk(users.owner.pat, "create_session", {
-      data: workshop("Material false", { builtinFields: { material: { enabled: false } }, items: [item("a", "A", { material: "Stimmkarten" })] }),
-    });
-    expect(disabled.warnings.join(" ")).toContain("1 item(s) carry material");
-    const without = await toolOk(users.owner.pat, "create_session", { data: workshop("Ohne Material", { items: [item("a", "A")] }) });
+    const without = await toolOk(users.owner.pat, "create_session", { data: workshop("Ohne Material", { fields: [], items: [item("a", "A")] }) });
     expect(without.warnings.join(" ")).not.toContain("material");
+  });
+
+  it("puts material into the notes when the session already has 20 fields (hidden ones count)", async () => {
+    const fields = Array.from({ length: 20 }, (_, i) => ({ id: `f${i}`, name: `F${i}`, type: "longtext" }));
+    const res = await toolOk(users.owner.pat, "create_session", {
+      data: workshop("Voll", { fields, items: [item("a", "A", { notes: "Hallo", material: "Beamer" })] }),
+    });
+    expect(res.warnings.join(" ")).toContain('the session already has the maximum of 20 fields, so it was appended to the notes of those items ("Material: …")');
+    const data = (await users.owner.client.get(`/api/sessions/${res.sessionId}`)).body.session.data;
+    expect(data.fields).toHaveLength(20);
+    expect(data.items[0].notes).toBe("Hallo\n\nMaterial: Beamer");
   });
 
   it("returns widths and builtinFields with get_session and keeps them in a round trip; omitted settings are kept, null resets them", async () => {
@@ -765,29 +798,34 @@ describe("tools", () => {
       builtinFields: { notes: { width: "half" }, material: { enabled: true, width: "half" } },
       items: [item("a", "A", { material: "Stimmkarten" })],
     });
+    // Stored through REST in the old format: the server upgrades it on create.
     const id = (await users.owner.client.post("/api/sessions", { data: doc })).body.session.id;
     const current = await toolOk(users.owner.pat, "get_session", { session: id });
-    expect(current.data.builtinFields).toEqual({ notes: { width: "half" }, material: { enabled: true, width: "half" } });
-    expect(current.data.fields[0].width).toBe("half");
+    expect(current.data.builtinFields).toEqual({ notes: { width: "half" } });
+    expect(current.data.fields).toEqual([
+      { id: "f1", name: "Redner*in", type: "longtext", width: "half" },
+      { id: "material-field", name: "Material", type: "longtext", width: "half" },
+    ]);
+    expect(current.data.items[0].fieldValues).toEqual({ "material-field": "Stimmkarten" });
     const same = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: current.version, data: current.data });
     expect(same.warnings).toEqual([]);
     let stored = (await users.owner.client.get(`/api/sessions/${id}`)).body.session.data;
     expect(stored.builtinFields).toEqual(current.data.builtinFields);
     expect(stored.fields).toEqual(current.data.fields);
 
-    // A model that rebuilds the plan without the key does not switch material off.
+    // A model that rebuilds the plan without the key keeps the notes width.
     const { builtinFields: _omitted, ...rebuilt } = current.data;
     const kept = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: same.version, data: rebuilt });
     expect(kept.warnings.join(" ")).toContain("builtinFields was missing");
     stored = (await users.owner.client.get(`/api/sessions/${id}`)).body.session.data;
     expect(stored.builtinFields).toEqual(current.data.builtinFields);
 
-    // null resets them: material is off again (and the warning says it is hidden).
+    // null resets them.
     const reset = await toolOk(users.owner.pat, "update_session", { sessionId: id, baseVersion: kept.version, data: { ...current.data, builtinFields: null } });
-    expect(reset.warnings.join(" ")).toContain("1 item(s) carry material");
+    expect(reset.warnings).toEqual([]);
     stored = (await users.owner.client.get(`/api/sessions/${id}`)).body.session.data;
     expect(stored).not.toHaveProperty("builtinFields");
-    expect(stored.items[0].material).toBe("Stimmkarten");
+    expect(stored.items[0].fieldValues).toEqual({ "material-field": "Stimmkarten" });
   });
 
   it("stores „Breite Ansicht“ (layout.wide), normalises the default away and refuses other values", async () => {
@@ -847,11 +885,18 @@ describe("tools", () => {
     expect((await users.owner.client.get(`/api/sessions/${id}`)).body.session.data).not.toHaveProperty("layout");
   });
 
-  it("explains widths and optional material in the rules", async () => {
+  it("explains widths, the field types and the former material in the rules, and returns the default fields", async () => {
     const format = await toolOk(users.owner.pat, "get_session_format");
     const rules = format.rules.join("\n");
     expect(rules).toContain("fields[].width");
-    expect(rules).toContain("builtinFields.material.enabled");
+    expect(rules).toContain('"text" is still accepted and stored as "longtext"');
+    expect(rules).toContain('There is no built-in material any more');
+    expect(rules).toContain("at most 100000 characters");
+    expect(rules).not.toContain("builtinFields.material");
+    expect(format.defaultFields).toEqual({
+      fields: [{ id: "text-field", name: "Regie", type: "longtext", width: "half" }],
+      builtinFields: { notes: { width: "half" } },
+    });
   });
 
   it("accepts default durations of categories (1–1440 whole minutes) and keeps them in a round trip", async () => {
@@ -939,7 +984,8 @@ describe("tools", () => {
 
   it("validates the empty plan of the planner and a rich fixture", async () => {
     const empty = await toolOk(users.owner.pat, "create_session", { data: createEmptyWorkshop() });
-    expect(empty.warnings).toEqual([]);
+    // Only the note about the default fields of a new session (the planner's empty plan has none).
+    expect(empty.warnings).toEqual([expect.stringContaining("default fields of a new session")]);
     const rich = await toolOk(users.owner.pat, "create_session", {
       data: {
         ...createEmptyWorkshop(),

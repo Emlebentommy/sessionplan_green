@@ -10,6 +10,7 @@
  * time it opens the session for the same person.
  */
 import type { WorkshopData } from '@/types/workshop';
+import { upgradePlanData } from '@/lib/plan-upgrade';
 
 const KEY_PREFIX = 'sp:unsaved:';
 
@@ -54,7 +55,8 @@ export const readUnsavedEdits = (sessionId: string, userId: number | null): Unsa
     const raw = sessionStorage.getItem(keyFor(sessionId));
     if (!raw) return null;
     const stash: unknown = JSON.parse(raw);
-    return isStash(stash) && stash.userId === userId ? stash : null;
+    // A stash from before an update may hold the old format (plan-upgrade.ts).
+    return isStash(stash) && stash.userId === userId ? { ...stash, data: upgradePlanData(stash.data) } : null;
   } catch {
     return null;
   }

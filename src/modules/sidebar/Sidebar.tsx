@@ -46,10 +46,8 @@ interface SidebarProps {
   onDeleteTeam?: (id: string) => void;
   /** The plan's own fields and their actions ("Felder"); without `onAddField` the section is not shown. */
   fields?: PlanField[];
-  /** Notes and material (width, material on/off) and their change; without the change their rows have no actions. */
+  /** The notes (width) and their change; without the change their row has no actions. */
   builtinFields?: PlanBuiltinFields;
-  /** Items with material while it is off (the panel says they are hidden). */
-  hiddenMaterialCount?: number;
   onUpdateBuiltinField?: (key: BuiltinFieldKey, updates: BuiltinFieldUpdates) => void;
   onAddField?: (field: NewPlanField) => void;
   onUpdateField?: (id: string, updates: PlanFieldUpdates) => void;
@@ -111,7 +109,6 @@ export const Sidebar = ({
   onDeleteTeam,
   fields = [],
   builtinFields = DEFAULT_PLAN_BUILTINS,
-  hiddenMaterialCount = 0,
   onUpdateBuiltinField,
   onAddField,
   onUpdateField,
@@ -398,7 +395,6 @@ export const Sidebar = ({
                 <FieldsPanel
                   fields={fields}
                   builtinFields={builtinFields}
-                  hiddenMaterialCount={hiddenMaterialCount}
                   onUpdateBuiltinField={onUpdateBuiltinField}
                   isOpen={expandedSections.fields}
                   onToggle={() => handleSectionClick('fields')}

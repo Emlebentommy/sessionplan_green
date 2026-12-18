@@ -366,7 +366,7 @@ describe('Wiederherstellen', () => {
   it('notes hidden fields and Live Mode; says who may restore when only the owner may', async () => {
     const data = {
       ...plan(),
-      fields: [{ id: 'f1', name: 'Geheim', type: 'text', visibleTo: { personIds: [] } }],
+      fields: [{ id: 'f1', name: 'Geheim', type: 'longtext', visibleTo: { personIds: [] } }],
     } as WorkshopData;
     const s = await open({ as: 'edit' }, data, setup);
     s.api.on('GET', /\/compare$/, () => new Response(JSON.stringify({

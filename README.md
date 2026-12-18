@@ -51,7 +51,7 @@ Start live mode to see the time left, what comes next and how far you are ahead 
 ### More
 
 - **History:** see who changed what, save versions and restore them.
-- **Own fields:** text, links or files, optionally visible only to certain people or teams.
+- **Own fields:** text, links or files, optionally visible only to certain people or teams. A new session starts with notes and a text field „Regie“ side by side.
 - **AI connection (MCP):** assistants such as Claude or ChatGPT can read and edit sessions with your permission. They cannot delete or share them.
 - **Look:** light and dark mode, accent colour, font size, and your own logo and app name.
 - **Languages:** German (default) and English.
@@ -76,6 +76,7 @@ For a public server:
 - Always set `SP_SETUP_TOKEN`. Otherwise the first visitor could become admin.
 - Behind a reverse proxy, also set `SP_TRUSTED_PROXY_HEADER` and `SP_FORCE_SECURE_COOKIE=1`.
 - Back up the whole data volume. It holds the database, the attachments and the encryption key for the mail password.
+- Updating from a version that still had the built-in „Material“: the first request converts all sessions (material becomes an own field „Material“). With SQLite the server backs up the database first; with MySQL/MariaDB make a backup yourself before the update. See „Update mit Datenformat-Umstellung“ in the server guide.
 
 All settings, shared hosting, e-mail and backups are described in the [server guide](api/README.md) (in German).
 

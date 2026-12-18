@@ -67,6 +67,7 @@ require_once __DIR__ . '/mail_templates.php';
 require_once __DIR__ . '/handlers/mail.php';
 require_once __DIR__ . '/field_visibility.php';
 require_once __DIR__ . '/history_diff.php';
+require_once __DIR__ . '/plan_upgrade.php';
 require_once __DIR__ . '/history.php';
 require_once __DIR__ . '/handlers/history.php';
 require_once __DIR__ . '/router.php';

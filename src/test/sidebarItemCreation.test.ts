@@ -45,7 +45,6 @@ describe('createBlockOfType', () => {
       title: 'Check-in',
       duration: DEFAULT_BLOCK_DURATION,
       notes: '',
-      material: '',
     });
   });
 
@@ -164,12 +163,18 @@ describe('library entries dropped into the plan', () => {
     return { addItem, onLibraryItemAdded };
   };
 
-  it('reports the added entry (the planner then tells about hidden material)', () => {
-    const entry = makeBlock({ id: 'lib', title: 'Abstimmung', material: 'Stimmkarten' });
+  it('reports the added entry with the ID it got and the library entry (the planner then offers its material)', () => {
+    const entry = makeBlock({ id: 'lib', title: 'Abstimmung', fieldValues: { 'material-field': 'Stimmkarten' } });
     const { addItem, onLibraryItemAdded } = drop({ type: 'library', item: entry }, { id: 'drop-zone-bottom' });
     expect(onLibraryItemAdded).toHaveBeenCalledTimes(1);
-    expect(onLibraryItemAdded).toHaveBeenCalledWith(addItem.mock.calls[0][0]);
-    expect(onLibraryItemAdded.mock.calls[0][0]).toMatchObject({ title: 'Abstimmung', material: 'Stimmkarten' });
+    const [added, ...rest] = addItem.mock.calls[0];
+    // addItem(item, parentId, position, id): the ID is chosen before, so the planner can find the item.
+    const id = rest[2] as string;
+    expect(typeof id).toBe('string');
+    expect(onLibraryItemAdded).toHaveBeenCalledWith({ ...added, id }, entry);
+    expect(onLibraryItemAdded.mock.calls[0][0]).toMatchObject({ title: 'Abstimmung', id });
+    // The plan has no field "material-field": its value is not taken over.
+    expect(onLibraryItemAdded.mock.calls[0][0].fieldValues).toBeUndefined();
   });
 
   it('reports nothing for other sidebar items or a drop that does not add anything', () => {

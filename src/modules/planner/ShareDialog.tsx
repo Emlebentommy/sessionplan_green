@@ -39,7 +39,7 @@ import { ROUTES } from '@/lib/routes';
 import { getDayParamValue, getDays } from '@/lib/workshop-days';
 import { buildSnapshotUrl } from '@/lib/workshopUrl';
 import { hasAttachmentValues, hasRestrictedFields } from '@/lib/plan-fields';
-import { withoutNegativeDurations } from '@/lib/workshopUtils';
+import { normalizeInboundPlan } from '@/lib/workshopUtils';
 import { ConfirmDialog } from '@/modules/sidebar/atoms/ConfirmDialog';
 import type { WorkshopData } from '@/types/workshop';
 import { CopyButton } from './CopyButton';
@@ -84,7 +84,7 @@ const useSessionDetail = (enabled: boolean, sessionId: string) => {
     setState({ status: 'loading' });
     getSession(sessionId, { retries: 1 }).then(
       (session) => {
-        if (!cancelled) setState({ status: 'ready', session: { ...session, data: withoutNegativeDurations(session.data) } });
+        if (!cancelled) setState({ status: 'ready', session: { ...session, data: normalizeInboundPlan(session.data) } });
       },
       () => {
         if (!cancelled) setState({ status: 'error' });

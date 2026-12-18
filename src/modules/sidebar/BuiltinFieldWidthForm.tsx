@@ -19,7 +19,7 @@ interface BuiltinFieldWidthFormProps {
 }
 
 /**
- * The width of notes or material (they have no name or type to change).
+ * The width of the notes (they have no name or type to change).
  * Escape cancels; saving an unchanged width just closes the form.
  */
 export const BuiltinFieldWidthForm = ({ label, name, initialWidth, onSubmit, onCancel, className }: BuiltinFieldWidthFormProps) => {

@@ -760,6 +760,9 @@ describe('DashboardPage new sessions', () => {
     expect(created.ownerId).toBe(1);
     expect(created.data.items).toEqual([]);
     expect(created.data.blockTypes.length).toBeGreaterThan(0);
+    // Wave 6: a new session starts with „Notizen“ and the own text field „Regie“, side by side.
+    expect(created.data.fields).toEqual([{ id: 'text-field', name: 'Regie', type: 'longtext', width: 'half' }]);
+    expect(created.data.builtinFields).toEqual({ notes: { width: 'half' } });
     expect(api.requestsTo('POST', '/sessions').at(-1)?.body).toMatchObject({ stats: { itemCount: 0, totalDuration: 0, dayCount: null } });
     expect(router.state.location.pathname).toBe(`/s/${created.id}`);
   });
@@ -818,6 +821,9 @@ describe('DashboardPage new sessions', () => {
     expect(await screen.findByTestId('planner')).toHaveTextContent('/s/');
     const [created] = [...api.sessions.values()];
     expect(created.data.workshop.title).toBe('Importiert');
+    // An import keeps its own fields: no default fields of a new session.
+    expect(created.data).not.toHaveProperty('fields');
+    expect(created.data).not.toHaveProperty('builtinFields');
     expect(toast.success).toHaveBeenCalledWith('Session importiert');
     // For the activity log: „Session aus einer Datei angelegt“.
     expect(api.requestsTo('POST', '/sessions').at(-1)!.body).toMatchObject({ origin: 'import' });

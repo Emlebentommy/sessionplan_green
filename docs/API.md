@@ -218,6 +218,10 @@ ihre Anhang-Verweise und das Protokoll hängen per `ON DELETE CASCADE` an der Se
 Sessions beginnen mit einem leeren Verlauf. **Kein Zurückgehen auf eine ältere App-Version über
 die Karenzzeit der Anhänge hinaus:** deren Aufräumen kennt `session_version_attachments` nicht und
 löschte Dateien, die nur noch Versionen erwähnen.
+Version 14 ändert kein Schema, sondern stellt die Pläne aller Sessions auf das neue Datenformat
+um (siehe „Datenformat-Umstellung (Version 14)“). Unter SQLite legt sie vorher eine Sicherung der
+Datenbank an; misslingt die, läuft die Umstellung nicht und wird beim nächsten Request erneut
+versucht.
 
 Dateien von Anhängen liegen nicht in der Datenbank, sondern inhaltsadressiert unter
 `SP_DATA_DIR/blobs/<erste 2 Hex-Zeichen>/<sha256>` (Verzeichnisse `0700`, Dateien `0600`,
@@ -926,7 +930,7 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
 
 | Werkzeug | Scope/Recht | Eingabe | Ergebnis |
 |---|---|---|---|
-| `get_session_format` | read | `{}` | `{ schema, rules[], defaultBlockTypes[], limits: { maxItems: 500, maxDays: 14, maxLanes: 10, maxBytes: 2097152, maxTitleLength: 500 } }` (`schema` = `public/data/sessionplan.schema.json`) |
+| `get_session_format` | read | `{}` | `{ schema, rules[], defaultBlockTypes[], defaultFields: { fields, builtinFields }, limits: { maxItems: 500, maxDays: 14, maxLanes: 10, maxBytes: 2097152, maxTitleLength: 500 } }` (`schema` = `public/data/sessionplan.schema.json`; `defaultFields` = Standardfelder einer neuen Session) |
 | `list_sessions` | read | `{ query?: ≤ 100 Zeichen, limit?: 1–100 (25), cursor?, includeArchived?: boolean }` | `{ sessions: [{ id, title, date, permission, favorite, archived, owner, updatedAt, version, itemCount, totalDuration, url }], nextCursor? }` – eigene und geteilte, neueste zuerst; von der Person archivierte nur mit `includeArchived: true` |
 | `get_session` | read, view | `{ session: ID oder Link …/s/<id> }` | `{ id, title, version, permission, owner, updatedAt, updatedBy, url, data, hiddenFieldCount? }` (`data` ohne die Felder, die die Person nicht lesen darf; `hiddenFieldCount` nur, wenn > 0) |
 | `create_session` | write | `{ data }` (Objekt oder JSON-String) | `{ sessionId, url, version: 1, title, itemCount, totalDuration, warnings[] }` |
@@ -960,10 +964,10 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
 1. Ergänzen wie der JSON-Import des Frontends: fehlende `version` (`"1.0"`),
    `workshop.description` (`""`), `workshop.date`/`startTime` (`null`), `blockTypes`
    (Standardkategorien, mit Hinweis in `warnings`), `persons` (`[]`), je Eintrag `id`
-   (`mcp-<8 base62>`, Hinweis in `warnings`), `blockTypeId` (`null`), `notes`, `material` (`""`);
+   (`mcp-<8 base62>`, Hinweis in `warnings`), `blockTypeId` (`null`), `notes` (`""`);
    `workshop.lastModified` = jetzt; `teams`/`fields`/`builtinFields`/`layout`/`days: null`
-   entfallen; Breiten `"auto"`/`null` (`fields[].width`, `builtinFields.notes|material.width`) und
-   leere Einstellungen von `notes`/`material` entfallen; `layout.wide: false`/`null` entfällt
+   entfallen; Breiten `"auto"`/`null` (`fields[].width`, `builtinFields.notes.width`) und
+   leere Einstellungen von `notes` entfallen; `layout.wide: false`/`null` entfällt
    (gespeichert wird nur `layout: { "wide": true }`, sonst kein `layout`); `color` an Blöcken
    entfällt; leere Feldwerte (`""`, `[]`) entfallen. Fehlt bei `update_session` der Schlüssel
    `builtinFields`, bleiben die gespeicherten Einstellungen erhalten (Hinweis in `warnings`);
@@ -988,7 +992,7 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
    `fields[].visibleTo.personIds|teamIds` verweisen auf Deklariertes;
    `laneIndex < lanes` (Standard 2) in Breakouts, bei `sameInAllBreakouts` nur 0; höchstens 500
    Einträge insgesamt; `days[0]` ohne `items`; `fieldValues`-Schlüssel nur für deklarierte Felder,
-   Wert passend zum Feldtyp (`text`/`longtext` String, `link` Liste von `{ url, label? }`, `file`
+   Wert passend zum Feldtyp (`longtext` String bis 100 000 Zeichen, `link` Liste von `{ url, label? }`, `file`
    Liste von Anhang-Verweisen). Dateien: nur Anhänge, die es in dieser Session schon gibt (über MCP
    lassen sich keine Dateien hinzufügen); `name`, `size` und `mime` werden aus der Datenbank
    übernommen. Bei `update_session` gelten Verstöße, die schon im gespeicherten Stand stecken
@@ -996,9 +1000,16 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
 4. Fehler kommen gesammelt (höchstens 25) mit Pfad zurück, z. B.
    `data.items[2].children[0].laneIndex: must be less than lanes (2) of breakout "br"`. Nichts
    wird gespeichert. Größe ≤ 2 MB wie bei REST.
-5. Hinweis (kein Fehler) in `warnings`, wenn Einträge Material enthalten, Material aber
-   ausgeschaltet ist (`builtinFields.material.enabled` nicht `true`): Es bleibt gespeichert,
-   wird aber nicht angezeigt.
+5. Altes Format: Vor allen Schritten stellt der Server gespeicherten Stand und `data` um wie
+   in „Datenformat-Umstellung (Version 14)“ – mit einem Unterschied: Material, das ein Modell
+   ausdrücklich schickt, wird nie verworfen, auch nicht der Text eines Bausteins der
+   Standardbibliothek. `item.material` landet im eigenen Feld „Material“ (`fieldValues`), bei
+   schon 20 Feldern (inklusive der für die Person unsichtbaren) in den Notizen („Material: …“);
+   `builtinFields.material` entfällt; `fields[].type: "text"` wird `"longtext"`. Jede Umstellung
+   steht als Hinweis (kein Fehler) in `warnings`.
+6. `create_session` ohne die Schlüssel `fields` und `builtinFields` bekommt die Standardfelder
+   einer neuen Session (`defaultFields`: Notizen halb breit, eigenes Feld „Regie“), mit Hinweis in
+   `warnings`. Wer einen der beiden Schlüssel schickt, bekommt genau das Geschickte.
 
 Für das Modell erzeugt `tools/list` das `inputSchema` von `create_session`/`update_session` aus
 demselben Schema (`$defs` an der Wurzel, ohne `allOf`/`if`/`then`/`not`/`propertyNames`/
@@ -1054,7 +1065,12 @@ sein, maximal 2 MB.
   Standardkategorien (`blockTypes`, wie `DEFAULT_BLOCK_TYPES` im Frontend, gespeicherte Namen
   deutsch): `motion` Antrag `#3B82F6`, `election` Wahl `#C026D3`, `vote` Abstimmung `#059669`,
   `introduction` Einbringung `#0891B2`, `counter-speech` Gegenrede `#E11D48`, `break` Pause
-  `#6B7280`, `staging` Inszenierung `#D97706`, `instruction` Anweisung `#C2410C`.
+  `#6B7280`, `staging` Inszenierung `#D97706`, `instruction` Anweisung `#C2410C`. Dazu die
+  Standardfelder einer neuen Session: `builtinFields: { "notes": { "width": "half" } }` und das
+  eigene Feld `{ "id": "text-field", "name": "Regie", "type": "longtext", "width": "half" }`
+  (`SP_DEFAULT_TEXT_FIELD`; das Frontend legt dasselbe an, mit dem Namen in der Sprache der Person,
+  englisch „Direction“). Mit `data` (Import, Kopie, eigene Vorlage) kommen keine Standardfelder
+  dazu; `data` im alten Format wird beim Anlegen umgestellt (siehe „Datenformat-Umstellung“).
 - `attachmentsFrom` (optional, „Als Kopie speichern“): `{ sessionId }` (mindestens Leserecht)
   oder `{ publicToken }` (öffentlicher Lese-Link). Kopiert werden die Anhänge der Quelle, die
   die neuen `data` erwähnen (gleiche IDs, gleiche Dateien); mit nur Leserecht bzw. über den
@@ -1111,6 +1127,50 @@ Weitere Schlüssel sind reine Darstellung und für REST ohne Bedeutung, z. B. `l
 („Breite Ansicht“, `{ "wide": true }` oder fehlt): eine Einstellung der Session für alle, die
 sie ansehen. Ändern darf sie, wer schreiben darf (`PUT` mit `edit`); `GET /api/public/{token}`
 liefert sie unverändert mit, der Ablauf-Link nie. MCP prüft und normalisiert sie (siehe oben).
+
+#### Datenformat-Umstellung (Version 14)
+
+Seit Version 14 gibt es das eingebaute Feld „Material“ (`item.material`,
+`builtinFields.material`) und den Feldtyp `"text"` (einzeilig) nicht mehr. Eigene Felder sind
+`longtext` (in der App „Text“, bis 100 000 Zeichen), `link` oder `file`; eingebaut sind nur noch
+die Notizen (`builtinFields.notes.width`). Ältere Pläne stellt eine deterministische Funktion um,
+die es gleich zweimal gibt: `api/_lib/plan_upgrade.php` und `src/lib/plan-upgrade.ts` (gemeinsame
+Beispiele in `tests/api/fixtures/plan-upgrade/`, Eigenschaftstest über beide Sprachen). Regeln:
+
+- `fields[].type: "text"` → `"longtext"`; ohne gültige Breite bekommt das Feld `"half"`.
+- War Material eingeschaltet (`builtinFields.material.enabled: true`), wandern alle nicht leeren
+  Material-Werte in das eigene Feld „Material“ (`longtext`, ID `material-field`; ist die ID von
+  einem Feld anderen Typs belegt, `material-field-2`, …; ein vorhandenes `longtext`-Feld mit der
+  ID wird verwendet, ein vorhandener anderer Wert bleibt davor stehen, getrennt durch eine
+  Leerzeile). Breite = die alte Material-Breite, sonst `"half"`; hatte Material keine Breite,
+  bekommen die Notizen `"half"`, wenn sie keine haben (sie standen bisher nebeneinander).
+- War Material ausgeschaltet (der Normalfall seit Welle 4) oder fehlt die Einstellung, entfallen
+  nur Werte, die genau einem Material-Text der eingebauten Bibliothek v1/v2 (de/en) entsprechen
+  (Leerraum am Rand und mehrfacher Leerraum zählen nicht): übernommene Bausteine, kein eigener
+  Text. Alle anderen Werte wandern wie oben in das Feld „Material“.
+- Hat die Session schon 20 eigene Felder, kommt das Material stattdessen an die Notizen des
+  Eintrags („Material: …“, nach einer Leerzeile).
+- `item.material` und `builtinFields.material` entfallen immer. Die Standardfelder neuer Sessions
+  sind nie Teil der Umstellung.
+
+Der Server stellt an jedem Ein- und Ausgang um: Anlegen, Speichern (`PUT`, nach dem
+Zusammenführen unsichtbarer Felder), Umbenennen, MCP (vor der Prüfung), Lesen (`GET`, öffentlicher
+Link, Bearbeiten-Link, Versionen, Vergleich, Wiederherstellen) und im Verlauf auf beiden Seiten
+des Vergleichs – die Umstellung selbst erzeugt also keine Protokolleinträge. Gespeicherte
+Versionen werden nie umgeschrieben, sondern beim Lesen umgestellt. Das Frontend stellt alles
+um, was es lädt (Server, JSON-Import, lokale Sicherungen, Snapshot-Links, Bibliothek).
+
+Migration 14 stellt die gespeicherten Sessions einmalig um: in Stapeln nach ID, je bis zu 20
+Zeilen in einer Transaktion (`UPDATE … WHERE id = ? AND version = ?`; wer gleichzeitig speichert,
+gewinnt, seine Daten stellt das Speichern selbst um), ohne `version`/`updated_at` zu ändern und
+ohne Verlaufs-Einträge des Vergleichs. Vor dem Schreiben prüft sie jede Zeile unabhängig nach
+(kein Wert verloren, zweiter Lauf ändert nichts); Zeilen, die das nicht bestehen oder sich nicht
+lesen lassen, bleiben unverändert und werden protokolliert (sie werden beim Lesen weiter
+umgestellt). Wurde Material einer Session verschoben, steht im Aktivitätsprotokoll ein Eintrag
+des Servers selbst (`actor.key = "system"`, `builtin.converted`). Abgebrochene Läufe setzen beim
+nächsten Request fort; ein zweiter Lauf ändert nichts. Unter SQLite sichert der Server die
+Datenbank vorher mit `VACUUM INTO` (siehe `api/README.md`). `php api/cli.php
+data-upgrade-report` zählt, was noch umzustellen ist, ohne etwas zu ändern.
 
 #### Sichtbarkeit eigener Felder
 
@@ -1288,9 +1348,10 @@ type Via = 'web' | 'mcp' | 'system';
 type App = { kind: 'oauth' | 'token'; name: string | null } | null;
 
 type ActivityActor = {
-  key: string;            // "u:<kontoId>" (Web), "u:<kontoId>:g:<n>" (je App), "deleted" (gelöschte Person)
-  user: UserRef | null;   // null: gelöschte Person
-  via: Via;               // system: vom Server im Auftrag einer Admin-Person (Person gelöscht)
+  key: string;            // "u:<kontoId>" (Web), "u:<kontoId>:g:<n>" (je App), "deleted" (gelöschte Person),
+                          // "system" (der Server selbst, z. B. die Datenformat-Umstellung)
+  user: UserRef | null;   // null: gelöschte Person oder der Server selbst
+  via: Via;               // system: vom Server (im Auftrag einer Admin-Person oder selbst)
   app: App;
 };
 type ActivityEntry = {
@@ -1361,7 +1422,7 @@ Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Et
 | `item.title` | `itemId, from, to` |
 | `item.duration` / `item.rooms` | `itemId, title, from, to` (Minuten bzw. Anzahl Räume) |
 | `item.category` / `item.startTime` | `itemId, title, from, to` (Kategorienamen bzw. `HH:MM`, jeweils oder null) |
-| `item.notes`, `item.material`, `item.color`, `item.roomNames`, `item.roomPersons`, `item.other` | `itemId, title` |
+| `item.notes`, `item.color`, `item.roomNames`, `item.roomPersons`, `item.other` | `itemId, title` |
 | `item.persons` | `itemId, title, added: string[], removed: string[]` (Namen) |
 | `item.sameInAllRooms` / `item.durationLocked` | `itemId, title, to: boolean` |
 | `item.type` | `itemId, title, to` |
@@ -1384,8 +1445,8 @@ Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Et
 | `field.added` / `.removed` / `.width` / `.visibility` / `.moved` | `name` |
 | `field.renamed` | `from, to` |
 | `field.type` | `name, to` |
-| `builtin.material` | `to: boolean` |
-| `builtin.width` | `field ('notes'\|'material')` |
+| `builtin.width` | `field ('notes')` |
+| `builtin.converted` | `field ('material'), to ('field'\|'notes'), name ('Material')` – nur vom Server selbst (`actor.key = "system"`, Art `session`): die Datenformat-Umstellung hat das Material der Session in das eigene Feld „Material“ bzw. in die Notizen verschoben |
 | `layout.wide` | `to: boolean` („Breite Ansicht“) |
 | `edit.bulk` | `itemsFrom, itemsTo` (Vergleich zu aufwendig, nur die Zahl der Einträge) |
 | `share.added` | `name, permission` (Art `share`) |
@@ -1403,6 +1464,10 @@ Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Et
 | `version.renamed` | `version, from, to` |
 
 `name` in `share.*`/`owner.transferred` ist der aktuelle Name des Kontos (null, wenn gelöscht).
+
+Alte Einträge aus der Zeit vor Version 14 können noch `item.material`, `builtin.material`
+(`to: boolean`), `builtin.width` mit `field: 'material'` und `field.type` mit `to: 'text'`
+enthalten; der Server schreibt sie nicht mehr, Clients zeigen sie weiter an („Material“, „Text“).
 
 #### Protokoll: was, wann, zusammengefasst
 
@@ -1436,7 +1501,7 @@ Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Et
 - **Schwärzen beim Lesen** (wer nicht Owner ist): Änderungen eines Feldes, das die Person heute
   nicht sehen kann, und Änderungen eines damals eingeschränkten Feldes, das es nicht mehr gibt,
   fallen weg (auch aus `changeCount`); Einträge ohne sichtbare Änderung fallen ganz weg.
-- `?actor=` filtert nach `ActivityActor.key` (ungültig → 400). `limit` 1–100 (Standard 30),
+- `?actor=` filtert nach `ActivityActor.key` (`system` = Einträge des Servers selbst; ungültig → 400). `limit` 1–100 (Standard 30),
   `before` = Eintrags-ID; weiterlesen mit `nextBefore` (Einträge, die nach dem Schwärzen leer
   sind, überspringt das). Ungültige Werte → 400 `bad_request`.
 - Aufbewahrung: Einträge, deren letzte Änderung älter als `SP_ACTIVITY_RETENTION_DAYS` (Standard
@@ -1718,11 +1783,11 @@ kompakte Liste. Die Antworten haben dieselbe Form wie unter `/api/public/{token}
   `persons: []`; `items` und – bei mehr als einem Tag – `days` (`days[0]`: `id`, `title`;
   weitere Tage: `id`, `title`, `date`, `startTime`, `items`).
 - Je Eintrag (rekursiv über `children`, höchstens 32 Ebenen): `id`, `type`, `title`,
-  `blockTypeId`, `duration`, `notes: ""`, `material: ""` sowie, wenn vorhanden und vom richtigen
+  `blockTypeId`, `duration`, `notes: ""` sowie, wenn vorhanden und vom richtigen
   Typ, `durationLocked`, `parallel`, `sameInAllBreakouts`, `lanes`, `laneIndex`, `fixedStartTime`
   und bei Breakouts `laneNames` (Schlüssel 0–99). Gruppen und Breakouts verlieren Titel,
   Kategorie und Farbe (der Ablauf zeigt sie nicht; ihre Struktur bleibt für die Uhrzeiten).
-- Nie enthalten: Notizen, Material, eigene Felder (`fields`, `fieldValues`, auch Links und
+- Nie enthalten: Notizen, eigene Felder (`fields`, `fieldValues`, auch Links und
   Dateien), Mitwirkende und Teams (`persons`, `teams`, `personIds`, `lanePersons`,
   `persons[].userId`), Beschreibungen, Zielzeiten (`targetDuration`), `lastModified`,
   `builtinFields`, `layout` („Breite Ansicht“) und **jeder andere oder künftige Schlüssel**. Neue Schlüssel kommen nur dazu,

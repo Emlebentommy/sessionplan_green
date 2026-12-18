@@ -20,13 +20,13 @@
  *  - Column "Teams" (after "Mitwirkende") names the teams of the row's
  *    persons; like other optional columns it is left out when it is empty in
  *    every row (always for plans without teams).
- *  - Column "Material" only when material is switched on for the plan
- *    (`builtinFields.material.enabled`); switched off, it is left out even
- *    when items still carry material.
+ *  - Own fields follow "Notizen" in field order (the former built-in
+ *    „Material“ is the own field „Material“ since wave 6, so its column now
+ *    comes after "Notizen").
  */
 import { WorkshopData, WorkshopItem, type PlanField, type Team } from '@/types/workshop';
 import { getTeams } from '@/lib/people';
-import { formatFieldValueForCsv, getFieldValue, getPlanFields, isMaterialEnabled } from '@/lib/plan-fields';
+import { formatFieldValueForCsv, getFieldValue, getPlanFields } from '@/lib/plan-fields';
 import { timeToMinutes } from '@/lib/playModeUtils';
 import { formatMinAsHHMM } from '@/lib/clock-time';
 import { getDays } from '@/lib/workshop-days';
@@ -43,7 +43,6 @@ export interface CsvColumnLabels {
   people: string;
   /** Teams of the row's persons. */
   teams: string;
-  material: string;
   notes: string;
   /** Footer label that already includes the count placeholder, e.g. "Gesamt: {{count}} Min." */
   total: string;
@@ -159,7 +158,6 @@ interface CsvRow extends PeopleCells {
   type: string;
   title: string;
   breakoutGroup: string;
-  material: string;
   notes: string;
   /** One cell per own field of the plan, in field order. */
   custom: string[];
@@ -221,7 +219,6 @@ const mkRow = (
     title: item.title ?? '',
     breakoutGroup,
     ...people,
-    material: item.material ?? '',
     notes: item.notes ?? '',
     custom: ctx.fields.map((field) => formatFieldValueForCsv(field, getFieldValue(item, field))),
     countsTowardTotal,
@@ -474,7 +471,6 @@ export const buildWorkshopCsv = (
     { header: labels.breakoutGroup, cell: (r) => r.breakoutGroup, droppable: true },
     { header: labels.people, cell: (r) => r.people, droppable: true },
     { header: labels.teams, cell: (r) => r.teams, droppable: true },
-    ...(isMaterialEnabled(data) ? [{ header: labels.material, cell: (r: CsvRow) => r.material, droppable: true }] : []),
     { header: labels.notes, cell: (r) => r.notes, droppable: true },
     // Own fields: named by the plan (user text; escaping and formula neutralisation apply to headers too).
     ...fields.map((field, index) => ({ header: field.name, cell: (r: CsvRow) => r.custom[index] ?? '', droppable: true })),

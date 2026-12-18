@@ -122,26 +122,26 @@ function sample(): stdClass
         ],
         'teams' => [['id' => 't-tech', 'name' => 'Technik', 'color' => '#0891B2']],
         'fields' => [
-            ['id' => 'f-pub', 'name' => 'Öffentlich', 'type' => 'text'],
+            ['id' => 'f-pub', 'name' => 'Öffentlich', 'type' => 'longtext'],
             ['id' => 'f-tech', 'name' => 'Regie', 'type' => 'longtext', 'visibleTo' => ['teamIds' => ['t-tech']]],
-            ['id' => 'f-ben', 'name' => 'Ben', 'type' => 'text', 'visibleTo' => ['personIds' => ['p-ben']]],
+            ['id' => 'f-ben', 'name' => 'Ben', 'type' => 'longtext', 'visibleTo' => ['personIds' => ['p-ben']]],
             ['id' => 'f-owner', 'name' => 'Nur ich', 'type' => 'file', 'visibleTo' => new stdClass()],
         ],
         'items' => [
-            ['id' => 'a', 'type' => 'block', 'title' => 'A', 'duration' => 10, 'notes' => '', 'material' => '', 'blockTypeId' => null,
+            ['id' => 'a', 'type' => 'block', 'title' => 'A', 'duration' => 10, 'notes' => '', 'blockTypeId' => null,
                 'fieldValues' => ['f-pub' => 'pub-a', 'f-tech' => 'GEHEIM-tech-a', 'f-ben' => 'GEHEIM-ben-a',
                     'f-owner' => [['attachmentId' => 'AAAAAAAAAAAAAAA1', 'name' => 'x.pdf', 'size' => 1, 'mime' => 'application/pdf']],
                     'f-gone' => 'GEHEIM-orphan-a']],
-            ['id' => 'g', 'type' => 'group', 'title' => 'G', 'duration' => 10, 'notes' => '', 'material' => '', 'blockTypeId' => null,
+            ['id' => 'g', 'type' => 'group', 'title' => 'G', 'duration' => 10, 'notes' => '', 'blockTypeId' => null,
                 'children' => [
-                    ['id' => 'g1', 'type' => 'block', 'title' => 'G1', 'duration' => 10, 'notes' => '', 'material' => '', 'blockTypeId' => null,
+                    ['id' => 'g1', 'type' => 'block', 'title' => 'G1', 'duration' => 10, 'notes' => '', 'blockTypeId' => null,
                         'fieldValues' => ['f-tech' => 'GEHEIM-tech-g1']],
                 ]],
         ],
         'days' => [
             ['id' => 'd1', 'title' => 'Tag 1'],
             ['id' => 'd2', 'title' => 'Tag 2', 'items' => [
-                ['id' => 'b', 'type' => 'block', 'title' => 'B', 'duration' => 5, 'notes' => '', 'material' => '', 'blockTypeId' => null,
+                ['id' => 'b', 'type' => 'block', 'title' => 'B', 'duration' => 5, 'notes' => '', 'blockTypeId' => null,
                     'fieldValues' => ['f-ben' => 'GEHEIM-ben-b', 'f-pub' => 'pub-b']],
             ]],
         ],
@@ -155,7 +155,7 @@ function reader(stdClass $data, ?int $userId): stdClass
 
 echo "A) Sichtbarkeit und Publikum\n";
 check('ohne visibleTo für alle sichtbar, auch anonym', static function (): void {
-    truthy(field_visible_for(decode('{"id":"f","name":"x","type":"text"}'), field_audience(null, null)), 'sichtbar');
+    truthy(field_visible_for(decode('{"id":"f","name":"x","type":"longtext"}'), field_audience(null, null)), 'sichtbar');
 });
 check('{} und leere Listen: niemand (außer Eigentümer*in)', static function (): void {
     $audience = field_audience(sample(), ANNA);
@@ -228,7 +228,7 @@ check('doppelte Feld-ID: eine unsichtbare Definition verbirgt alle (fail closed)
     truthy(!str_contains(json_encode($out, JSON_THROW_ON_ERROR), 'GEHEIM'), 'kein Wert');
 });
 check('schneller Weg: ohne visibleTo byte-gleich (auch Werte ohne Feld)', static function (): void {
-    $json = '{"fields":[{"id":"x","name":"a","type":"text"}],"items":[{"id":"i","fieldValues":{"x":"1","y":"2"}}]}';
+    $json = '{"fields":[{"id":"x","name":"a","type":"longtext"}],"items":[{"id":"i","fieldValues":{"x":"1","y":"2"}}]}';
     same(decode($json), session_data_for_reader($json, 'view', CARL, OWNER));
     same(decode($json), session_public_data($json));
 });
@@ -243,7 +243,7 @@ check('Anna bearbeitet sichtbare Werte: unsichtbare bleiben, Positionen stimmen'
     $stored = sample();
     $incoming = reader($stored, ANNA);
     $incoming->items[0]->fieldValues->{'f-pub'} = 'neu';
-    $incoming->fields[] = decode('{"id":"f-new","name":"Neu","type":"text"}');
+    $incoming->fields[] = decode('{"id":"f-new","name":"Neu","type":"longtext"}');
     session_merge_hidden_fields($stored, $incoming, ANNA);
     same(['f-pub', 'f-tech', 'f-ben', 'f-owner', 'f-new'], field_ids($incoming));
     same((object) (['f-pub' => 'neu'] + (array) sample()->items[0]->fieldValues), $incoming->items[0]->fieldValues, 'alle Werte von a');
@@ -268,7 +268,7 @@ check('verschobener Eintrag behält, gelöschter verliert seine Werte', static f
 check('eingehende Definition/Werte mit unsichtbarer ID werden ignoriert', static function (): void {
     $stored = sample();
     $incoming = reader($stored, CARL);
-    $incoming->fields[] = decode('{"id":"f-tech","name":"Gekapert","type":"text"}');
+    $incoming->fields[] = decode('{"id":"f-tech","name":"Gekapert","type":"longtext"}');
     $incoming->items[0]->fieldValues->{'f-tech'} = 'überschrieben';
     $incoming->items[] = decode('{"id":"neu","type":"block","fieldValues":{"f-ben":"untergeschoben"}}');
     session_merge_hidden_fields($stored, $incoming, CARL);
@@ -307,7 +307,7 @@ $violation = static function (callable $edit, int $writer = ANNA): ?string {
 check('erlaubt: unverändert, neues offenes Feld, sichtbares Feld löschen, Verknüpfung lösen', static function () use ($violation): void {
     same(null, $violation(static function (stdClass $d): void {}));
     same(null, $violation(static function (stdClass $d): void {
-        $d->fields[] = decode('{"id":"neu","name":"Neu","type":"text"}');
+        $d->fields[] = decode('{"id":"neu","name":"Neu","type":"longtext"}');
     }));
     same(null, $violation(static function (stdClass $d): void {
         array_splice($d->fields, 1, 1); // Regie (für Anna sichtbar) löschen
@@ -330,7 +330,7 @@ check('verboten: visibleTo ändern, entfernen, hinzufügen', static function () 
         $d->fields[0]->visibleTo = new stdClass();
     }));
     same('added', $violation(static function (stdClass $d): void {
-        $d->fields[] = decode('{"id":"neu","name":"Neu","type":"text","visibleTo":{}}');
+        $d->fields[] = decode('{"id":"neu","name":"Neu","type":"longtext","visibleTo":{}}');
     }));
 });
 check('verboten: mehr Konten lesen (eigenes Konto verknüpfen, Team wechseln, neue Person)', static function () use ($violation): void {
@@ -371,7 +371,7 @@ check('Feld-Limit zählt unsichtbare Felder', static function (): void {
     $stored = sample();
     $incoming = reader($stored, CARL);
     for ($i = 0; $i < 18; $i++) {
-        $incoming->fields[] = decode('{"id":"n' . $i . '","name":"N","type":"text"}');
+        $incoming->fields[] = decode('{"id":"n' . $i . '","name":"N","type":"longtext"}');
     }
     session_merge_hidden_fields($stored, $incoming, CARL);
     same(22, count($incoming->fields));
@@ -508,7 +508,7 @@ function random_session(int $run): array
     }
     $fields = [];
     for ($i = 0, $n = mt_rand(0, 8); $i < $n; $i++) {
-        $field = ['id' => 'f' . $i, 'name' => 'F' . $i, 'type' => 'text'];
+        $field = ['id' => 'f' . $i, 'name' => 'F' . $i, 'type' => 'longtext'];
         $kind = mt_rand(0, 5);
         if ($kind === 1) {
             $field['visibleTo'] = ['personIds' => ['p' . mt_rand(0, 4)]];
@@ -526,7 +526,7 @@ function random_session(int $run): array
         $items = [];
         for ($i = 0, $n = mt_rand(0, $depth === 0 ? 5 : 3); $i < $n; $i++) {
             $id = 'i' . ($ids++);
-            $item = ['id' => $id, 'type' => 'block', 'title' => $id, 'duration' => 5, 'notes' => '', 'material' => '', 'blockTypeId' => null];
+            $item = ['id' => $id, 'type' => 'block', 'title' => $id, 'duration' => 5, 'notes' => '', 'blockTypeId' => null];
             $values = [];
             foreach ($fields as $field) {
                 if (mt_rand(0, 1) === 1) {
@@ -603,7 +603,7 @@ function random_edit(stdClass $data, int $run): stdClass
                 }
                 break;
             case 2: // neuer Eintrag
-                $list[] = decode('{"id":"n' . $run . '-' . $step . '","type":"block","title":"neu","duration":1,"notes":"","material":"","blockTypeId":null}');
+                $list[] = decode('{"id":"n' . $run . '-' . $step . '","type":"block","title":"neu","duration":1,"notes":"","blockTypeId":null}');
                 break;
             case 3: // sichtbaren Wert ändern oder löschen
                 $visible = field_ids($data);
@@ -624,7 +624,7 @@ function random_edit(stdClass $data, int $run): stdClass
                 $fields = is_array($data->fields ?? null) ? $data->fields : [];
                 $r = mt_rand(0, 2);
                 if ($r === 0) {
-                    $fields[] = decode('{"id":"nf' . $run . '-' . $step . '","name":"N","type":"text"}');
+                    $fields[] = decode('{"id":"nf' . $run . '-' . $step . '","name":"N","type":"longtext"}');
                 } elseif ($fields !== [] && $r === 1) {
                     array_splice($fields, mt_rand(0, count($fields) - 1), 1);
                 } elseif ($fields !== []) {

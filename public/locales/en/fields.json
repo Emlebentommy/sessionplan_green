@@ -1,7 +1,6 @@
 {
   "types": {
-    "text": "Text",
-    "longtext": "Long text",
+    "longtext": "Text",
     "link": "Links",
     "file": "Files"
   },
@@ -19,10 +18,7 @@
     "moveDown": "Move “{{name}}” down",
     "delete": "Delete field “{{name}}”",
     "limit": "At most {{count}} fields per session.",
-    "editWidth": "Change the width of “{{name}}”",
-    "showMaterial": "Show material",
-    "materialHidden_one": "One block has material (hidden).",
-    "materialHidden_other": "{{count}} blocks have material (hidden)."
+    "editWidth": "Change the width of “{{name}}”"
   },
   "form": {
     "name": "Field name",
@@ -91,8 +87,12 @@
     "third": "Third"
   },
   "material": {
-    "libraryHidden": "This building block contains material. Material is hidden in this session.",
-    "show": "Show"
+    "libraryHint": "This block has material.",
+    "addField": "Add field “Material”",
+    "toNotes": "The session already has 20 fields: the material was added to the notes."
+  },
+  "defaults": {
+    "textFieldName": "Direction"
   },
   "visibility": {
     "legend": "Visible to",

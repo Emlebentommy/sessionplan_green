@@ -1,0 +1,94 @@
+{
+    "name": "02-material-on-explicit-width",
+    "description": "Material eingeschaltet mit Breite third: Feld bekommt third, Notizen bleiben (full).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "notes": {
+                "width": "full"
+            },
+            "material": {
+                "enabled": true,
+                "width": "third"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": "Kreide"
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "notes": {
+                "width": "full"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Kreide"
+                }
+            }
+        ],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Material",
+                "type": "longtext",
+                "width": "third"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 1,
+        "materialDropped": 0,
+        "materialEnabled": true,
+        "materialTarget": "field",
+        "materialFieldId": "material-field",
+        "builtinMaterialRemoved": true,
+        "textFields": []
+    }
+}

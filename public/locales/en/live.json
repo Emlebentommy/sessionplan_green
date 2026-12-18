@@ -93,7 +93,6 @@
     "close": "Close",
     "clock": "Time",
     "notes": "Notes",
-    "material": "Material",
     "persons": "Cast",
     "inactive": "Live Mode is not running right now.",
     "inactiveHint": "As soon as it starts, the current state appears here.",

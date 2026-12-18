@@ -99,7 +99,6 @@ const everySetting = {
   blockTypeId: 'bt-1',
   duration: 25,
   notes: 'Some notes',
-  material: 'Flip chart',
   personIds: ['p1', 'p2'],
   durationLocked: true,
 };

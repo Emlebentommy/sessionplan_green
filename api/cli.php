@@ -5,6 +5,7 @@
  *   php api/cli.php create-admin --email=… --name=… [--password=…]
  *   php api/cli.php reset-password --email=… [--password=…]
  *   php api/cli.php migrate
+ *   php api/cli.php data-upgrade-report
  *   php api/cli.php gc-attachments [--full]
  *   php api/cli.php history-cleanup
  *   php api/cli.php mcp-revoke --email=…
@@ -108,7 +109,30 @@ function cli_main(array $argv): int
     switch ($command) {
         case 'migrate':
             $version = sp_run_migrations();
+            if ($version < sp_latest_schema_version()) {
+                cli_fail('Migrationen ab Version ' . ($version + 1) . ' warten: Die Sicherung vor der Datenumstellung ist gescheitert'
+                    . ' (Grund im PHP-Fehlerprotokoll). Datenbank-Schema: Version ' . $version . '.');
+            }
             cli_out('Datenbank-Schema ist aktuell (Version ' . $version . ', Treiber ' . db_driver() . ').');
+            return 0;
+
+        case 'data-upgrade-report':
+            // Nur lesend und ohne Migrationen: auf einer KOPIE der Produktionsdatenbank vor dem Update ausführen.
+            $report = plan_upgrade_report_scan();
+            cli_out("Datenformat-Umstellung (Welle 6) – was Migration 14 umstellen würde bzw. was noch im alten Format ist:\n"
+                . '  Sessions insgesamt:                         ' . $report['sessions'] . "\n"
+                . '  Sessions im alten Format:                   ' . $report['sessionsLegacy'] . "\n"
+                . '  … mit Material, Material eingeschaltet:     ' . $report['sessionsMaterialOn'] . "\n"
+                . '  … mit Material, Material ausgeschaltet:     ' . $report['sessionsMaterialOff'] . "\n"
+                . '      davon nur Bibliothekstexte (entfallen): ' . $report['sessionsOnlyLibraryMaterial'] . "\n"
+                . '  Einträge, deren Material umzieht:           ' . $report['itemsWithMaterial'] . "\n"
+                . '  Bibliothekstexte, die entfallen:            ' . $report['materialValuesDropped'] . "\n"
+                . '  Sessions mit 20 Feldern (→ Notizen):        ' . $report['sessionsToNotes'] . "\n"
+                . '  Längster Material-Wert (Zeichen):           ' . $report['longestMaterial'] . "\n"
+                . '  Sessions mit Feldtyp "text":                ' . $report['sessionsWithTextFields'] . "\n"
+                . '  Felder vom Typ "text":                      ' . $report['textFields'] . "\n"
+                . '  Bibliotheken mit "material":                ' . $report['libraryRowsWithMaterial'] . "\n"
+                . '  Nicht lesbare Sessions (bleiben, wie sie sind): ' . $report['unreadable']);
             return 0;
 
         case 'create-admin':
@@ -239,6 +263,7 @@ function cli_main(array $argv): int
                 . "  php api/cli.php create-admin --email=… --name=… [--password=…]\n"
                 . "  php api/cli.php reset-password --email=… [--password=…]\n"
                 . "  php api/cli.php migrate\n"
+                . "  php api/cli.php data-upgrade-report       Nur lesend: was die Datenformat-Umstellung (Migration 14) umstellen würde\n"
                 . "  php api/cli.php gc-attachments [--full]   Abgelaufene Anhänge löschen (--full: auch Dateien ohne Verweis)\n"
                 . "  php api/cli.php history-cleanup           Verlauf aufräumen (alte Aktivität, automatische Versionen ausdünnen)\n"
                 . "  php api/cli.php mcp-revoke --email=…      Alle KI-Verbindungen und Zugriffstoken einer Person widerrufen\n"

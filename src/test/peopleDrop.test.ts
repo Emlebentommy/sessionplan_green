@@ -222,7 +222,7 @@ describe('withPersonTeam', () => {
 
 describe('personTeamViolation (the person form and the drop share it)', () => {
   const OWNER = 1;
-  const fields: PlanField[] = [{ id: 'f', name: 'Regie', type: 'text', visibleTo: { teamIds: ['tech'] } }];
+  const fields: PlanField[] = [{ id: 'f', name: 'Regie', type: 'longtext', visibleTo: { teamIds: ['tech'] } }];
   const linked: Person[] = [
     { id: 'o', name: 'Olga', color: '#111111', userId: OWNER },
     { id: 'x', name: 'Alex', color: '#222222', userId: 2 },

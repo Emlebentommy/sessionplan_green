@@ -344,7 +344,7 @@ describe('useWorkshop: setPersonTeam', () => {
   });
 
   it('refuses an editor\'s move that would let another account read a restricted field; nothing is saved', async () => {
-    const fields = [{ id: 'f-tech', name: 'Regie', type: 'text' as const, visibleTo: { teamIds: ['tech'] } }];
+    const fields = [{ id: 'f-tech', name: 'Regie', type: 'longtext' as const, visibleTo: { teamIds: ['tech'] } }];
     const hook = await renderSession(teamPlan(fields), { as: 'edit' });
     const puts = () => served.api.requests.filter((request) => request.method === 'PUT').length;
     const before = puts();
@@ -365,7 +365,7 @@ describe('useWorkshop: setPersonTeam', () => {
   });
 
   it('lets the owner move anyone (the owner decides who reads a field)', async () => {
-    const fields = [{ id: 'f-tech', name: 'Regie', type: 'text' as const, visibleTo: { teamIds: ['tech'] } }];
+    const fields = [{ id: 'f-tech', name: 'Regie', type: 'longtext' as const, visibleTo: { teamIds: ['tech'] } }];
     const hook = await renderSession(teamPlan(fields));
     let key: string | null = null;
     act(() => { key = hook().setPersonTeam('g', 'tech'); });

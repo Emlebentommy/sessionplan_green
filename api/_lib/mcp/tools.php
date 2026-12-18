@@ -329,16 +329,19 @@ function mcp_tool_get_session_format(stdClass $args): array
         'rules' => [
             'Item types: "block" (single agenda item), "group" (sequential; children are blocks or breakouts), "breakout" (parallel rooms; children are blocks).',
             'Breakout children use laneIndex 0 … lanes-1 (lanes 1–10, default 2). With sameInAllBreakouts, children use laneIndex 0.',
-            'Item ids must be unique across the whole session (all days, all levels). Missing ids, notes, material and blockTypeId are filled in.',
+            'Item ids must be unique across the whole session (all days, all levels). Missing ids, notes and blockTypeId are filled in.',
+            'Every item has notes (built in; "" when unused). Everything else goes into own fields (fields, at most 20, also counting fields hidden from the user). There is no built-in material any more: older data with item.material is moved into the own field "Material" (id "material-field").',
             'blockTypeId must be an id from blockTypes or null; personIds and lanePersons must use ids from persons; teamId must use an id from teams.',
             'blockTypes[].defaultDuration (optional, whole minutes 1–1440) is the duration the planner gives NEW blocks of that category (15 when omitted). When you add a block of such a category and the user gave no duration, use it. Changing it does not change existing blocks.',
             'persons[].userId links a person to a Sessionplan account (someone the session is shared with, or its owner). Keep it unchanged, exactly as returned by get_session; never invent, change or copy it to another person (at most one person per account).',
             'Durations are minutes (numbers >= 0). Groups normally use the sum of their children, breakouts the longest room.',
             'Times are HH:MM (24 h), dates YYYY-MM-DD. color (groups and breakouts only) is #rrggbb.',
-            'fieldValues keys must be ids from fields: text/longtext → string, link → [{url, label?}], file → existing file references only.',
+            'fields[].type is "longtext" (text with the same formatting as notes, shown as "Text"), "link" or "file". "text" is still accepted and stored as "longtext".',
+            'fieldValues keys must be ids from fields: longtext → string (at most 100000 characters), link → [{url, label?}], file → existing file references only.',
             'fields[].width (full, half or third) only changes how wide a field is on the cards (half and third stand side by side on wide cards); omit it for automatic.',
             'fields[].visibleTo ({ personIds?, teamIds? }) restricts a field: only the session owner and the accounts linked to the listed persons (persons[].userId) or to persons of the listed teams see the field and its values; everyone else, the public link and the agenda link never get it. get_session only returns the fields the user may see (hiddenFieldCount says how many are hidden; they count towards the limit of 20 fields and are kept on update_session). Only the owner may add, change or remove visibleTo, or change persons/teams so that more accounts can read a restricted field; update_session keeps the stored visibleTo when you omit it, null removes the restriction. Never change it unless the owner asks.',
-            'Material is optional and off by default: it is shown only with builtinFields.material.enabled = true. Keep notes and material on every item anyway ("" when unused); material entered while it is off stays stored but is not shown. builtinFields.notes.width and builtinFields.material.width set their widths. update_session keeps the stored builtinFields when you omit the key; send null to reset them.',
+            'builtinFields.notes.width (full, half or third) sets the width of the notes; omit it for full width. update_session keeps the stored builtinFields when you omit the key; send null to reset them.',
+            'create_session: without fields and builtinFields a new session gets the defaults of a new session (defaultFields): notes at half width and one own longtext field "Regie" (id "text-field", half width).',
             'layout.wide = true shows the session in "Breite Ansicht" (wide view: blocks almost as wide as the screen on large screens, for everyone who views it, including the public link). Only set or change it when the user asks; update_session keeps the stored layout when you omit the key; send null to reset it.',
             'Multi-day plans: days[0] has only id and title; the first day\'s items stay in items, every further day carries its own items.',
             'update_session replaces the whole session: send everything, based on get_session, with its version as baseVersion.',
@@ -346,6 +349,7 @@ function mcp_tool_get_session_format(stdClass $args): array
             'Write titles and notes in the user\'s language.',
         ],
         'defaultBlockTypes' => SP_DEFAULT_BLOCK_TYPES,
+        'defaultFields' => ['fields' => [SP_DEFAULT_TEXT_FIELD], 'builtinFields' => SP_DEFAULT_BUILTIN_FIELDS],
         'limits' => [
             'maxItems' => MCP_SESSION_MAX_ITEMS,
             'maxDays' => MCP_SESSION_MAX_DAYS,
@@ -462,10 +466,11 @@ function mcp_tool_get_session(array $auth, stdClass $args, ?string &$sessionId):
  * @param array<string,array<string,mixed>> $attachments
  * @return array{data: stdClass, json: string, meta: array{title: string, date: ?string}, stats: array{itemCount: int, totalDuration: int, dayCount: ?int}, warnings: list<string>}
  */
-function mcp_prepare_session_data(stdClass $data, array $attachments, ?stdClass $stored, ?string $sessionId): array
+function mcp_prepare_session_data(stdClass $data, array $attachments, ?stdClass $stored, ?string $sessionId,
+    int $maxFields = SP_MAX_PLAN_FIELDS): array
 {
     try {
-        $result = mcp_session_validate($data, $attachments, $stored);
+        $result = mcp_session_validate($data, $attachments, $stored, $maxFields);
     } catch (McpSchemaError $e) {
         error_log('[sessionplan] mcp: schema problem: ' . $e->getMessage());
         mcp_tool_fail('The server cannot validate sessions right now (schema problem). Please tell the Sessionplan administrators.', 'tool_error', $sessionId);
@@ -503,8 +508,18 @@ function mcp_tool_create_session(array $auth, stdClass $args, ?string &$sessionI
     if ($max !== null) {
         mcp_tool_fail('The user already owns the maximum of ' . $max . ' sessions. They need to delete sessions they no longer need in Sessionplan first.');
     }
+    // Ohne fields und builtinFields: die Standardfelder einer neuen Session (Notizen + „Regie“).
+    $defaults = !property_exists($data, 'fields') && !property_exists($data, 'builtinFields');
+    if ($defaults) {
+        session_data_with_default_fields($data);
+    }
     $prepared = mcp_prepare_session_data($data, [], null, null);
     unset($data);
+    if ($defaults) {
+        $prepared['warnings'][] = 'The session got the default fields of a new session: notes at half width (builtinFields.notes.width)'
+            . ' and the own text field "' . SP_DEFAULT_TEXT_FIELD['name'] . '" (id "' . SP_DEFAULT_TEXT_FIELD['id'] . '", half width).'
+            . ' Send fields and/or builtinFields to choose others.';
+    }
     $id = new_session_id();
     db_tx(static function () use ($id, $userId, $prepared, $auth): void {
         $now = now_iso();
@@ -553,12 +568,19 @@ function mcp_tool_update_session(array $auth, stdClass $args, ?string &$sessionI
         mcp_tool_fail(mcp_conflict_message($id), 'conflict', $id);
     }
     $stored = json_decode_stored((string) $session['data_json']);
+    // Für andere als die Eigentümer*in zählen unsichtbare Felder zur Grenze von 20 (altes Material
+    // geht sonst an die Notizen statt in ein 21. Feld, das das Speichern ablehnen würde).
+    $userId = (int) $auth['user']['id'];
+    $maxFields = SP_MAX_PLAN_FIELDS;
+    if ($stored instanceof stdClass && $userId !== (int) $session['owner_id'] && field_visibility_in_json((string) $session['data_json'])) {
+        $maxFields -= count(field_hidden_entries($stored->fields ?? null, field_audience($stored, $userId))['indexes']);
+    }
     unset($session['data_json']);
     $attachments = [];
     foreach (q_all('SELECT id, name, size, mime FROM attachments WHERE session_id = ?', [$id]) as $row) {
         $attachments[(string) $row['id']] = $row;
     }
-    $prepared = mcp_prepare_session_data($data, $attachments, $stored instanceof stdClass ? $stored : null, $id);
+    $prepared = mcp_prepare_session_data($data, $attachments, $stored instanceof stdClass ? $stored : null, $id, max(0, $maxFields));
     unset($data, $stored);
     $json = $prepared['json'];
     unset($prepared['json'], $prepared['data']);

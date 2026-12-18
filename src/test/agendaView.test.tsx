@@ -42,11 +42,11 @@ const plan = ({ date = '2027-03-01' as string | null } = {}): WorkshopData => ({
     { id: 'hidden', name: 'Geheimkategorie', color: '#123456' },
   ],
   persons: [{ id: 'p1', name: 'Alex Geheimname', color: '#111111' }],
-  fields: [{ id: 'f1', name: 'Geheimfeld', type: 'text' }],
+  fields: [{ id: 'f1', name: 'Geheimfeld', type: 'longtext' }],
   items: [
     makeBlock({
       id: 'b1', title: 'Begrüßung', duration: 15, blockTypeId: 'motion',
-      notes: 'Geheime Notiz', material: 'Geheimes Material', personIds: ['p1'], fieldValues: { f1: 'Geheimer Wert' },
+      notes: 'Geheime Notiz', personIds: ['p1'], fieldValues: { f1: 'Geheimer Wert' },
     }),
     makeGroup(
       [makeBlock({ id: 'b2', title: 'Rede', duration: 25, blockTypeId: 'vote' }), makeBlock({ id: 'b3', title: 'Aussprache', duration: 15 })],

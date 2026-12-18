@@ -19,7 +19,6 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
           title: 'Welcome',
           duration: 10,
           notes: '*hello* world',
-          material: '',
         },
         {
           id: 'g1',
@@ -28,7 +27,6 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
           title: 'Group A',
           duration: 25,
           notes: '',
-          material: '',
           durationLocked: false,
           children: [
             {
@@ -38,7 +36,6 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
               title: 'Nested',
               duration: 25,
               notes: '',
-              material: '',
             },
           ],
         },
@@ -66,7 +63,6 @@ describe('encodeWorkshopToUrl / decodeWorkshopFromUrl roundtrip', () => {
           title: 'TOP 1',
           duration: 0,
           notes: '',
-          material: '',
           color: '#16A34A',
           personIds: ['p1'],
           children: [],
@@ -205,7 +201,6 @@ describe('hasAnyItems', () => {
               title: 'X',
               duration: 1,
               notes: '',
-              material: '',
             },
           ],
         }),
@@ -224,5 +219,24 @@ describe('getWorkshopFromHash with a percent-encoded colon', () => {
     window.history.replaceState(null, '', `${window.location.pathname}#data=${broken}`);
     expect(getWorkshopFromHash()).toEqual(data);
     window.history.replaceState(null, '', window.location.pathname);
+  });
+});
+
+describe('snapshot links from before wave 6', () => {
+  it('show the material as the own field „Material“ and the one-line type as text', () => {
+    const legacy = {
+      ...makeWorkshop(),
+      builtinFields: { material: { enabled: true } },
+      fields: [{ id: 'f1', name: 'Raum', type: 'text' }],
+      items: [{ id: 'b1', type: 'block', blockTypeId: null, title: 'Wahl', duration: 10, notes: '', material: 'Stimmzettel, Urne' }],
+    };
+    const decoded = decodeWorkshopFromUrl(encodeWorkshopToUrl(legacy as never))!;
+    expect(decoded.items[0]).not.toHaveProperty('material');
+    expect(decoded.items[0].fieldValues).toEqual({ 'material-field': 'Stimmzettel, Urne' });
+    expect(decoded.fields).toEqual([
+      { id: 'f1', name: 'Raum', type: 'longtext', width: 'half' },
+      { id: 'material-field', name: 'Material', type: 'longtext', width: 'half' },
+    ]);
+    expect(decoded.builtinFields).toEqual({ notes: { width: 'half' } });
   });
 });

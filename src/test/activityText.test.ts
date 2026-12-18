@@ -177,12 +177,19 @@ describe('plan-wide lists', () => {
     expect(one({ type: 'field.visibility', name: 'Link' })).toBe('Sichtbarkeit des Felds „Link“ geändert');
     expect(one({ type: 'field.moved', name: 'Link' })).toBe('Feld „Link“ verschoben');
     expect(one({ type: 'field.renamed', from: 'Link', to: 'Links' })).toBe('Feld „Link“ umbenannt in „Links“');
-    expect(one({ type: 'field.type', name: 'Notiz', to: 'longtext' })).toBe('Feld „Notiz“ ist jetzt vom Typ „Langer Text“');
+    expect(one({ type: 'field.type', name: 'Notiz', to: 'longtext' })).toBe('Feld „Notiz“ ist jetzt vom Typ „Text“');
+    // Entries from before wave 6: the one-line type reads as „Text“ too.
+    expect(one({ type: 'field.type', name: 'Raum', to: 'text' })).toBe('Feld „Raum“ ist jetzt vom Typ „Text“');
     expect(one({ type: 'field.type', name: 'Note', to: 'file' }, ctxEn)).toBe('Field “Note” is now of type “Files”');
     expect(one({ type: 'builtin.material', to: true })).toBe('Material eingeblendet');
     expect(one({ type: 'builtin.material', to: false })).toBe('Material ausgeblendet');
     expect(one({ type: 'builtin.width', field: 'notes' })).toBe('Breite der Notizen geändert');
     expect(one({ type: 'builtin.width', field: 'material' })).toBe('Breite des Materials geändert');
+    // Wave 6 (migration 14, actor „System“): the built-in „Material“ became an own field.
+    expect(one({ type: 'builtin.converted', field: 'material', to: 'field', name: 'Material' })).toBe('„Material“ ist jetzt ein eigenes Feld');
+    expect(one({ type: 'builtin.converted', field: 'material', to: 'notes', name: 'Material' }))
+      .toBe('Material steht jetzt in den Notizen (die Session hatte schon 20 Felder)');
+    expect(one({ type: 'builtin.converted', field: 'material', to: 'field', name: 'Material' }, ctxEn)).toBe('“Material” is now an own field');
     expect(one({ type: 'layout.wide', to: true })).toBe('Breite Ansicht eingeschaltet');
     expect(one({ type: 'layout.wide', to: false })).toBe('Breite Ansicht ausgeschaltet');
     expect(one({ type: 'edit.bulk', itemsFrom: 120, itemsTo: 80 })).toBe('Umfangreiche Änderung: 120 → 80 Einträge');

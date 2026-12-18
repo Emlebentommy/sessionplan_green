@@ -41,8 +41,8 @@ export const BlockTitleInput = ({
   }
 
   // Backspace in an empty title removes the item only when nothing would be lost: no notes,
-  // material (also while it is switched off), own field values, people or content – and no
-  // fields hidden from this person, whose values the item might hold without showing them.
+  // own field values, people or content – and no fields hidden from this person, whose
+  // values the item might hold without showing them.
   const canDeleteOnBackspace = item.title === '' && !hasHiddenFields && isBlankItem(item);
 
   return (

@@ -26,7 +26,7 @@ function expectError(res: { status: number; body: Json }, status: number, code: 
 }
 
 function block(id: string, extra: Json = {}): Json {
-  return { id, type: "block", title: id, duration: 10, notes: "", material: "", blockTypeId: null, ...extra };
+  return { id, type: "block", title: id, duration: 10, notes: "", blockTypeId: null, ...extra };
 }
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -625,9 +625,9 @@ describe("history", () => {
         persons: persons(null),
         teams: [{ id: "t1", name: "Technik", color: "#000000" }],
         fields: [
-          { id: "f-open", name: "Raum", type: "text" },
-          { id: "f-secret", name: "Regie", type: "text", visibleTo: { teamIds: ["t1"] } },
-          { id: "f-erik", name: "Für Erik", type: "text", visibleTo: { personIds: ["p-erik"] } },
+          { id: "f-open", name: "Raum", type: "longtext" },
+          { id: "f-secret", name: "Regie", type: "longtext", visibleTo: { teamIds: ["t1"] } },
+          { id: "f-erik", name: "Für Erik", type: "longtext", visibleTo: { personIds: ["p-erik"] } },
         ],
         items: [block("a", { title: "Alt", fieldValues: { "f-open": "Saal alt", "f-secret": "GEHEIM-1", "f-erik": "erik-damals" } })],
         ...extra,
@@ -970,7 +970,7 @@ describe("history", () => {
   it("drag and undo, room change and undo leave no phantom entry", async () => {
     const original = workshop("Ziehen", {
       items: [block("a"), block("b"), block("c"), block("g", { type: "group", title: "Gruppe", children: [block("x")] }),
-        { id: "br", type: "breakout", title: "Räume", duration: 30, lanes: 3, notes: "", material: "", children: [block("r", { laneIndex: 0 })] }],
+        { id: "br", type: "breakout", title: "Räume", duration: 30, lanes: 3, notes: "", children: [block("r", { laneIndex: 0 })] }],
     });
     const id = await createSession(olga, original);
     closeWindow(id);
@@ -1095,7 +1095,7 @@ describe("history", () => {
   it("hides version sizes from editors when restricted fields are involved", async () => {
     const data = workshop("Größen", {
       persons: [{ id: "p-olga", name: "Olga", color: "#111111", userId: olga.id }],
-      fields: [{ id: "f-sec", name: "Geheim", type: "text", visibleTo: { personIds: ["p-olga"] } }],
+      fields: [{ id: "f-sec", name: "Geheim", type: "longtext", visibleTo: { personIds: ["p-olga"] } }],
       items: [block("a", { fieldValues: { "f-sec": "SECRET-1" } })],
     });
     const id = await createSession(olga, data, [[erik, "edit"]]);

@@ -234,8 +234,8 @@ export interface PublicSessionVersion {
  * `GET /api/agenda/{token}`: the Ablauf-Link. Same envelope as the public
  * link, but `data` holds only what the agenda shows (api/_lib/agenda.php):
  * block titles, durations, used categories, days, rooms and what the times
- * need. Notes and material are "", persons is [], group and breakout titles
- * are "", no fields, teams or descriptions.
+ * need. Notes are "", persons is [], group and breakout titles are "", no
+ * fields (also no „Material“), teams or descriptions.
  */
 export type AgendaSession = PublicSession;
 
@@ -679,7 +679,11 @@ type ItemChange<Type extends string, Extra = object> = { type: Type; itemId: str
 /**
  * One change of an activity entry or a compare (docs/API.md, "Änderungen").
  * The server records structure, never free text and never values of notes,
- * material, descriptions or own fields; titles and names are clipped snapshots.
+ * descriptions or own fields; titles and names are clipped snapshots.
+ * `item.material`, `builtin.material`, `builtin.width` with `field: 'material'`
+ * and `field.type` to `'text'` occur only in entries from before wave 6 (the
+ * built-in „Material“ and the field type „Text (einzeilig)“ are gone); they
+ * keep rendering. `builtin.converted` is the system entry of migration 14.
  */
 export type KnownActivityChange =
   | { type: 'item.added' | 'item.removed'; itemId: string; itemType: ActivityItemType; title: string; parentTitle?: string | null; day?: ActivityDayRef | null }
@@ -711,6 +715,7 @@ export type KnownActivityChange =
   | { type: 'field.type'; name: string; to: 'text' | 'longtext' | 'link' | 'file' }
   | { type: 'builtin.material'; to: boolean }
   | { type: 'builtin.width'; field: 'notes' | 'material' }
+  | { type: 'builtin.converted'; field: 'material'; to: 'field' | 'notes'; name: string }
   | { type: 'layout.wide'; to: boolean }
   | { type: 'edit.bulk'; itemsFrom: number; itemsTo: number }
   | { type: 'share.added'; name: string | null; permission: SharePermission }

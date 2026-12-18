@@ -44,7 +44,6 @@ export const makeBlock = (overrides: Partial<WorkshopItem> = {}): WorkshopItem =
   title: 'Test Block',
   duration: 15,
   notes: '',
-  material: '',
   ...overrides,
 });
 
@@ -55,7 +54,6 @@ export const makeGroup = (children: WorkshopItem[] = [], overrides: Partial<Work
   title: 'Test Group',
   duration: children.reduce((s, c) => s + c.duration, 0),
   notes: '',
-  material: '',
   children,
   durationLocked: false,
   ...overrides,
@@ -68,7 +66,6 @@ export const makeBreakout = (children: WorkshopItem[] = [], overrides: Partial<W
   title: 'Test Breakout',
   duration: 30,
   notes: '',
-  material: '',
   children,
   parallel: true,
   lanes: 2,

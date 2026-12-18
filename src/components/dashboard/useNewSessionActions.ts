@@ -4,8 +4,9 @@
  * creates a new own session and opens it. (AI assistants create sessions
  * themselves through the MCP connection, see src/components/ai.)
  *
- * An empty session opens with `START_PLAN_STATE`, so the planner adds and
- * focuses the first block right away. Everything else goes through
+ * An empty session (with the default text fields „Notizen“ and „Regie“,
+ * `createNewSessionPlan`) opens with `START_PLAN_STATE`, so the planner adds and
+ * focuses the first block right away. Templates and imports keep their fields. Everything else goes through
  * `useCreateSessionFromPlan` like the imports in the planner.
  */
 import { useCallback, useRef, useState } from 'react';
@@ -18,7 +19,7 @@ import { sessionPath } from '@/lib/routes';
 import { START_PLAN_STATE } from '@/lib/start-plan';
 import { planStats } from '@/lib/workshopServer';
 import { importWorkshopFromJson, type WorkshopTemplate } from '@/lib/workshopStorage';
-import { createEmptyWorkshop, type WorkshopData } from '@/types/workshop';
+import { DEFAULT_TEXT_FIELD_NAME, createNewSessionPlan, type WorkshopData } from '@/types/workshop';
 import { toastSessionError } from './dashboardErrors';
 
 export interface NewSessionActions {
@@ -34,6 +35,7 @@ export interface NewSessionActions {
 
 export function useNewSessionActions(): NewSessionActions {
   const { t } = useTranslation('dashboard');
+  const { t: tFields } = useTranslation('fields');
   const navigate = useNavigate();
   const { createSessionFromPlan, isCreating: isCreatingFromPlan } = useCreateSessionFromPlan();
   const [isCreatingEmpty, setIsCreatingEmpty] = useState(false);
@@ -45,7 +47,8 @@ export function useNewSessionActions(): NewSessionActions {
     creatingRef.current = true;
     setIsCreatingEmpty(true);
     try {
-      const data = createEmptyWorkshop();
+      // A new session starts with „Notizen“ and the own text field „Regie“, side by side.
+      const data = createNewSessionPlan(tFields('defaults.textFieldName', { defaultValue: DEFAULT_TEXT_FIELD_NAME }));
       const session = await createSession({ data, stats: planStats(data) });
       navigate(sessionPath(session.id), { state: START_PLAN_STATE });
     } catch (error) {
@@ -54,7 +57,7 @@ export function useNewSessionActions(): NewSessionActions {
       creatingRef.current = false;
       setIsCreatingEmpty(false);
     }
-  }, [navigate, t]);
+  }, [navigate, t, tFields]);
 
   const createFromTemplate = useCallback(async (template: WorkshopTemplate) => {
     await createSessionFromPlan(template.data);

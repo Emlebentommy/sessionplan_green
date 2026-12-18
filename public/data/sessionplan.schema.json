@@ -47,7 +47,7 @@
       "items": {
         "$ref": "#/$defs/field"
       },
-      "description": "Optional own fields (extra columns) every item of every day can have, next to notes and material, e.g. \"Ansprechperson\" (text), \"Antragstext\" (longtext) or \"Unterlagen\" (link). Items store their values in fieldValues under the field id. Omit it when the session needs no extra columns."
+      "description": "Optional own fields (extra columns) every item of every day can have, next to the notes, e.g. \"Ansprechperson\" or \"Antragstext\" (longtext) or \"Unterlagen\" (link). Items store their values in fieldValues under the field id. Material of older sessions is the own field \"Material\" (id \"material-field\"). Omit it when the session needs no extra columns."
     },
     "builtinFields": {
       "type": "object",
@@ -55,12 +55,9 @@
       "properties": {
         "notes": {
           "$ref": "#/$defs/builtinNotes"
-        },
-        "material": {
-          "$ref": "#/$defs/builtinMaterial"
         }
       },
-      "description": "Optional settings of the built-in fields notes and material. Material is optional and off by default: it is shown (cards, details, print, CSV, Live mode) only with material.enabled true, also when items already carry material. Items keep notes and material either way (use \"\" when unused); stored material reappears when it is switched on. Omit it for the defaults (material off, automatic widths)."
+      "description": "Optional settings of the built-in field notes (its width). Omit it for the default (full width)."
     },
     "layout": {
       "type": "object",
@@ -293,7 +290,7 @@
         "half",
         "third"
       ],
-      "description": "Width on the cards: full, half or a third of the card. Half and third fields stand side by side on wide cards and below each other on narrow ones (phones, breakout rooms). Omit it for automatic (one-line text, links and files as wide as their content, long text full width; notes and material side by side)."
+      "description": "Width on the cards: full, half or a third of the card. Half and third fields stand side by side on wide cards and below each other on narrow ones (phones, breakout rooms). Omit it for automatic (text full width, links and files as wide as their content)."
     },
     "field": {
       "type": "object",
@@ -317,12 +314,11 @@
         "type": {
           "type": "string",
           "enum": [
-            "text",
             "longtext",
             "link",
             "file"
           ],
-          "description": "text: one line; longtext: longer text with the same formatting as notes; link: a list of web links; file: files uploaded to the session (an import cannot carry files, their values are dropped)."
+          "description": "longtext: text with the same formatting as notes (shown as „Text“; the former one-line type \"text\" is accepted by the server and stored as longtext); link: a list of web links; file: files uploaded to the session (an import cannot carry files, their values are dropped)."
         },
         "width": {
           "$ref": "#/$defs/fieldWidth"
@@ -367,19 +363,6 @@
       },
       "description": "Notes are always shown; only their width can be set."
     },
-    "builtinMaterial": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "true shows material; absent or false hides it (values stay stored)."
-        },
-        "width": {
-          "$ref": "#/$defs/fieldWidth"
-        }
-      }
-    },
     "item": {
       "type": "object",
       "required": [
@@ -388,8 +371,7 @@
         "blockTypeId",
         "title",
         "duration",
-        "notes",
-        "material"
+        "notes"
       ],
       "additionalProperties": false,
       "properties": {
@@ -426,10 +408,6 @@
         "notes": {
           "type": "string",
           "description": "Facilitator notes; supports *bold*, _italic_ and [label](URL)."
-        },
-        "material": {
-          "type": "string",
-          "description": "Materials, links or resources. Shown only when builtinFields.material.enabled is true; keep it (\"\" when unused) either way."
         },
         "durationLocked": {
           "type": "boolean",
@@ -503,12 +481,12 @@
         },
         "fieldValues": {
           "type": "object",
-          "description": "Values of the declared fields, keyed by field id: a string for text and longtext fields, an array of links for link fields. Values of file fields and of unknown fields are dropped on import; leave out empty values.",
+          "description": "Values of the declared fields, keyed by field id: a string for longtext fields (at most 100000 characters), an array of links for link fields. Values of file fields and of unknown fields are dropped on import; leave out empty values.",
           "additionalProperties": {
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 20000
+                "maxLength": 100000
               },
               {
                 "type": "array",

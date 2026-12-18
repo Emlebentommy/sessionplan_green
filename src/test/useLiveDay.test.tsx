@@ -13,7 +13,6 @@ const block = (id: string, duration = 60): WorkshopItem => ({
   title: id,
   duration,
   notes: '',
-  material: '',
 });
 
 const plan = (): WorkshopData => ({

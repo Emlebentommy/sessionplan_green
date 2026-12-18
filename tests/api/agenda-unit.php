@@ -92,7 +92,7 @@ function all_items(stdClass $agenda): array
     return $out;
 }
 
-const ITEM_KEYS = ['id', 'type', 'title', 'blockTypeId', 'duration', 'notes', 'material', 'durationLocked', 'parallel',
+const ITEM_KEYS = ['id', 'type', 'title', 'blockTypeId', 'duration', 'notes', 'durationLocked', 'parallel',
     'sameInAllBreakouts', 'lanes', 'laneIndex', 'fixedStartTime', 'laneNames', 'children'];
 
 // Jeder verborgene Platz trägt einen Marker GEHEIM…; dazu Namen von Personen,
@@ -152,13 +152,13 @@ check('nur verwendete Kategorien, in gespeicherter Reihenfolge, nur id/name/colo
         ['id' => 'vote', 'name' => 'Abstimmung', 'color' => '#059669'],
     ], array_map(static fn (stdClass $t): array => (array) $t, $agenda->blockTypes));
 });
-check('Blöcke: Titel, Dauer, Kategorie, feste Startzeit; Notizen und Material leer', static function () use ($agenda): void {
+check('Blöcke: Titel, Dauer, Kategorie, feste Startzeit; Notizen leer, kein Material (auch nicht aus alten Daten)', static function () use ($agenda): void {
     $b1 = $agenda->items[0];
     same(['id' => 'b1', 'type' => 'block', 'title' => 'Begrüßung', 'blockTypeId' => 'motion', 'duration' => 15, 'notes' => '',
-        'material' => '', 'fixedStartTime' => '09:05'], (array) $b1);
+        'fixedStartTime' => '09:05'], (array) $b1);
     $b5 = $agenda->days[1]->items[0];
     same(['id' => 'b5', 'type' => 'block', 'title' => 'Abschluss', 'blockTypeId' => 'motion', 'duration' => 20, 'notes' => '',
-        'material' => '', 'durationLocked' => true, 'parallel' => true], (array) $b5);
+        'durationLocked' => true, 'parallel' => true], (array) $b5);
 });
 check('Gruppen und Breakouts: Struktur ja, Titel/Farbe/Kategorie nein', static function () use ($agenda): void {
     $g1 = $agenda->items[1];
@@ -221,7 +221,7 @@ check('kein Objekt, keine Liste, falsche Typen', static function (): void {
     $out = session_agenda_data(decode('{"items":[1,"a",null,{"id":5,"type":"weird","title":7,"duration":"15","children":"x",'
         . '"blockTypeId":3,"lanes":"2","laneIndex":1.5,"fixedStartTime":930,"durationLocked":"yes","notes":{"x":"GEHEIM"}}]}'));
     same(1, count($out->items));
-    same(['id' => '', 'type' => 'block', 'title' => '', 'blockTypeId' => null, 'duration' => 0, 'notes' => '', 'material' => ''],
+    same(['id' => '', 'type' => 'block', 'title' => '', 'blockTypeId' => null, 'duration' => 0, 'notes' => ''],
         (array) $out->items[0]);
 });
 check('Tiefe: Verschachtelung jenseits von 32 Ebenen fällt weg', static function (): void {

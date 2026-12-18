@@ -4,7 +4,7 @@
  * A full-window dialog (Esc closes the view, not the session) with the
  * running item, a huge countdown, the clock, what comes next, the delay and
  * the projected end. The "Facilitation" variant adds the item's notes,
- * material, own fields and people, and the controls for those who may run
+ * own fields (e.g. „Material“) and people, and the controls for those who may run
  * Live Mode. While it is open the screen stays awake (Wake Lock, where the
  * browser offers it); full screen is one button away. The keys of Live Mode
  * work inside it (→ / PageDown, ← / PageUp, + / −, E, P, F closes).
@@ -38,7 +38,7 @@ interface LivePresenterViewProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   playMode: PlayModeState;
-  /** Items of the live day (facilitation: notes, material, fields, people). */
+  /** Items of the live day (facilitation: notes, fields, people). */
   items: WorkshopItem[];
   persons: Person[];
   sessionTitle: string;
@@ -86,7 +86,7 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
   const { t: tCommon } = useTranslation('common');
   const teams = usePlanTeams();
   const { dateLocale } = useLocale();
-  const { fields, builtins } = usePlanFields();
+  const { fields } = usePlanFields();
   const [variant, setVariant] = useState<PresenterVariant>('audience');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -261,15 +261,8 @@ export const LivePresenterView = ({ open, onOpenChange, playMode, items, persons
                       <p className="whitespace-pre-wrap">{parseFormatting(item.notes)}</p>
                     </section>
                   )}
-                  {/* Material only when it is switched on for the plan. */}
-                  {builtins.material.enabled && item.material?.trim() && (
-                    <section>
-                      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('presenter.material')}</h2>
-                      <p className="whitespace-pre-wrap">{parseFormatting(item.material)}</p>
-                    </section>
-                  )}
                   {fields.map((field) => {
-                    const text = field.type === 'text' || field.type === 'longtext'
+                    const text = field.type === 'longtext'
                       ? getTextValue(item, field).trim()
                       : field.type === 'link'
                         ? getLinkValues(item, field).map(linkText).join(', ')

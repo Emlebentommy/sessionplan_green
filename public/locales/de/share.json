@@ -76,7 +76,7 @@
     "agenda": {
       "title": "Ablauf-Link",
       "toggle": "Ablauf-Link aktivieren",
-      "description": "Zeigt nur Blöcke, Uhrzeiten, Dauer und Kategorie – keine Notizen, kein Material, keine eigenen Felder, keine Mitwirkenden.",
+      "description": "Zeigt nur Blöcke, Uhrzeiten, Dauer und Kategorie – keine Notizen, keine eigenen Felder, keine Mitwirkenden.",
       "audience": "Wer den Link hat, sieht ohne Anmeldung immer den aktuellen Ablauf, auch im Live-Modus. Gut für Teilnehmende und Publikum.",
       "noStartTime": "Diese Session hat noch keine Startzeit – der Ablauf zeigt dann nur Reihenfolge und Dauer.",
       "label": "Ablauf-Link",

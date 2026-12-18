@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   addField,
-  builtinCellWidths,
   canAddField,
-  countItemsWithMaterial,
+  FIELD_TYPES,
   fieldWidthChoice,
   getBuiltinFieldWidth,
+  isFieldType,
   isFieldWidth,
-  isMaterialEnabled,
-  itemHasMaterial,
+  MAX_LONGTEXT_LENGTH,
+  notesCellWidth,
   ownCellWidth,
   sanitizeBuiltinFields,
   setBuiltinFieldSettings,
@@ -30,7 +30,6 @@ import {
   linkText,
   MAX_FIELD_NAME_LENGTH,
   MAX_LINKS,
-  MAX_TEXT_LENGTH,
   moveField,
   normalizeLinkValue,
   normalizeUrlInput,
@@ -46,7 +45,7 @@ import { MAX_FIELDS, type AttachmentRef, type PlanField, type WorkshopData } fro
 import { isBlankItem } from '@/lib/workshopUtils';
 import { makeBlock, makeBreakout, makeGroup, makeWorkshop } from './test-helpers';
 
-const text: PlanField = { id: 'f-text', name: 'Ansprechperson', type: 'text' };
+const text: PlanField = { id: 'f-text', name: 'Ansprechperson', type: 'longtext' };
 const long: PlanField = { id: 'f-long', name: 'Antragstext', type: 'longtext' };
 const links: PlanField = { id: 'f-link', name: 'Unterlagen', type: 'link' };
 const files: PlanField = { id: 'f-file', name: 'Anhänge', type: 'file' };
@@ -97,19 +96,27 @@ describe('field definitions', () => {
     expect(getPlanFields(plan)).toEqual([field]);
     // Same ID or empty name: unchanged.
     expect(addField(plan, field)).toBe(plan);
-    expect(addField(plan, { id: 'x', name: '   ', type: 'text' })).toBe(plan);
+    expect(addField(plan, { id: 'x', name: '   ', type: 'longtext' })).toBe(plan);
 
-    for (let i = getPlanFields(plan).length; i < MAX_FIELDS; i += 1) plan = addField(plan, createPlanField(`F${i}`, 'text'));
+    for (let i = getPlanFields(plan).length; i < MAX_FIELDS; i += 1) plan = addField(plan, createPlanField(`F${i}`, 'longtext'));
     expect(canAddField(plan)).toBe(false);
-    expect(addField(plan, createPlanField('Zu viel', 'text'))).toBe(plan);
+    expect(addField(plan, createPlanField('Zu viel', 'longtext'))).toBe(plan);
   });
 
-  it('renames and changes only text ↔ longtext', () => {
+  it('knows three types: Text (longtext), links and files – the one-line type is gone', () => {
+    expect(FIELD_TYPES).toEqual(['longtext', 'link', 'file']);
+    expect(isFieldType('text')).toBe(false);
+    expect(isFieldType('longtext')).toBe(true);
+    expect(MAX_LONGTEXT_LENGTH).toBe(100_000);
+  });
+
+  it('renames a field; its type stays', () => {
     const plan = makeWorkshop({ fields: [text, links] });
-    expect(getPlanFields(updateField(plan, text.id, { name: 'Kontakt', type: 'longtext' }))[0]).toEqual({ ...text, name: 'Kontakt', type: 'longtext' });
+    expect(getPlanFields(updateField(plan, text.id, { name: 'Kontakt' }))[0]).toEqual({ ...text, name: 'Kontakt' });
     // An empty name keeps the old one; links stay links.
-    expect(getPlanFields(updateField(plan, links.id, { name: ' ', type: 'text' }))[1]).toEqual(links);
-    expect(canChangeFieldType('longtext', 'text')).toBe(true);
+    expect(getPlanFields(updateField(plan, links.id, { name: ' ', type: 'longtext' }))[1]).toEqual(links);
+    expect(canChangeFieldType('longtext', 'longtext')).toBe(true);
+    expect(canChangeFieldType('longtext', 'link')).toBe(false);
     expect(canChangeFieldType('file', 'link')).toBe(false);
     expect(updateField(plan, 'unknown', { name: 'X' })).toBe(plan);
   });
@@ -252,7 +259,7 @@ describe('sanitizePlanFields (import)', () => {
         makeBlock({
           id: 'b1',
           fieldValues: {
-            [text.id]: 'x'.repeat(MAX_TEXT_LENGTH + 10),
+            [text.id]: 'x'.repeat(MAX_LONGTEXT_LENGTH + 10),
             [links.id]: [
               { url: 'https://ok.example', label: '  OK  ' },
               { url: 'javascript:alert(1)' },
@@ -270,7 +277,7 @@ describe('sanitizePlanFields (import)', () => {
     expect(getPlanFields(clean)[0].name).toHaveLength(MAX_FIELD_NAME_LENGTH);
     const values = clean.items[0].fieldValues!;
     expect(Object.keys(values).sort()).toEqual([links.id, text.id].sort());
-    expect(values[text.id]).toHaveLength(MAX_TEXT_LENGTH);
+    expect(values[text.id]).toHaveLength(MAX_LONGTEXT_LENGTH);
     const kept = values[links.id] as { url: string; label?: string }[];
     expect(kept).toHaveLength(MAX_LINKS);
     expect(kept[0]).toEqual({ url: 'https://ok.example', label: 'OK' });
@@ -288,7 +295,7 @@ describe('library and export', () => {
     const item = makeGroup([makeBlock({ fieldValues: { [text.id]: 'Kind', [links.id]: [{ url: 'https://x.de' }] } })], {
       fieldValues: { [text.id]: 'Gruppe', [files.id]: [pdf], fremd: 'x' },
     });
-    const target = [{ ...text, type: 'longtext' as const }, files];
+    const target = [text, files];
     const filtered = filterFieldValuesForPlan(item, target);
     expect(filtered.fieldValues).toEqual({ [text.id]: 'Gruppe' });
     expect(filtered.children?.[0].fieldValues).toEqual({ [text.id]: 'Kind' });
@@ -306,9 +313,9 @@ describe('library and export', () => {
 
 describe('field widths', () => {
   it('creates, adds and updates fields with a width; automatic stores none', () => {
-    expect(createPlanField('Redner*in', 'text', { width: 'half' })).toMatchObject({ name: 'Redner*in', type: 'text', width: 'half' });
-    expect(createPlanField('Redner*in', 'text', { width: 'auto' })).not.toHaveProperty('width');
-    expect(createPlanField('Redner*in', 'text', { width: 'quarter' as never })).not.toHaveProperty('width');
+    expect(createPlanField('Redner*in', 'longtext', { width: 'half' })).toMatchObject({ name: 'Redner*in', type: 'longtext', width: 'half' });
+    expect(createPlanField('Redner*in', 'longtext', { width: 'auto' })).not.toHaveProperty('width');
+    expect(createPlanField('Redner*in', 'longtext', { width: 'quarter' as never })).not.toHaveProperty('width');
 
     let plan = addField(makeWorkshop(), { ...text, width: 'third' });
     expect(getPlanFields(plan)[0]).toEqual({ ...text, width: 'third' });
@@ -340,96 +347,44 @@ describe('field widths', () => {
     expect(fieldWidthChoice('quarter')).toBe('auto');
   });
 
-  it('sizes own fields on the cards: the chosen width, else long text across and the rest as wide as its content', () => {
-    expect(ownCellWidth(text)).toBe('content');
+  it('sizes own fields on the cards: the chosen width, else text across and links and files as wide as their content', () => {
+    expect(ownCellWidth(text)).toBe('full');
     expect(ownCellWidth(links)).toBe('content');
     expect(ownCellWidth(files)).toBe('content');
     expect(ownCellWidth(long)).toBe('full');
     expect(ownCellWidth({ ...long, width: 'half' })).toBe('half');
-    expect(ownCellWidth({ ...text, width: 'third' })).toBe('third');
-    expect(ownCellWidth({ ...text, width: 'quarter' as never })).toBe('content');
+    expect(ownCellWidth({ ...links, width: 'third' })).toBe('third');
+    expect(ownCellWidth({ ...links, width: 'quarter' as never })).toBe('content');
   });
 
-  it('sizes notes and material: automatic pair as halves, a single one across, chosen widths as they are', () => {
-    const on = { shown: true };
-    const off = { shown: false };
-    expect(builtinCellWidths(on, on)).toEqual({ notes: 'half', material: 'half', materialAlignEnd: true });
-    expect(builtinCellWidths(on, off)).toEqual({ notes: 'full', material: 'full', materialAlignEnd: true });
-    expect(builtinCellWidths(off, on)).toEqual({ notes: 'full', material: 'full', materialAlignEnd: true });
-    expect(builtinCellWidths({ shown: true, width: 'third' }, on)).toEqual({ notes: 'third', material: 'full', materialAlignEnd: true });
-    expect(builtinCellWidths(on, { shown: true, width: 'half' })).toEqual({ notes: 'full', material: 'half', materialAlignEnd: false });
-    expect(builtinCellWidths({ shown: true, width: 'bogus' }, on)).toEqual({ notes: 'half', material: 'half', materialAlignEnd: true });
+  it('sizes the notes: the chosen width, else across', () => {
+    expect(notesCellWidth(undefined)).toBe('full');
+    expect(notesCellWidth('half')).toBe('half');
+    expect(notesCellWidth('third')).toBe('third');
+    expect(notesCellWidth('bogus')).toBe('full');
   });
 });
 
-describe('built-in fields (notes, material)', () => {
-  it('has material off unless it is switched on, also in plans from before the setting', () => {
-    expect(isMaterialEnabled(makeWorkshop())).toBe(false);
-    expect(isMaterialEnabled(makeWorkshop({ builtinFields: { material: {} } }))).toBe(false);
-    expect(isMaterialEnabled(makeWorkshop({ builtinFields: { material: { enabled: 'yes' as never } } }))).toBe(false);
-    expect(isMaterialEnabled(makeWorkshop({ builtinFields: { material: { enabled: true } } }))).toBe(true);
-  });
-
-  it('switches material on and off and stores only non-defaults', () => {
-    const plan = makeWorkshop({ items: [makeBlock({ id: 'b1', material: 'Stimmkarten' })] });
-    const on = setBuiltinFieldSettings(plan, 'material', { enabled: true });
-    expect(on.builtinFields).toEqual({ material: { enabled: true } });
-    // Values stay in the items either way.
-    expect(on.items[0].material).toBe('Stimmkarten');
-    const off = setBuiltinFieldSettings(on, 'material', { enabled: false });
-    expect(off).toEqual(plan);
-    expect(off).not.toHaveProperty('builtinFields');
-    // Notes cannot be switched off.
-    expect(setBuiltinFieldSettings(plan, 'notes', { enabled: false })).toBe(plan);
-    // Nothing changes: the same plan.
-    expect(setBuiltinFieldSettings(on, 'material', { enabled: true })).toBe(on);
-  });
-
-  it('sets and resets widths of notes and material, keeping the other settings', () => {
+describe('built-in field (notes)', () => {
+  it('sets and resets the width of the notes and stores only non-defaults', () => {
     let plan = setBuiltinFieldSettings(makeWorkshop(), 'notes', { width: 'half' });
-    plan = setBuiltinFieldSettings(plan, 'material', { enabled: true, width: 'third' });
-    expect(plan.builtinFields).toEqual({ notes: { width: 'half' }, material: { enabled: true, width: 'third' } });
+    expect(plan.builtinFields).toEqual({ notes: { width: 'half' } });
     expect(getBuiltinFieldWidth(plan, 'notes')).toBe('half');
-    expect(getBuiltinFieldWidth(plan, 'material')).toBe('third');
     expect(setBuiltinFieldSettings(plan, 'notes', { width: 'quarter' as never })).toBe(plan);
+    expect(setBuiltinFieldSettings(plan, 'notes', { width: 'half' })).toBe(plan);
     plan = setBuiltinFieldSettings(plan, 'notes', { width: 'auto' });
-    expect(plan.builtinFields).toEqual({ material: { enabled: true, width: 'third' } });
-    plan = setBuiltinFieldSettings(plan, 'material', { width: null });
-    expect(plan.builtinFields).toEqual({ material: { enabled: true } });
+    expect(plan).not.toHaveProperty('builtinFields');
     expect(getBuiltinFieldWidth(makeWorkshop({ builtinFields: { notes: { width: 'bogus' as never } } }), 'notes')).toBeUndefined();
   });
 
-  it('cleans the settings of an import: known keys, enabled only as true, valid widths', () => {
+  it('cleans the settings of an import: the notes width only (the built-in „Material“ is gone)', () => {
     expect(sanitizeBuiltinFields(undefined)).toBeUndefined();
     expect(sanitizeBuiltinFields(null)).toBeUndefined();
     expect(sanitizeBuiltinFields([])).toBeUndefined();
     expect(sanitizeBuiltinFields({ notes: { width: 'half', hidden: true }, material: { enabled: true, width: 'full' }, foo: 1 })).toEqual({
       notes: { width: 'half' },
-      material: { enabled: true, width: 'full' },
     });
-    expect(sanitizeBuiltinFields({ notes: { width: 'quarter' }, material: { enabled: 'true', width: null } })).toBeUndefined();
-    expect(sanitizeBuiltinFields({ material: { enabled: false, width: 'half' } })).toEqual({ material: { width: 'half' } });
-
-    const imported = sanitizePlanFields(makeWorkshop({ builtinFields: { material: { enabled: true, foo: 1 } as never, notes: 'x' as never } }));
-    expect(imported.builtinFields).toEqual({ material: { enabled: true } });
+    expect(sanitizeBuiltinFields({ notes: { width: 'quarter' } })).toBeUndefined();
     expect(sanitizePlanFields(makeWorkshop({ builtinFields: null as never }))).not.toHaveProperty('builtinFields');
-  });
-
-  it('counts material on all days and levels, also while it is switched off', () => {
-    const plan = makeWorkshop({
-      items: [
-        makeBlock({ material: 'Stimmkarten' }),
-        makeBlock({ material: '   ' }),
-        makeGroup([makeBlock({ material: 'Mikrofon' })]),
-      ],
-      days: [{ id: 'day-1' }, { id: 'day-2', items: [makeBreakout([makeBlock({ laneIndex: 0, material: 'Flipchart' })])] }],
-    });
-    expect(countItemsWithMaterial(plan)).toBe(3);
-    expect(itemHasMaterial(makeGroup([makeBlock({ material: 'Mikrofon' })]))).toBe(true);
-    expect(itemHasMaterial(makeBlock({ material: ' ' }))).toBe(false);
-  });
-
-  it('keeps an item with hidden material from being blank (deleting it offers Undo)', () => {
-    expect(isBlankItem(makeBlock({ title: '', material: 'Stimmkarten' }))).toBe(false);
   });
 });

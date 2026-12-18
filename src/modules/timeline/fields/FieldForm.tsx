@@ -62,7 +62,7 @@ interface FieldFormProps {
 export const FieldForm = ({
   label,
   initialName = '',
-  initialType = 'text',
+  initialType = 'longtext',
   initialWidth,
   types = FIELD_TYPES,
   canUploadFiles,
@@ -150,7 +150,7 @@ export const FieldForm = ({
       {types.length > 1 && (
         <fieldset className="space-y-1">
           <legend className="text-xs text-muted-foreground">{t('form.type')}</legend>
-          <div className="grid grid-cols-2 gap-1">
+          <div className="grid grid-cols-3 gap-1">
             {types.map((option) => {
               const disabled = option === 'file' && !canUploadFiles;
               return (

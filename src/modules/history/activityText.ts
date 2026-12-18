@@ -310,11 +310,14 @@ export const describeChange = (
     case 'field.moved':
       return [line(t(`change.field.${change.type.slice('field.'.length)}`, { name: titleOf(change.name, t) }))];
     case 'field.type': {
-      const type = ['text', 'longtext', 'link', 'file'].includes(String(change.to)) ? String(change.to) : 'text';
+      // The one-line type "text" (entries from before wave 6) reads as „Text“ like longtext today.
+      const type = ['link', 'file'].includes(String(change.to)) ? String(change.to) : 'longtext';
       return [line(t('change.field.type', { name: titleOf(change.name, t), fieldType: t(`fields:types.${type}`) }))];
     }
     case 'builtin.material':
       return [line(t(change.to ? 'change.builtin.materialOn' : 'change.builtin.materialOff'))];
+    case 'builtin.converted':
+      return [line(t(change.to === 'notes' ? 'change.builtin.convertedToNotes' : 'change.builtin.converted'))];
     case 'builtin.width':
       return [line(t(change.field === 'material' ? 'change.builtin.materialWidth' : 'change.builtin.notesWidth'))];
     case 'layout.wide':

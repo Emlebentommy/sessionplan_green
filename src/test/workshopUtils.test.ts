@@ -19,6 +19,7 @@ import {
   changeBlockTypeUpdate,
   createBlockOfType,
   createNewBlock,
+  findBlockType,
   getDefaultDuration,
   isValidDefaultDuration,
 } from '@/lib/workshopUtils';
@@ -454,6 +455,20 @@ describe('default duration of categories', () => {
     it('leaves out the duration when both defaults are the same (plans without defaults behave as before)', () => {
       expect(changeBlockTypeUpdate({ blockTypeId: 'plain', duration: 15 }, null, types)).toEqual({ blockTypeId: null });
       expect(changeBlockTypeUpdate({ blockTypeId: 'motion', duration: 15 }, 'vote', DEFAULT_BLOCK_TYPES)).toEqual({ blockTypeId: 'vote' });
+    });
+  });
+
+  describe('findBlockType (R6: a deleted category counts as none)', () => {
+    it('finds the category of an id', () => {
+      expect(findBlockType(types, 'pause')).toBe(pause);
+    });
+
+    it('gives null for no id and for an id whose category was deleted', () => {
+      expect(findBlockType(types, null)).toBeNull();
+      expect(findBlockType(types, undefined)).toBeNull();
+      expect(findBlockType(types, '')).toBeNull();
+      expect(findBlockType(types, 'deleted')).toBeNull();
+      expect(findBlockType([], 'talk')).toBeNull();
     });
   });
 });

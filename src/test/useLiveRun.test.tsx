@@ -19,7 +19,7 @@ import { createFakeApi, type FakeApi } from './fake-api';
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn() }) }));
 
 const block = (id: string, duration = 10): WorkshopItem => ({
-  id, type: 'block', blockTypeId: null, title: id.toUpperCase(), duration, notes: '', material: '',
+  id, type: 'block', blockTypeId: null, title: id.toUpperCase(), duration, notes: '',
 });
 
 const plan = (): WorkshopData => ({

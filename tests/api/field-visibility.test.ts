@@ -29,7 +29,7 @@ function expectError(res: { status: number; body: Json }, status: number, code: 
 }
 
 function block(id: string, extra: Json = {}): Json {
-  return { id, type: "block", title: id, duration: 10, notes: "", material: "", blockTypeId: null, ...extra };
+  return { id, type: "block", title: id, duration: 10, notes: "", blockTypeId: null, ...extra };
 }
 
 /** All items of all days and levels, by id. */
@@ -151,7 +151,7 @@ describe("field visibility", () => {
       ],
       teams: [{ id: "t-tech", name: "Technik", color: "#0891B2" }],
       fields: [
-        { id: "f-pub", name: "Raum", type: "text" },
+        { id: "f-pub", name: "Raum", type: "longtext" },
         { id: "f-tech", name: "Regie", type: "longtext", visibleTo: { teamIds: ["t-tech"] } },
         { id: "f-owner", name: "Vertraulich", type: "file", visibleTo: {} },
         { id: "f-docs", name: "Unterlagen", type: "file" },
@@ -251,7 +251,7 @@ describe("field visibility", () => {
 
   it("returns sessions without restrictions unchanged (fast path), and lists carry no data", async () => {
     const plain = workshop("Ohne Einschränkung", {
-      fields: [{ id: "x", name: "X", type: "text" }],
+      fields: [{ id: "x", name: "X", type: "longtext" }],
       items: [block("i", { fieldValues: { x: "1", orphan: "2" } })],
     });
     const created = await olga.client.post("/api/sessions", { data: plain });
@@ -327,7 +327,7 @@ describe("field visibility", () => {
     items.a.title = "A neu";
     items.a.fieldValues["f-pub"] = "Saal 3";
     data.items.push(block("neu", { fieldValues: { "f-pub": "Bühne" } }));
-    data.fields.push({ id: "f-erik", name: "Ansprechperson", type: "text" });
+    data.fields.push({ id: "f-erik", name: "Ansprechperson", type: "longtext" });
     await save(erik, data);
 
     const full = (await get(olga)).data;
@@ -362,7 +362,7 @@ describe("field visibility", () => {
   it("ignores definitions and values an editor sends for hidden field ids", async () => {
     const before = (await get(olga)).data;
     const data = (await get(erik)).data;
-    data.fields.push({ id: "f-tech", name: "Gekapert", type: "text" });
+    data.fields.push({ id: "f-tech", name: "Gekapert", type: "longtext" });
     itemsById(data).a.fieldValues["f-tech"] = "überschrieben";
     itemsById(data).neu.fieldValues["f-owner"] = "untergeschoben";
     await save(erik, data);
@@ -453,7 +453,7 @@ describe("field visibility", () => {
     await rejected(tina, (d) => (field(d, "f-tech").visibleTo = { personIds: ["p-tina"] }), "changed");
     await rejected(tina, (d) => delete field(d, "f-tech").visibleTo, "changed");
     // Nobody but the owner restricts a field, new or existing.
-    await rejected(erik, (d) => d.fields.push({ id: "f-neu", name: "Neu", type: "text", visibleTo: { personIds: ["p-erik"] } }), "added");
+    await rejected(erik, (d) => d.fields.push({ id: "f-neu", name: "Neu", type: "longtext", visibleTo: { personIds: ["p-erik"] } }), "added");
     await rejected(erik, (d) => (field(d, "f-pub").visibleTo = {}), "changed");
     // Linking one's own account to a listed person or team, or moving a linked person into a listed team.
     await rejected(erik, (d) => {
@@ -484,7 +484,7 @@ describe("field visibility", () => {
     expect(data.fields).toHaveLength(4); // + 1 hidden
     const withFields = (n: number) => {
       const copy = clone(data);
-      for (let i = 0; i < n; i++) copy.fields.push({ id: `n${i}`, name: `N${i}`, type: "text" });
+      for (let i = 0; i < n; i++) copy.fields.push({ id: `n${i}`, name: `N${i}`, type: "longtext" });
       return copy;
     };
     const tooMany = await put(erik, withFields(16));
@@ -569,7 +569,7 @@ describe("field visibility", () => {
 
       const forErik = await toolOk(erik, "get_session", { session: sessionId });
       // 3 visible + 16 new = 19 (the schema allows 20), plus 2 hidden = 21.
-      for (let i = 0; i < 16; i++) forErik.data.fields.push({ id: `m${i}`, name: `M${i}`, type: "text" });
+      for (let i = 0; i < 16; i++) forErik.data.fields.push({ id: `m${i}`, name: `M${i}`, type: "longtext" });
       expect(await toolError(erik, "update_session", { sessionId, baseVersion: forErik.version, data: forErik.data })).toMatch(
         /Too many fields: a session may have at most 20 fields, including the ones hidden from this user/,
       );
@@ -594,7 +594,7 @@ describe("field visibility", () => {
   it("gives open planners a new version when the owner changes, so nobody saves the state of their old role", async () => {
     const restricted = workshop("Übergabe", {
       persons: [{ id: "p-tina", name: "Tina", color: "#111111", userId: tina.id }],
-      fields: [{ id: "f-geheim", name: "Geheim", type: "text", visibleTo: { personIds: ["p-tina"] } }],
+      fields: [{ id: "f-geheim", name: "Geheim", type: "longtext", visibleTo: { personIds: ["p-tina"] } }],
       items: [block("x", { fieldValues: { "f-geheim": "GEHEIM-x" } })],
     });
     const created = await olga.client.post("/api/sessions", { data: restricted });
@@ -669,8 +669,8 @@ describe("field visibility", () => {
         { id: "p-tina", name: "Tina", color: "#111111", userId: tina.id },
       ],
       fields: [
-        { id: "f-pub", name: "Raum", type: "text" },
-        { id: "f-h", name: "Honorar", type: "text", visibleTo: { personIds: ["p-tina"] } },
+        { id: "f-pub", name: "Raum", type: "longtext" },
+        { id: "f-h", name: "Honorar", type: "longtext", visibleTo: { personIds: ["p-tina"] } },
       ],
       items: [
         block("b1", { fieldValues: { "f-pub": "Saal", "f-h": "500 Euro" } }),
@@ -767,7 +767,7 @@ describe("field visibility", () => {
   it("lets an editor outside a field's audience switch „Breite Ansicht“; hidden fields stay, the public link shows it", async () => {
     const plan = workshop("Breit", {
       persons: [{ id: "p-tina", name: "Tina", color: "#111111", userId: tina.id }],
-      fields: [{ id: "f-secret", name: "Regie", type: "text", visibleTo: { personIds: ["p-tina"] } }],
+      fields: [{ id: "f-secret", name: "Regie", type: "longtext", visibleTo: { personIds: ["p-tina"] } }],
       items: [block("w1", { fieldValues: { "f-secret": "GEHEIM-breit" } })],
     });
     const created = await olga.client.post("/api/sessions", { data: plan });
@@ -817,8 +817,8 @@ describe("field visibility", () => {
         { id: "p-erik", name: "Erik", color: "#333333", userId: erik.id },
       ],
       fields: [
-        { id: "f-tech", name: "Regie", type: "text", visibleTo: { teamIds: ["t-tech"] } },
-        { id: "f-cleo", name: "Nur Cleo", type: "text", visibleTo: { personIds: ["p-cleo"] } },
+        { id: "f-tech", name: "Regie", type: "longtext", visibleTo: { teamIds: ["t-tech"] } },
+        { id: "f-cleo", name: "Nur Cleo", type: "longtext", visibleTo: { personIds: ["p-cleo"] } },
       ],
       items: [block("p1", { fieldValues: { "f-tech": "GEHEIM-plus-regie", "f-cleo": "GEHEIM-plus-cleo" } })],
     });

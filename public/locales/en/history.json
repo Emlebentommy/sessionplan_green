@@ -164,7 +164,9 @@
       "materialOn": "Showed material",
       "materialOff": "Hid material",
       "notesWidth": "Changed the width of notes",
-      "materialWidth": "Changed the width of material"
+      "materialWidth": "Changed the width of material",
+      "converted": "“Material” is now an own field",
+      "convertedToNotes": "Material is now in the notes (the session already had 20 fields)"
     },
     "layout": {
       "wideOn": "Turned on wide view",

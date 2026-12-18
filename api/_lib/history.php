@@ -167,6 +167,10 @@ function history_after_write(string $sessionId, SpActor $actor, array $stored, s
         }
     }
     unset($oldJson);
+    // Beide Seiten im aktuellen Format vergleichen (plan_upgrade.php): Sonst erschiene die
+    // Datenformat-Umstellung eines alten Stands als Änderung der schreibenden Person.
+    plan_upgrade($old);
+    plan_upgrade($new);
     try {
         $records = history_diff($old, $new);
     } catch (PDOException $e) {
@@ -696,12 +700,13 @@ function history_redact_fields(stdClass $data, array $audience, array $extraHidd
  */
 function version_data_for_reader(string $versionJson, string $currentJson, bool $isOwner, int $userId): array
 {
-    $data = json_decode_stored($versionJson);
+    // Versionen werden nie umgeschrieben, sondern beim Lesen ins aktuelle Format gebracht.
+    $data = plan_data_decoded($versionJson);
     if ($isOwner || !$data instanceof stdClass
         || (!field_visibility_in_json($versionJson) && !field_visibility_in_json($currentJson))) {
         return ['data' => $data, 'hiddenFieldCount' => 0];
     }
-    $current = json_decode_stored($currentJson);
+    $current = plan_data_decoded($currentJson);
     $hidden = history_hidden_field_ids($data, $current instanceof stdClass ? $current : null, $userId);
     unset($current);
     $removed = 0;
@@ -920,8 +925,10 @@ function activity_actor_out(array $row, int $viewerId): array
     $user = $actorId !== null && ($row['actor_name'] ?? null) !== null
         ? user_ref_out($actorId, (string) $row['actor_name'], $row['actor_avatar'] ?? null)
         : null;
+    // Einträge des Systems ohne Konto (z. B. Migration 14) heißen „system“, sonst ohne Konto „deleted“.
+    $system = $actorId === null && (string) $row['actor_key'] === 'system';
     return [
-        'key' => $actorId === null ? 'deleted' : (string) $row['actor_key'],
+        'key' => $actorId === null ? ($system ? 'system' : 'deleted') : (string) $row['actor_key'],
         'user' => $user,
         'via' => (string) $row['via'],
         'app' => history_app_out((string) $row['via'], $row['app_kind'] !== null ? (string) $row['app_kind'] : null,
@@ -956,8 +963,12 @@ function activity_page(array $session, int $viewerId, int $limit, ?int $before, 
             $params[] = $cursor;
         }
         if ($actorKey !== null) {
-            $where .= $actorKey === 'deleted' ? ' AND a.actor_id IS NULL' : ' AND a.actor_key = ? AND a.actor_id IS NOT NULL';
-            if ($actorKey !== 'deleted') {
+            $where .= match ($actorKey) {
+                'deleted' => " AND a.actor_id IS NULL AND a.actor_key <> 'system'",
+                'system' => " AND a.actor_id IS NULL AND a.actor_key = 'system'",
+                default => ' AND a.actor_key = ? AND a.actor_id IS NOT NULL',
+            };
+            if ($actorKey !== 'deleted' && $actorKey !== 'system') {
                 $params[] = $actorKey;
             }
         }
@@ -1269,11 +1280,13 @@ function version_restore(string $sessionId, int $versionId, SpActor $actor, ?str
         $currentJson = (string) $current['data_json'];
         $skipped = 0;
         $extraHidden = [];
+        // Die Version im aktuellen Format (plan_upgrade.php): Material kommt als Feld „Material“ zurück.
         if ($isOwner) {
             $json = version_json($version);
+            $json = plan_upgrade_json($json) ?? $json;
         } else {
-            $incoming = json_decode_stored(version_json($version));
-            $currentData = json_decode_stored($currentJson);
+            $incoming = plan_data_decoded(version_json($version));
+            $currentData = plan_data_decoded($currentJson);
             if (!$incoming instanceof stdClass || !$currentData instanceof stdClass) {
                 throw new RuntimeException('Version oder Session ist kein Objekt.');
             }
@@ -1288,12 +1301,15 @@ function version_restore(string $sessionId, int $versionId, SpActor $actor, ?str
             session_conflict($sessionId, $userId); // unter der Sperre praktisch ausgeschlossen
         }
         unset($stored);
+        $json = plan_upgrade_json($json) ?? $json; // nach dem Zusammenführen unsichtbarer Felder
         $restored = json_decode_stored($json);
         if (!$restored instanceof stdClass) {
             throw new RuntimeException('Wiederhergestellte Daten sind kein Objekt.');
         }
+        // data_hash einer Version ist der Hash ihres Inhalts, wie gespeichert; „unverändert“
+        // vergleicht dagegen beide Stände im aktuellen Format.
         $currentHash = history_content_hash(json_decode_stored($currentJson));
-        if (history_content_hash($restored) === $currentHash) {
+        if (history_content_hash($restored) === history_content_hash(plan_data_decoded($currentJson))) {
             return ['unchanged' => true, 'beforeRestoreId' => null, 'skippedFields' => $skipped];
         }
         $now = now_iso();
@@ -1349,16 +1365,17 @@ function history_version_compare(array $session, array $version, int $viewerId):
     $isOwner = (int) $session['owner_id'] === $viewerId;
     $currentJson = (string) $session['data_json'];
     $versionJson = version_json($version);
-    $current = json_decode_stored($currentJson);
-    $then = json_decode_stored($versionJson);
+    // Beide Stände im aktuellen Format (plan_upgrade.php): Der Vergleich zeigt nur echte Unterschiede.
+    $current = plan_data_decoded($currentJson);
+    $then = plan_data_decoded($versionJson);
     if (!$current instanceof stdClass || !$then instanceof stdClass) {
         return ['changes' => [], 'changeCount' => 0, 'restore' => ['allowed' => true, 'reason' => null]];
     }
     $allowed = true;
     if (!$isOwner && (field_visibility_in_json($currentJson) || field_visibility_in_json($versionJson))) {
         // Dürfte die Person wiederherstellen? Dieselbe Prüfung wie beim Speichern, ohne zu schreiben.
-        $incoming = json_decode_stored($versionJson);
-        $stored = json_decode_stored($currentJson);
+        $incoming = plan_data_decoded($versionJson);
+        $stored = plan_data_decoded($currentJson);
         $extraHidden = [];
         version_restore_incoming($incoming, $stored, $viewerId, $skipped, $extraHidden);
         $removedRaw = q_val('SELECT removed_hidden_values FROM sessions WHERE id = ?', [$sessionId]);

@@ -13,16 +13,17 @@ import {
 } from '@/lib/libraryApi';
 import { parseWorkshopJson } from '@/lib/workshopLocalStorage';
 import { findPresetColor } from '@/lib/colorPresets';
-import { DEFAULT_BLOCK_TYPES, type WorkshopItem } from '@/types/workshop';
+import { DEFAULT_BLOCK_TYPES, DEFAULT_BUILTIN_FIELDS, DEFAULT_TEXT_FIELD, createNewSessionPlan, type WorkshopItem } from '@/types/workshop';
 import { getBlockTypeName } from '@/lib/workshopUtils';
 import type { TFunction } from 'i18next';
-import { emptySessionData } from './fake-api';
+import { emptySessionData, newSessionData } from './fake-api';
 
 const NOW = '2026-12-01T00:00:00.000Z';
 const load = (file: string) => normalizeLibrary(JSON.parse(readFileSync(`public/data/${file}`, 'utf8')), NOW)!;
 
 const current = { de: load('defaultLibrary.json'), en: load('defaultLibrary.en.json') };
 const legacy = { de: load('defaultLibrary.v1.json'), en: load('defaultLibrary.v1.en.json') };
+const legacyV2 = { de: load('defaultLibrary.v2.json'), en: load('defaultLibrary.v2.en.json') };
 
 const walk = (items: WorkshopItem[]): WorkshopItem[] => items.flatMap((item) => [item, ...walk(item.children ?? [])]);
 
@@ -47,9 +48,19 @@ describe('built-in library', () => {
     expect(current.en.templates.map((t) => t.id)).toEqual(current.de.templates.map((t) => t.id));
   });
 
-  it('uses new IDs, so changed entries of version 1 never collide', () => {
+  it('uses new IDs, so changed entries of versions 1 and 2 never collide', () => {
     const ids = [...current.de.blocks, ...current.de.templates].map((entry) => entry.id);
-    expect(ids.every((id) => /^default-(block|template)-v2-\d+$/.test(id))).toBe(true);
+    expect(ids.every((id) => /^default-(block|template)-v3-\d+$/.test(id))).toBe(true);
+    expect(DEFAULTS_VERSION).toBe(3);
+  });
+
+  it.each(['de', 'en'] as const)('has no material (v3, %s) and starts templates with „Notizen“ and the default text field', (lang) => {
+    const raw = readFileSync(`public/data/${lang === 'de' ? 'defaultLibrary.json' : 'defaultLibrary.en.json'}`, 'utf8');
+    expect(raw).not.toContain('"material"');
+    for (const template of current[lang].templates) {
+      expect(template.data.fields).toEqual([{ ...DEFAULT_TEXT_FIELD, name: lang === 'de' ? 'Regie' : 'Direction' }]);
+      expect(template.data.builtinFields).toEqual(DEFAULT_BUILTIN_FIELDS);
+    }
   });
 
   it.each(['de', 'en'] as const)('templates (%s) are valid plans with the default categories', (lang) => {
@@ -87,6 +98,23 @@ describe('built-in library', () => {
   });
 });
 
+describe('default fields of a new session', () => {
+  it('are the same for the dashboard, the server (models.php) and the fake API', () => {
+    expect(DEFAULT_TEXT_FIELD).toEqual({ id: 'text-field', name: 'Regie', type: 'longtext', width: 'half' });
+    expect(DEFAULT_BUILTIN_FIELDS).toEqual({ notes: { width: 'half' } });
+    const php = readFileSync('api/_lib/models.php', 'utf8');
+    expect(php).toContain("const SP_DEFAULT_TEXT_FIELD = ['id' => 'text-field', 'name' => 'Regie', 'type' => 'longtext', 'width' => 'half'];");
+    expect(php).toContain("const SP_DEFAULT_BUILTIN_FIELDS = ['notes' => ['width' => 'half']];");
+    const plan = createNewSessionPlan('Direction');
+    expect(plan.fields).toEqual([{ ...DEFAULT_TEXT_FIELD, name: 'Direction' }]);
+    expect(plan.builtinFields).toEqual(DEFAULT_BUILTIN_FIELDS);
+    expect(newSessionData().fields).toEqual([DEFAULT_TEXT_FIELD]);
+    expect(newSessionData().builtinFields).toEqual(DEFAULT_BUILTIN_FIELDS);
+    // The bare plan (loading placeholder, fixtures) stays without them.
+    expect(emptySessionData()).not.toHaveProperty('fields');
+  });
+});
+
 describe('migration of the built-in entries', () => {
   /** A library as the app seeded it with the version 1 defaults, plus own entries. */
   const seededV1 = (overrides: Partial<LibraryDocument> = {}): LibraryDocument => ({
@@ -98,7 +126,7 @@ describe('migration of the built-in entries', () => {
     id,
     name: `Eigener Baustein ${id}`,
     createdAt: NOW,
-    item: { id: `item-${id}`, type: 'block' as const, blockTypeId: null, title: id, duration: 5, notes: '', material: '' },
+    item: { id: `item-${id}`, type: 'block' as const, blockTypeId: null, title: id, duration: 5, notes: '' },
   });
 
   it('is needed only for older libraries that still have version 1 IDs', () => {
@@ -144,6 +172,19 @@ describe('migration of the built-in entries', () => {
     expect(migrated.blocks).toEqual(library.blocks);
     expect(migrated.templates).toEqual([]);
     expect(migrated.defaultsVersion).toBe(DEFAULTS_VERSION);
+  });
+
+  it('replaces unchanged entries of version 2 (with material, upgraded identically on both sides) and keeps changed ones upgraded', () => {
+    const library: LibraryDocument = { ...legacyV2.de, seededLocale: 'de', defaultsVersion: 2 };
+    expect(needsDefaultsMigration(library)).toBe(true);
+    // A changed built-in entry (own material text) counts as the person's own and keeps its material as field value.
+    const changed = { ...library.blocks[0], item: { ...library.blocks[0].item, title: 'Unsere Eröffnung' } };
+    library.blocks = [changed, ...library.blocks.slice(1)];
+    const migrated = replaceLegacyDefaults(library, [legacy.de, legacy.en, legacyV2.de, legacyV2.en], current.de);
+    expect(migrated.blocks.map((b) => b.id)).toEqual([changed.id, ...current.de.blocks.map((b) => b.id)]);
+    expect(migrated.templates.map((t) => t.id)).toEqual(current.de.templates.map((t) => t.id));
+    expect(migrated.blocks[0].item).not.toHaveProperty('material');
+    expect(migrated.blocks[0].item.fieldValues).toEqual({ 'material-field': 'Mikrofon, Musik, Präsentation' });
   });
 
   it('ignores key order and the creation date when comparing', () => {

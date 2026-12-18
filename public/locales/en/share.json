@@ -76,7 +76,7 @@
     "agenda": {
       "title": "Agenda link",
       "toggle": "Turn on the agenda link",
-      "description": "Shows only blocks, times, duration and category – no notes, no material, no own fields, no people involved.",
+      "description": "Shows only blocks, times, duration and category – no notes, no own fields, no people involved.",
       "audience": "Anyone with the link always sees the current agenda without logging in, also in Live Mode. Good for participants and audiences.",
       "noStartTime": "This session has no start time yet – the agenda then only shows order and duration.",
       "label": "Agenda link",

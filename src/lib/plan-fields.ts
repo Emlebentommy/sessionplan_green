@@ -3,12 +3,12 @@
  *
  * A plan may define up to {@link MAX_FIELDS} fields (`WorkshopData.fields`,
  * plan-wide like persons); every item of every day can carry a value per
- * field in `item.fieldValues[field.id]`. Notes and material stay the items'
- * own `notes` / `material` and are shown as built-in fields next to them;
- * `WorkshopData.builtinFields` holds their width and whether material is
- * shown at all (off unless switched on, {@link isMaterialEnabled}). Every
- * field can have a width on the cards ({@link ownCellWidth},
- * {@link builtinCellWidths}).
+ * field in `item.fieldValues[field.id]`. Notes stay the items' own `notes`
+ * and are shown as the built-in field next to them;
+ * `WorkshopData.builtinFields` holds their width. (The former built-in
+ * „Material“ is an own field since wave 6, see src/lib/plan-upgrade.ts.)
+ * Every field can have a width on the cards ({@link ownCellWidth},
+ * {@link notesCellWidth}).
  *
  * A field can be restricted to the owner plus selected persons/teams
  * (`visibleTo`, {@link isFieldVisibleTo}). The server enforces it on every
@@ -18,7 +18,7 @@
  *
  * Values are checked against the field type whenever they are read, so a
  * value left behind by a type change or a hand-edited file never breaks a
- * card: text/longtext → string, link → {@link LinkValue}[] (http(s) only),
+ * card: longtext → string, link → {@link LinkValue}[] (http(s) only),
  * file → {@link AttachmentRef}[] (files stored with the session on the server).
  * Files cannot travel in a JSON file, a template or the library: those paths
  * strip them ({@link stripAttachmentValues}); "Als Kopie speichern" copies them
@@ -45,18 +45,18 @@ import {
   type WorkshopItem,
 } from '@/types/workshop';
 
-export const FIELD_TYPES: readonly FieldType[] = ['text', 'longtext', 'link', 'file'];
+export const FIELD_TYPES: readonly FieldType[] = ['longtext', 'link', 'file'];
 
 export const MAX_FIELD_NAME_LENGTH = 60;
-export const MAX_TEXT_LENGTH = 2_000;
-export const MAX_LONGTEXT_LENGTH = 20_000;
+/** Most characters of a text value (as the schema and the MCP check; notes have no limit). */
+export const MAX_LONGTEXT_LENGTH = 100_000;
 export const MAX_LINKS = 20;
 export const MAX_URL_LENGTH = 2_048;
 export const MAX_LINK_LABEL_LENGTH = 200;
 export const MAX_FILES = 20;
 
-/** Notes and material: shown as fields, stored as `item.notes` / `item.material`. */
-export const BUILTIN_FIELD_KEYS = ['notes', 'material'] as const;
+/** Notes: shown as a field, stored as `item.notes`. */
+export const BUILTIN_FIELD_KEYS = ['notes'] as const;
 export type BuiltinFieldKey = (typeof BUILTIN_FIELD_KEYS)[number];
 
 const NO_FIELDS: PlanField[] = [];
@@ -93,30 +93,10 @@ export type CellWidth = 'content' | FieldWidth;
 export const ownCellWidth = (field: Pick<PlanField, 'type' | 'width'>): CellWidth =>
   isFieldWidth(field.width) ? field.width : field.type === 'longtext' ? 'full' : 'content';
 
-/**
- * Notes and material on a card. Automatic: side by side (halves) when both
- * are shown, else the whole width; automatic material stands at the end of
- * its cell (as it always did). A chosen width is used as it is.
- */
-export const builtinCellWidths = (
-  notes: { shown: boolean; width?: unknown },
-  material: { shown: boolean; width?: unknown },
-): { notes: CellWidth; material: CellWidth; materialAlignEnd: boolean } => {
-  const notesWidth = isFieldWidth(notes.width) ? notes.width : undefined;
-  const materialWidth = isFieldWidth(material.width) ? material.width : undefined;
-  const pair = notes.shown && material.shown && !notesWidth && !materialWidth;
-  return {
-    notes: notesWidth ?? (pair ? 'half' : 'full'),
-    material: materialWidth ?? (pair ? 'half' : 'full'),
-    materialAlignEnd: !materialWidth,
-  };
-};
+/** Notes on a card: the chosen width, else the whole width. */
+export const notesCellWidth = (width: unknown): FieldWidth => (isFieldWidth(width) ? width : 'full');
 
-/** Whether the plan shows material: only when it is switched on (off by default). */
-export const isMaterialEnabled = (data: { builtinFields?: BuiltinFieldsSettings | null }): boolean =>
-  data.builtinFields?.material?.enabled === true;
-
-/** The chosen width of notes or material; undefined = automatic. */
+/** The chosen width of the notes; undefined = automatic. */
 export const getBuiltinFieldWidth = (
   data: { builtinFields?: BuiltinFieldsSettings | null },
   key: BuiltinFieldKey,
@@ -125,9 +105,8 @@ export const getBuiltinFieldWidth = (
   return isFieldWidth(width) ? width : undefined;
 };
 
-/** Changes to notes or material: `enabled` (material only), `width` (`auto`/null = automatic). */
+/** Changes to the notes: `width` (`auto`/null = automatic). */
 export interface BuiltinFieldUpdates {
-  enabled?: boolean;
   width?: FieldWidthChoice | null;
 }
 
@@ -138,9 +117,9 @@ const withBuiltinFields = (data: WorkshopData, settings: BuiltinFieldsSettings |
 };
 
 /**
- * Switches material on/off or sets the width of notes or material. Stores
- * only non-defaults (`enabled: true`, a valid width); an empty setting goes.
- * Unknown widths are ignored. Unchanged settings return the plan itself.
+ * Sets the width of the notes. Stores only non-defaults (a valid width); an
+ * empty setting goes. Unknown widths are ignored. Unchanged settings return
+ * the plan itself.
  */
 export const setBuiltinFieldSettings = (
   data: WorkshopData,
@@ -150,15 +129,11 @@ export const setBuiltinFieldSettings = (
   const current: Record<string, unknown> = isRecord(data.builtinFields) ? data.builtinFields : {};
   const before: Record<string, unknown> = isRecord(current[key]) ? (current[key] as Record<string, unknown>) : {};
   const entry: Record<string, unknown> = { ...before };
-  if (key === 'material' && 'enabled' in updates) {
-    if (updates.enabled === true) entry.enabled = true;
-    else delete entry.enabled;
-  }
   if ('width' in updates) {
     if (isFieldWidth(updates.width)) entry.width = updates.width;
     else if (updates.width === 'auto' || updates.width === null || updates.width === undefined) delete entry.width;
   }
-  if (before.enabled === entry.enabled && before.width === entry.width && Object.keys(before).length === Object.keys(entry).length) {
+  if (before.width === entry.width && Object.keys(before).length === Object.keys(entry).length) {
     return data;
   }
   const { [key]: _old, ...others } = current;
@@ -167,30 +142,15 @@ export const setBuiltinFieldSettings = (
 };
 
 /**
- * Settings of notes and material from untrusted input (JSON import, snapshot
- * take-over): known keys only, `enabled` only as `true`, valid widths only;
- * undefined when nothing is left.
+ * Settings of the notes from untrusted input (JSON import, snapshot
+ * take-over): known keys only, valid widths only; undefined when nothing is left.
  */
 export const sanitizeBuiltinFields = (raw: unknown): BuiltinFieldsSettings | undefined => {
   if (!isRecord(raw)) return undefined;
   const out: BuiltinFieldsSettings = {};
   if (isRecord(raw.notes) && isFieldWidth(raw.notes.width)) out.notes = { width: raw.notes.width };
-  if (isRecord(raw.material)) {
-    const material: NonNullable<BuiltinFieldsSettings['material']> = {};
-    if (raw.material.enabled === true) material.enabled = true;
-    if (isFieldWidth(raw.material.width)) material.width = raw.material.width;
-    if (Object.keys(material).length > 0) out.material = material;
-  }
   return Object.keys(out).length > 0 ? out : undefined;
 };
-
-/** Material with something in it (not only whitespace). */
-const hasMaterial = (item: Pick<WorkshopItem, 'material'>): boolean =>
-  typeof item.material === 'string' && item.material.trim() !== '';
-
-/** Whether the item or anything in it carries material (e.g. a library entry). */
-export const itemHasMaterial = (item: WorkshopItem | Omit<WorkshopItem, 'id'>): boolean =>
-  hasMaterial(item) || (item.children ?? []).some(itemHasMaterial);
 
 // ── Values ────────────────────────────────────────────────────────────────────
 
@@ -218,7 +178,6 @@ const isAttachmentLike = (value: unknown): boolean =>
 /** Whether `value` has the shape of a value of this field type. */
 export const matchesFieldType = (type: FieldType, value: unknown): value is FieldValue => {
   switch (type) {
-    case 'text':
     case 'longtext':
       return typeof value === 'string';
     case 'link':
@@ -390,9 +349,8 @@ export type NewPlanField = Omit<PlanField, 'id' | 'width' | 'visibleTo'> & {
 export const canAddField = (data: Pick<WorkshopData, 'fields'>, max: number = MAX_FIELDS): boolean =>
   getPlanFields(data).length < Math.min(max, MAX_FIELDS);
 
-/** Only text ↔ longtext keep their values' shape; links and files keep their type. */
-export const canChangeFieldType = (from: FieldType, to: FieldType): boolean =>
-  from === to || ((from === 'text' || from === 'longtext') && (to === 'text' || to === 'longtext'));
+/** A field keeps its type (values of one type never fit another). */
+export const canChangeFieldType = (from: FieldType, to: FieldType): boolean => from === to;
 
 /** The plan with these fields; without any the key goes, as in plans that never had one. */
 const withFields = (data: WorkshopData, fields: PlanField[]): WorkshopData => {
@@ -491,9 +449,6 @@ const allPlanItems = (data: WorkshopData): WorkshopItem[] => [
   ...allItemsDeep(data.items ?? []),
   ...(data.days ?? []).flatMap((day) => allItemsDeep(day.items ?? [])),
 ];
-
-/** How many items (all days, all levels) carry material, e.g. while it is switched off. */
-export const countItemsWithMaterial = (data: WorkshopData): number => allPlanItems(data).filter(hasMaterial).length;
 
 /** Removes the field and its values from every item of every day (one undo step for the caller). */
 export const removeField = (data: WorkshopData, id: string): WorkshopData => {
@@ -766,10 +721,9 @@ export const hasAttachmentValues = (data: WorkshopData): boolean =>
 /** A value of `field` from untrusted input: coerced to its shape and limits, or undefined. */
 export const sanitizeFieldValue = (field: PlanField, value: unknown): FieldValue | undefined => {
   switch (field.type) {
-    case 'text':
     case 'longtext': {
       if (typeof value !== 'string' || value === '') return undefined;
-      return value.slice(0, field.type === 'text' ? MAX_TEXT_LENGTH : MAX_LONGTEXT_LENGTH);
+      return value.slice(0, MAX_LONGTEXT_LENGTH);
     }
     case 'link': {
       if (!Array.isArray(value)) return undefined;
@@ -797,8 +751,8 @@ export const sanitizeFieldValue = (field: PlanField, value: unknown): FieldValue
  * Cleans the fields and values of an imported plan (the shapes of `fields`
  * and `fieldValues` are checked before): names clamped, unknown widths
  * dropped, values of unknown fields dropped, values coerced to their field's
- * type and limits, the settings of notes and material reduced to what they
- * may hold ({@link sanitizeBuiltinFields}). File values are dropped unless
+ * type and limits, the settings of the notes reduced to what they may hold
+ * ({@link sanitizeBuiltinFields}). File values are dropped unless
  * `keepAttachments` (a JSON file cannot carry files).
  */
 export const sanitizePlanFields = (

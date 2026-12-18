@@ -17,7 +17,7 @@ import type { PlanField, WorkshopData } from '@/types/workshop';
 import { clearAllStorage, makeBlock, makeGroup, makeWorkshop } from './test-helpers';
 import { serveSession, stopServing, type ServeSessionOptions, type ServedSession } from './planner-session';
 
-const TEXT: PlanField = { id: 'f-text', name: 'Ansprechperson', type: 'text' };
+const TEXT: PlanField = { id: 'f-text', name: 'Ansprechperson', type: 'longtext' };
 const FILE: PlanField = { id: 'f-file', name: 'Anhänge', type: 'file' };
 
 const renderPlanner = (served: ServedSession, source: WorkshopSource = served.source) =>

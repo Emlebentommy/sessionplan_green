@@ -59,7 +59,7 @@ const persons: Person[] = [
   { id: 'p-cleo', name: 'Cleo', color: '#333333' },
 ];
 const FIELDS: PlanField[] = [
-  { id: 'f-pub', name: 'Raum', type: 'text' },
+  { id: 'f-pub', name: 'Raum', type: 'longtext' },
   { id: 'f-tech', name: 'Regie', type: 'longtext', visibleTo: { teamIds: ['t-tech'] } },
 ];
 
@@ -97,7 +97,7 @@ describe('"Sichtbar für" in the Fields panel', () => {
     fireEvent.click(within(picker).getByRole('checkbox', { name: 'visibility.teamOption Technik 1' }));
     expect(within(form).queryByText('visibility.onlyOwner')).toBeNull();
     fireEvent.click(within(form).getByRole('button', { name: 'common:dialog.save' }));
-    expect(handlers.onUpdateField).toHaveBeenCalledWith('f-pub', { name: 'Raum', type: 'text', width: 'auto', visibleTo: { teamIds: ['t-tech'] } });
+    expect(handlers.onUpdateField).toHaveBeenCalledWith('f-pub', { name: 'Raum', type: 'longtext', width: 'auto', visibleTo: { teamIds: ['t-tech'] } });
   });
 
   it('lets the owner lift a restriction ("everyone" = null) and keeps an unchanged one', () => {
@@ -130,7 +130,7 @@ describe('"Sichtbar für" in the Fields panel', () => {
     fireEvent.click(cleo);
     expect(within(form).getByText('visibility.noAccountHint Cleo')).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'form.add' }));
-    expect(handlers.onAddField).toHaveBeenCalledWith({ name: 'Honorar', type: 'text', visibleTo: { personIds: ['p-cleo'] } });
+    expect(handlers.onAddField).toHaveBeenCalledWith({ name: 'Honorar', type: 'longtext', visibleTo: { personIds: ['p-cleo'] } });
   });
 
   it('offers no visibility control to anyone else; restricted fields show their lock', () => {

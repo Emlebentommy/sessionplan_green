@@ -2,7 +2,7 @@
  * textFormatting — Lightweight markdown-like text renderer.
  *
  * Role: Parses *bold*, _italic_, and [text](url) patterns in block notes and
- *       material fields and returns React nodes. Used in BlockPreview to render
+ *       text fields and returns React nodes. Used in BlockPreview to render
  *       rich text without a full markdown library.
  *
  *       Also exposes a small toolkit of pure helpers
@@ -54,7 +54,7 @@ const hasFormatMatch = (text: string): boolean => {
  * Parses simple markdown-like formatting: *bold*, _italic_, [text](url).
  * Cross-kind nesting is supported: a bold match containing an italic match
  * renders as `<strong><em>…</em></strong>`, etc. Used in BlockPreview to
- * render notes and material fields.
+ * render notes and text fields.
  */
 export const parseFormatting = (text: string): ReactNode[] =>
   parseFormattingInner(text, [], { key: 0 });

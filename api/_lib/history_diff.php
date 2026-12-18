@@ -19,8 +19,11 @@
  *       der Liste _P (Eltern-Schlüssel, 'days' bzw. 'fields'); erkennt beim
  *       Zusammenfassen, dass etwas wieder an seinem alten Platz steht
  *   _a  verknüpftes Konto (person.linked), _u Konto (share.*), _k Schlüssel
- * Werte von Notizen, Material, Beschreibungen und eigenen Feldern werden nie
- * gespeichert, nur dass sie sich geändert haben; Titel und Namen gekürzt.
+ * Werte von Notizen, Material (bis Welle 5), Beschreibungen und eigenen
+ * Feldern werden nie gespeichert, nur dass sie sich geändert haben; Titel und
+ * Namen gekürzt. Material und builtinFields.material gibt es seit Welle 6
+ * nicht mehr (plan_upgrade.php); die Zweige dafür bleiben für ältere Stände
+ * und ihre Einträge (item.material, builtin.material, builtin.width).
  */
 
 declare(strict_types=1);

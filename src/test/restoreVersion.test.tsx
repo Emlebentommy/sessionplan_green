@@ -305,7 +305,7 @@ describe('a restore made elsewhere', () => {
 });
 
 describe('field visibility', () => {
-  const restricted: PlanField = { id: 'secret', name: 'Geheim', type: 'text', visibleTo: { personIds: [] } } as PlanField;
+  const restricted: PlanField = { id: 'secret', name: 'Geheim', type: 'longtext', visibleTo: { personIds: [] } } as PlanField;
 
   it('a non-owner restore keeps the fields hidden from them and their current values', async () => {
     const block = makeBlock({ id: 'b1', title: 'A', fieldValues: { secret: 'heute' } });

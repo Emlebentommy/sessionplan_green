@@ -222,8 +222,8 @@ describe('layout hooks on the timeline content', () => {
 
 // ── Breakout rooms ───────────────────────────────────────────────────────────
 
-const SPEAKER: PlanField = { id: 'f-speaker', name: 'Redner*in', type: 'text', width: 'half' };
-const MOTION: PlanField = { id: 'f-motion', name: 'Antragsnummer', type: 'text', width: 'half' };
+const SPEAKER: PlanField = { id: 'f-speaker', name: 'Redner*in', type: 'longtext', width: 'half' };
+const MOTION: PlanField = { id: 'f-motion', name: 'Antragsnummer', type: 'longtext', width: 'half' };
 
 const breakoutPlan = (lanes: number, layout?: WorkshopData['layout']) => {
   const children: WorkshopItem[] = Array.from({ length: lanes }, (_, lane) =>
@@ -231,7 +231,7 @@ const breakoutPlan = (lanes: number, layout?: WorkshopData['layout']) => {
   );
   return makeWorkshop({
     ...(layout && { layout }),
-    fields: [SPEAKER, MOTION, { id: 'f-empty', name: 'Ort', type: 'text' }],
+    fields: [SPEAKER, MOTION, { id: 'f-empty', name: 'Ort', type: 'longtext' }],
     items: [makeBreakout(children, { id: 'bo', title: 'Foren', lanes })],
   });
 };

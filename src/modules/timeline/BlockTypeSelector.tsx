@@ -72,7 +72,7 @@ export const BlockTypeSelector = ({ blockTypes, selectedId, duration, onUpdate }
               className="category-option pl-3 data-[state=checked]:font-medium"
             >
               <CategoryStripe color={type.color} />
-              <span className="min-w-0 break-words">{getBlockTypeName(type, t)}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{getBlockTypeName(type, t)}</span>
             </DropdownMenuRadioItem>
           ))}
           {blockTypes.length > 0 && <DropdownMenuSeparator />}

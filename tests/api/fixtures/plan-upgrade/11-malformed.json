@@ -1,0 +1,230 @@
+{
+    "name": "11-malformed",
+    "description": "Unsaubere Eingaben: Zahlen werden Text, null/true/Listen/Objekte entfallen, fieldValues kein Objekt wird ersetzt, builtinFields.material kein Objekt entfällt, Nicht-Objekte in Listen bleiben.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "material": "an",
+            "notes": {
+                "width": "half"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "material": 5
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": "",
+                "material": null
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": "",
+                "material": true
+            },
+            {
+                "id": "d",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "d",
+                "duration": 10,
+                "notes": "",
+                "material": [
+                    "x"
+                ]
+            },
+            {
+                "id": "e",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "e",
+                "duration": 10,
+                "notes": "",
+                "material": {
+                    "text": "x"
+                }
+            },
+            {
+                "id": "f",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "f",
+                "duration": 10,
+                "notes": "",
+                "material": "Zange",
+                "fieldValues": "kaputt"
+            },
+            "kein Objekt",
+            {
+                "id": "g",
+                "type": "group",
+                "title": "G",
+                "duration": 0,
+                "notes": "",
+                "children": "keine Liste",
+                "material": "Folien"
+            }
+        ],
+        "days": [
+            {
+                "id": "d1"
+            },
+            "kein Tag",
+            {
+                "id": "d2",
+                "items": {
+                    "id": "kein Array"
+                }
+            }
+        ]
+    },
+    "expected": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [],
+        "builtinFields": {
+            "notes": {
+                "width": "half"
+            }
+        },
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "a",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "5"
+                }
+            },
+            {
+                "id": "b",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "b",
+                "duration": 10,
+                "notes": ""
+            },
+            {
+                "id": "c",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "c",
+                "duration": 10,
+                "notes": ""
+            },
+            {
+                "id": "d",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "d",
+                "duration": 10,
+                "notes": ""
+            },
+            {
+                "id": "e",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "e",
+                "duration": 10,
+                "notes": ""
+            },
+            {
+                "id": "f",
+                "type": "block",
+                "blockTypeId": null,
+                "title": "f",
+                "duration": 10,
+                "notes": "",
+                "fieldValues": {
+                    "material-field": "Zange"
+                }
+            },
+            "kein Objekt",
+            {
+                "id": "g",
+                "type": "group",
+                "title": "G",
+                "duration": 0,
+                "notes": "",
+                "children": "keine Liste",
+                "fieldValues": {
+                    "material-field": "Folien"
+                }
+            }
+        ],
+        "days": [
+            {
+                "id": "d1"
+            },
+            "kein Tag",
+            {
+                "id": "d2",
+                "items": {
+                    "id": "kein Array"
+                }
+            }
+        ],
+        "fields": [
+            {
+                "id": "material-field",
+                "name": "Material",
+                "type": "longtext",
+                "width": "half"
+            }
+        ]
+    },
+    "report": {
+        "changed": true,
+        "materialItems": 3,
+        "materialDropped": 0,
+        "materialEnabled": false,
+        "materialTarget": "field",
+        "materialFieldId": "material-field",
+        "builtinMaterialRemoved": true,
+        "textFields": []
+    }
+}

@@ -63,7 +63,7 @@ export const CustomFieldValue = ({
         value={getTextValue(item, field)}
         onChange={onChange}
         showFullText={showFullText}
-        multiline={field.type === 'longtext'}
+        multiline
         startFocused={startFocused}
         onEditStart={onEditStart}
         onBlur={onEditEnd}

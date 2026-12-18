@@ -251,7 +251,7 @@
   }
 
   /* Editable-in-place affordance for planner text fields (workshop/block/group/
-     breakout titles, notes, material, description). A subtle highlight shows on
+     breakout titles, notes, text fields, description). A subtle highlight shows on
      hover; click-to-edit fields additionally fade in a pencil cue
      (.editable-field-pencil). Gated to devices with a fine pointer and real
      hover support so touch input never gets sticky hover states, and it stays
@@ -562,11 +562,6 @@
 }
 @container (min-width: 32rem) {
   .field-cell[data-width='third'] { flex-basis: calc((100% - 2rem) / 3); }
-}
-/* Material at the end of its cell only while there is room beside it. */
-@container (width < 22rem) {
-  .field-cell[data-align='end'] .field-cell-material { justify-content: flex-start; }
-  .field-cell[data-align='end'] .text-right { text-align: left; }
 }
 /* Narrow rooms: one column whatever the widths. */
 .field-cells-row.flex-col > .field-cell { flex: none; width: 100%; }

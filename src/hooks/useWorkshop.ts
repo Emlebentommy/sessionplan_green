@@ -87,6 +87,7 @@ import {
   type PlanFieldUpdates,
   visibilityViolation,
 } from '@/lib/plan-fields';
+import { addMaterialToItems, type PlanUpgradeReport } from '@/lib/plan-upgrade';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useWorkshopServerSync, type ExternalUpdate, type ReplaceOutcome } from './useWorkshopServerSync';
@@ -253,9 +254,10 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified, activeDayRef],
   );
 
+  /** Adds an item (at the end of the active day, or into `parentId`); `id` = the ID it gets (else a new one). */
   const addItem = useCallback(
-    (item: Omit<WorkshopItem, 'id'>, parentId?: string, position: 'start' | 'end' = 'end') => {
-      const newItem: WorkshopItem = { ...item, id: generateId() };
+    (item: Omit<WorkshopItem, 'id'>, parentId?: string, position: 'start' | 'end' = 'end', id?: string) => {
+      const newItem: WorkshopItem = { ...item, id: id ?? generateId() };
       const withNewItem = (items: WorkshopItem[]) =>
         position === 'start' ? [newItem, ...items] : [...items, newItem];
 
@@ -746,7 +748,7 @@ export const useWorkshop = (source: WorkshopSource) => {
     [mutate, withLastModified],
   );
 
-  /** Renames a field, switches it between text and longtext, changes its width or (owner) who sees it; values stay. */
+  /** Renames a field, changes its width or (owner) who sees it; values stay. */
   const updateField = useCallback(
     (id: string, updates: PlanFieldUpdates) => {
       mutate((prev) => withLastModified(updateFieldInPlan(prev, id, updates), `field:${id}`));
@@ -755,8 +757,7 @@ export const useWorkshop = (source: WorkshopSource) => {
   );
 
   /**
-   * Switches material on or off or sets the width of notes or material
-   * (plan-wide; values stay). Returns the history key of the change.
+   * Sets the width of the notes (plan-wide). Returns the history key of the change.
    */
   const updateBuiltinField = useCallback(
     (key: BuiltinFieldKey, updates: BuiltinFieldUpdates): string => {
@@ -766,6 +767,28 @@ export const useWorkshop = (source: WorkshopSource) => {
         return next === prev ? prev : withLastModified(next, stepKey);
       });
       return stepKey;
+    },
+    [mutate, withLastModified, nextUndoStepKey],
+  );
+
+  /**
+   * Material of library entries for items already in the plan (the toast
+   * action „Feld „Material“ anlegen“, values by item ID): into the own field
+   * „Material“ (added when missing, at the field limit incl. hidden fields
+   * the notes), in ONE undo step. Returns where it went, or null when nothing
+   * changed (read-only, the items are gone).
+   */
+  const addLibraryMaterial = useCallback(
+    (valuesByItemId: Record<string, string>): PlanUpgradeReport['materialTarget'] => {
+      if (!canEditRef.current) return null;
+      const { data: preview, report } = addMaterialToItems(workshopRef.current, valuesByItemId, fieldLimitRef.current);
+      if (preview === workshopRef.current) return null;
+      const stepKey = nextUndoStepKey('field:material');
+      mutate((prev) => {
+        const { data: next } = addMaterialToItems(prev, valuesByItemId, fieldLimitRef.current);
+        return next === prev ? prev : withLastModified(next, stepKey);
+      });
+      return report.materialTarget;
     },
     [mutate, withLastModified, nextUndoStepKey],
   );
@@ -1003,6 +1026,7 @@ export const useWorkshop = (source: WorkshopSource) => {
     addField,
     updateField,
     updateBuiltinField,
+    addLibraryMaterial,
     setWideView,
     moveField,
     deleteField,

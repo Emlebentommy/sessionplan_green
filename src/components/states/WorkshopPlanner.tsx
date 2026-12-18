@@ -55,7 +55,7 @@ import { useSessionCloseFlow } from '@/hooks/useSessionCloseFlow';
 import { KeyboardShortcutHints } from '@/components/sections/KeyboardShortcutHints';
 import { calculateEffectiveDuration } from '@/lib/workshopStorage';
 import { parseWorkshopJson } from '@/lib/workshopLocalStorage';
-import type { FieldVisibility, Person, PlanField, WorkshopItem } from '@/types/workshop';
+import { generateId, type FieldVisibility, type Person, type PlanField, type WorkshopItem } from '@/types/workshop';
 import { WorkshopHeader } from '@/modules/planner/WorkshopHeader';
 import { Timeline } from '@/modules/timeline/Timeline';
 import { Sidebar } from '@/modules/sidebar/Sidebar';
@@ -72,7 +72,7 @@ import { DayBoxes } from '@/modules/planner/DayBoxes';
 import { DayStrip } from '@/modules/planner/DayStrip';
 import { DayControls } from '@/modules/planner/DayControls';
 import { focusLastBlockTitleInput, scrollToLastBlock } from '@/lib/domUtils';
-import { createBlockOfType, createItemFromLibrary, createNewBreakout, createNewGroup, findItemById, getWorkshopTitle, isBlankItem, isBreakoutLaneFilled } from '@/lib/workshopUtils';
+import { createBlockOfType, createItemFromLibrary, createNewBreakout, createNewGroup, droppedLibraryMaterial, findItemById, getWorkshopTitle, isBlankItem, isBreakoutLaneFilled } from '@/lib/workshopUtils';
 import type { ItemConversionKind } from '@/lib/item-conversions';
 import { conversionLabelKey } from '@/modules/timeline/conversionDisplay';
 import { HeaderActionButtons } from '@/modules/planner/HeaderActionButtons';
@@ -93,13 +93,10 @@ import { useSessionMembers } from '@/hooks/useSessionMembers';
 import { PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
 import {
   collectAttachmentIds,
-  countItemsWithMaterial,
   fieldAudienceNames,
   getBuiltinFieldWidth,
   getPlanFields,
-  isMaterialEnabled,
   isRestrictedField,
-  itemHasMaterial,
   personTeamViolation,
 } from '@/lib/plan-fields';
 import type { PeopleDrop } from '@/lib/peopleDrop';
@@ -216,6 +213,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     addField,
     updateField,
     updateBuiltinField,
+    addLibraryMaterial,
     setWideView,
     moveField,
     deleteField,
@@ -449,19 +447,26 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     }),
   );
 
-  // Material is off unless switched on: a library entry with material keeps it, hidden;
-  // the toast says so and switches it on in one click. False when there is nothing to say.
-  const materialEnabled = isMaterialEnabled(activeDay);
-  const handleLibraryItemAdded = useCallback((item: Omit<WorkshopItem, 'id'>): boolean => {
-    if (materialEnabled || !itemHasMaterial(item)) return false;
-    toast.info(tFields('material.libraryHidden'), {
+  // A library entry with material (the own field „Material“ since wave 6) in a plan without that
+  // field: the values are not taken over; the toast offers to add the field with them (one undo
+  // step; at the field limit they go to the notes). False when there is nothing to say.
+  const activeDayFields = activeDay.fields;
+  const handleLibraryItemAdded = useCallback((created: WorkshopItem, libraryItem: WorkshopItem): boolean => {
+    const material = droppedLibraryMaterial(libraryItem, created, getPlanFields({ fields: activeDayFields }));
+    if (Object.keys(material).length === 0) return false;
+    toast.info(tFields('material.libraryHint'), {
       duration: 8000,
       // An open details dialog disables pointer events on the page; the action must stay clickable.
       style: { pointerEvents: 'auto' },
-      action: { label: tFields('material.show'), onClick: () => updateBuiltinField('material', { enabled: true }) },
+      action: {
+        label: tFields('material.addField'),
+        onClick: () => {
+          if (addLibraryMaterial(material) === 'notes') toast.info(tFields('material.toNotes'));
+        },
+      },
     });
     return true;
-  }, [materialEnabled, tFields, updateBuiltinField]);
+  }, [activeDayFields, tFields, addLibraryMaterial]);
 
   const dataActions = usePlannerDataActions({ plan });
   // Dropping an exported JSON anywhere on the planner imports it as a new session.
@@ -533,10 +538,10 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   };
 
   const handleAddFromLibrary = (item: WorkshopItem) => {
-    const added = createItemFromLibrary(item, planFields);
-    addItem(added);
+    const added: WorkshopItem = { ...createItemFromLibrary(item, planFields), id: generateId() };
+    addItem(added, undefined, 'end', added.id);
     setSidebarOpen(false);
-    if (!handleLibraryItemAdded(added)) toast.success(t('dialog.addedFromLibrary'));
+    if (!handleLibraryItemAdded(added, item)) toast.success(t('dialog.addedFromLibrary'));
   };
 
   const handleMenuClick = () => {
@@ -628,17 +633,11 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   // Own fields, plan-wide as well; cards and the details dialog read them (and file access) from the context.
   const planFieldList = activeDay.fields;
   const planFields = useMemo(() => getPlanFields({ fields: planFieldList }), [planFieldList]);
-  // Notes and material (plan-wide): widths, and whether material is shown at all.
+  // Notes (plan-wide): their width.
   const planBuiltinFields = activeDay.builtinFields;
   const builtins = useMemo<PlanFieldsContextValue['builtins']>(() => ({
     notes: { width: getBuiltinFieldWidth({ builtinFields: planBuiltinFields }, 'notes') },
-    material: {
-      enabled: isMaterialEnabled({ builtinFields: planBuiltinFields }),
-      width: getBuiltinFieldWidth({ builtinFields: planBuiltinFields }, 'material'),
-    },
   }), [planBuiltinFields]);
-  // Material entered while it is off (all days): the Fields panel says how much is hidden.
-  const hiddenMaterialCount = useMemo(() => (builtins.material.enabled ? 0 : countItemsWithMaterial(plan)), [builtins.material.enabled, plan]);
   // The lock of a restricted field names who besides the owner may read it (plan persons and teams).
   const planPersonList = activeDay.persons;
   const fieldAudience = useCallback((field: PlanField): string | null => {
@@ -1016,7 +1015,6 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
                 onDeleteTeam={handleDeleteTeam}
                 fields={planFields}
                 builtinFields={builtins}
-                hiddenMaterialCount={hiddenMaterialCount}
                 onUpdateBuiltinField={updateBuiltinField}
                 onAddField={addField}
                 onUpdateField={updateField}

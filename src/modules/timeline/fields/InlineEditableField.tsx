@@ -22,8 +22,8 @@ interface InlineEditableFieldProps {
 
 /**
  * A field value on a card that turns into its editor where it is clicked
- * (caret at the click point, or the selected text kept). Used by the notes,
- * material and the text fields of a plan on all cards.
+ * (caret at the click point, or the selected text kept). Used by the notes
+ * and the text fields of a plan on all cards.
  */
 export const InlineEditableField = ({
   value,

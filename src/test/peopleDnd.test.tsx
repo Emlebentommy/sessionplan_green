@@ -191,7 +191,8 @@ describe('drag handlers: persons and teams', () => {
       active: active('blocktype-talk', { type: 'blocktype', blockType: blockTypes[0] }),
       over: overTarget('drop-zone-bottom', undefined),
     } as unknown as DragEndEvent));
-    expect(h.addItem).toHaveBeenCalledWith(expect.objectContaining({ type: 'block', blockTypeId: 'talk' }));
+    // addItem(item, parentId, position, id): the drop chooses the new item's ID itself.
+    expect(h.addItem).toHaveBeenCalledWith(expect.objectContaining({ type: 'block', blockTypeId: 'talk' }), undefined, 'end', expect.any(String));
     start(h.result, 'b1', undefined);
     act(() => h.result.current.handleDragEnd({ active: active('b1', undefined), over: overTarget('b2', undefined) } as unknown as DragEndEvent));
     expect(h.reorderItems).toHaveBeenCalledWith([items[1], items[0]]);

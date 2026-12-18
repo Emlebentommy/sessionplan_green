@@ -51,7 +51,6 @@ export interface WorkshopItem {
   durationLocked?: boolean; // For groups: if true, duration is not auto-updated
   fixedStartTime?: string; // Optional fixed absolute start time "HH:MM". If set, block starts at this clock time.
   notes: string;
-  material: string;
   personIds?: string[]; // IDs of assigned persons
   lanePersons?: Record<number, string[]>; // For breakouts: persons per lane/room
   laneNames?: Record<number, string>; // For breakouts: custom room names per lane/room; missing or empty shows "Room N"
@@ -83,16 +82,17 @@ export interface WorkshopItem {
 export type ItemUpdate = Partial<WorkshopItem> | ((item: WorkshopItem) => Partial<WorkshopItem>);
 
 /**
- * Type of an own field: one line of text, longer text with formatting, links
- * or files. Fixed once created, except text ↔ longtext (same value shape).
+ * Type of an own field: text with formatting (shown as „Text“), links or
+ * files. Fixed once created. The former one-line type `text` is upgraded to
+ * `longtext` wherever plan data comes in (src/lib/plan-upgrade.ts).
  */
-export type FieldType = 'text' | 'longtext' | 'link' | 'file';
+export type FieldType = 'longtext' | 'link' | 'file';
 
 /**
  * Width of a field on the cards: the whole card, half or a third of it. Half
  * and third fields stand side by side on wide cards and below each other on
- * narrow ones (phones, rooms). Absent = automatic: one-line text, links and
- * files as wide as their content, long text the whole width.
+ * narrow ones (phones, rooms). Absent = automatic: text the whole width,
+ * links and files as wide as their content.
  */
 export type FieldWidth = 'full' | 'half' | 'third';
 
@@ -124,18 +124,13 @@ export interface PlanField {
 }
 
 /**
- * Settings of the built-in fields notes and material (`WorkshopData.builtinFields`).
+ * Settings of the built-in field notes (`WorkshopData.builtinFields`); the
+ * former built-in „Material“ is an own field since wave 6 (plan-upgrade.ts).
  * Only non-defaults are stored; an empty object is left out.
  */
 export interface BuiltinFieldsSettings {
   /** Notes are always shown; only their width can be chosen. */
   notes?: { width?: FieldWidth };
-  /**
-   * Material is shown only with `enabled: true` (off by default, also in
-   * sessions from before the setting). Values stay in `item.material`
-   * either way and come back when it is switched on again.
-   */
-  material?: { enabled?: boolean; width?: FieldWidth };
 }
 
 /** A link value; only http(s) URLs. Shown as `label`, else the host name. */
@@ -155,7 +150,7 @@ export interface AttachmentRef {
   mime: string;
 }
 
-/** text/longtext → string, link → LinkValue[], file → AttachmentRef[]. */
+/** longtext → string, link → LinkValue[], file → AttachmentRef[]. */
 export type FieldValue = string | LinkValue[] | AttachmentRef[];
 
 /** Most own fields per plan. */
@@ -212,15 +207,14 @@ export interface WorkshopData {
    */
   teams?: Team[];
   /**
-   * Optional own fields shown next to notes and material on every item of
-   * every day (plan-wide, like persons). Absent while a plan has none; read it
-   * with `getPlanFields()` from `src/lib/plan-fields.ts`.
+   * Optional own fields shown next to the notes on every item of every day
+   * (plan-wide, like persons). Absent while a plan has none; read it with
+   * `getPlanFields()` from `src/lib/plan-fields.ts`.
    */
   fields?: PlanField[];
   /**
-   * Optional settings of notes and material (width; material on/off). Absent
-   * = notes automatic width, material off. Read it with the helpers in
-   * `src/lib/plan-fields.ts` (`isMaterialEnabled`, `getBuiltinFieldWidth`).
+   * Optional settings of the notes (width). Absent = automatic width. Read it
+   * with `getBuiltinFieldWidth()` from `src/lib/plan-fields.ts`.
    */
   builtinFields?: BuiltinFieldsSettings;
   /**
@@ -271,6 +265,32 @@ export const createEmptyWorkshop = (): WorkshopData => ({
   blockTypes: [...DEFAULT_BLOCK_TYPES],
   persons: [...DEFAULT_PERSONS],
   items: [],
+});
+
+/** Id of the own text field every NEW session starts with („Regie“). */
+export const DEFAULT_TEXT_FIELD_ID = 'text-field';
+/** Its stored name when the server creates a session (REST, MCP); the client uses `fields:defaults.textFieldName`. */
+export const DEFAULT_TEXT_FIELD_NAME = 'Regie';
+
+/**
+ * The own text field of a new session and the notes width that goes with it:
+ * „Notizen“ and „Regie“ side by side, each half width (adjustable). Keep
+ * `SP_DEFAULT_TEXT_FIELD` / `SP_DEFAULT_BUILTIN_FIELDS` in `api/_lib/models.php`
+ * and `newSessionData` in `src/test/fake-api.ts` in sync (checked by
+ * `src/test/libraryDefaults.test.ts`). Never part of the plan upgrade: existing
+ * sessions, imports, copies and user templates do not get them.
+ */
+export const DEFAULT_TEXT_FIELD: PlanField = { id: DEFAULT_TEXT_FIELD_ID, name: DEFAULT_TEXT_FIELD_NAME, type: 'longtext', width: 'half' };
+export const DEFAULT_BUILTIN_FIELDS: BuiltinFieldsSettings = { notes: { width: 'half' } };
+
+/**
+ * A new session as „Neue Session“ creates it: the empty plan plus the default
+ * text fields. `createEmptyWorkshop()` stays bare (loading placeholder, tests).
+ */
+export const createNewSessionPlan = (textFieldName: string = DEFAULT_TEXT_FIELD_NAME): WorkshopData => ({
+  ...createEmptyWorkshop(),
+  fields: [{ ...DEFAULT_TEXT_FIELD, name: textFieldName }],
+  builtinFields: { notes: { width: 'half' } },
 });
 
 export const generateId = (): string => {

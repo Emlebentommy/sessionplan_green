@@ -62,7 +62,7 @@ import type { ActiveData, DropIndicator } from '@/types/dnd';
 
 interface UseDragHandlersArgs {
   workshopItems: WorkshopItem[];
-  addItem: (item: Omit<WorkshopItem, 'id'>, parentId?: string) => void;
+  addItem: (item: Omit<WorkshopItem, 'id'>, parentId?: string, position?: 'start' | 'end', id?: string) => void;
   updateItem: (id: string, updates: Partial<WorkshopItem>) => void;
   moveItem: (
     itemId: string,
@@ -74,8 +74,8 @@ interface UseDragHandlersArgs {
   t: TFunction;
   /** The plan's own fields: a library entry keeps only the values that fit them. */
   planFields?: PlanField[];
-  /** A library entry was dropped into the plan (as the item it became). */
-  onLibraryItemAdded?: (item: Omit<WorkshopItem, 'id'>) => void;
+  /** A library entry (`libraryItem`) was dropped into the plan, as `item` (with the ID it got). */
+  onLibraryItemAdded?: (item: WorkshopItem, libraryItem: WorkshopItem) => void;
   /** The plan's persons and teams: what person/team drags resolve against. */
   persons?: readonly Person[];
   teams?: readonly Team[];
@@ -536,51 +536,54 @@ export const useDragHandlers = ({
     [activeId, activeData, activeParentId, workshopItems, resolvePeople],
   );
 
-  /** Puts an item from the sidebar where it was dropped; false when it cannot go there. */
+  /** Puts an item from the sidebar where it was dropped: the ID it got, or null when it cannot go there. */
   const insertSidebarItem = useCallback(
-    (newBlock: Omit<WorkshopItem, 'id'>, over: NonNullable<DragEndEvent['over']>): boolean => {
+    (newBlock: Omit<WorkshopItem, 'id'>, over: NonNullable<DragEndEvent['over']>): string | null => {
+      const id = generateId();
       const overData = over.data?.current as ActiveData | undefined;
       if (overData?.type === 'breakout-lane') {
-        if (newBlock.type !== 'block') return false;
+        if (newBlock.type !== 'block') return null;
         addItem(
           { ...newBlock, laneIndex: overData.laneIndex },
           overData.parentId,
+          'end',
+          id,
         );
-        return true;
+        return id;
       }
 
       if (over.id === DROP_ZONE_TOP) {
         const newItems = [...workshopItems];
-        const newItemWithId = { ...newBlock, id: generateId() };
+        const newItemWithId = { ...newBlock, id };
         newItems.splice(0, 0, newItemWithId);
         reorderItems(newItems);
-        return true;
+        return id;
       }
 
       if (over.id === DROP_ZONE_BOTTOM) {
-        addItem(newBlock);
-        return true;
+        addItem(newBlock, undefined, 'end', id);
+        return id;
       }
 
       if (isContainerId(over.id)) {
         const containerId = getContainedItemId(over.id as string);
         const targetContainer = findItemById(workshopItems, containerId);
-        if (newBlock.type === 'group') return false;
-        if (newBlock.type === 'breakout' && targetContainer?.type === 'breakout') return false;
-        addItem(newBlock, containerId);
-        return true;
+        if (newBlock.type === 'group') return null;
+        if (newBlock.type === 'breakout' && targetContainer?.type === 'breakout') return null;
+        addItem(newBlock, containerId, 'end', id);
+        return id;
       }
 
       const targetIndex = getItemIndex(workshopItems, over.id as string);
       if (targetIndex !== -1) {
         const newItems = [...workshopItems];
-        const newItemWithId = { ...newBlock, id: generateId() };
+        const newItemWithId = { ...newBlock, id };
         newItems.splice(targetIndex, 0, newItemWithId);
         reorderItems(newItems);
       } else {
-        addItem(newBlock);
+        addItem(newBlock, undefined, 'end', id);
       }
-      return true;
+      return id;
     },
     [addItem, reorderItems, workshopItems],
   );
@@ -591,8 +594,9 @@ export const useDragHandlers = ({
       if (!over) return;
 
       const newBlock = buildNewItem(activeDataCurrent, t, planFields);
-      if (!insertSidebarItem(newBlock, over)) return;
-      if (activeDataCurrent.type === 'library') onLibraryItemAdded?.(newBlock);
+      const id = insertSidebarItem(newBlock, over);
+      if (id === null) return;
+      if (activeDataCurrent.type === 'library') onLibraryItemAdded?.({ ...newBlock, id }, activeDataCurrent.item);
     },
     [insertSidebarItem, t, planFields, onLibraryItemAdded],
   );

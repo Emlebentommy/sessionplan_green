@@ -1,7 +1,6 @@
 {
   "types": {
-    "text": "Text",
-    "longtext": "Langer Text",
+    "longtext": "Text",
     "link": "Links",
     "file": "Dateien"
   },
@@ -19,10 +18,7 @@
     "moveDown": "„{{name}}“ nach unten",
     "delete": "Feld „{{name}}“ löschen",
     "limit": "Höchstens {{count}} Felder je Session.",
-    "editWidth": "Breite von „{{name}}“ ändern",
-    "showMaterial": "Material anzeigen",
-    "materialHidden_one": "In einem Block ist Material eingetragen (ausgeblendet).",
-    "materialHidden_other": "In {{count}} Blöcken ist Material eingetragen (ausgeblendet)."
+    "editWidth": "Breite von „{{name}}“ ändern"
   },
   "form": {
     "name": "Name des Feldes",
@@ -91,8 +87,12 @@
     "third": "Drittel"
   },
   "material": {
-    "libraryHidden": "Dieser Baustein enthält Material. Material ist in dieser Session ausgeblendet.",
-    "show": "Einblenden"
+    "libraryHint": "Dieser Baustein enthält Material.",
+    "addField": "Feld „Material“ anlegen",
+    "toNotes": "Die Session hat schon 20 Felder: Das Material steht jetzt in den Notizen."
+  },
+  "defaults": {
+    "textFieldName": "Regie"
   },
   "visibility": {
     "legend": "Sichtbar für",

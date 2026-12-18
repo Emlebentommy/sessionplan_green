@@ -9,11 +9,9 @@ import {
   FileText,
   Link2,
   NotebookPen,
-  Package,
   Paperclip,
   Presentation,
   RectangleHorizontal,
-  Type,
   WandSparkles,
   type LucideIcon,
 } from 'lucide-react';
@@ -22,7 +20,6 @@ import type { BuiltinFieldKey, FieldWidthChoice, FileKind } from '@/lib/plan-fie
 
 /** Icon of a field type (sidebar, slots, dialog). */
 export const FIELD_TYPE_ICONS: Record<FieldType, LucideIcon> = {
-  text: Type,
   longtext: AlignLeft,
   link: Link2,
   file: Paperclip,
@@ -30,7 +27,6 @@ export const FIELD_TYPE_ICONS: Record<FieldType, LucideIcon> = {
 
 export const BUILTIN_FIELD_ICONS: Record<BuiltinFieldKey, LucideIcon> = {
   notes: NotebookPen,
-  material: Package,
 };
 
 /** Icon of a width choice (field forms). */

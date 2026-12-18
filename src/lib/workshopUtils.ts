@@ -8,6 +8,7 @@
  */
 import { WorkshopData, WorkshopItem, BlockType, DEFAULT_WORKSHOP_TITLE, generateId, type ItemUpdate, type PlanField } from '@/types/workshop';
 import { filterFieldValuesForPlan, hasAnyFieldValue } from '@/lib/plan-fields';
+import { MATERIAL_FIELD_ID, upgradePlanData, type PlanUpgradeOptions } from '@/lib/plan-upgrade';
 import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, DEFAULT_LANES, MAX_DEFAULT_DURATION, MIN_DEFAULT_DURATION } from '@/lib/workshopDefaults';
 import { minutesToTime, timeToMinutes } from '@/lib/clock-time';
 import type { TFunction } from 'i18next';
@@ -254,11 +255,10 @@ export const calculateBreakoutDuration = (item: WorkshopItem): number => {
   return Math.max(...laneDurations, 0);
 };
 
-/** Nothing would be lost without it: no title, notes, material, field values, people or content. */
+/** Nothing would be lost without it: no title, notes, field values, people or content. */
 export const isBlankItem = (item: WorkshopItem): boolean =>
   !item.title.trim() &&
   !item.notes?.trim() &&
-  !item.material?.trim() &&
   !hasAnyFieldValue(item) &&
   !item.personIds?.length &&
   !item.children?.length;
@@ -384,7 +384,6 @@ export const createBlockOfType = (blockType: BlockType, t: TFunction): Omit<Work
   title: getBlockTypeName(blockType, t),
   duration: getDefaultDuration(blockType),
   notes: '',
-  material: '',
 });
 
 /** A new untyped block with its default title and duration. */
@@ -394,7 +393,6 @@ export const createNewBlock = (t: TFunction): Omit<WorkshopItem, 'id'> => ({
   title: t('block.newBlock'),
   duration: DEFAULT_BLOCK_DURATION,
   notes: '',
-  material: '',
 });
 
 /** A new empty group, its duration following its children. */
@@ -404,7 +402,6 @@ export const createNewGroup = (t: TFunction): Omit<WorkshopItem, 'id'> => ({
   title: t('block.newGroup'),
   duration: 0,
   notes: '',
-  material: '',
   children: [],
   durationLocked: false,
 });
@@ -416,7 +413,6 @@ export const createNewBreakout = (t: TFunction): Omit<WorkshopItem, 'id'> => ({
   title: t('block.newBreakout'),
   duration: DEFAULT_BREAKOUT_DURATION,
   notes: '',
-  material: '',
   children: [],
   parallel: true,
   lanes: DEFAULT_LANES,
@@ -448,6 +444,40 @@ export const createItemFromLibrary = (libraryItem: WorkshopItem, planFields: Pla
   );
   return item;
 };
+
+/**
+ * The material of a library entry that the item it created (`created`, with
+ * the IDs it got in the plan) lost because the plan has no text field
+ * `material-field` (the former built-in „Material“, see plan-upgrade.ts):
+ * value per created item ID, for the toast action „Feld „Material“ anlegen“.
+ * Empty when the plan keeps it or the entry has none.
+ */
+export const droppedLibraryMaterial = (
+  libraryItem: WorkshopItem,
+  created: WorkshopItem,
+  planFields: PlanField[] = [],
+): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (planFields.some((field) => field.id === MATERIAL_FIELD_ID && field.type === 'longtext')) return out;
+  // createItemFromLibrary keeps the shape: children correspond one to one, in order.
+  const walk = (source: WorkshopItem, target: WorkshopItem) => {
+    const value = source.fieldValues?.[MATERIAL_FIELD_ID];
+    if (typeof value === 'string' && value.trim() !== '' && target.id) out[target.id] = value;
+    const children = source.children ?? [];
+    const targets = target.children ?? [];
+    children.forEach((child, index) => targets[index] && walk(child, targets[index]));
+  };
+  walk(libraryItem, created);
+  return out;
+};
+
+/**
+ * Every inbound plan (server, links, previews): brought into today's format
+ * (`upgradePlanData`, src/lib/plan-upgrade.ts), negative durations repaired.
+ * `maxFields` = 20 minus the fields hidden from the reader.
+ */
+export const normalizeInboundPlan = (data: WorkshopData, options: PlanUpgradeOptions = {}): WorkshopData =>
+  withoutNegativeDurations(upgradePlanData(data, options));
 
 const withoutFixedStartTimes = ({ fixedStartTime: _fixedStartTime, ...item }: WorkshopItem): WorkshopItem => ({
   ...item,

@@ -90,7 +90,7 @@ describe('the version preview', () => {
   });
 
   it('says that fields hidden from this person are left out', async () => {
-    const restricted = { ...then(), fields: [{ id: 'f1', name: 'Geheim', type: 'text', visibleTo: { personIds: [] } }] } as WorkshopData;
+    const restricted = { ...then(), fields: [{ id: 'f1', name: 'Geheim', type: 'longtext', visibleTo: { personIds: [] } }] } as WorkshopData;
     await openPreview({ as: 'edit' }, restricted);
     expect(screen.getByText('Felder, die du nicht sehen kannst, fehlen in der Vorschau.')).toBeInTheDocument();
   });
@@ -132,5 +132,22 @@ describe('the version preview', () => {
     renderAt(`/s/${served.sessionId}/versions/${versionId}`);
     expect(await screen.findByRole('heading', { name: 'Kein Zugriff auf die Versionen' })).toBeInTheDocument();
     expect(screen.getByText('Nur wer die Session bearbeiten kann, sieht ihren Verlauf und ihre Versionen.')).toBeInTheDocument();
+  });
+});
+
+describe('a version from before wave 6', () => {
+  it('shows its material as the own field „Material“ (upgraded when read, the stored version stays)', async () => {
+    const legacy = {
+      ...then(),
+      builtinFields: { material: { enabled: true } },
+      items: [{ ...makeBlock({ id: 'b1', title: 'Alter Titel', duration: 1440 }), material: 'Stimmkarten' }],
+    } as unknown as WorkshopData;
+    await openPreview(undefined, legacy);
+    expect(await screen.findByText('Stimmkarten')).toBeInTheDocument();
+    expect(document.querySelector('[data-field-id="material-field"]')).not.toBeNull();
+    expect(document.querySelector('[data-builtin-field="material"]')).toBeNull();
+    // Never rewritten: the fake API still holds the old shape.
+    const stored = served.api.sessions.get(served.sessionId)!.versions.find((v) => v.id === versionId)!.data;
+    expect((stored.items[0] as unknown as Record<string, unknown>).material).toBe('Stimmkarten');
   });
 });

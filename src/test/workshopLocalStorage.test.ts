@@ -39,8 +39,10 @@ describe('LLM JSON import helpers', () => {
     }) as WorkshopData;
 
     expect(normalized.workshop).toMatchObject({ description: '', date: null, startTime: null });
-    expect(normalized.items[0]).toMatchObject({ blockTypeId: null, notes: '', material: '' });
-    expect(normalized.items[0].children[0]).toMatchObject({ blockTypeId: null, notes: '', material: '' });
+    expect(normalized.items[0]).toMatchObject({ blockTypeId: null, notes: '' });
+    expect(normalized.items[0].children[0]).toMatchObject({ blockTypeId: null, notes: '' });
+    // The built-in „Material“ is gone (wave 6): nothing fills it any more.
+    expect(normalized.items[0]).not.toHaveProperty('material');
   });
 });
 
@@ -257,7 +259,7 @@ describe('exportWorkshopAsJson / importWorkshopFromJson', () => {
     await expect(importWorkshopFromJson(file)).resolves.toMatchObject({
       ...data,
       workshop: { ...data.workshop, description: data.workshop.description, date: data.workshop.date, startTime: data.workshop.startTime },
-      items: [{ ...data.items[0], blockTypeId: null, notes: '', material: '' }],
+      items: [{ ...data.items[0], blockTypeId: null, notes: '' }],
     });
   });
 
@@ -290,7 +292,7 @@ describe('exportWorkshopAsJson / importWorkshopFromJson', () => {
     it('keeps the days and fills optional item fields on later days', () => {
       const parsed = parse(multiDay());
       expect(parsed.days?.[0]).toEqual({ id: 'day-1', title: 'Kick-off' });
-      expect(parsed.days?.[1].items?.[0]).toMatchObject({ id: 'b', blockTypeId: null, notes: '', material: '' });
+      expect(parsed.days?.[1].items?.[0]).toMatchObject({ id: 'b', blockTypeId: null, notes: '' });
     });
 
     it('does not add a days field to single-day plans', () => {
@@ -423,7 +425,7 @@ describe('account links and default durations in imported plans', () => {
 
 describe('own fields in imported plans', () => {
   const fields = [
-    { id: 'f-text', name: 'Ansprechperson', type: 'text' },
+    { id: 'f-text', name: 'Ansprechperson', type: 'longtext' },
     { id: 'f-link', name: 'Unterlagen', type: 'link' },
     { id: 'f-file', name: 'Anhänge', type: 'file' },
   ];
@@ -476,27 +478,44 @@ describe('widths and built-in fields in imported plans', () => {
   const plan = (overrides: Record<string, unknown> = {}) => JSON.stringify({ ...makeWorkshop(), ...overrides });
   const item = (extra: Record<string, unknown> = {}) => ({ id: 'b', type: 'block', title: 'B', duration: 5, ...extra });
 
-  it('keeps valid widths and settings of notes and material, and the material values', () => {
+  it('keeps valid widths; an older file\'s material becomes the own field „Material“ with its width', () => {
     const parsed = parseWorkshopJson(plan({
-      fields: [{ id: 'f-text', name: 'Redner*in', type: 'text', width: 'half' }],
+      fields: [{ id: 'f-text', name: 'Redner*in', type: 'text', width: 'third' }],
       builtinFields: { notes: { width: 'third' }, material: { enabled: true, width: 'full' } },
       items: [item({ material: 'Stimmkarten' })],
     }));
-    expect(parsed.fields).toEqual([{ id: 'f-text', name: 'Redner*in', type: 'text', width: 'half' }]);
-    expect(parsed.builtinFields).toEqual({ notes: { width: 'third' }, material: { enabled: true, width: 'full' } });
-    expect(parsed.items[0].material).toBe('Stimmkarten');
+    // Former one-line text is stored as text (longtext); a chosen width stays.
+    expect(parsed.fields).toEqual([
+      { id: 'f-text', name: 'Redner*in', type: 'longtext', width: 'third' },
+      { id: 'material-field', name: 'Material', type: 'longtext', width: 'full' },
+    ]);
+    expect(parsed.builtinFields).toEqual({ notes: { width: 'third' } });
+    expect(parsed.items[0]).not.toHaveProperty('material');
+    expect(parsed.items[0].fieldValues).toEqual({ 'material-field': 'Stimmkarten' });
+  });
+
+  it('keeps a long material value whole and drops only library texts of hidden material', () => {
+    const long = 'x'.repeat(30_000);
+    const parsed = parseWorkshopJson(plan({ items: [item({ material: long }), item({ id: 'b2', material: ' Stimmkarten ' })] }));
+    expect(parsed.items[0].fieldValues).toEqual({ 'material-field': long });
+    // Material was off and the text is the built-in library's: it goes (older versions keep it).
+    expect(parsed.items[1]).not.toHaveProperty('fieldValues');
+    expect(parsed.items[1]).not.toHaveProperty('material');
   });
 
   it('drops unknown widths and settings instead of rejecting the plan', () => {
     const parsed = parseWorkshopJson(plan({
-      fields: [{ id: 'f-text', name: 'Redner*in', type: 'text', width: 'quarter' }],
+      fields: [{ id: 'f-text', name: 'Redner*in', type: 'longtext', width: 'quarter' }],
       builtinFields: { notes: { width: 'auto' }, material: { enabled: 'ja' }, extra: true },
-      items: [item({ material: 'Stimmkarten' })],
+      items: [item({ material: 'Saalmikrofon' })],
     }));
-    expect(parsed.fields).toEqual([{ id: 'f-text', name: 'Redner*in', type: 'text' }]);
+    expect(parsed.fields).toEqual([
+      { id: 'f-text', name: 'Redner*in', type: 'longtext' },
+      { id: 'material-field', name: 'Material', type: 'longtext', width: 'half' },
+    ]);
     expect(parsed).not.toHaveProperty('builtinFields');
-    // Material stays stored (shown once it is switched on).
-    expect(parsed.items[0].material).toBe('Stimmkarten');
+    // Own material text is kept (material was off, but nothing typed is lost).
+    expect(parsed.items[0].fieldValues).toEqual({ 'material-field': 'Saalmikrofon' });
     expect(parseWorkshopJson(plan({ builtinFields: null }))).not.toHaveProperty('builtinFields');
     expect(parseWorkshopJson(plan({ builtinFields: 'an' }))).not.toHaveProperty('builtinFields');
   });

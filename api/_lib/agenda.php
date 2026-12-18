@@ -9,7 +9,7 @@
  * und den Live-Modus berechnet (Startzeit, Verschachtelung, Räume,
  * feste Startzeiten, IDs). Alles andere fehlt, auch jeder künftige
  * Schlüssel, bis er hier ausdrücklich ergänzt wird:
- *   - Notizen und Material (immer ""), eigene Felder und ihre Werte,
+ *   - Notizen (immer ""), eigene Felder und ihre Werte (auch „Material“),
  *     Dateien, Beschreibungen, Zielzeiten, lastModified;
  *   - Mitwirkende, Teams, Kontoverknüpfungen (persons ist immer []);
  *   - Titel und Farben von Gruppen und Breakouts (der Ablauf zeigt sie
@@ -54,7 +54,6 @@ function agenda_item(mixed $item, array &$usedTypes, int $depth): ?stdClass
     $duration = $item->duration ?? null;
     $out->duration = is_int($duration) || (is_float($duration) && is_finite($duration)) ? $duration : 0;
     $out->notes = '';
-    $out->material = '';
     foreach (['durationLocked', 'parallel', 'sameInAllBreakouts'] as $key) {
         if (is_bool($item->{$key} ?? null)) {
             $out->{$key} = $item->{$key};

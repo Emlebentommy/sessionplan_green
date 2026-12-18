@@ -5,9 +5,9 @@ import { cn } from '@/lib/utils';
 import type { FieldType, LinkValue } from '@/types/workshop';
 import { LinkAddPopover } from './LinkAddPopover';
 
-/** An empty field offered on a card: notes, material or one of the plan's own fields. */
+/** An empty field offered on a card: the notes or one of the plan's own fields. */
 export interface FieldSlot {
-  /** `notes`, `material` or the field ID. */
+  /** `notes` or the field ID. */
   key: string;
   name: string;
   type: FieldType;

@@ -31,7 +31,7 @@ import { getVersionDetail, restoreSessionVersion } from '@/lib/api/history';
 import { createCommitId, getSession } from '@/lib/api/sessions';
 import type { RestoreResult, VersionDetail } from '@/lib/api/types';
 import { ROUTES, sessionPath } from '@/lib/routes';
-import { withoutNegativeDurations } from '@/lib/workshopUtils';
+import { normalizeInboundPlan } from '@/lib/workshopUtils';
 
 type LoadState =
   | { status: 'loading' }
@@ -101,7 +101,7 @@ export default function VersionPreviewPage() {
     const controller = new AbortController();
     setState({ status: 'loading' });
     getVersionDetail(sessionId, versionId, { signal: controller.signal })
-      .then((detail) => setState({ status: 'ready', detail: { ...detail, data: withoutNegativeDurations(detail.data) } }))
+      .then((detail) => setState({ status: 'ready', detail: { ...detail, data: normalizeInboundPlan(detail.data) } }))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (isApiError(error) && error.status === 404) setState({ status: 'notFound' });

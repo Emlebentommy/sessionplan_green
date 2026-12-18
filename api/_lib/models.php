@@ -27,6 +27,17 @@ const SP_DEFAULT_BLOCK_TYPES = [
     ['id' => 'instruction', 'name' => 'Anweisung', 'color' => '#C2410C'],
 ];
 
+/**
+ * Das eigene Textfeld, mit dem jede NEUE Session beginnt (Welle 6), und die
+ * Notizenbreite dazu: „Notizen“ und „Regie“ je halbe Breite. Muss
+ * DEFAULT_TEXT_FIELD / DEFAULT_BUILTIN_FIELDS in src/types/workshop.ts
+ * entsprechen (der Client nimmt den Namen in der Oberflächensprache, der
+ * Server immer den deutschen). Nie Teil der Datenformat-Umstellung
+ * (plan_upgrade.php): Bestehende Sessions bekommen es nicht.
+ */
+const SP_DEFAULT_TEXT_FIELD = ['id' => 'text-field', 'name' => 'Regie', 'type' => 'longtext', 'width' => 'half'];
+const SP_DEFAULT_BUILTIN_FIELDS = ['notes' => ['width' => 'half']];
+
 // ── Personen ─────────────────────────────────────────────────────────────────
 
 /** @return array<string,mixed>|null */
@@ -329,6 +340,24 @@ function empty_session_data(): stdClass
     $data->persons = [];
     $data->items = [];
     return $data;
+}
+
+/** Die Standardfelder neuer Sessions an $data setzen (Feld „Regie“, Notizen halbe Breite). */
+function session_data_with_default_fields(stdClass $data): stdClass
+{
+    $data->fields = [(object) SP_DEFAULT_TEXT_FIELD];
+    $data->builtinFields = json_decode(json_encode(SP_DEFAULT_BUILTIN_FIELDS, SP_JSON_FLAGS), false, 8, JSON_THROW_ON_ERROR);
+    return $data;
+}
+
+/**
+ * Eine neue, leere Session, wie „Neue Session“ sie anlegt (REST POST ohne
+ * data): der leere Plan plus die Standardfelder. empty_session_data() bleibt
+ * ohne sie (Ersatz für unlesbare Daten beim Umbenennen und Duplizieren).
+ */
+function new_session_data(): stdClass
+{
+    return session_data_with_default_fields(empty_session_data());
 }
 
 /**
