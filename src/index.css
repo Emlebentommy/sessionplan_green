@@ -6,6 +6,11 @@
 
 
 @layer base {
+  :root {
+    /* Width of a category's colour edge: block cards and the category pickers. */
+    --category-stripe-width: 0.25rem;
+  }
+
   :where(a[href]):focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
@@ -111,8 +116,28 @@
   }
 
   .block-type-indicator {
-    @apply absolute left-0 top-0 bottom-0 w-1 rounded-l-lg;
+    @apply absolute left-0 top-0 bottom-0 rounded-l-lg;
+    width: var(--category-stripe-width);
+    /* The category colour is data: keep it in Windows contrast themes. */
+    forced-color-adjust: none;
   }
+
+  /* Category pickers (card menu, details dialog): each option shows its
+     colour as the left edge, like a block card. The option's own corners
+     clip the stripe, as the card's do with .block-type-indicator. Padding
+     comes from Tailwind classes in the JSX (utilities win over this layer). */
+  .category-stripe {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: var(--category-stripe-width);
+    pointer-events: none;
+    forced-color-adjust: none;
+  }
+  .category-option { position: relative; overflow: hidden; }
+  /* Square corners („Eckig“) would merge neighbouring stripes into one bar. */
+  .category-option + .category-option { margin-top: 1px; }
 
   /* Card header of blocks, groups and breakouts (ItemHeader). Same DOM on
      every breakpoint, only the areas move. Empty tracks collapse; spacing

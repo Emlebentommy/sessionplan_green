@@ -116,19 +116,23 @@ DropdownMenuCheckboxItem.displayName = DropdownMenuPrimitive.CheckboxItem.displa
 
 const DropdownMenuRadioItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.RadioItem>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.RadioItem>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.RadioItem> & {
+    indicatorPosition?: "left" | "right";
+    indicator?: "dot" | "check";
+  }
+>(({ className, children, indicatorPosition = "left", indicator = "dot", ...props }, ref) => (
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground active:bg-accent-active",
+      "relative flex cursor-default select-none items-center rounded-sm py-1.5 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground active:bg-accent-active",
+      indicatorPosition === "right" ? "pl-2 pr-8" : "pl-8 pr-2",
       className,
     )}
     {...props}
   >
-    <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
+    <span className={cn("absolute flex h-3.5 w-3.5 items-center justify-center", indicatorPosition === "right" ? "right-2" : "left-2")}>
       <DropdownMenuPrimitive.ItemIndicator>
-        <Circle className="h-2 w-2 fill-current" />
+        {indicator === "check" ? <Check className="h-4 w-4" /> : <Circle className="h-2 w-2 fill-current" />}
       </DropdownMenuPrimitive.ItemIndicator>
     </span>
     {children}

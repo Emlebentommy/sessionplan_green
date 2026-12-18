@@ -296,6 +296,8 @@
     "groupTitlePlaceholder": "Group title",
     "breakoutTitlePlaceholder": "Breakout title",
     "typePlaceholder": "Choose category",
+    "noCategory": "No category",
+    "categoryTrigger": "Category: {{name}}",
     "copy": "(copy)",
     "count_one": "{{count}} block",
     "count_other": "{{count}} blocks",

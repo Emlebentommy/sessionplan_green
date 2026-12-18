@@ -47,6 +47,14 @@ export const getBlockTypeName = (type: BlockType, t: TFunction): string => {
 };
 
 /**
+ * The category a block points to, or `null` for none. A deleted category
+ * leaves its id on the blocks (undo can bring it back); such a dangling id
+ * also gives `null`, so the UI treats the block as uncategorised.
+ */
+export const findBlockType = (blockTypes: readonly BlockType[], id: string | null | undefined): BlockType | null =>
+  id ? blockTypes.find((type) => type.id === id) ?? null : null;
+
+/**
  * Returns the display title for a workshop. The built-in default is translated,
  * while titles entered by the user are returned unchanged.
  */
@@ -359,9 +367,8 @@ export const changeBlockTypeUpdate = (
   nextTypeId: string | null,
   blockTypes: readonly BlockType[],
 ): Pick<WorkshopItem, 'blockTypeId'> & Partial<Pick<WorkshopItem, 'duration'>> => {
-  const find = (id: string | null) => (id ? blockTypes.find((type) => type.id === id) ?? null : null);
-  const before = getDefaultDuration(find(item.blockTypeId));
-  const after = getDefaultDuration(find(nextTypeId));
+  const before = getDefaultDuration(findBlockType(blockTypes, item.blockTypeId));
+  const after = getDefaultDuration(findBlockType(blockTypes, nextTypeId));
   return item.duration === before && after !== before
     ? { blockTypeId: nextTypeId, duration: after }
     : { blockTypeId: nextTypeId };
