@@ -131,6 +131,7 @@ describe("plan upgrade on the server's entry and exit points", () => {
     expect(created.body.session.data.items[0].fieldValues).toEqual({ "material-field": "Beamer" });
     // An open tab with the old bundle still sends material and builtinFields.material.
     const stale = workshop("Veraltet", { builtinFields: { material: { enabled: true } }, items: [legacyBlock("a", { material: "Beamer", duration: 20 }), legacyBlock("b")] });
+    stale.persons = created.body.session.data.persons; // the owner's person, listed at creation (wave 6)
     const saved = await olga.client.put(`/api/sessions/${id}`, { data: stale, baseVersion: 1 });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     const row = server.sql("SELECT data_json FROM sessions WHERE id = ?", id).rows[0].data_json as string;

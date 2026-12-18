@@ -18,7 +18,7 @@
  *       alten bzw. neuen Eltern, bei item.reordered/day.moved/field.moved die
  *       der Liste _P (Eltern-Schlüssel, 'days' bzw. 'fields'); erkennt beim
  *       Zusammenfassen, dass etwas wieder an seinem alten Platz steht
- *   _a  verknüpftes Konto (person.linked), _u Konto (share.*), _k Schlüssel
+ *   _a  verknüpftes Konto (person.linked, person.merged), _u Konto (share.*), _k Schlüssel
  * Werte von Notizen, Material (bis Welle 5), Beschreibungen und eigenen
  * Feldern werden nie gespeichert, nur dass sie sich geändert haben; Titel und
  * Namen gekürzt. Material und builtinFields.material gibt es seit Welle 6
@@ -982,7 +982,7 @@ function history_record_merge_key(array $r): ?string
 {
     $type = (string) ($r['type'] ?? '');
     if (str_starts_with($type, 'live.') || str_starts_with($type, 'version.') || in_array($type, ['session.created',
-        'session.copied', 'session.imported', 'owner.transferred', 'share.left', 'share.joined', 'edit.bulk'], true)) {
+        'session.copied', 'session.imported', 'owner.transferred', 'share.left', 'share.joined', 'edit.bulk', 'person.merged'], true)) {
         return null;
     }
     $entity = history_record_entity($r);
@@ -1226,6 +1226,11 @@ final class HistoryMerger
 
         if ($entity !== null && $prefix === 'share') {
             $this->addShare($r, $entity);
+            return;
+        }
+        if ($type === 'person.merged') {
+            // Zusammenlegen (member_persons.php) steht immer für sich: nie in ein Hinzufügen verrechnet.
+            $this->append($r);
             return;
         }
         if ($this->cancelReorders($r)) {

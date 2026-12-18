@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Client, startServer, workshop, type Json, type TestServer } from "./helpers";
+import { Client, startServer, withOwnerPerson, workshop, type Json, type TestServer } from "./helpers";
 
 /*
  * Integration tests for the Sessionplan API (docs/API.md).
@@ -702,7 +702,8 @@ describe("sessions CRUD", () => {
     expect(res.status).toBe(201);
     const s = res.body.session;
     expect(s).toMatchObject({ title: "Klausurtagung", date: "2027-01-20", itemCount: 12, totalDuration: 360, dayCount: 2 });
-    expect(s.data).toEqual(data);
+    // Unchanged, except that the owner is listed among the persons (wave 6, member_persons.php).
+    expect(s.data).toEqual(withOwnerPerson(data, { id: users.alice.id, name: "Alice" }));
     expect(JSON.stringify(s.data.items[0].lanePersons)).toBe("{}");
     sessionId = s.id;
   });
@@ -879,7 +880,7 @@ describe("sessions CRUD", () => {
     const data = workshop("Text", { items: [{ id: "1", notes: '"[{'.repeat(200_000) + "\\" }] });
     const res = await mia.post("/api/sessions", { data });
     expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(201);
-    expect(res.body.session.data).toEqual(data);
+    expect(res.body.session.data).toEqual(withOwnerPerson(data, { id: users.mia.id, name: "Mia" }));
   });
 
   it("rejects numbers outside the double range in session data", async () => {

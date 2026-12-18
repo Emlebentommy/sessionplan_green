@@ -33,7 +33,7 @@ export const TeamPill = ({ team, members }: TeamPillProps) => {
   const names = members.map((member) => member.name).join(', ');
   const label = t('people.teamPill', { team: team.name, names });
   const style = { '--team-color': teamColor(team) } as CSSProperties;
-  const display = (person: Person) => personDisplay(person, teams, planMembers.byId, t);
+  const display = (person: Person) => personDisplay(person, teams, planMembers.byId, t, planMembers.loaded);
   const titleId = useId();
 
   const body = (
@@ -48,7 +48,7 @@ export const TeamPill = ({ team, members }: TeamPillProps) => {
             imageUrl={display(member).imageUrl}
             size="xs"
             title=""
-            className="team-pill-avatar"
+            className={display(member).inactive ? 'team-pill-avatar person-avatar--inactive' : 'team-pill-avatar'}
           />
         ))}
       </span>
@@ -91,8 +91,15 @@ export const TeamPill = ({ team, members }: TeamPillProps) => {
             const shown = display(member);
             return (
               <li key={member.id} className="flex min-w-0 items-center gap-2 text-sm">
-                <PersonAvatar name={member.name} color={member.color} imageUrl={shown.imageUrl} size="sm" title={shown.title} />
-                <span className="truncate">{member.name}</span>
+                <PersonAvatar
+                  name={member.name}
+                  color={member.color}
+                  imageUrl={shown.imageUrl}
+                  size="sm"
+                  title={shown.title}
+                  inactiveLabel={shown.inactive ? t('people.inactive') : null}
+                />
+                <span className={shown.inactive ? 'person-name--inactive truncate' : 'truncate'}>{member.name}</span>
               </li>
             );
           })}

@@ -78,6 +78,15 @@ import {
   redactPlanFields,
   visibilityViolation,
 } from '@/lib/plan-fields';
+import {
+  PersonLinkError,
+  addMemberPersons,
+  linkPersonToAccount,
+  personAccount,
+  pruneMemberPersons,
+  readersChanged,
+  withoutUnassignedAccountPersons,
+} from '@/lib/personAccounts';
 
 // ── Public types ─────────────────────────────────────────────────────────────
 
@@ -930,6 +939,59 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     lastRestore: permission !== 'view' ? lastRestoreOut(session) : null,
   });
 
+  // ── Persons for accounts with access (api/_lib/member_persons.php) ──
+  let nextPersonNumber = 1;
+  /** A new person id in the client's format (`<ms>-<9 chars>`), never one that is taken or referenced. */
+  const newPersonId = (taken: ReadonlySet<string>): string => {
+    let id: string;
+    do id = `${Date.parse(FIXED_NOW)}-${(nextPersonNumber++).toString(36).padStart(9, '0')}`; while (taken.has(id));
+    return id;
+  };
+  /** Active accounts with access (owner and shares): id → name, like session_access_accounts(). */
+  const accessAccounts = (session: FakeSession): Map<number, string> => {
+    const accounts = new Map<number, string>();
+    for (const userId of [session.ownerId, ...session.shares.keys()]) {
+      const user = api.users.get(userId);
+      if (user?.isActive) accounts.set(user.id, user.name);
+    }
+    return accounts;
+  };
+  /**
+   * Like member_persons_sync(): a person for every account of `gained` that
+   * has access (unless one is linked to it), and without the unreferenced
+   * persons of accounts of `lost` that have no access. Only `persons` changes;
+   * version + 1, commitId null, `updatedAt`/`updatedBy` stay. Returns the
+   * activity records (`auto: true`).
+   */
+  const syncMemberPersons = (session: FakeSession, gained: number[], lost: number[]): FakeActivityChange[] => {
+    const access = accessAccounts(session);
+    const ensure = gained.filter((userId) => access.has(userId)).map((userId) => ({ id: userId, name: access.get(userId)! }));
+    const prune = lost.filter((userId) => !access.has(userId));
+    if (ensure.length === 0 && prune.length === 0) return [];
+    const pruned = pruneMemberPersons(upgraded(structuredClone(session.data)), prune);
+    const { data, added } = addMemberPersons(pruned.data, ensure, newPersonId);
+    if (pruned.removed.length === 0 && added.length === 0) return [];
+    session.data = data;
+    session.version += 1;
+    session.commitId = null;
+    return [
+      ...pruned.removed.map((person): FakeActivityChange => ({ type: 'person.removed', name: person.name, auto: true })),
+      ...added.map((person): FakeActivityChange => ({ type: 'person.added', name: person.name, auto: true })),
+    ];
+  };
+  /** An entry of kind `share` (never merged), like activity_record(…, 'share', …) for access events. */
+  const recordShareEntry = (session: FakeSession, actorId: number, changes: FakeActivityChange[], via: HistoryVia = 'web') => {
+    const at = now();
+    session.activity.push({
+      id: nextActivityId++, kind: 'share', actorId, actorKey: `u:${actorId}`, via, app: null, startedAt: at, endedAt: at, changes,
+    });
+  };
+  /** A new session's data with its owner among the persons (session_data_with_owner_person()). */
+  const withOwnerPerson = (data: WorkshopData, userId: number): WorkshopData => {
+    const user = api.users.get(userId);
+    return user ? addMemberPersons(data, [{ id: user.id, name: user.name }], newPersonId).data : data;
+  };
+
   const lastRestoreOut = (session: FakeSession): LastRestore | null => {
     const restore = session.lastRestore;
     if (!restore) return null;
@@ -1165,7 +1227,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (b.origin !== undefined && b.origin !== null && !['new', 'import', 'copy'].includes(b.origin as string)) {
       throw validation({ origin: 'origin muss "new", "import" oder "copy" sein.' });
     }
-    const data = b.data === undefined || b.data === null ? newSessionData() : upgraded(validData(b.data));
+    // Like the server: the owner stands among the persons from the start (member_persons.php).
+    const data = withOwnerPerson(b.data === undefined || b.data === null ? newSessionData() : upgraded(validData(b.data)), me());
     const copies = b.attachmentsFrom === undefined ? [] : attachmentsToCopy(b.attachmentsFrom, data);
     const session = api.addSession({ ownerId: me(), data, updatedBy: me() });
     if (copies.length > 0) api.attachments.set(session.id, copies);
@@ -1285,7 +1348,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const requested = body(req).title;
     const title = typeof requested === 'string' && requested.trim() ? requested.trim() : `${metaOf(source.data).title} (Kopie)`;
     // Only what this person may read (no fields hidden from them, no files of those fields).
-    const data = readableData(source, me());
+    // The copying person stands among the persons of the copy (session_data_with_owner_person()).
+    const data = withOwnerPerson(readableData(source, me()), me());
     data.workshop = { ...data.workshop, title };
     const referenced = referencedIds(data);
     const files = visibleAttachments(source, permission === 'view').filter((a) => referenced.has(a.attachmentId));
@@ -1299,7 +1363,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const target = typeof targetId === 'number' ? api.users.get(targetId) : undefined;
     if (!target || !target.isActive) throw validation({ userId: 'Diese Person gibt es nicht oder sie ist deaktiviert.' });
     if (target.id === me()) throw validation({ userId: 'Die Session gehört dir bereits.' });
-    session.shares.delete(target.id);
+    const wasMember = session.shares.delete(target.id);
     session.ownerId = target.id;
     session.shares.set(me(), { permission: 'edit', createdAt: now() });
     // Like session_owner_change_bump(): open planners reload the state of their new role.
@@ -1307,6 +1371,11 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       session.version += 1;
       session.commitId = null;
     }
+    // Without access before, the new owner gets a person (the old owner keeps access as an editor).
+    recordShareEntry(session, me(), [
+      { type: 'owner.transferred', name: target.name },
+      ...(wasMember ? [] : syncMemberPersons(session, [target.id], [])),
+    ]);
     return { session: detailOf(session, 'edit') };
   });
   route('GET', '/sessions/{id}/shares', 'user', (_req, [id]) => sharesOf(requireSession(id, me(), 'owner')[0]));
@@ -1333,10 +1402,103 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       ],
     };
   });
+  // „Zusammenlegen“ (docs/API.md „Mitwirkende für Konten mit Zugriff“): edit and up; the
+  // operation itself is src/lib/personAccounts.ts (the mirror of member_persons.php).
+  route('POST', '/sessions/{id}/persons/link', 'user', (req, [id]) => {
+    const [session, permission] = requireSession(id, me(), 'edit');
+    const b = body(req);
+    const errors: Record<string, string> = {};
+    const userId = b.userId;
+    if (typeof userId !== 'number' || !Number.isInteger(userId) || userId < 1 || userId > 2147483647) {
+      errors.userId = 'userId muss die ID eines Kontos sein (ganze Zahl ab 1).';
+    }
+    const personId = b.personId ?? null;
+    if (personId !== null && (typeof personId !== 'string' || personId === '' || [...personId].length > 200)) {
+      errors.personId = 'personId muss ein Text mit 1 bis 200 Zeichen sein.';
+    }
+    const useAccountName = b.useAccountName ?? false;
+    if (typeof useAccountName !== 'boolean') errors.useAccountName = 'useAccountName muss true oder false sein.';
+    const commitId = b.commitId ?? null;
+    if (commitId !== null && (typeof commitId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(commitId))) {
+      errors.commitId = 'commitId muss aus 1 bis 64 Zeichen A–Z, a–z, 0–9, _ oder - bestehen.';
+    }
+    if (Object.keys(errors).length > 0) throw validation(errors);
+    const account = userId as number;
+    const access = accessAccounts(session);
+    const accountName = access.get(account);
+    if (accountName === undefined) {
+      const message = 'Dieses Konto hat keinen Zugriff auf diese Session.';
+      throw validation({ userId: message }, message);
+    }
+    const malformed = 'Die Mitwirkenden dieser Session lassen sich nicht ändern.';
+    const before = upgraded(structuredClone(session.data));
+    let after: WorkshopData;
+    let person: { id: string; name: string; userId: number };
+    let merged: string[] = [];
+    let changed: boolean;
+    const records: FakeActivityChange[] = [];
+    if (personId === null) {
+      const rawPersons = (before as { persons?: unknown }).persons;
+      if (rawPersons !== undefined && rawPersons !== null && !Array.isArray(rawPersons)) throw validation({ personId: malformed }, malformed);
+      const result = addMemberPersons(before, [{ id: account, name: accountName }], newPersonId);
+      after = result.data;
+      const linked = (after.persons ?? []).find((candidate) => personAccount(candidate) === account);
+      person = { id: linked?.id ?? '', name: linked?.name ?? '', userId: account };
+      changed = result.added.length > 0;
+      for (const added of result.added) records.push({ type: 'person.added', name: added.name });
+    } else {
+      try {
+        const result = linkPersonToAccount(before, { personId: personId as string, userId: account, accountName, useAccountName: useAccountName as boolean });
+        after = result.data;
+        const { result: link } = result;
+        person = { id: link.personId, name: link.name, userId: account };
+        merged = link.absorbed.map((entry) => entry.id);
+        changed = link.changed;
+        if (link.absorbed.length > 0) {
+          records.push({ type: 'person.merged', name: link.name, account: accountName, from: link.absorbed.map((entry) => entry.name) });
+        } else if (link.linked) {
+          records.push({ type: 'person.linked', name: link.name, account: accountName });
+        }
+        if (link.renamed) records.push({ type: 'person.renamed', from: link.renamed.from, to: link.name });
+        if (link.team) {
+          const team = (after.teams ?? []).find((candidate) => candidate.id === link.team!.to);
+          records.push({ type: 'person.team', name: link.name, from: null, to: team?.name ?? null });
+        }
+      } catch (error) {
+        if (!(error instanceof PersonLinkError)) throw error;
+        const message = {
+          unknown_person: 'Diese Person gibt es in der Session nicht (mehr).',
+          linked_elsewhere: 'Diese Person ist schon mit einem anderen Konto verknüpft.',
+          malformed_persons: malformed,
+        }[error.code];
+        throw validation({ personId: message }, message);
+      }
+    }
+    const out = { person, mergedPersonIds: merged, changed };
+    if (!changed) return { session: detailOf(session, permission), ...out };
+    // Someone other than the owner may not change who reads restricted fields – also the ones they cannot see.
+    if (me() !== session.ownerId && readersChanged(before, after, session.ownerId)) {
+      throw new HttpError(403, 'visibility_owner_only',
+        'Diese Person ist für eingeschränkte Felder freigegeben. Zusammenlegen kann hier nur die Eigentümer*in.', undefined, { reason: 'merge' });
+    }
+    session.data = after;
+    session.version += 1;
+    session.updatedAt = now();
+    session.updatedBy = me();
+    session.commitId = commitId as string | null;
+    const at = now();
+    session.activity.push({
+      id: nextActivityId++, kind: 'edit', actorId: me(), actorKey: `u:${me()}`, via: 'web', app: null, startedAt: at, endedAt: at, changes: records,
+    });
+    return { session: detailOf(session, permission), ...out };
+  });
   route('DELETE', '/sessions/{id}/shares/me', 'user', (_req, [id]) => {
     const [session, permission] = requireSession(id, me(), 'view');
     if (permission === 'owner') throw validation({}, 'Die Session gehört dir. Du kannst sie löschen oder übertragen.');
-    session.shares.delete(me());
+    if (session.shares.delete(me())) {
+      // No access any more: the person nobody refers to goes (member_persons.php).
+      recordShareEntry(session, me(), [{ type: 'share.left' }, ...syncMemberPersons(session, [], [me()])]);
+    }
     session.prefs.delete(me());
     return { ok: true };
   });
@@ -1349,13 +1511,31 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (userId === session.ownerId) errors.userId = 'Die Session gehört dieser Person bereits.';
     else if (!api.users.get(userId)?.isActive) errors.userId = 'Diese Person gibt es nicht oder sie ist deaktiviert.';
     if (Object.keys(errors).length > 0) throw validation(errors);
-    session.shares.set(userId, { permission: permission as SharePermission, createdAt: now() });
+    const previous = session.shares.get(userId);
+    session.shares.set(userId, { permission: permission as SharePermission, createdAt: previous?.createdAt ?? now() });
+    const name = api.users.get(userId)?.name ?? null;
+    if (!previous) {
+      // A new share adds the account to the persons, in the same entry (member_persons.php).
+      recordShareEntry(session, me(), [
+        { type: 'share.added', name, permission: permission as SharePermission },
+        ...syncMemberPersons(session, [userId], []),
+      ]);
+    } else if (previous.permission !== permission) {
+      recordShareEntry(session, me(), [{ type: 'share.changed', name, from: previous.permission, to: permission as SharePermission }]);
+    }
     return sharesOf(session);
   });
   route('DELETE', '/sessions/{id}/shares/{userId}', 'user', (_req, [id, userIdRaw]) => {
     const [session] = requireSession(id, me(), 'owner');
-    session.shares.delete(Number(userIdRaw));
-    session.prefs.delete(Number(userIdRaw));
+    const userId = Number(userIdRaw);
+    if (session.shares.delete(userId)) {
+      // No access any more: the person nobody refers to goes (member_persons.php).
+      recordShareEntry(session, me(), [
+        { type: 'share.removed', name: api.users.get(userId)?.name ?? null },
+        ...syncMemberPersons(session, [], [userId]),
+      ]);
+    }
+    session.prefs.delete(userId);
     return sharesOf(session);
   });
   // Favourite and archive of the caller (view and up); never touches the session itself.
@@ -1405,7 +1585,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const session = byPublicToken(token);
     return {
       session: {
-        title: metaOf(session.data).title, data: withoutAccountLinks(redactPlanFields(session.data, PUBLIC_AUDIENCE)), version: session.version, updatedAt: session.updatedAt,
+        // Like session_public_data(): no restricted fields, no unassigned persons with an account, no account links.
+        title: metaOf(session.data).title,
+        data: withoutAccountLinks(withoutUnassignedAccountPersons(redactPlanFields(session.data, PUBLIC_AUDIENCE))),
+        version: session.version, updatedAt: session.updatedAt,
         live: publicLiveOf(session), serverTime: serverTime(),
       },
     };
@@ -1444,7 +1627,14 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   route('POST', '/join/{token}', 'user', (_req, [token]) => {
     const session = [...api.sessions.values()].find((s) => s.editToken === token);
     if (!session) throw notFound('Dieser Link ist ungültig oder wurde deaktiviert.');
-    if (session.ownerId !== me()) session.shares.set(me(), { permission: 'edit', createdAt: now() });
+    if (session.ownerId !== me()) {
+      const previous = session.shares.get(me());
+      session.shares.set(me(), { permission: 'edit', createdAt: previous?.createdAt ?? now() });
+      // Without a share before, the joiner stands among the persons afterwards (member_persons.php).
+      if (previous?.permission !== 'edit') {
+        recordShareEntry(session, me(), [{ type: 'share.joined' }, ...(previous ? [] : syncMemberPersons(session, [me()], []))]);
+      }
+    }
     return { sessionId: session.id };
   });
 
@@ -2216,7 +2406,16 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (typeof b.name === 'string') user.name = b.name.trim();
     if (typeof b.email === 'string') user.email = b.email.trim().toLowerCase();
     if (b.role === 'admin' || b.role === 'user') user.role = b.role;
+    const accessChanged = typeof b.isActive === 'boolean' && b.isActive !== user.isActive;
     if (typeof b.isActive === 'boolean') user.isActive = b.isActive;
+    if (accessChanged) {
+      // Reactivated: a person in every session with access; deactivated: unreferenced persons go.
+      for (const session of api.sessions.values()) {
+        if (session.ownerId !== user.id && !session.shares.has(user.id)) continue;
+        const records = user.isActive ? syncMemberPersons(session, [user.id], []) : syncMemberPersons(session, [], [user.id]);
+        if (records.length > 0) recordShareEntry(session, me(), records, 'system');
+      }
+    }
     return { user: adminUser(user) };
   });
   route('DELETE', '/admin/users/{id}', 'admin', (_req, [idRaw]) => {
@@ -2226,7 +2425,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       throw validation({}, 'Es muss mindestens eine aktive Admin-Person geben.');
     }
     let transferredSessions = 0;
+    const affected: FakeSession[] = [];
     for (const session of api.sessions.values()) {
+      if (session.ownerId === user.id || session.shares.has(user.id)) affected.push(session);
       session.shares.delete(user.id);
       if (session.ownerId === user.id) {
         session.ownerId = me();
@@ -2235,6 +2436,11 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       }
     }
     api.users.delete(user.id);
+    // Persons of the deleted account nobody refers to go; the admin gets no person for inherited sessions.
+    for (const session of affected) {
+      const records = syncMemberPersons(session, [], [user.id]);
+      if (records.length > 0) recordShareEntry(session, me(), records, 'system');
+    }
     return { ok: true, transferredSessions };
   });
   // ── E-mail sending (docs/API.md "E-Mail-Versand (SMTP)") ─────────────────

@@ -707,9 +707,13 @@ export type KnownActivityChange =
   | { type: 'category.added' | 'category.removed' | 'category.color'; name: string }
   | { type: 'category.renamed' | 'person.renamed' | 'team.renamed' | 'field.renamed'; from: string; to: string }
   | { type: 'category.defaultDuration'; name: string; from: number | null; to: number | null }
-  | { type: 'person.added' | 'person.removed' | 'person.color' | 'person.unlinked'; name: string }
+  /** `auto`: the server added or removed the person because its account gained or lost access (wave 6). */
+  | { type: 'person.added' | 'person.removed'; name: string; auto?: boolean }
+  | { type: 'person.color' | 'person.unlinked'; name: string }
   | { type: 'person.team'; name: string; from: string | null; to: string | null }
   | { type: 'person.linked'; name: string; account: string | null }
+  /** A person without account was merged with an account (`POST …/persons/link`); `from`: names of the absorbed persons. */
+  | { type: 'person.merged'; name: string; account: string | null; from: string[] }
   | { type: 'team.added' | 'team.removed' | 'team.color'; name: string }
   | { type: 'field.added' | 'field.removed' | 'field.width' | 'field.visibility' | 'field.moved'; name: string }
   | { type: 'field.type'; name: string; to: 'text' | 'longtext' | 'link' | 'file' }

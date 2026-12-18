@@ -1,0 +1,30 @@
+{
+    "name": "12-error-malformed-persons",
+    "description": "persons ist keine Liste.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": "kaputt",
+        "items": []
+    },
+    "args": {
+        "userId": 7,
+        "accountName": "Anna Berg",
+        "useAccountName": false,
+        "ownerId": 1,
+        "personId": "p-anna"
+    },
+    "error": "malformed_persons"
+}

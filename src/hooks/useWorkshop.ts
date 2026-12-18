@@ -13,6 +13,11 @@
  *       sync's replacePlanOnServer). Undo and redo never reach across a
  *       restore: the stacks are cleared here, and on other planners when a
  *       poll brings a state that a restore produced (`lastRestore`).
+ * Undo steps: changes of the same kind within 500 ms are one step; typing
+ *       into a text field (card fields, titles: beginTextBurst/endTextBurst)
+ *       is one step per burst (1.5 s pause, 15 s at most, until it loses the
+ *       focus). Persons the server adds or removes for accounts (see
+ *       useWorkshopServerSync) are no step: the undo/redo states take them over.
  * Used by: WorkshopPlanner
  */
 import { useState, useCallback, useRef, useMemo } from 'react';
@@ -88,6 +93,7 @@ import {
   visibilityViolation,
 } from '@/lib/plan-fields';
 import { addMaterialToItems, type PlanUpgradeReport } from '@/lib/plan-upgrade';
+import { applyPersonsDelta, type PersonsDelta } from '@/lib/planRebase';
 import type { WorkshopSource } from '@/lib/workshopServer';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useWorkshopServerSync, type ExternalUpdate, type ReplaceOutcome } from './useWorkshopServerSync';
@@ -95,6 +101,10 @@ import { useActiveDay } from './useActiveDay';
 
 const UNDO_LIMIT = 20;
 const UNDO_COALESCE_MS = 500;
+/** Typing into a text field (a burst, see beginTextBurst): a pause this long starts a new undo step … */
+export const UNDO_TEXT_IDLE_MS = 1_500;
+/** … and one step never spans more typing than this. */
+export const UNDO_TEXT_MAX_MS = 15_000;
 
 /** A state before a change, and the history key of the change that left it. */
 interface UndoEntry {
@@ -156,16 +166,28 @@ export const useWorkshop = (source: WorkshopSource) => {
   // Makes the history key of a change that offers its own Undo unique.
   const undoStepSeqRef = useRef(0);
   const redoStackRef = useRef<WorkshopData[]>([]);
-  const lastUndoRecordRef = useRef<{ key: string; at: number } | null>(null);
+  const lastUndoRecordRef = useRef<{ key: string; at: number; startedAt: number } | null>(null);
+  // The text field being typed into (card fields, titles): its edits share one undo step per burst.
+  const textBurstRef = useRef<{ itemId: string; key: string } | null>(null);
+  const textBurstSeqRef = useRef(0);
   const recordExternalUpdateRef = useRef<(update: ExternalUpdate) => void>(() => {});
   const onExternalUpdate = useCallback((update: ExternalUpdate) => {
     recordExternalUpdateRef.current(update);
+  }, []);
+  // The server added or removed persons linked to accounts (no undo step): the history takes it over too.
+  const onPersonsRebase = useCallback((delta: PersonsDelta) => {
+    const map = (data: WorkshopData) => applyPersonsDelta(data, delta);
+    undoStackRef.current = undoStackRef.current.map((entry) => {
+      const data = map(entry.data);
+      return data === entry.data ? entry : { ...entry, data };
+    });
+    redoStackRef.current = redoStackRef.current.map(map);
   }, []);
   // Someone else restored a version (shown once as a notice by the planner).
   const [restoreNotice, setRestoreNotice] = useState<LastRestore | null>(null);
 
   const userId = useOptionalAuth()?.user?.id ?? null;
-  const sync = useWorkshopServerSync({ source, workshop, setWorkshop, onExternalUpdate, userId });
+  const sync = useWorkshopServerSync({ source, workshop, setWorkshop, onExternalUpdate, onPersonsRebase, userId });
 
   // Read inside mutations, which may run from callbacks created before the
   // permission was known or changed.
@@ -195,14 +217,40 @@ export const useWorkshop = (source: WorkshopSource) => {
     const now = Date.now();
     const last = lastUndoRecordRef.current;
     redoStackRef.current = [];
-    if (last?.key === key && now - last.at < UNDO_COALESCE_MS) return;
+    if (last?.key === key) {
+      // Typing (a text burst): one step while the pauses stay short, at most 15 s long.
+      if (key.startsWith('text:')) {
+        if (now - last.at < UNDO_TEXT_IDLE_MS && now - last.startedAt < UNDO_TEXT_MAX_MS) {
+          last.at = now;
+          return;
+        }
+      } else if (now - last.at < UNDO_COALESCE_MS) {
+        return;
+      }
+    }
 
     // React may invoke state updaters more than once in development. Avoid
     // recording the same immutable state twice in that case.
     if (undoStackRef.current.at(-1)?.data === previous) return;
 
     undoStackRef.current = [...undoStackRef.current.slice(-(UNDO_LIMIT - 1)), { data: previous, key }];
-    lastUndoRecordRef.current = { key, at: now };
+    lastUndoRecordRef.current = { key, at: now, startedAt: now };
+  }, []);
+
+  /**
+   * Typing into a text field of an item starts (focus): its edits share one
+   * undo step until a pause of 1.5 s, 15 s of typing or {@link endTextBurst}.
+   * `fieldKey`: `title`, `notes` or the own field's ID.
+   */
+  const beginTextBurst = useCallback((itemId: string, fieldKey: string) => {
+    textBurstRef.current = { itemId, key: `text:${itemId}:${fieldKey}:${++textBurstSeqRef.current}` };
+  }, []);
+
+  /** The text field lost the focus: the next edit is a new undo step. */
+  const endTextBurst = useCallback(() => {
+    const burst = textBurstRef.current;
+    textBurstRef.current = null;
+    if (burst && lastUndoRecordRef.current?.key === burst.key) lastUndoRecordRef.current = null;
   }, []);
 
   /** A history key no other change shares: the change stays its own undo step, and Undo can address it. */
@@ -345,13 +393,16 @@ export const useWorkshop = (source: WorkshopSource) => {
 
   const updateItem = useCallback(
     (id: string, updates: ItemUpdate) => {
+      // While a text field of this item is typed into, its edits form one undo step per burst.
+      const burst = textBurstRef.current;
+      const historyKey = burst?.itemId === id ? burst.key : `item:${id}`;
       mutate((prev) => {
         // Live Mode may extend a block of a day other than the visible one.
         const dayId = findDayIdOfItem(prev, id) ?? activeDayRef.current;
         const next = updateDayItems(prev, dayId, (items) =>
           updateGroupDurations(updateItemInTree(items, id, updates)),
         );
-        return withLastModified(next, `item:${id}`);
+        return withLastModified(next, historyKey);
       });
     },
     [mutate, withLastModified, activeDayRef],
@@ -1033,6 +1084,9 @@ export const useWorkshop = (source: WorkshopSource) => {
     undo,
     undoStep,
     redo,
+    /** Typing into a text field of an item starts / ends: one undo step per burst. */
+    beginTextBurst,
+    endTextBurst,
     canUndo: sync.canEdit && undoStackRef.current.length > 0,
     /** Something undone can be redone (a new change clears that). */
     canRedo: sync.canEdit && redoStackRef.current.length > 0,

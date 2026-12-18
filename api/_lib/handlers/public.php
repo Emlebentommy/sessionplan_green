@@ -82,9 +82,14 @@ function h_join(Request $request): ApiResponse
                 'created_at' => now_iso(),
                 'created_by' => (int) $row['owner_id'],
             ], ['permission']);
-            // Verlauf: nur, wenn der Link wirklich Zugriff gegeben oder erweitert hat.
+            // Verlauf: nur, wenn der Link wirklich Zugriff gegeben oder erweitert hat. Ohne
+            // vorherige Freigabe steht die Person danach bei den Mitwirkenden (member_persons.php).
             if ($previous !== 'edit') {
-                activity_record($sessionId, SpActor::web($userId), 'share', [['type' => 'share.joined']], null, false);
+                $actor = SpActor::web($userId);
+                activity_record($sessionId, $actor, 'share', [
+                    ['type' => 'share.joined'],
+                    ...($previous === null ? member_persons_sync($sessionId, $actor, [$userId], []) : []),
+                ], null, false);
             }
         });
     }

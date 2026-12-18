@@ -1,0 +1,107 @@
+{
+    "name": "16-owner-account-no-visibility-effect",
+    "description": "Zusammenlegen mit dem Konto der Eigentümer*in ändert nie, wer liest (sie liest ohnehin alles).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "p-olga",
+                "name": "Olga",
+                "color": "#2C8DFE"
+            },
+            {
+                "id": "auto-o",
+                "name": "Olga Owner",
+                "color": "#2C8DFE",
+                "userId": 1
+            }
+        ],
+        "items": [],
+        "fields": [
+            {
+                "id": "f1",
+                "name": "Budget",
+                "type": "longtext",
+                "visibleTo": {
+                    "personIds": [
+                        "p-olga"
+                    ]
+                }
+            }
+        ]
+    },
+    "args": {
+        "userId": 1,
+        "accountName": "Olga Owner",
+        "useAccountName": false,
+        "ownerId": 1,
+        "personId": "p-olga"
+    },
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "p-olga",
+                    "name": "Olga",
+                    "color": "#2C8DFE",
+                    "userId": 1
+                }
+            ],
+            "items": [],
+            "fields": [
+                {
+                    "id": "f1",
+                    "name": "Budget",
+                    "type": "longtext",
+                    "visibleTo": {
+                        "personIds": [
+                            "p-olga"
+                        ]
+                    }
+                }
+            ]
+        },
+        "result": {
+            "personId": "p-olga",
+            "name": "Olga",
+            "absorbed": [
+                {
+                    "id": "auto-o",
+                    "name": "Olga Owner"
+                }
+            ],
+            "linked": true,
+            "renamed": null,
+            "team": null,
+            "changed": true
+        },
+        "visibilityChanged": false
+    }
+}

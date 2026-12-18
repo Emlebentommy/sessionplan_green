@@ -35,10 +35,12 @@
   },
   "slot": {
     "group": "Leere Felder",
-    "addText": "{{name}} eintragen",
     "addLink": "Link zu „{{name}}“ hinzufügen",
     "addFile": "Datei zu „{{name}}“ hinzufügen",
     "groupFor": "Leere Felder von „{{title}}“"
+  },
+  "inline": {
+    "placeholder": "{{name}} …"
   },
   "link": {
     "addTo": "Link zu „{{name}}“ hinzufügen",

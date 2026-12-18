@@ -624,19 +624,20 @@ async function main() {
     return dialog;
   };
 
-  /** Fills an own text field of a block through the card's hover row of empty fields. */
+  /** Fills an empty own text field of a block right on its card (the empty editor shows on hover). */
   const fillFieldOnCard = async (page, itemId, field, value) => {
     const card = page.locator(`[data-item-id="${itemId}"]`).first();
     await card.hover();
-    const slot = card.locator(`[data-field-slot="${field.id}"]`).first();
-    await waitFor(async () => Number(await slot.evaluate((el) => getComputedStyle(el.parentElement).opacity)) > 0.9, {
+    const empty = card.locator(`[data-field-id="${field.id}"]`).first();
+    await waitFor(async () => Number(await empty.evaluate((el) => getComputedStyle(el).opacity)) > 0.9, {
       what: `the empty field "${field.name}" to appear on hover`,
     });
-    await slot.click();
+    await empty.locator('textarea').click();
     const editor = card.getByRole('textbox', { name: field.name });
     await waitFor(() => editor.evaluate((el) => el === document.activeElement), { what: `the cursor in "${field.name}"` });
     await page.keyboard.type(value);
-    await page.keyboard.press('Tab');
+    // Esc leaves the field (it is saved); the session stays open.
+    await page.keyboard.press('Escape');
   };
 
   /** The bounding box of an own field's cell on a card. */
@@ -888,7 +889,7 @@ async function main() {
     ok(`the group holds ${GROUP_BLOCKS.join(', ')}`);
 
     // ── Own fields and attachments ────────────────────────────────────
-    step('Own fields: text filled through the hover row, a file uploaded and downloaded');
+    step('Own fields: text typed right on the card, a file uploaded and downloaded');
     await sidebar.getByRole('button', { name: /^Felder/ }).click();
     const addFieldButton = sidebar.getByRole('button', { name: 'Feld hinzufügen', exact: true });
     await addFieldButton.click();
@@ -916,12 +917,12 @@ async function main() {
     const blockId = itemByTitle(fieldData, BLOCK_TITLE).id;
     const blockCard = owner.locator(`[data-item-id="${blockId}"]`);
     await blockCard.hover();
-    const textSlot = blockCard.locator(`[data-field-slot="${textField.id}"]`);
-    await waitFor(async () => Number(await textSlot.evaluate((el) => getComputedStyle(el.parentElement).opacity)) > 0.9, {
-      what: 'the empty-field row to appear on hover',
+    const textGhost = blockCard.locator(`[data-field-id="${textField.id}"][data-field-state="ghost"]`);
+    await waitFor(async () => Number(await textGhost.evaluate((el) => getComputedStyle(el).opacity)) > 0.9, {
+      what: 'the empty text field to appear on hover',
     });
     ok('hovering the block reveals its empty fields');
-    await textSlot.click();
+    await textGhost.locator('textarea').click();
     const textEditor = blockCard.getByRole('textbox', { name: TEXT_FIELD });
     await waitFor(() => textEditor.evaluate((el) => el === document.activeElement), { what: 'the cursor in the new field' });
     await owner.keyboard.type(TEXT_FIELD_VALUE);
@@ -1363,6 +1364,7 @@ async function main() {
     await guest.getByText(TEXT_FIELD_VALUE, { exact: true }).waitFor();
     ok(`the field value "${TEXT_FIELD_VALUE}" is shown`);
     expect((await guest.locator('[data-field-slots]').count()) === 0, 'no empty fields to fill in');
+    expect((await guest.locator('[data-item-id] [data-field-state], [data-item-id] textarea').count()) === 0, 'no text fields to write to');
     expect((await guest.locator('.group-container[data-container-color="group"]').count()) === 1, 'the group has its colour');
     await fileChip(guest).waitFor();
     expectAttachmentResponse(await fetchFile(guest, await fileChip(guest).getAttribute('href')), 'download with view permission');

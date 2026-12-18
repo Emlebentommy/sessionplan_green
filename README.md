@@ -40,6 +40,8 @@ Search, sort, pin and archive your own sessions and those shared with you.
 
 Invite people to view or edit, or create links that need no login. The agenda link shows only titles, times and categories, so it is safe to hand to participants. Export as JSON, CSV or PDF.
 
+Everyone with access, the owner included, is listed among the session's people automatically. When someone loses access, their entry disappears unless it is assigned somewhere. A person you added by hand can later be merged with their account.
+
 ![Share dialog with people and link options](docs/images/share.webp)
 
 ### Run it live
@@ -51,7 +53,7 @@ Start live mode to see the time left, what comes next and how far you are ahead 
 ### More
 
 - **History:** see who changed what, save versions and restore them.
-- **Own fields:** text, links or files, optionally visible only to certain people or teams. A new session starts with notes and a text field „Regie“ side by side.
+- **Own fields:** text, links or files, optionally visible only to certain people or teams. A new session starts with notes and a text field „Regie“ side by side. Type into text fields right on the block; empty ones appear when you point at the block. If someone else edits another part of the plan while you type, both changes are kept.
 - **AI connection (MCP):** assistants such as Claude or ChatGPT can read and edit sessions with your permission. They cannot delete or share them.
 - **Look:** light and dark mode, accent colour, font size, and your own logo and app name.
 - **Languages:** German (default) and English.

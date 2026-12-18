@@ -1,0 +1,36 @@
+{
+    "name": "10-error-unknown-person",
+    "description": "Unbekannte Person.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "p-anna",
+                "name": "Anna",
+                "color": "#2C8DFE"
+            }
+        ],
+        "items": []
+    },
+    "args": {
+        "userId": 7,
+        "accountName": "Anna Berg",
+        "useAccountName": false,
+        "ownerId": 1,
+        "personId": "nope"
+    },
+    "error": "unknown_person"
+}

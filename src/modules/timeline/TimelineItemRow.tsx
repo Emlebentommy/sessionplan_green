@@ -1,8 +1,7 @@
+import { memo } from 'react';
 import type { BlockType, Person, WorkshopItem } from '@/types/workshop';
-import type { DropIndicator } from '@/types/dnd';
 import type { PlayState } from '@/lib/playModeUtils';
 import { bindContainerCardProps, type TimelineItemHandlers } from '@/lib/timelineItemProps';
-import { calculateBlockTime, calculateFixedStartGap } from '@/lib/workshopUtils';
 import { BlockCard } from './BlockCard';
 import { BreakoutCard } from './BreakoutCard';
 import { GroupCard } from './GroupCard';
@@ -10,39 +9,40 @@ import { GapIndicator } from './atoms/GapIndicator';
 
 interface TimelineItemRowProps {
   item: WorkshopItem;
-  index: number;
-  items: WorkshopItem[];
-  startTime: string | null;
+  /** Start time shown on the card (Timeline computes it from the items before). */
+  timeDisplay: string | null;
+  /** Minutes of the gap before a fixed start time; null or 0 = none. */
+  gapMinutes: number | null;
   blockTypes: BlockType[];
   persons: Person[];
   showFullPreviewText: boolean;
-  dropIndicator?: DropIndicator | null;
+  /** A drag would drop right before this item: the drop line. */
+  showDropBefore: boolean;
   blockPlayStates?: Map<string, PlayState>;
+  /** Stable (Timeline): calls the latest callbacks. */
   handlers: TimelineItemHandlers;
+  /** Stable (Timeline): finds an item of the day at any depth, in the latest items. */
+  findItem: (id: string) => WorkshopItem | null;
 }
 
-/** A top-level timeline entry: the gap before it, its drop indicator and its card. */
-export const TimelineItemRow = ({
+/**
+ * A top-level timeline entry: the gap before it, its drop indicator and its
+ * card. Memoized: typing into one card renders that card only. Its props are
+ * the item (the same object while it is unchanged, see `updateItemInTree`),
+ * values computed by Timeline and stable callbacks.
+ */
+export const TimelineItemRow = memo(function TimelineItemRow({
   item,
-  index,
-  items,
-  startTime,
+  timeDisplay,
+  gapMinutes,
   blockTypes,
   persons,
   showFullPreviewText,
-  dropIndicator,
+  showDropBefore,
   blockPlayStates,
   handlers,
-}: TimelineItemRowProps) => {
-  const gapMinutes = index === 0
-    ? calculateFixedStartGap(item.fixedStartTime, startTime)
-    : calculateFixedStartGap(
-        item.fixedStartTime,
-        // Also known without a global start time if the previous item has a fixed one.
-        calculateBlockTime(startTime, items, index - 1),
-        items[index - 1].duration,
-      );
-
+  findItem,
+}: TimelineItemRowProps) {
   const renderCard = () => {
     if (item.type === 'block') {
       return (
@@ -52,7 +52,7 @@ export const TimelineItemRow = ({
           blockTypes={blockTypes}
           persons={persons}
           showFullPreviewText={showFullPreviewText}
-          timeDisplay={calculateBlockTime(startTime, items, index)}
+          timeDisplay={timeDisplay}
           onUpdate={(updates) => handlers.onUpdateItem(item.id, updates)}
           onDelete={() => handlers.onDeleteItem(item.id)}
           onDuplicate={() => handlers.onDuplicate(item)}
@@ -65,7 +65,7 @@ export const TimelineItemRow = ({
         />
       );
     }
-    const cardProps = bindContainerCardProps(item, index, items, startTime, handlers, {
+    const cardProps = bindContainerCardProps(item, timeDisplay, findItem, handlers, {
       blockTypes,
       persons,
       showFullPreviewText,
@@ -87,7 +87,7 @@ export const TimelineItemRow = ({
         </div>
       )}
       <div className="relative timeline-column px-0 md:px-6">
-        {dropIndicator?.overId === item.id && dropIndicator.position === 'before' && (
+        {showDropBefore && (
           <div className="absolute -top-1.5 left-0 right-0 h-0.5 bg-primary z-10 rounded-full">
             <div className="absolute left-0 top-1/2 -translate-y-1/2 w-2 h-2 bg-primary rounded-full" />
           </div>
@@ -96,4 +96,4 @@ export const TimelineItemRow = ({
       </div>
     </>
   );
-};
+});

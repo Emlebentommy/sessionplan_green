@@ -1,0 +1,134 @@
+{
+    "name": "05-team-conflict-narrows",
+    "description": "Beide haben ein Team: Das der bleibenden Person gilt. Das Konto liest das nur für Team B freigegebene Feld danach nicht mehr (Sichtbarkeit ändert sich).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "p-anna",
+                "name": "Anna",
+                "color": "#2C8DFE",
+                "teamId": "t-a"
+            },
+            {
+                "id": "auto-1",
+                "name": "Anna Berg",
+                "color": "#2C8DFE",
+                "userId": 7,
+                "teamId": "t-b"
+            }
+        ],
+        "items": [],
+        "teams": [
+            {
+                "id": "t-a",
+                "name": "A",
+                "color": "#111111"
+            },
+            {
+                "id": "t-b",
+                "name": "B",
+                "color": "#222222"
+            }
+        ],
+        "fields": [
+            {
+                "id": "f1",
+                "name": "F",
+                "type": "longtext",
+                "visibleTo": {
+                    "teamIds": [
+                        "t-b"
+                    ]
+                }
+            }
+        ]
+    },
+    "args": {
+        "userId": 7,
+        "accountName": "Anna Berg",
+        "useAccountName": false,
+        "ownerId": 1,
+        "personId": "p-anna"
+    },
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "p-anna",
+                    "name": "Anna",
+                    "color": "#2C8DFE",
+                    "teamId": "t-a",
+                    "userId": 7
+                }
+            ],
+            "items": [],
+            "teams": [
+                {
+                    "id": "t-a",
+                    "name": "A",
+                    "color": "#111111"
+                },
+                {
+                    "id": "t-b",
+                    "name": "B",
+                    "color": "#222222"
+                }
+            ],
+            "fields": [
+                {
+                    "id": "f1",
+                    "name": "F",
+                    "type": "longtext",
+                    "visibleTo": {
+                        "teamIds": [
+                            "t-b"
+                        ]
+                    }
+                }
+            ]
+        },
+        "result": {
+            "personId": "p-anna",
+            "name": "Anna",
+            "absorbed": [
+                {
+                    "id": "auto-1",
+                    "name": "Anna Berg"
+                }
+            ],
+            "linked": true,
+            "renamed": null,
+            "team": null,
+            "changed": true
+        },
+        "visibilityChanged": true
+    }
+}

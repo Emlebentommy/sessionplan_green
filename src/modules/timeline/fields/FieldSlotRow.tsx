@@ -5,9 +5,9 @@ import { cn } from '@/lib/utils';
 import type { FieldType, LinkValue } from '@/types/workshop';
 import { LinkAddPopover } from './LinkAddPopover';
 
-/** An empty field offered on a card: the notes or one of the plan's own fields. */
+/** An empty link or file field offered on a card (text fields are written to in place, CardTextField). */
 export interface FieldSlot {
-  /** `notes` or the field ID. */
+  /** The field ID. */
   key: string;
   name: string;
   type: FieldType;
@@ -20,8 +20,6 @@ interface FieldSlotRowProps {
   itemTitle?: string;
   /** Narrow rooms: icons only (the name is the tooltip and the accessible name). */
   iconOnly?: boolean;
-  /** Text fields: open the field's editor with the cursor in it. */
-  onActivateText: (key: string) => void;
   onAddLink: (key: string, link: LinkValue) => void;
   onPickFiles: (key: string) => void;
 }
@@ -63,17 +61,17 @@ const SlotButton = forwardRef<HTMLButtonElement, SlotButtonProps>(({ field: slot
 SlotButton.displayName = 'SlotButton';
 
 /**
- * The row of empty fields at the bottom of a card. It always takes its place
- * (nothing jumps while the pointer moves) and fades in while the card is
- * hovered or anything in it has the keyboard focus; on touch screens it stays
- * faintly visible. Hidden while dragging (`[data-dnd-active]`) and on paper.
- * Each slot looks like an empty field: text slots put the cursor into the
- * field, link slots open the link form, file slots the file picker.
+ * The row of empty link and file fields at the bottom of a card. It always
+ * takes its place (nothing jumps while the pointer moves) and fades in while
+ * the card is hovered or anything in it has the keyboard focus; on touch
+ * screens it is always shown. Hidden while dragging (`[data-dnd-active]`) and
+ * on paper. Each slot looks like an empty field: link slots open the link
+ * form, file slots the file picker.
  * A toolbar with one tab stop per card (roving tabindex): ← / → (and Home /
  * End) move between the slots, so a plan of many cards is not dozens of Tab
  * presses long.
  */
-export const FieldSlotRow = ({ slots, itemTitle = '', iconOnly = false, onActivateText, onAddLink, onPickFiles }: FieldSlotRowProps) => {
+export const FieldSlotRow = ({ slots, itemTitle = '', iconOnly = false, onAddLink, onPickFiles }: FieldSlotRowProps) => {
   const { t } = useTranslation('fields');
   const [activeIndex, setActiveIndex] = useState(0);
   if (slots.length === 0) return null;
@@ -111,7 +109,8 @@ export const FieldSlotRow = ({ slots, itemTitle = '', iconOnly = false, onActiva
         'item-field-slots flex flex-wrap items-center gap-1.5 pt-1.5 print:hidden',
         'opacity-0 transition-opacity duration-100 motion-reduce:transition-none',
         'group-hover/item:opacity-100 group-focus-within/item:opacity-100 focus-within:opacity-100',
-        '[@media(hover:none)]:opacity-60',
+        // Touch screens have no hover: always shown, at full contrast.
+        '[@media(hover:none)]:opacity-100',
       )}
     >
       {slots.map((slot, index) => {
@@ -122,25 +121,13 @@ export const FieldSlotRow = ({ slots, itemTitle = '', iconOnly = false, onActiva
             </LinkAddPopover>
           );
         }
-        if (slot.type === 'file') {
-          return (
-            <SlotButton
-              key={slot.key}
-              field={slot}
-              iconOnly={iconOnly}
-              label={t('slot.addFile', { name: slot.name })}
-              onClick={() => onPickFiles(slot.key)}
-              {...roving(index)}
-            />
-          );
-        }
         return (
           <SlotButton
             key={slot.key}
             field={slot}
             iconOnly={iconOnly}
-            label={t('slot.addText', { name: slot.name })}
-            onClick={() => onActivateText(slot.key)}
+            label={t('slot.addFile', { name: slot.name })}
+            onClick={() => onPickFiles(slot.key)}
             {...roving(index)}
           />
         );

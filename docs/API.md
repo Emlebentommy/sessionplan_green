@@ -1010,6 +1010,8 @@ text: <JSON> }], structuredContent: <dasselbe Objekt>, isError: false }`; Fehler
 6. `create_session` ohne die Schlüssel `fields` und `builtinFields` bekommt die Standardfelder
    einer neuen Session (`defaultFields`: Notizen halb breit, eigenes Feld „Regie“), mit Hinweis in
    `warnings`. Wer einen der beiden Schlüssel schickt, bekommt genau das Geschickte.
+7. `create_session` hängt die Person der Owner-Person an `persons` an (mit `userId`), falls noch
+   keine mit ihrem Konto verknüpft ist (siehe „Mitwirkende für Konten mit Zugriff“; ohne Hinweis).
 
 Für das Modell erzeugt `tools/list` das `inputSchema` von `create_session`/`update_session` aus
 demselben Schema (`$defs` an der Wurzel, ohne `allOf`/`if`/`then`/`not`/`propertyNames`/
@@ -1030,15 +1032,16 @@ Modell darauf hin).
 | Methode | Pfad | Recht | Beschreibung |
 |---|---|---|---|
 | GET    | `/api/sessions` | Login | `{ sessions: SessionSummary[] }` – eigene und geteilte, neueste zuerst |
-| POST   | `/api/sessions` | Login | `{ data?, stats?, attachmentsFrom?, origin? }` → 201 `{ session }` (leere Session, wenn `data` fehlt) |
+| POST   | `/api/sessions` | Login | `{ data?, stats?, attachmentsFrom?, origin? }` → 201 `{ session }` (leere Session, wenn `data` fehlt; die Owner-Person steht immer bei den Mitwirkenden) |
 | GET    | `/api/sessions/{id}` | view | `{ session }` |
 | GET    | `/api/sessions/{id}/version` | view | `{ version, updatedAt, updatedBy, commitId, live, serverTime }` (günstiges Polling) |
 | PUT    | `/api/sessions/{id}` | edit | `{ data, baseVersion, stats?, commitId? }` → `{ version, updatedAt }` oder 409 |
 | PATCH  | `/api/sessions/{id}` | edit | `{ title }` setzt `data.workshop.title` → `{ session }` |
 | DELETE | `/api/sessions/{id}` | owner | Löscht die Session endgültig |
 | POST   | `/api/sessions/{id}/duplicate` | view | `{ title? }` → 201 `{ session }` (Kopie gehört der aufrufenden Person) |
-| POST   | `/api/sessions/{id}/transfer` | owner | `{ userId }` – neue Person wird Owner, bisheriger Owner erhält `edit` |
+| POST   | `/api/sessions/{id}/transfer` | owner | `{ userId }` – neue Person wird Owner, bisheriger Owner erhält `edit`; hatte die neue Person keinen Zugriff, kommt sie zu den Mitwirkenden (Version + 1) |
 | GET    | `/api/sessions/{id}/members` | view | `{ members: SessionMember[] }` – Personen mit Zugriff (siehe „Mitglieder einer Session“) |
+| POST   | `/api/sessions/{id}/persons/link` | edit | `{ userId, personId?, useAccountName?, commitId? }` → `{ session, person, mergedPersonIds, changed }` – Mitwirkende Person mit einem Konto zusammenlegen (siehe „Mitwirkende für Konten mit Zugriff“) |
 | PATCH  | `/api/sessions/{id}/prefs` | view | `{ favorite?, archived? }` → `{ favorite, archivedAt }` – eigene Markierungen (siehe „Favoriten und Archiv“) |
 
 Speichern (`PUT`): `baseVersion` ist die Version, auf der die Änderung beruht. Stimmt sie nicht
@@ -1118,7 +1121,8 @@ Bedeutung außerhalb des Frontends:
   REST nicht; Leser nehmen den ersten Treffer). Angemeldete Lesende (`view` und mehr) erhalten
   den Schlüssel, `GET /api/public/{token}` entfernt ihn; der JSON-Import und Snapshot-Links des
   Frontends lassen ihn weg. Die Feld-Sichtbarkeit leitet daraus ab, welche Konten ein
-  eingeschränktes Feld sehen.
+  eingeschränktes Feld sehen. Seit Welle 6 legt der Server solche Personen selbst an und entfernt
+  sie wieder (siehe „Mitwirkende für Konten mit Zugriff“).
 - `fields[].visibleTo` (optional): schränkt ein, wer ein eigenes Feld und seine Werte lesen darf
   – siehe „Sichtbarkeit eigener Felder“. Der Server setzt das auf allen Lese- und Schreibwegen
   durch.
@@ -1310,6 +1314,97 @@ einer der Schlüssel. Antwort: `{ "favorite": true, "archivedAt": "2026-12-16T09
 - Nicht Teil des Session-Details: `get_session` (MCP), die 409-Antwort und `/version` bleiben
   unverändert, Profilbilder erreichen MCP nie.
 
+#### Mitwirkende für Konten mit Zugriff
+
+Konten mit Zugriff stehen von selbst bei den Mitwirkenden (`data.persons`), verknüpft über
+`persons[].userId` (`api/_lib/member_persons.php`). Es gibt keine eigene Route dafür; der Server
+gleicht die Personen bei jedem Zugriffs-Ereignis in derselben Transaktion ab.
+
+**Zugriff bekommen** – der Server hängt `{ id, name, color, userId }` am Ende von `persons` an,
+falls noch keine Person mit dem Konto verknüpft ist (nie über den Namen):
+- neue Session auf jedem Weg (`POST /api/sessions` mit oder ohne `data`, Import, Kopie, Vorlage,
+  `POST …/duplicate`, MCP `create_session`): die Owner-Person, schon in Version 1;
+- neue Freigabe (`PUT …/shares/{userId}` ohne bisherige Freigabe; eine geänderte Stufe zählt nicht);
+- Beitritt über den Bearbeiten-Link ohne bisherige Freigabe (`POST /api/join/{token}`);
+- Übertragen an ein Konto ohne Zugriff (`POST …/transfer`);
+- Reaktivieren eines Kontos (`PATCH /api/admin/users/{id}` `isActive` false → true): in jeder
+  Session, auf die das Konto Zugriff hat.
+
+`id` hat das Format des Frontends (`"<ms>-<9 Zeichen 0-9a-z>"`) und ist nie eine schon
+erwähnte ID (auch nicht die einer gelöschten Person); `name` ist der Kontoname (Leerraum
+zusammengefasst, höchstens 100 Zeichen); `color` die Initialen-Farbe des Kontos (wie
+`avatarColor()` im Frontend); kein `teamId`. Eine gelöschte Person bleibt gelöscht, bis das
+Konto erneut Zugriff bekommt. Die Admin-Person, die beim Löschen eines Kontos dessen Sessions
+übernimmt, bekommt keine Person.
+
+**Zugriff verlieren** – Personen, die mit dem Konto verknüpft sind, **nirgends erwähnt** werden
+(`personIds` und `lanePersons` aller Einträge aller Tage und Ebenen, `fields[].visibleTo.personIds`)
+und **in keinem Team** sind (`teamId` fehlt, `null` oder `""`), fallen weg:
+- Freigabe entzogen (`DELETE …/shares/{userId}`), Session verlassen (`DELETE …/shares/me`);
+- Konto deaktiviert (`isActive` true → false) oder gelöscht (`DELETE /api/admin/users/{id}`): in
+  jeder Session, auf die es Zugriff hatte (auch den eigenen).
+
+Alle anderen bleiben mit ihren Zuordnungen und ihrem `userId` (das Frontend zeigt sie als
+„Inaktiv – kein Zugriff mehr“). Bekommt das Konto wieder Zugriff, steht dieselbe Person wieder
+für es – ohne Doppel. Übertragen nimmt niemandem den Zugriff (die bisherige Owner-Person behält
+`edit`).
+
+**Was sich dabei ändert.** Nur `data.persons` (Anhängen am Ende, Entfernen; nichts sonst, auch
+nicht `workshop.lastModified`), `version + 1` und `commitId = null`; `updatedAt`/`updatedBy`
+bleiben. Offene Planer übernehmen solche Änderungen ohne Konfliktmeldung, auch mit ungespeicherten
+Eingaben; ein `PUT` mit der alten `baseVersion` bekommt wie immer 409. Die tägliche automatische
+Version entsteht wie bei jedem Speichern. Das Protokoll führt die Änderungen im Eintrag des
+Ereignisses (`share.added`, `share.joined`, `share.removed`, `share.left`, `owner.transferred`)
+als `person.added` / `person.removed` mit `auto: true`; bei Admin-Ereignissen in einem eigenen
+Eintrag der Admin-Person über `via: "system"`. Wer ein eingeschränktes Feld lesen kann, ändert
+sich dadurch nie (neue Personen: frische ID, kein Team; entfernte: nirgends erwähnt, kein Team).
+Ein Zugriffs-Ereignis scheitert nie an den Plandaten: Unlesbare Daten, ein `persons`, das keine
+Liste ist, oder Daten, die mit der Person größer als 2 MB wären, bleiben unverändert (Eintrag im
+Fehlerprotokoll des Servers).
+
+**Öffentlicher Link.** `GET /api/public/{token}` lässt Personen mit Konto weg, die nirgends
+eingeplant sind (`personIds`, `lanePersons`) und in keinem Team sind; die übrigen kommen ohne
+`userId`. Der Ablauf-Link enthält ohnehin keine Personen.
+
+**Zusammenlegen** – `POST /api/sessions/{id}/persons/link` (Login + CSRF, ab `edit`):
+```json
+{ "userId": 7, "personId": "1702900000000-ab12cd34e", "useAccountName": false, "commitId": "k2J…" }
+```
+- `userId` (Pflicht, ganze Zahl ≥ 1): ein Konto mit Zugriff (Owner oder Freigabe, aktiv).
+- `personId` (optional, 1–200 Zeichen): Diese Person steht danach für das Konto. Alle **anderen**
+  mit dem Konto verknüpften Personen (meist die automatisch angelegte) gehen in ihr auf: ihre
+  Zuordnungen (`personIds`, `lanePersons`) und Freigaben (wohlgeformtes `visibleTo.personIds`,
+  auch in Feldern, die die aufrufende Person nicht sieht) zeigen auf sie, ohne Doppelte (das
+  erste Vorkommen bleibt); sie selbst fallen weg. Die Person behält ID, Platz, Farbe, Team und
+  Namen; hat sie kein Team, übernimmt sie das erste Team der aufgehenden Personen.
+  Ohne `personId`: Das Konto bekommt eine Person, falls noch keine verknüpft ist („Hinzufügen“).
+- `useAccountName` (optional, Standard `false`): Die Person bekommt den Kontonamen.
+- `commitId` (optional, wie bei `PUT`): wird mit dem Stand gespeichert.
+
+Antwort 200:
+```json
+{ "session": { "…": "Session wie GET /api/sessions/{id}, für die eigene Rolle" },
+  "person": { "id": "1702900000000-ab12cd34e", "name": "Anna Berg", "userId": 7 },
+  "mergedPersonIds": ["1734512345678-k3j9x0a2b"],
+  "changed": true }
+```
+`changed: false` (nichts zu tun, z. B. schon verknüpft): nichts gespeichert, Version unverändert.
+Sonst `version + 1`, `updatedAt`/`updatedBy` = aufrufende Person, ein eigener (nie
+zusammengefasster) Protokolleintrag: `person.merged` (mit aufgegangenen Personen),
+`person.linked` (ohne) bzw. `person.added` (ohne `personId`), dazu `person.renamed` /
+`person.team`, wenn sich Name oder Team ändern. Dieselbe reine Operation spiegelt das Frontend
+(`src/lib/personAccounts.ts`); gemeinsame Fixtures unter `tests/api/fixtures/person-link/`.
+
+Fehler: 403 `visibility_owner_only` „Diese Person ist für eingeschränkte Felder freigegeben.
+Zusammenlegen kann hier nur die Eigentümer*in.“ – wer nicht Eigentümer*in ist, darf nur
+zusammenlegen, wenn sich dadurch für **kein** eingeschränktes Feld ändert, welche Konten es lesen
+(weder mehr noch weniger; der Server prüft alle Felder). 422 `fields.userId` „Dieses Konto hat
+keinen Zugriff auf diese Session.“ (auch deaktivierte Konten) oder ungültig; 422
+`fields.personId` „Diese Person gibt es in der Session nicht (mehr).“, „Diese Person ist schon
+mit einem anderen Konto verknüpft.“, „Die Mitwirkenden dieser Session lassen sich nicht
+ändern.“ (`persons` ist keine Liste) oder ungültig; 422 `fields.useAccountName` /
+`fields.commitId`; 403 für `view`, 404 ohne Zugriff, 413 über 2 MB.
+
 ### Verlauf und Versionen
 
 Je Session ein **Aktivitätsprotokoll** (wer hat was geändert) und **gespeicherte Versionen**
@@ -1437,10 +1532,12 @@ Plan damals mehrere Tage hatte. Unbekannte `type`-Werte sollen Clients als „Et
 | `category.added` / `.removed` / `.color` | `name` |
 | `category.renamed` | `from, to` |
 | `category.defaultDuration` | `name, from, to` |
-| `person.added` / `.removed` / `.color` / `.unlinked` | `name` |
+| `person.added` / `.removed` | `name, auto?` (`auto: true`: vom Server bei einem Zugriffs-Ereignis, siehe „Mitwirkende für Konten mit Zugriff“; steht dann im Eintrag des Ereignisses) |
+| `person.color` / `.unlinked` | `name` |
 | `person.renamed` | `from, to` |
 | `person.team` | `name, from, to` (Teamnamen oder null) |
 | `person.linked` | `name, account` (Kontoname nur, wenn das Konto Zugriff auf die Session hat, sonst null) |
+| `person.merged` | `name, account, from: string[]` – `POST …/persons/link`: die Person `name` steht jetzt für das Konto `account` (wie bei `person.linked` nur mit Zugriff, sonst null); `from` = Namen der Personen, die in ihr aufgegangen sind. Eigener Eintrag, nie zusammengefasst |
 | `team.added` / `.removed` / `.color`, `team.renamed` | `name` bzw. `from, to` |
 | `field.added` / `.removed` / `.width` / `.visibility` / `.moved` | `name` |
 | `field.renamed` | `from, to` |
@@ -1729,8 +1826,8 @@ keine Plan-Konflikte und erscheinen nicht in der Liste.
 | Methode | Pfad | Beschreibung |
 |---|---|---|
 | GET    | `/api/sessions/{id}/shares` | `{ shares: [{ user: {id,name,email,avatarUrl}, permission, createdAt }], publicToken, agendaToken, editToken }` |
-| PUT    | `/api/sessions/{id}/shares/{userId}` | `{ permission: "view"\|"edit" }` → `{ shares… }` (wie GET) |
-| DELETE | `/api/sessions/{id}/shares/{userId}` | Freigabe entziehen → wie GET |
+| PUT    | `/api/sessions/{id}/shares/{userId}` | `{ permission: "view"\|"edit" }` → `{ shares… }` (wie GET); eine neue Freigabe setzt das Konto zu den Mitwirkenden (Version + 1) |
+| DELETE | `/api/sessions/{id}/shares/{userId}` | Freigabe entziehen → wie GET; die nirgends eingeplante Person des Kontos fällt weg |
 | DELETE | `/api/sessions/{id}/shares/me` | **Jede geteilte Person:** Session aus der eigenen Liste entfernen |
 | POST   | `/api/sessions/{id}/public-link` | `{ enabled }` → `{ publicToken }` (bei `true` immer neues Token, alter Link wird ungültig; bei `false` null) |
 | POST   | `/api/sessions/{id}/agenda-link` | `{ enabled }` → `{ agendaToken }` (gleiche Logik; Ablauf-Link, siehe unten) |
@@ -1745,6 +1842,9 @@ Freigaben an sich selbst oder an den Owner → 422. Inaktive Personen → 422.
 - `DELETE …/shares/me` → `{ ok: true }`; für den Owner → 422 (löschen oder übertragen).
 - Freigabe entziehen und `DELETE …/shares/me` löschen auch Favorit und Archiv der Person für diese
   Session (siehe „Favoriten und Archiv“).
+- Eine neue Freigabe, ein Beitritt ohne vorherige Freigabe, eine entzogene Freigabe und
+  `DELETE …/shares/me` gleichen die Mitwirkenden ab und können so die **Version der Session
+  erhöhen** (nur `data.persons` ändert sich; siehe „Mitwirkende für Konten mit Zugriff“).
 - Die drei Links sind voneinander unabhängig: eigenes Token, eigenes An/Aus und Neu-Erzeugen.
 - Personen mit `view`/`edit` erhalten für Owner-Endpunkte 403, Personen ohne Zugriff 404.
 
@@ -1759,10 +1859,11 @@ Freigaben an sich selbst oder an den Owner → 422. Inaktive Personen → 422.
 | GET  | `/api/agenda/{token}` | – | Ablauf-Link: `{ session: { title, data, version, updatedAt, live, serverTime } }`, `data` nur der Ablauf (siehe unten) |
 | GET  | `/api/agenda/{token}/version` | – | `{ version, updatedAt, live, serverTime }` |
 | GET  | `/api/agenda/{token}/live` | – | `{ live, serverTime }` |
-| POST | `/api/join/{token}` | Login | Bearbeiten-per-Link einlösen: legt `edit`-Freigabe an (Owner: nichts), → `{ sessionId }`; höchstens 30 je Person und Minute (sonst 429) |
+| POST | `/api/join/{token}` | Login | Bearbeiten-per-Link einlösen: legt `edit`-Freigabe an (Owner: nichts), → `{ sessionId }`; höchstens 30 je Person und Minute (sonst 429); ohne vorherige Freigabe kommt die Person zu den Mitwirkenden |
 
 Ungültige, deaktivierte oder ersetzte Tokens → 404. Öffentliches `live` enthält kein
-`updatedBy`. Öffentliches `data` enthält kein `persons[].userId` und keine eingeschränkten
+`updatedBy`. Öffentliches `data` enthält kein `persons[].userId`, keine Personen mit Konto, die
+nirgends eingeplant und in keinem Team sind, und keine eingeschränkten
 Felder (`fields[].visibleTo`, samt ihren Werten), sonst ist es unverändert. Über den Lese-Link sind auch alle Anhänge abrufbar, die `data` gerade verwendet. Eine bestehende `view`-Freigabe wird beim
 Beitritt zu `edit`. Bereits eingelöste Freigaben bleiben bestehen, wenn der Link später
 deaktiviert oder neu erzeugt wird. Umgekehrt kann eine Person, deren Freigabe entzogen wurde,
@@ -1831,6 +1932,8 @@ entziehen. Es muss immer mindestens eine aktive Admin-Person geben.
   automatischen Zugriff auf Sessions anderer Personen.
 - `isActive: false` beendet sofort alle Logins der Person und löscht ihre offenen Reset-Links
   (sie werden bei einer Reaktivierung nicht wieder gültig). Vergebene E-Mail → 422 `fields.email`.
+- Deaktivieren, Reaktivieren und Löschen gleichen in allen Sessions des Kontos die Mitwirkenden ab
+  (nach dem Speichern, je Session; siehe „Mitwirkende für Konten mit Zugriff“).
 - Verliert eine Admin-Person ihre Rechte (Rolle `user`, Deaktivierung oder Löschen), werden ihre
   noch offenen Einladungen widerrufen.
 - `DELETE /api/admin/users/{id}` → `{ ok: true, transferredSessions: <Anzahl> }`. Eine

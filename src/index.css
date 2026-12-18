@@ -483,17 +483,62 @@
 
 :root[data-density='compact'] .item-header-meta { margin-bottom: 0.25rem; }
 
-/* Empty-field slots at the bottom of a card (BlockPreview / FieldSlotRow).
-   The row always keeps its place (it only fades in on hover or focus, so
-   nothing moves under the pointer) and reaches into the card's bottom
-   padding, so a card grows by a few pixels only. The overlap stays within
-   the padding of both densities (overflow-hidden cards would clip it).
-   While dragging (`data-dnd-active` on the timeline) the slots stay hidden. */
+/* Empty link and file fields as slots at the bottom of a card (BlockPreview /
+   FieldSlotRow; text fields are written to in place, see below). The row
+   always keeps its place (it only fades in on hover or focus, so nothing
+   moves under the pointer) and reaches into the card's bottom padding, so a
+   card grows by a few pixels only. The overlap stays within the padding of
+   both densities (overflow-hidden cards would clip it). While dragging
+   (`data-dnd-active` on the timeline) the slots stay hidden. */
 .item-field-slots { margin-bottom: -0.625rem; }
 :root[data-density='compact'] .item-field-slots { margin-bottom: -0.25rem; }
 [data-dnd-active] .item-field-slots {
   opacity: 0 !important;
   pointer-events: none;
+}
+
+/* Text fields on editable cards (CardTextField, `data-field-state`). An
+   empty one (`ghost`) is the real editor with its placeholder („Notizen …“):
+   invisible while the card (`group/item`) is neither hovered nor focused, but
+   it keeps its space (opacity, not display), so nothing moves under the
+   pointer and Tab still reaches it. Touch screens have no hover: always shown,
+   with a taller hit area (padding balanced by a negative margin, so the card
+   keeps its height). Forced colours: a dashed frame keeps it findable. Hidden
+   while dragging and on paper (paper shows only filled fields). */
+.card-text-field[data-field-state='ghost'] {
+  opacity: 0;
+  transition: opacity 100ms;
+}
+.group\/item:hover .card-text-field[data-field-state='ghost'],
+.group\/item:focus-within .card-text-field[data-field-state='ghost'],
+.card-text-field[data-field-state='ghost']:focus-within { opacity: 1; }
+@media (hover: none) {
+  .card-text-field[data-field-state='ghost'] { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .card-text-field[data-field-state='ghost'] textarea,
+  .card-text-field[data-field-state='editing'] textarea { padding-block: 0.5rem; margin-block: -0.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-text-field[data-field-state='ghost'] { transition: none; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .card-text-field[data-field-state='ghost'] .formatted-field {
+    outline: 1px solid transparent;
+    outline-offset: 2px;
+    transition: outline-color 150ms;
+  }
+  .card-text-field[data-field-state='ghost'] .formatted-field:hover { outline-color: hsl(var(--muted-foreground) / 0.3); }
+}
+@media (forced-colors: active) {
+  .card-text-field[data-field-state='ghost'] .formatted-field { outline: 1px dashed CanvasText; outline-offset: 2px; }
+}
+[data-dnd-active] .card-text-field[data-field-state='ghost'] {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+@media print {
+  .card-text-field[data-field-state='ghost'] { display: none !important; }
 }
 
 /* The "+" on cards (AssignPersonsButton) keeps its place and only fades in on
@@ -563,8 +608,11 @@
 @container (min-width: 32rem) {
   .field-cell[data-width='third'] { flex-basis: calc((100% - 2rem) / 3); }
 }
-/* Narrow rooms: one column whatever the widths. */
-.field-cells-row.flex-col > .field-cell { flex: none; width: 100%; }
+/* Narrow rooms (`--stacked`): one column whatever the widths. Empty text
+   fields are short placeholders that share a line; the one being typed into
+   takes the whole line. */
+.field-cells-row--stacked > .field-cell { flex: none; width: 100%; }
+.field-cells-row--stacked > .card-text-field--compact[data-field-state='ghost'] { flex: 1 1 7rem; width: auto; }
 
 /* Timeline column: the session description, item rows, gaps, drop zones and
    the footer share one centred column. Normal: 64rem (the former max-w-5xl).
@@ -649,6 +697,24 @@
   .team-pill .team-pill-avatars,
   .team-pill .team-pill-more { display: none; }
   .team-pill { padding-right: 0.5rem; }
+}
+
+/* Inactive persons (linked to an account without access, wave 6): greyed out but still
+   recognisable; the state is also in the tooltip and read out (PersonAvatar inactiveLabel). */
+.person-avatar--inactive { filter: grayscale(1); opacity: 0.6; }
+.person-name--inactive { color: hsl(var(--muted-foreground)); }
+.person-inactive-badge {
+  flex-shrink: 0;
+  border: 1px solid hsl(var(--border));
+  border-radius: 9999px;
+  padding: 0 0.375rem;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .person-avatar--inactive { opacity: 1; outline: 1px dashed CanvasText; outline-offset: 1px; }
 }
 /* Read-only rooms (no card header to measure): names only. */
 .person-avatar-list.is-compact .team-pill-avatars,

@@ -383,6 +383,9 @@
   },
   "people": {
     "accountSuffix": "{{name}} (Konto: {{account}})",
+    "inactiveSuffix": "{{name}} (Inaktiv – kein Zugriff mehr)",
+    "inactive": "Inaktiv – kein Zugriff mehr",
+    "inactiveShort": "Inaktiv",
     "teamPill": "Team {{team}}: {{names}}",
     "showTeamMembers": "Mitglieder von {{team}} anzeigen",
     "teamMembersTitle": "Team {{team}}",

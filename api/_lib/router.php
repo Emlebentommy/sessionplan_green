@@ -115,6 +115,7 @@ function sp_routes(): array
         ['POST', 'admin/invites/{id}/send', 'h_admin_invites_send', 'admin'],
         // Personen mit Zugriff (docs/API.md „Mitglieder einer Session“)
         ['GET', 'sessions/{id}/members', 'h_session_members', 'user'],
+        ['POST', 'sessions/{id}/persons/link', 'h_session_person_link', 'user'],
         // Verlauf: Aktivität und Versionen (docs/API.md „Verlauf und Versionen“); nur edit/owner.
         // Nicht verwechseln: sessions/{id}/version (Einzahl) ist die Abfrage des Stands.
         ['GET', 'sessions/{id}/activity', 'h_activity_list', 'user'],

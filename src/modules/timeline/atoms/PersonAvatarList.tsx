@@ -20,7 +20,8 @@ interface PersonAvatarListProps {
  * The persons assigned to an item, in assignment order: a whole team (all
  * members of a team with at least two) as one team bubble ({@link TeamPill}),
  * everyone else as an avatar circle (initials, or the picture of the linked
- * account while it has access). The tooltip names the person and its team.
+ * account while it has access; greyed out when the account has no access any
+ * more). The tooltip names the person and its team.
  * Used in BlockCard, GroupCard, BreakoutCard and read-only breakout rooms.
  */
 export const PersonAvatarList = ({ personIds, persons, className, compact = false }: PersonAvatarListProps) => {
@@ -37,7 +38,7 @@ export const PersonAvatarList = ({ personIds, persons, className, compact = fals
           return <TeamPill key={`team:${segment.team.id}`} team={segment.team} members={segment.members} />;
         }
         const { person } = segment;
-        const shown = personDisplay(person, teams, members.byId, t);
+        const shown = personDisplay(person, teams, members.byId, t, members.loaded);
         return (
           <PersonAvatar
             key={person.id}
@@ -46,6 +47,7 @@ export const PersonAvatarList = ({ personIds, persons, className, compact = fals
             imageUrl={shown.imageUrl}
             size="sm"
             title={shown.title}
+            inactiveLabel={shown.inactive ? t('people.inactive') : null}
           />
         );
       })}

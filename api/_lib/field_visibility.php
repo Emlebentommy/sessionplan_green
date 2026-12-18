@@ -298,14 +298,18 @@ function session_data_for_reader(string $json, string $permission, int $userId, 
     return session_data_redact($data, field_audience($data, $userId), $hiddenCount, $hiddenAudiences);
 }
 
-/** Die Plandaten für öffentliche Links: ohne eingeschränkte Felder und ohne Kontoverknüpfungen. */
+/**
+ * Die Plandaten für öffentliche Links: ohne eingeschränkte Felder, ohne
+ * Personen mit Konto, die nirgends eingeplant und in keinem Team sind
+ * (member_persons.php), und ohne Kontoverknüpfungen.
+ */
 function session_public_data(string $json): mixed
 {
     $data = plan_data_decoded($json);
     if (field_visibility_in_json($json)) {
         $data = session_data_redact($data, field_audience($data, null));
     }
-    return session_data_without_accounts($data);
+    return session_data_without_accounts(session_data_without_unassigned_accounts($data));
 }
 
 /**

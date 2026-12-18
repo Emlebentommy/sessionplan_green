@@ -165,7 +165,11 @@ describe("history", () => {
     expect(created.entries).toHaveLength(2);
     expect(created.entries[1]).toMatchObject({ kind: "session", changes: [{ type: "session.imported" }], changeCount: 1 });
     expect(created.entries[1].actor).toEqual({ key: `u:${olga.id}`, user: { id: olga.id, name: "Olga Owner", avatarUrl: null }, via: "web", app: null });
-    expect(created.entries[0]).toMatchObject({ kind: "share", changes: [{ type: "share.added", permission: "edit", name: "Erik Editor" }] });
+    // The share lists Erik among the persons, in the same entry (wave 6, member_persons.php).
+    expect(created.entries[0]).toMatchObject({ kind: "share", changes: [
+      { type: "share.added", permission: "edit", name: "Erik Editor" },
+      { type: "person.added", name: "Erik Editor", auto: true },
+    ] });
     expect(created.hasMore).toBe(false);
     expect(created.since).toBe(created.entries[1].startedAt);
     expect(created.actors).toEqual([created.entries[0].actor]);
@@ -417,7 +421,10 @@ describe("history", () => {
     data.items[0].title = "Von der KI";
     await tool(erik, "update_session", { sessionId: id, baseVersion: session.version, data });
     let list = (await versions(olga, id)).versions;
-    expect(list).toHaveLength(1);
+    // The share listed Erik among the persons (wave 6) – the first change of the day, so the daily
+    // automatic version holds the state before it; the AI change gets its own version.
+    expect(list).toHaveLength(2);
+    expect(list[1]).toMatchObject({ kind: "auto" });
     expect(list[0]).toMatchObject({ kind: "before_ai", via: "mcp", app: { kind: "token", name: null }, createdBy: { id: erik.id } });
     expect((await versions(erik, id)).versions[0].app).toEqual({ kind: "token", name: "Token von Erik Editor" });
     const before = (await olga.client.get(`/api/sessions/${id}/versions/${list[0].id}`)).body.data;
@@ -428,7 +435,7 @@ describe("history", () => {
     await tool(erik, "update_session", { sessionId: id, baseVersion: again.version, data: again.data });
     await tool(erik, "rename_session", { sessionId: id, title: "KI umbenannt" });
     list = (await versions(olga, id)).versions;
-    expect(list).toHaveLength(1);
+    expect(list).toHaveLength(2);
     // Activity: one merged entry „Erik über ein Zugriffstoken“; the name only for Erik.
     const forOlga = await activity(olga, id);
     expect(forOlga.entries[0]).toMatchObject({ kind: "edit", actor: { key: expect.stringMatching(new RegExp(`^u:${erik.id}:g:\\d+$`)), via: "mcp", app: { kind: "token", name: null } } });
@@ -609,6 +616,8 @@ describe("history", () => {
     expect(undo.body.session.data.persons.map((p: Json) => [p.name, p.teamId ?? null])).toEqual([
       ["Anna", "t2"],
       ["Ben", "t1"],
+      ["Olga Owner", null], // listed at creation (wave 6)
+      ["Erik Editor", null], // listed by the share (wave 6)
       ["Karl", null],
     ]);
   });
@@ -782,7 +791,11 @@ describe("history", () => {
     const editLink = await olga.client.post(`/api/sessions/${id}/edit-link`, { enabled: true });
     let page = await activity(olga, id);
     expect(page.entries[0].kind).toBe("share");
+    // Sharing lists the account among the persons; removing the share again (Vera, never
+    // assigned) removes the person too – both cancel out in the merged entry (wave 6).
+    // (view → edit merges into one share.added, appended after the person.)
     expect(page.entries[0].changes).toEqual([
+      { type: "person.added", name: "Erik Editor", auto: true },
       { type: "share.added", permission: "edit", name: "Erik Editor" },
       { type: "link.agenda", action: "enabled" },
       { type: "link.edit", action: "enabled" },
@@ -795,8 +808,8 @@ describe("history", () => {
     page = await activity(erik, id);
     expect(page.entries.slice(0, 3).map((e: Json) => [e.actor.user.name, e.changes])).toEqual([
       ["Olga Owner", [{ type: "owner.transferred", name: "Erik Editor" }]],
-      ["Tina Technik", [{ type: "share.left" }]],
-      ["Tina Technik", [{ type: "share.joined" }]],
+      ["Tina Technik", [{ type: "share.left" }, { type: "person.removed", name: "Tina Technik", auto: true }]],
+      ["Tina Technik", [{ type: "share.joined" }, { type: "person.added", name: "Tina Technik", auto: true }]],
     ]);
     // Live: start and stop are derived, other actions come from the optional hint.
     const live = `/api/sessions/${id}/live`;
@@ -1153,7 +1166,11 @@ describe("history", () => {
     // Uwe's own session went to the admin, with a log entry.
     const adminAccount = { client: admin } as Account;
     const transferred = await activity(adminAccount, uwesOwn);
-    expect(transferred.entries[0]).toMatchObject({ kind: "share", actor: { via: "system", user: { name: "Ada Admin" } }, changes: [{ type: "owner.transferred", name: "Ada Admin", reason: "user_deleted" }] });
+    expect(transferred.entries[1]).toMatchObject({ kind: "share", actor: { via: "system", user: { name: "Ada Admin" } }, changes: [{ type: "owner.transferred", name: "Ada Admin", reason: "user_deleted" }] });
+    // … and Uwe's own person, assigned nowhere, left the persons (wave 6, member_persons.php).
+    expect(transferred.entries[0]).toMatchObject({ kind: "share", actor: { via: "system", user: { name: "Ada Admin" } }, changes: [{ type: "person.removed", name: "Uwe Unbeteiligt", auto: true }] });
+    expect((await get(adminAccount, uwesOwn)).data.persons).toEqual([]);
+    expect((await get(olga, id)).data.persons.map((p: Json) => p.name)).toEqual(["Olga Owner"]);
     // Deleting the session removes versions, held attachment references and activity.
     expect((await olga.client.del(`/api/sessions/${id}`)).status).toBe(200);
     for (const table of ["session_versions", "session_version_attachments", "session_activity"]) {

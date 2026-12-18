@@ -32,7 +32,7 @@
       "items": {
         "$ref": "#/$defs/person"
       },
-      "description": "Declared facilitators or participants referenced by personIds and lanePersons; a person may belong to one declared team via teamId and may stand for a Sessionplan account via userId."
+      "description": "Declared facilitators or participants referenced by personIds and lanePersons; a person may belong to one declared team via teamId and may stand for a Sessionplan account via userId. Sessionplan adds a person with userId for every account that gets access (the owner included) and removes it again when the account loses access, unless it is assigned somewhere or in a team."
     },
     "teams": {
       "type": "array",
@@ -255,7 +255,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 2147483647,
-          "description": "Optional ID of the Sessionplan account this person stands for (set by the planner when someone with access to the session is chosen). Keep it unchanged; never invent one. At most one person per account."
+          "description": "Optional ID of the Sessionplan account this person stands for (set by Sessionplan for accounts with access, or when a person is merged with such an account). Keep it unchanged; never invent one. At most one person per account."
         }
       }
     },

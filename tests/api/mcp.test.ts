@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_BLOCK_TYPES, createEmptyWorkshop } from "../../src/types/workshop";
-import { Client, bearer, rateLimitBucket, rawRequest, repoRoot, startServer, workshop, type Json, type RawRes, type TestServer } from "./helpers";
+import { Client, accountPerson, bearer, rateLimitBucket, rawRequest, repoRoot, startServer, workshop, type Json, type RawRes, type TestServer } from "./helpers";
 
 /*
  * MCP endpoint POST /api/mcp (docs/API.md „KI-Verbindung (MCP)“): personal
@@ -535,7 +535,8 @@ describe("tools", () => {
     expect(session).toMatchObject({ title: "Vorstandsklausur", itemCount: 2, totalDuration: 60, version: 1, permission: "owner" });
     expect(session.data.version).toBe("1.0");
     expect(session.data.blockTypes).toEqual(DEFAULT_BLOCK_TYPES);
-    expect(session.data.persons).toEqual([]);
+    // The owner is listed among the persons from the start (wave 6, member_persons.php).
+    expect(session.data.persons).toEqual([accountPerson({ id: users.owner.id, name: "Owner" })]);
     expect(session.data.workshop).toMatchObject({ description: "", date: null, startTime: "09:00" });
     expect(session.data.workshop.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     const first = session.data.items[0];
@@ -937,7 +938,8 @@ describe("tools", () => {
       { id: "p2", name: "Bea", color: "#0891B2" },
     ];
     const res = await toolOk(users.owner.pat, "create_session", { data: workshop("Konten", { persons }) });
-    expect((await toolOk(users.owner.pat, "get_session", { session: res.sessionId })).data.persons).toEqual(persons);
+    expect((await toolOk(users.owner.pat, "get_session", { session: res.sessionId })).data.persons)
+      .toEqual([...persons, accountPerson({ id: users.owner.id, name: "Owner" })]);
 
     for (const bad of ["5", 0, 1.5, -3]) {
       const message = await toolError(users.owner.pat, "create_session", {

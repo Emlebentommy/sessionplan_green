@@ -142,13 +142,26 @@ export const getAriaKeyShortcuts = (id: ShortcutId, digit?: number): string => {
   return altKeys ? `${ariaKeys(keys, digit)} ${ariaKeys(altKeys)}` : ariaKeys(keys, digit);
 };
 
-/** True when the event's target takes typed text, so shortcuts must not fire. */
+/**
+ * True when the event's target takes typed text, so shortcuts must not fire.
+ * Also the focusable previews of the text fields on cards
+ * (`[data-inline-text]`, CardTextField): a key there opens their editor, and
+ * Escape only leaves the field.
+ */
 export const isEditableTarget = (target: EventTarget | null): boolean => {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  return target.isContentEditable;
+  return target.isContentEditable || target.closest('[data-inline-text]') !== null;
 };
+
+/**
+ * A text field on a card that got the focus but was not typed into yet
+ * (`data-untouched`, CardTextField): its own undo history is empty, so
+ * Ctrl+Z / Ctrl+Y there undo and redo the planner's changes.
+ */
+export const isUntouchedTextField = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && target.hasAttribute('data-untouched');
 
 /** True while a dialog, popover or menu owns the keyboard. Tooltips share the
  *  popper wrapper but only describe what is under the pointer, so they don't count. */

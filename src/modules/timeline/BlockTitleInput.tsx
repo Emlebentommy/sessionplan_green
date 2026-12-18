@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { isBlankItem } from '@/lib/workshopUtils';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 import { usePlanFields } from '@/modules/planner/planFields';
+import { usePlannerTextBurst } from '@/modules/planner/plannerTextBurst';
 
 interface BlockTitleInputProps {
   item: WorkshopItem;
@@ -30,6 +31,8 @@ export const BlockTitleInput = ({
   const { t } = useTranslation('common');
   const readOnly = usePlannerReadOnly();
   const { hasHiddenFields } = usePlanFields();
+  // Typing a title is one undo step per burst (pause, 15 s, or leaving the field).
+  const burst = usePlannerTextBurst();
 
   if (readOnly) {
     // Same font and offsets as the field; an empty title keeps the field's placeholder look.
@@ -51,6 +54,8 @@ export const BlockTitleInput = ({
         type="text"
         value={item.title}
         onChange={(e) => onUpdate({ title: e.target.value })}
+        onFocus={() => burst.begin(item.id, 'title')}
+        onBlur={() => burst.end()}
         onClick={onClick}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {

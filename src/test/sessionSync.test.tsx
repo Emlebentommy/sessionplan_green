@@ -2,7 +2,8 @@
  * Server sync of a stored session (useWorkshop + useWorkshopServerSync) against
  * the fake API: debounced saves, polling, conflicts, lost responses (commitId),
  * retries, permissions, deletion, an ended login and unsaved edits kept across
- * a reload or the trip through the login page.
+ * a reload or the trip through the login page; rebasing onto a newer server
+ * state (persons the server adds or removes, text-only local edits).
  */
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -12,8 +13,8 @@ import { useBlockFormState } from '@/hooks/useBlockFormState';
 import { useWorkshop } from '@/hooks/useWorkshop';
 import { DEBOUNCE_TIMES, POLLING_INTERVALS, SERVER_PUT_RETRY_MS } from '@/lib/timing';
 import { readUnsavedEdits, stashUnsavedEdits } from '@/lib/unsavedSessionEdits';
-import type { WorkshopItem } from '@/types/workshop';
-import { clearAllStorage, makeWorkshop } from './test-helpers';
+import type { Person, WorkshopData, WorkshopItem } from '@/types/workshop';
+import { clearAllStorage, makeBlock, makeWorkshop } from './test-helpers';
 import { GUEST_ID, OWNER_ID, serveSession, stopServing, type ServeSessionOptions } from './planner-session';
 
 const withTitle = (title: string) => makeWorkshop({ workshop: { ...makeWorkshop().workshop, title } });
@@ -24,8 +25,8 @@ const withTitle = (title: string) => makeWorkshop({ workshop: { ...makeWorkshop(
  * state on release), a PUT that times out and reaches the server only later,
  * and a server without commitId support.
  */
-function createServer(options: ServeSessionOptions = {}) {
-  const served = serveSession(makeWorkshop(), options);
+function createServer(options: ServeSessionOptions = {}, data: WorkshopData = makeWorkshop()) {
+  const served = serveSession(data, options);
   const { api, sessionId } = served;
   const session = () => api.sessions.get(sessionId)!;
   const s = {
@@ -486,6 +487,196 @@ describe('session sync', () => {
       await tick();
       expect(readUnsavedEdits(server.sessionId, null)).toBeNull();
       expect(server.title()).toBe('Foreign');
+    });
+  });
+
+  describe('rebasing onto a newer server state', () => {
+    const olga: Person = { id: 'p-olga', name: 'Olga', color: '#111111', userId: OWNER_ID };
+    const alex: Person = { id: 'p-alex', name: 'Alex', color: '#222222', userId: GUEST_ID };
+    const ines: Person = { id: 'p-ines', name: 'Ines', color: '#333333' };
+    const plan = (persons: Person[] = [olga, ines]) => makeWorkshop({
+      persons,
+      fields: [{ id: 'text-field', name: 'Regie', type: 'longtext', width: 'half' }],
+      items: [makeBlock({ id: 'b1', title: 'Start', notes: '' }), makeBlock({ id: 'b2', title: 'Pause', duration: 10 })],
+    });
+    const serverData = () => server.api.sessions.get(server.sessionId)!.data;
+    const serverItem = (id: string) => serverData().items.find((item) => item.id === id)!;
+    /** Someone else saves a change of the server state. */
+    const foreignChange = (change: (data: WorkshopData) => void) => {
+      const next = structuredClone(serverData());
+      change(next);
+      server.api.editSessionAs(server.sessionId, GUEST_ID, next);
+    };
+    /** What the server does when an account gains or loses access: only `persons` changes. */
+    const serverPersons = (persons: Person[]) => {
+      server.api.editSessionAs(server.sessionId, OWNER_ID, { ...structuredClone(serverData()), persons });
+    };
+    const typeNotes = (hook: Hook, id: string, notes: string) => act(() => hook.result.current.updateItem(id, { notes }));
+    const localItem = (hook: Hook, id: string) => hook.result.current.workshop.items.find((item) => item.id === id)!;
+    const personIds = (data: WorkshopData) => data.persons.map((person) => person.id);
+    const reopen = (persons?: Person[]) => {
+      stopServing();
+      server = createServer({}, plan(persons));
+    };
+
+    it('(a) takes over persons the server added while nothing is pending: no undo step, undo keeps them', async () => {
+      reopen();
+      const hook = await openSession();
+      act(() => hook.result.current.updateItem('b2', { duration: 20 }));
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      serverPersons([...serverData().persons, alex]);
+      await tick(POLLING_INTERVALS.IDLE);
+      expect(personIds(hook.result.current.workshop)).toEqual(['p-olga', 'p-ines', 'p-alex']);
+      expect(hasConflict(hook)).toBe(false);
+      expect(hook.result.current.latestUndoKey).toBe('item:b2');
+
+      act(() => { hook.result.current.undo(); });
+      expect(localItem(hook, 'b2').duration).toBe(10);
+      expect(personIds(hook.result.current.workshop)).toEqual(['p-olga', 'p-ines', 'p-alex']);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(serverItem('b2').duration).toBe(10);
+      expect(personIds(serverData())).toEqual(['p-olga', 'p-ines', 'p-alex']);
+    });
+
+    it('(a) lays a persons change under unsaved typing (PUT answered 409): no banner, both are saved', async () => {
+      reopen();
+      const hook = await openSession();
+      typeNotes(hook, 'b1', 'Begrüßung');
+      serverPersons([...serverData().persons, alex]);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(false);
+      expect(server.puts().map((put) => put.baseVersion)).toEqual([1, 2]);
+      expect(serverItem('b1').notes).toBe('Begrüßung');
+      expect(personIds(serverData())).toEqual(['p-olga', 'p-ines', 'p-alex']);
+      expect(personIds(hook.result.current.workshop)).toEqual(['p-olga', 'p-ines', 'p-alex']);
+      expect(localItem(hook, 'b1').notes).toBe('Begrüßung');
+      // The server's change is no undo step of its own.
+      expect(hook.result.current.latestUndoKey).toBe('item:b1');
+      expect(hook.result.current.hasUnsyncedChanges).toBe(false);
+    });
+
+    it('(a) drops a linked person the server removed when nothing refers to it locally', async () => {
+      reopen([olga, ines, alex]);
+      const hook = await openSession();
+      typeNotes(hook, 'b1', 'Begrüßung');
+      serverPersons([olga, ines]);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(false);
+      expect(personIds(hook.result.current.workshop)).toEqual(['p-olga', 'p-ines']);
+      expect(personIds(serverData())).toEqual(['p-olga', 'p-ines']);
+      expect(serverItem('b1').notes).toBe('Begrüßung');
+    });
+
+    it('(a) is a conflict when the removed person was just assigned locally', async () => {
+      reopen([olga, ines, alex]);
+      const hook = await openSession();
+      act(() => { hook.result.current.assignPersons('b1', ['p-alex']); });
+      serverPersons([olga, ines]);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(true);
+      expect(localItem(hook, 'b1').personIds).toEqual(['p-alex']);
+      expect(personIds(hook.result.current.workshop)).toContain('p-alex');
+    });
+
+    it('(a) adds no second person for an account linked locally meanwhile', async () => {
+      reopen();
+      const hook = await openSession();
+      act(() => { hook.result.current.addPerson({ name: 'Alex B.', color: '#444444', userId: GUEST_ID }); });
+      serverPersons([...serverData().persons, alex]);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(false);
+      const linked = hook.result.current.workshop.persons.filter((person) => person.userId === GUEST_ID);
+      expect(linked.map((person) => person.name)).toEqual(['Alex B.']);
+      expect(serverData().persons.filter((person) => person.userId === GUEST_ID)).toHaveLength(1);
+    });
+
+    it('(a) takes a version bump without a change as base and saves the local edit on top', async () => {
+      reopen();
+      const hook = await openSession();
+      typeNotes(hook, 'b1', 'Begrüßung');
+      foreignChange(() => {});
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(false);
+      expect(server.puts().map((put) => put.baseVersion)).toEqual([1, 2]);
+      expect(serverItem('b1').notes).toBe('Begrüßung');
+    });
+
+    it('(a) also rebases from a poll while a refused local state waits for the next edit', async () => {
+      reopen();
+      const hook = await openSession();
+      server.api.fail({ method: 'PUT', path: /^\/sessions\//, status: 413 });
+      typeNotes(hook, 'b1', 'Begrüßung');
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hook.result.current.syncFailureReason).toBe('rejected');
+      serverPersons([...serverData().persons, alex]);
+      await tick(POLLING_INTERVALS.IDLE);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(false);
+      expect(personIds(serverData())).toEqual(['p-olga', 'p-ines', 'p-alex']);
+      expect(serverItem('b1').notes).toBe('Begrüßung');
+    });
+
+    it('(b) lays text-only edits over someone else\'s change: no banner, an undo step, both saved', async () => {
+      reopen();
+      const hook = await openSession();
+      typeNotes(hook, 'b1', 'Begrüßung');
+      act(() => hook.result.current.updateItem('b1', (item) => ({ fieldValues: { ...item.fieldValues, 'text-field': 'Licht an' } })));
+      foreignChange((data) => {
+        data.items[1].duration = 45;
+        data.items[1].title = 'Kaffeepause';
+      });
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(false);
+      expect(serverItem('b1')).toMatchObject({ notes: 'Begrüßung', fieldValues: { 'text-field': 'Licht an' } });
+      expect(serverItem('b2')).toMatchObject({ duration: 45, title: 'Kaffeepause' });
+      expect(localItem(hook, 'b2')).toMatchObject({ duration: 45, title: 'Kaffeepause' });
+      expect(hook.result.current.latestUndoKey).toBe('external:2');
+    });
+
+    it('(b) keeps the banner when the same text changed on both sides, or its item is gone', async () => {
+      reopen();
+      const hook = await openSession();
+      typeNotes(hook, 'b1', 'Meine Notiz');
+      foreignChange((data) => { data.items[0].notes = 'Deine Notiz'; });
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(true);
+      expect(localItem(hook, 'b1').notes).toBe('Meine Notiz');
+      expect(serverItem('b1').notes).toBe('Deine Notiz');
+
+      reopen();
+      const second = await openSession();
+      typeNotes(second, 'b1', 'Meine Notiz');
+      foreignChange((data) => { data.items = data.items.slice(1); });
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(second)).toBe(true);
+    });
+
+    it('never rebases across a restore of a version', async () => {
+      reopen();
+      const hook = await openSession();
+      typeNotes(hook, 'b1', 'Begrüßung');
+      serverPersons([...serverData().persons, alex]);
+      const session = server.api.sessions.get(server.sessionId)!;
+      session.lastRestore = { sessionVersion: session.version, at: session.updatedAt, by: OWNER_ID, versionId: 1, commitId: null };
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(true);
+      expect(hook.result.current.incomingUpdate?.restore).not.toBeNull();
+      expect(serverItem('b1').notes).toBe('');
+    });
+
+    it('never rebases under unsaved dialog input', async () => {
+      reopen();
+      const hook = await openSession();
+      act(() => hook.result.current.setHasPendingFormEdits(true));
+      serverPersons([...serverData().persons, alex]);
+      await tick(POLLING_INTERVALS.IDLE);
+      expect(hasConflict(hook)).toBe(true);
+      expect(personIds(hook.result.current.workshop)).toEqual(['p-olga', 'p-ines']);
     });
   });
 

@@ -106,29 +106,46 @@ export const personForMember = (member: SessionMember): Omit<Person, 'id'> => ({
 export interface PersonDisplay {
   /** The account's picture (a checked same-origin URL) while the account has access; else null (initials). */
   imageUrl: string | null;
-  /** "Name · Team", plus "(Konto: …)" when the linked account is named differently. */
+  /**
+   * "Name · Team", plus "(Konto: …)" when the linked account is named
+   * differently, or "(Inaktiv – kein Zugriff mehr)" for an inactive person.
+   */
   title: string;
   /** The member the person stands for, while the account has access. */
   member: SessionMember | null;
+  /**
+   * Linked to an account that has no access to the session (any more): the
+   * person stays where it is assigned but is shown greyed out („Inaktiv“).
+   * Only once the members have loaded (`membersLoaded`).
+   */
+  inactive: boolean;
 }
 
 /**
  * How a person is shown: always with the plan's name; a linked person whose
  * account still has access also gets the account's picture, and its account
- * name in the tooltip when it differs (so a picture never hides behind another name).
+ * name in the tooltip when it differs (so a picture never hides behind another
+ * name). With `membersLoaded`, a linked person whose account is not among the
+ * members is inactive.
  */
 export const personDisplay = (
   person: Person,
   teams: readonly Team[],
   members: ReadonlyMap<number, SessionMember>,
   t: TFunction,
+  membersLoaded = false,
 ): PersonDisplay => {
   const member = linkedMember(person, members);
   const label = personLabel(person, teams);
+  const inactive = membersLoaded && !member && isAccountId(person.userId);
+  let title = label;
+  if (member && member.name !== person.name) title = t('people.accountSuffix', { name: label, account: member.name });
+  else if (inactive) title = t('people.inactiveSuffix', { name: label });
   return {
     member,
     imageUrl: member ? safeAvatarUrl(member.avatarUrl) : null,
-    title: member && member.name !== person.name ? t('people.accountSuffix', { name: label, account: member.name }) : label,
+    title,
+    inactive,
   };
 };
 

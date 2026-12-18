@@ -1,7 +1,9 @@
 /**
- * BlockPreview — the fields on a card: the slot row of empty fields (hover /
- * focus reveal, read-only, click puts the cursor into the field), link and
- * file values, and uploads through the (fake) API with their checks.
+ * BlockPreview — the fields on a card: text fields written to in place
+ * (CardTextField: empty ones as hidden editors that keep their space, filled
+ * ones as focusable previews, labels, keyboard, undo bursts), the slot row of
+ * empty link and file fields, link and file values, and uploads through the
+ * (fake) API with their checks.
  */
 import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -16,6 +18,8 @@ import {
   type PlanFieldsContextValue,
 } from '@/modules/planner/planFields';
 import { PlannerReadOnlyContext } from '@/modules/planner/plannerReadOnly';
+import { PlannerTextBurstContext } from '@/modules/planner/plannerTextBurst';
+import { MAX_LONGTEXT_LENGTH } from '@/lib/plan-fields';
 import { setCsrfToken } from '@/lib/api/client';
 import { sessionAttachmentUrl, uploadAttachment } from '@/lib/api/attachments';
 import type { AttachmentRef, PlanField, WorkshopItem } from '@/types/workshop';
@@ -23,6 +27,9 @@ import { createFakeApi, type FakeApi } from './fake-api';
 import { makeBlock } from './test-helpers';
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn() }) }));
+const device = vi.hoisted(() => ({ mobile: false }));
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => device.mobile }));
+const burst = vi.hoisted(() => ({ begin: vi.fn(), end: vi.fn() }));
 
 const TEXT: PlanField = { id: 'f-text', name: 'Ansprechperson', type: 'longtext' };
 const LINK: PlanField = { id: 'f-link', name: 'Unterlagen', type: 'link' };
@@ -44,12 +51,14 @@ interface HarnessProps {
   onUpdate?: (updates: Partial<WorkshopItem>) => void;
   onCardClick?: () => void;
   editable?: boolean;
+  stackFields?: boolean;
 }
 
 /** A card around the preview that keeps the item in state, like the planner does. */
-const Harness = ({ item: initial = makeBlock({ id: 'b1' }), fields = [TEXT, LINK, FILE], readOnly = false, context, onUpdate, onCardClick, editable = true }: HarnessProps) => {
+const Harness = ({ item: initial = makeBlock({ id: 'b1' }), fields = [TEXT, LINK, FILE], readOnly = false, context, onUpdate, onCardClick, editable = true, stackFields = false }: HarnessProps) => {
   const [item, setItem] = useState(initial);
   return (
+    <PlannerTextBurstContext.Provider value={burst}>
     <PlannerReadOnlyContext.Provider value={readOnly}>
       <PlanFieldsContext.Provider
         value={{
@@ -65,6 +74,7 @@ const Harness = ({ item: initial = makeBlock({ id: 'b1' }), fields = [TEXT, LINK
         <div className="group/item" data-testid="card" onClick={onCardClick}>
           <BlockPreview
             item={item}
+            stackFields={stackFields}
             onUpdate={editable ? (updates) => {
               // Like useWorkshop: a function is applied to the item as it is then.
               setItem((prev) => {
@@ -77,6 +87,7 @@ const Harness = ({ item: initial = makeBlock({ id: 'b1' }), fields = [TEXT, LINK
         </div>
       </PlanFieldsContext.Provider>
     </PlannerReadOnlyContext.Provider>
+    </PlannerTextBurstContext.Provider>
   );
 };
 
@@ -90,67 +101,186 @@ const pickFile = (file: File) => {
   fireEvent.change(input);
 };
 
+/** The text field cells of the card (notes and own text fields) with their state. */
+const textCells = () => [...document.querySelectorAll<HTMLElement>('[data-field-state]')];
+const textCell = (key: string) =>
+  document.querySelector<HTMLElement>(key === 'notes' ? '[data-builtin-field="notes"]' : `[data-field-id="${key}"]`)!;
+const editorOf = (key: string) => textCell(key).querySelector('textarea')!;
+
 beforeEach(() => {
   vi.mocked(toast.error).mockClear();
   fakeUpload.mockClear();
+  burst.begin.mockClear();
+  burst.end.mockClear();
+  device.mobile = false;
 });
 
-describe('BlockPreview — empty-field slots', () => {
-  it('reserves a row with a slot per empty field that shows on hover and keyboard focus', () => {
-    render(<Harness />);
-    expect(slotKeys()).toEqual(['notes', TEXT.id, LINK.id, FILE.id]);
-    const row = slotRow()!;
-    // Revealed by CSS only (no layout change): hover or focus anywhere in the card, never on paper.
-    expect(row).toHaveClass('opacity-0', 'group-hover/item:opacity-100', 'group-focus-within/item:opacity-100', 'print:hidden');
-    expect(row).toHaveClass('item-field-slots');
-    expect(row).toHaveAttribute('role', 'toolbar');
-  });
-
-  it('is one tab stop per card, named for its item; the arrow keys move between the slots', () => {
-    render(<Harness item={makeBlock({ id: 'b1', title: 'TOP 3' })} />);
-    expect(slotRow()).toHaveAccessibleName('slot.groupFor');
-    const notes = slot('notes')!;
-    expect(notes.tagName).toBe('BUTTON');
-    expect(notes).toHaveAttribute('tabindex', '0');
-    expect(slot(TEXT.id)).toHaveAttribute('tabindex', '-1');
-    expect(slot(FILE.id)).toHaveAttribute('tabindex', '-1');
-    notes.focus();
-    expect(notes).toHaveFocus();
-    fireEvent.keyDown(notes, { key: 'ArrowRight' });
-    expect(slot(TEXT.id)).toHaveFocus();
-    expect(slot(TEXT.id)).toHaveAttribute('tabindex', '0');
-    expect(notes).toHaveAttribute('tabindex', '-1');
-    fireEvent.keyDown(slot(TEXT.id)!, { key: 'End' });
-    expect(slot(FILE.id)).toHaveFocus();
-    fireEvent.keyDown(slot(FILE.id)!, { key: 'ArrowRight' });
-    expect(notes).toHaveFocus();
-    fireEvent.keyDown(notes, { key: 'ArrowLeft' });
-    expect(slot(FILE.id)).toHaveFocus();
-  });
-
-  it('names each slot for its field', () => {
-    render(<Harness />);
-    expect(slot(TEXT.id)).toHaveAccessibleName('slot.addText');
-    expect(slot(LINK.id)).toHaveAccessibleName('slot.addLink');
-    expect(slot(FILE.id)).toHaveAccessibleName('slot.addFile');
-    // The field name is the slot's text: "<Feldname>…".
-    expect(slot(TEXT.id)).toHaveTextContent('Ansprechperson…');
-  });
-
-  it('shows filled fields instead of their slots', () => {
-    render(<Harness item={makeBlock({ notes: 'Begrüßung', fieldValues: { [TEXT.id]: 'Alex' } })} />);
+describe('BlockPreview — empty text fields in place', () => {
+  it('gives editors an empty editor per empty text field, in panel order at its width, and slots only for links and files', () => {
+    render(<Harness fields={[{ ...TEXT, width: 'half' }, LINK, FILE]} context={{ builtins: { notes: { width: 'half' } } }} />);
+    expect(textCells().map((el) => [el.getAttribute('data-builtin-field') ?? el.getAttribute('data-field-id'), el.getAttribute('data-field-state'), el.getAttribute('data-width')])).toEqual([
+      ['notes', 'ghost', 'half'],
+      [TEXT.id, 'ghost', 'half'],
+    ]);
+    // The real editor with the placeholder („<Feldname> …“), named like the field.
+    expect(editorOf('notes')).toHaveAttribute('placeholder', 'inline.placeholder');
+    expect(editorOf('notes')).toHaveAccessibleName(/dialog\.notes$/);
+    expect(editorOf(TEXT.id)).toHaveAccessibleName('Ansprechperson');
+    // Hidden by CSS until the card is hovered or focused, keeping its space (index.css).
+    expect(textCell(TEXT.id)).toHaveClass('card-text-field');
     expect(slotKeys()).toEqual([LINK.id, FILE.id]);
-    expect(screen.getByText('Begrüßung')).toBeInTheDocument();
-    expect(screen.getByText('Alex')).toBeInTheDocument();
-    expect(screen.getByText('Ansprechperson')).toBeInTheDocument();
   });
 
-  it('offers no file slot while uploads are off', () => {
-    render(<Harness context={{ upload: undefined, maxUploadBytes: 0 }} />);
-    expect(slotKeys()).toEqual(['notes', TEXT.id, LINK.id]);
+  it('types into the empty editor without replacing it, without a label while typing and without opening the details', () => {
+    const onUpdate = vi.fn();
+    const onCardClick = vi.fn();
+    render(<Harness onUpdate={onUpdate} onCardClick={onCardClick} />);
+    const editor = editorOf(TEXT.id);
+
+    fireEvent.click(editor);
+    fireEvent.focus(editor);
+    expect(textCell(TEXT.id)).toHaveAttribute('data-field-state', 'editing');
+    expect(burst.begin).toHaveBeenLastCalledWith('b1', TEXT.id);
+    fireEvent.change(editor, { target: { value: 'A' } });
+    expect(onUpdate).toHaveBeenLastCalledWith({ fieldValues: { [TEXT.id]: 'A' } });
+    fireEvent.change(editor, { target: { value: 'Alex' } });
+    // Same textarea from the first click on; no label appears under the caret.
+    expect(editorOf(TEXT.id)).toBe(editor);
+    expect(within(textCell(TEXT.id)).queryByText('Ansprechperson')).toBeNull();
+    expect(onCardClick).not.toHaveBeenCalled();
+
+    fireEvent.blur(editor);
+    expect(burst.end).toHaveBeenCalled();
+    expect(textCell(TEXT.id)).toHaveAttribute('data-field-state', 'preview');
+    expect(within(textCell(TEXT.id)).getByText('Ansprechperson')).toBeInTheDocument();
+    expect(within(textCell(TEXT.id)).getByText('Alex')).toBeInTheDocument();
   });
 
-  it('shows only filled fields when read-only, without slots or editing', () => {
+  it('opens the card details from its body, never from a field', () => {
+    const onCardClick = vi.fn();
+    render(<Harness onCardClick={onCardClick} item={makeBlock({ id: 'b1', notes: 'Begrüßung' })} />);
+    fireEvent.click(screen.getByText('Begrüßung'));
+    fireEvent.click(editorOf(TEXT.id));
+    expect(onCardClick).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('card'));
+    expect(onCardClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores only spaces as empty when the field is left, and shows its placeholder again', () => {
+    const onUpdate = vi.fn();
+    render(<Harness onUpdate={onUpdate} />);
+    const editor = editorOf('notes');
+    fireEvent.focus(editor);
+    fireEvent.change(editor, { target: { value: '  \n ' } });
+    fireEvent.blur(editor);
+    expect(onUpdate).toHaveBeenLastCalledWith({ notes: '' });
+    expect(textCell('notes')).toHaveAttribute('data-field-state', 'ghost');
+    expect(editorOf('notes')).toBe(editor);
+  });
+
+  it('keeps the editor while a filled field is emptied, then becomes the empty editor again', () => {
+    const onUpdate = vi.fn();
+    render(<Harness onUpdate={onUpdate} item={makeBlock({ fieldValues: { [TEXT.id]: 'Alex' } })} />);
+
+    fireEvent.click(screen.getByText('Alex'));
+    const editor = editorOf(TEXT.id);
+    expect(editor).toHaveFocus();
+    // Opened from a value: the label stays.
+    expect(within(textCell(TEXT.id)).getByText('Ansprechperson')).toBeInTheDocument();
+    fireEvent.change(editor, { target: { value: '' } });
+    expect(onUpdate).toHaveBeenLastCalledWith({ fieldValues: undefined });
+    expect(editorOf(TEXT.id)).toBe(editor);
+
+    fireEvent.blur(editor);
+    expect(textCell(TEXT.id)).toHaveAttribute('data-field-state', 'ghost');
+    expect(editorOf(TEXT.id)).toBe(editor);
+  });
+
+  it('limits own text fields to 100 000 characters, not the notes', () => {
+    render(<Harness />);
+    expect(editorOf(TEXT.id)).toHaveAttribute('maxlength', String(MAX_LONGTEXT_LENGTH));
+    expect(editorOf('notes')).not.toHaveAttribute('maxlength');
+  });
+
+  it('marks a restricted field with its lock and describes its audience', () => {
+    const RESTRICTED: PlanField = { ...TEXT, visibleTo: { personIds: ['p1'], teamIds: [] } };
+    render(<Harness fields={[RESTRICTED]} context={{ fieldAudience: (field) => (field.visibleTo ? 'Sichtbar für Technik' : null) }} />);
+    const cellEl = textCell(TEXT.id);
+    expect(cellEl.querySelector('[data-field-lock]')).not.toBeNull();
+    expect(editorOf(TEXT.id)).toHaveAccessibleDescription('Sichtbar für Technik');
+    expect(textCell('notes').querySelector('[data-field-lock]')).toBeNull();
+  });
+
+  it('marks a focused field as untouched until something is typed (Ctrl+Z then undoes the planner)', () => {
+    render(<Harness />);
+    const editor = editorOf('notes');
+    fireEvent.focus(editor);
+    expect(editor).toHaveAttribute('data-untouched');
+    fireEvent.change(editor, { target: { value: 'x' } });
+    expect(editor).not.toHaveAttribute('data-untouched');
+    fireEvent.change(editor, { target: { value: '' } });
+    expect(editor).not.toHaveAttribute('data-untouched');
+    fireEvent.blur(editor);
+    expect(editor).not.toHaveAttribute('data-untouched');
+    fireEvent.focus(editor);
+    expect(editor).toHaveAttribute('data-untouched');
+  });
+});
+
+describe('BlockPreview — labels', () => {
+  it('labels „Notizen“ as soon as the plan has own fields, on editable and read-only cards', () => {
+    const { unmount } = render(<Harness item={makeBlock({ notes: 'Begrüßung' })} />);
+    expect(within(textCell('notes')).getByText(/dialog\.notes$/)).toBeInTheDocument();
+    unmount();
+
+    render(<Harness readOnly item={makeBlock({ notes: 'Begrüßung' })} />);
+    expect(within(textCell('notes')).getByText(/dialog\.notes$/)).toBeInTheDocument();
+  });
+
+  it('shows no „Notizen“ label without own fields', () => {
+    const { unmount } = render(<Harness fields={[]} item={makeBlock({ notes: 'Begrüßung' })} />);
+    expect(within(textCell('notes')).queryByText(/dialog\.notes$/)).toBeNull();
+    unmount();
+    render(<Harness readOnly fields={[]} item={makeBlock({ notes: 'Begrüßung' })} />);
+    expect(within(textCell('notes')).queryByText(/dialog\.notes$/)).toBeNull();
+  });
+});
+
+describe('BlockPreview — filled text fields', () => {
+  it('are tab stops: keyboard focus opens the editor with the caret at the end', async () => {
+    render(<Harness item={makeBlock({ notes: 'Begrüßung' })} />);
+    const preview = screen.getByRole('textbox', { name: /dialog\.notes$/ });
+    expect(preview.tagName).toBe('P');
+    expect(preview).toHaveAttribute('tabindex', '0');
+    expect(preview).toHaveAttribute('data-inline-text');
+
+    act(() => preview.focus());
+    const editor = editorOf('notes');
+    expect(editor).toHaveFocus();
+    await waitFor(() => expect(editor.selectionStart).toBe('Begrüßung'.length));
+    expect(editor.selectionEnd).toBe('Begrüßung'.length);
+  });
+
+  it('Escape on a focused preview only leaves it; Enter or a character opens the editor', () => {
+    render(<Harness item={makeBlock({ notes: 'Begrüßung' })} />);
+    const preview = () => screen.getByRole('textbox', { name: /dialog\.notes$/ });
+    // A pointer focus (e.g. a drag-select released outside) keeps the preview.
+    fireEvent.pointerDown(preview());
+    act(() => preview().focus());
+    expect(preview().tagName).toBe('P');
+    const escape = fireEvent.keyDown(preview(), { key: 'Escape' });
+    expect(escape).toBe(false);
+    expect(preview()).not.toHaveFocus();
+
+    fireEvent.pointerDown(preview());
+    act(() => preview().focus());
+    fireEvent.keyDown(preview(), { key: ' ' });
+    expect(editorOf('notes')).toHaveFocus();
+  });
+});
+
+describe('BlockPreview — phones and read-only views', () => {
+  it('shows only filled fields read-only, without empty editors, slots or editing', () => {
     render(
       <Harness
         readOnly
@@ -158,17 +288,82 @@ describe('BlockPreview — empty-field slots', () => {
       />,
     );
     expect(slotRow()).toBeNull();
+    expect(document.querySelector('[data-field-state]')).toBeNull();
+    expect(document.querySelector('textarea')).toBeNull();
     expect(screen.getByText('Alex')).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'link.open' });
     expect(link).toHaveAttribute('href', 'https://example.org/a');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('renders nothing read-only without values', () => {
     render(<Harness readOnly />);
     expect(screen.getByTestId('card')).toBeEmptyDOMElement();
+  });
+
+  it('keeps phones read-only on the card (the drawer edits)', () => {
+    device.mobile = true;
+    render(<Harness item={makeBlock({ notes: 'Begrüßung' })} />);
+    expect(document.querySelector('[data-field-state]')).toBeNull();
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(screen.getByText('Begrüßung')).toBeInTheDocument();
+    expect(slotRow()).toBeNull();
+  });
+});
+
+describe('BlockPreview — slots of empty link and file fields', () => {
+  it('reserves a row that shows on hover and keyboard focus (always on touch screens)', () => {
+    render(<Harness />);
+    const row = slotRow()!;
+    // Revealed by CSS only (no layout change): hover or focus anywhere in the card, never on paper.
+    expect(row).toHaveClass('opacity-0', 'group-hover/item:opacity-100', 'group-focus-within/item:opacity-100', 'print:hidden');
+    expect(row).toHaveClass('[@media(hover:none)]:opacity-100', 'item-field-slots');
+    expect(row).toHaveAttribute('role', 'toolbar');
+  });
+
+  it('is one tab stop per card, named for its item; the arrow keys move between the slots', () => {
+    const MORE: PlanField = { id: 'f-more', name: 'Mehr Links', type: 'link' };
+    render(<Harness fields={[TEXT, LINK, MORE, FILE]} item={makeBlock({ id: 'b1', title: 'TOP 3' })} />);
+    expect(slotRow()).toHaveAccessibleName('slot.groupFor');
+    const first = slot(LINK.id)!;
+    expect(first.tagName).toBe('BUTTON');
+    expect(first).toHaveAttribute('tabindex', '0');
+    expect(slot(MORE.id)).toHaveAttribute('tabindex', '-1');
+    expect(slot(FILE.id)).toHaveAttribute('tabindex', '-1');
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(slot(MORE.id)).toHaveFocus();
+    expect(slot(MORE.id)).toHaveAttribute('tabindex', '0');
+    expect(first).toHaveAttribute('tabindex', '-1');
+    fireEvent.keyDown(slot(MORE.id)!, { key: 'End' });
+    expect(slot(FILE.id)).toHaveFocus();
+    fireEvent.keyDown(slot(FILE.id)!, { key: 'ArrowRight' });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'ArrowLeft' });
+    expect(slot(FILE.id)).toHaveFocus();
+  });
+
+  it('names each slot for its field', () => {
+    render(<Harness />);
+    expect(slot(LINK.id)).toHaveAccessibleName('slot.addLink');
+    expect(slot(FILE.id)).toHaveAccessibleName('slot.addFile');
+    expect(slot(LINK.id)).toHaveTextContent('Unterlagen…');
+  });
+
+  it('shows filled fields instead of their slots', () => {
+    render(<Harness item={makeBlock({ notes: 'Begrüßung', fieldValues: { [TEXT.id]: 'Alex', [LINK.id]: [{ url: 'https://example.org' }] } })} />);
+    expect(slotKeys()).toEqual([FILE.id]);
+    expect(screen.getByText('Begrüßung')).toBeInTheDocument();
+    expect(screen.getByText('Alex')).toBeInTheDocument();
+    expect(screen.getByText('Ansprechperson')).toBeInTheDocument();
+  });
+
+  it('offers no file slot while uploads are off', () => {
+    render(<Harness context={{ upload: undefined, maxUploadBytes: 0 }} />);
+    expect(slotKeys()).toEqual([LINK.id]);
   });
 });
 
@@ -178,7 +373,7 @@ describe('BlockPreview — „Material“ is an own field (wave 6)', () => {
   const MATERIAL: PlanField = { id: 'material-field', name: 'Material', type: 'longtext', width: 'half' };
 
   it('has no built-in material cell or slot', () => {
-    render(<Harness item={makeBlock({ notes: 'Begrüßung' })} />);
+    render(<Harness fields={[]} item={makeBlock({ notes: 'Begrüßung' })} />);
     expect(slot('material')).toBeNull();
     expect(cell('[data-builtin-field="material"]')).toBeNull();
     // Notes alone take the whole width (automatic).
@@ -251,62 +446,16 @@ describe('BlockPreview — widths', () => {
         </PlannerReadOnlyContext.Provider>
       </PlanFieldsContext.Provider>,
     );
-    expect(document.querySelector('.field-cells-row')).toHaveClass('flex-col');
-    expect(document.querySelector('.field-cells-row')).not.toHaveClass('flex-wrap');
+    expect(document.querySelector('.field-cells-row')).toHaveClass('field-cells-row--stacked');
+  });
+
+  it('makes empty text fields in narrow rooms short placeholders that share a line', () => {
+    render(<Harness stackFields fields={[{ ...TEXT, width: 'half' }]} item={makeBlock({ id: 'b1', notes: 'Begrüßung' })} />);
+    expect(document.querySelector('.field-cells-row')).toHaveClass('field-cells-row--stacked');
+    expect(textCell(TEXT.id)).toHaveAttribute('data-field-state', 'ghost');
+    expect(textCell(TEXT.id)).toHaveClass('card-text-field--compact');
   });
 });
-
-describe('BlockPreview — click puts the cursor into the field', () => {
-  it('opens the notes in place, focused, without opening the details', () => {
-    const onUpdate = vi.fn();
-    const onCardClick = vi.fn();
-    render(<Harness onUpdate={onUpdate} onCardClick={onCardClick} />);
-
-    fireEvent.click(slot('notes')!);
-    // Named like the field (the i18n key here: no translations are loaded in tests).
-    const editor = screen.getByRole('textbox', { name: /dialog\.notes$/ });
-    expect(editor).toHaveFocus();
-    expect(onCardClick).not.toHaveBeenCalled();
-
-    fireEvent.change(editor, { target: { value: 'Begrüßung' } });
-    expect(onUpdate).toHaveBeenLastCalledWith({ notes: 'Begrüßung' });
-    expect(slotKeys()).not.toContain('notes');
-  });
-
-  it('opens an own text field and returns to its slot when left empty', () => {
-    const onUpdate = vi.fn();
-    render(<Harness onUpdate={onUpdate} />);
-
-    fireEvent.click(slot(TEXT.id)!);
-    const editor = screen.getByRole('textbox', { name: 'Ansprechperson' });
-    expect(editor).toHaveFocus();
-    fireEvent.change(editor, { target: { value: 'Alex' } });
-    expect(onUpdate).toHaveBeenLastCalledWith({ fieldValues: { [TEXT.id]: 'Alex' } });
-
-    fireEvent.change(editor, { target: { value: '' } });
-    expect(onUpdate).toHaveBeenLastCalledWith({ fieldValues: undefined });
-    fireEvent.blur(editor);
-    expect(slot(TEXT.id)).not.toBeNull();
-  });
-});
-
-describe('BlockPreview — editing filled fields', () => {
-  it('keeps the editor in place while a filled field is emptied, then shows the slot again', () => {
-    const onUpdate = vi.fn();
-    render(<Harness onUpdate={onUpdate} item={makeBlock({ fieldValues: { [TEXT.id]: 'Alex' } })} />);
-
-    fireEvent.click(screen.getByText('Alex'));
-    const editor = screen.getByRole('textbox', { name: 'Ansprechperson' });
-    fireEvent.change(editor, { target: { value: '' } });
-    expect(onUpdate).toHaveBeenLastCalledWith({ fieldValues: undefined });
-    expect(screen.getByRole('textbox', { name: 'Ansprechperson' })).toBe(editor);
-    expect(slot(TEXT.id)).toBeNull();
-
-    fireEvent.blur(editor);
-    expect(slot(TEXT.id)).not.toBeNull();
-  });
-});
-
 describe('BlockPreview — links', () => {
   it('adds a checked link from its slot', async () => {
     const onUpdate = vi.fn();

@@ -1,5 +1,5 @@
 import type { BlockType, ItemUpdate, Person, WorkshopItem } from '@/types/workshop';
-import { calculateBlockTime, calculateNestedBlockTime, findItemById } from '@/lib/workshopUtils';
+import { calculateNestedBlockTime } from '@/lib/workshopUtils';
 import type { PlayState } from '@/lib/playModeUtils';
 import type { ItemConversionKind } from '@/lib/item-conversions';
 
@@ -73,12 +73,15 @@ export interface TimelineItemHandlers {
   onDeleteAndFocusPrev: (item: WorkshopItem) => void;
 }
 
-/** Binds the props of a group or breakout card at the top level of the timeline. */
+/**
+ * Binds the props of a group or breakout card at the top level of the
+ * timeline. `findItem` finds an item of the day at any depth when a child's
+ * action runs (it reads the latest items, so the bound props stay valid).
+ */
 export const bindContainerCardProps = (
   item: WorkshopItem,
-  index: number,
-  items: WorkshopItem[],
-  startTime: string | null,
+  timeDisplay: string | null,
+  findItem: (id: string) => WorkshopItem | null,
   handlers: TimelineItemHandlers,
   shared: {
     blockTypes: BlockType[];
@@ -87,10 +90,8 @@ export const bindContainerCardProps = (
     blockPlayStates?: Map<string, PlayState>;
   },
 ): ContainerCardProps => {
-  const timeDisplay = calculateBlockTime(startTime, items, index);
-
   const withChild = (action: (child: WorkshopItem) => void) => (childId: string) => {
-    const child = findItemById(items, childId);
+    const child = findItem(childId);
     if (child) action(child);
   };
 

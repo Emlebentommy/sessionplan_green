@@ -1,0 +1,108 @@
+{
+    "name": "09-already-linked-absorbs-duplicate",
+    "description": "Schon verknüpft, aber ein zweiter Eintrag mit demselben Konto existiert: Er geht auf (linked bleibt false).",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "p-anna",
+                "name": "Anna",
+                "color": "#2C8DFE",
+                "userId": 7
+            },
+            {
+                "id": "dup",
+                "name": "Anna",
+                "color": "#2C8DFE",
+                "userId": 7
+            }
+        ],
+        "items": [
+            {
+                "id": "a",
+                "type": "block",
+                "title": "a",
+                "duration": 10,
+                "blockTypeId": null,
+                "notes": "",
+                "personIds": [
+                    "dup"
+                ]
+            }
+        ]
+    },
+    "args": {
+        "userId": 7,
+        "accountName": "Anna Berg",
+        "useAccountName": false,
+        "ownerId": 1,
+        "personId": "p-anna"
+    },
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "p-anna",
+                    "name": "Anna",
+                    "color": "#2C8DFE",
+                    "userId": 7
+                }
+            ],
+            "items": [
+                {
+                    "id": "a",
+                    "type": "block",
+                    "title": "a",
+                    "duration": 10,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "personIds": [
+                        "p-anna"
+                    ]
+                }
+            ]
+        },
+        "result": {
+            "personId": "p-anna",
+            "name": "Anna",
+            "absorbed": [
+                {
+                    "id": "dup",
+                    "name": "Anna"
+                }
+            ],
+            "linked": false,
+            "renamed": null,
+            "team": null,
+            "changed": true
+        },
+        "visibilityChanged": false
+    }
+}

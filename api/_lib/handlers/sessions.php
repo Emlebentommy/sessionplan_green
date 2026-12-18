@@ -248,10 +248,13 @@ function h_sessions_create(Request $request): ApiResponse
     $errors = [];
     $userId = $request->userId();
     // Ohne data: eine neue Session mit den Standardfeldern; mitgeschickte Daten (Import,
-    // Kopie, Vorlage) nur ins aktuelle Format gebracht (plan_upgrade.php), sonst unverändert.
+    // Kopie, Vorlage) nur ins aktuelle Format gebracht (plan_upgrade.php), sonst unverändert –
+    // bis auf die Person der Eigentümer*in.
     $data = has_prop($body, 'data') && prop($body, 'data') !== null ? prop($body, 'data') : new_session_data();
     if ($data instanceof stdClass) {
         plan_upgrade($data);
+        // Die Eigentümer*in steht von Anfang an bei den Mitwirkenden (member_persons.php).
+        session_data_with_owner_person($data, $userId, (string) ($request->user['name'] ?? ''));
     }
     $json = session_data_json($data, $errors);
     $stats = $data instanceof stdClass ? session_stats(prop($body, 'stats'), $data, $errors) : null;
@@ -448,10 +451,17 @@ function h_session_duplicate(Request $request): ApiResponse
         $data->workshop = new stdClass();
     }
     $data->workshop->title = $title;
+    // Die neue Eigentümer*in steht bei den Mitwirkenden (member_persons.php) – außer die Kopie
+    // würde dadurch zu groß (dann wie bisher ohne).
+    $added = session_data_with_owner_person($data, $userId, (string) ($request->user['name'] ?? ''));
 
     $now = now_iso();
     $id = new_session_id();
     $json = json_encode_stored($data);
+    if ($added && strlen($json) > SP_SESSION_DATA_MAX) {
+        array_pop($data->persons);
+        $json = json_encode_stored($data);
+    }
     unset($data);
     $sourceId = (string) $session['id'];
     $attachmentIds = attachment_ids_in_json($json);
@@ -514,7 +524,7 @@ function h_session_transfer(Request $request): ApiResponse
         if ($before !== null) {
             attachment_quota_check_after_transfer($targetId, $before);
         }
-        q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$id, $targetId]);
+        $wasMember = q('DELETE FROM session_shares WHERE session_id = ? AND user_id = ?', [$id, $targetId])->rowCount() > 0;
         db_upsert('session_shares', ['session_id', 'user_id'], [
             'session_id' => $id,
             'user_id' => $me,
@@ -522,8 +532,14 @@ function h_session_transfer(Request $request): ApiResponse
             'created_at' => now_iso(),
             'created_by' => $targetId,
         ], ['permission']);
-        // Der Verlauf bleibt bei der Session; die neue Eigentümer*in sieht alles.
-        activity_record($id, SpActor::web($me), 'share', [['type' => 'owner.transferred', '_u' => $targetId]], null, false);
+        // Der Verlauf bleibt bei der Session; die neue Eigentümer*in sieht alles. Hatte sie
+        // vorher keinen Zugriff, steht sie danach bei den Mitwirkenden (member_persons.php);
+        // die bisherige Eigentümer*in behält als Bearbeiter*in Zugriff (nichts zu entfernen).
+        $actor = SpActor::web($me);
+        activity_record($id, $actor, 'share', [
+            ['type' => 'owner.transferred', '_u' => $targetId],
+            ...($wasMember ? [] : member_persons_sync($id, $actor, [$targetId], [])),
+        ], null, false);
     };
     $hasAttachments ? blob_locked($transfer) : db_tx($transfer);
     return ok(['session' => session_detail_for($id, $me)]);

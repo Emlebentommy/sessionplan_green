@@ -104,11 +104,15 @@ function h_admin_users_patch(Request $request): ApiResponse
     }
     throw_if_errors($errors);
 
+    $access = null; // true = reaktiviert, false = deaktiviert (Mitwirkende abgleichen)
     if ($updates !== []) {
-        db_locked('users', static function () use ($targetId, $updates): void {
+        db_locked('users', static function () use ($targetId, $updates, &$access): void {
             $before = find_user($targetId);
             if ($before === null) {
                 fail_not_found('Person nicht gefunden.');
+            }
+            if (array_key_exists('is_active', $updates) && (int) $before['is_active'] !== $updates['is_active']) {
+                $access = $updates['is_active'] === 1;
             }
             user_update($targetId, $updates);
             if (active_admin_count() < 1) {
@@ -127,6 +131,11 @@ function h_admin_users_patch(Request $request): ApiResponse
             }
         });
     }
+    if ($access !== null) {
+        // Mitwirkende aller Sessions des Kontos (member_persons.php): reaktiviert → Person
+        // ergänzen, deaktiviert → nirgends eingeplante Person entfernen. Nach dem Commit, je Session.
+        member_persons_account_changed($targetId, SpActor::system($me), $access);
+    }
     return ok(['user' => admin_user_out(find_user($targetId))]);
 }
 
@@ -142,11 +151,14 @@ function h_admin_users_delete(Request $request): ApiResponse
     }
 
     $avatar = null;
-    $transferred = db_locked('users', static function () use ($targetId, $me, &$avatar): int {
+    $affected = [];
+    $transferred = db_locked('users', static function () use ($targetId, $me, &$avatar, &$affected): int {
         $target = find_user($targetId);
         if ($target === null) {
             fail_not_found('Person nicht gefunden.');
         }
+        // Sessions, auf die das Konto Zugriff hatte (Freigaben verschwinden mit dem Konto).
+        $affected = member_persons_account_sessions($targetId);
         if ($target['role'] === 'admin' && (int) $target['is_active']
             && (int) q_val("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1 AND id <> ?", [$targetId]) < 1) {
             fail_validation([], 'Es muss mindestens eine aktive Admin-Person geben.');
@@ -178,6 +190,9 @@ function h_admin_users_delete(Request $request): ApiResponse
     if ($avatar !== null) {
         blob_release([$avatar]); // Profilbild nach dem Commit freigeben
     }
+    // Mitwirkende (member_persons.php): Personen des gelöschten Kontos, die nirgends eingeplant
+    // sind, fallen weg; die Admin-Person bekommt für übernommene Sessions keine Person.
+    member_persons_account_changed($targetId, SpActor::system($me), false, $affected);
     return ok(['ok' => true, 'transferredSessions' => $transferred]);
 }
 

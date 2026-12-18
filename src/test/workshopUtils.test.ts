@@ -119,8 +119,24 @@ describe('updateItemInTree', () => {
 
   it('returns the original structure unchanged when id is not found', () => {
     const a = makeBlock({ id: 'a' });
-    const updated = updateItemInTree([a], 'missing', { title: 'x' });
+    const items = [a];
+    const updated = updateItemInTree(items, 'missing', { title: 'x' });
     expect(updated).toEqual([a]);
+    expect(updated).toBe(items);
+  });
+
+  it('copies only the path to the item: every other item keeps its identity (memoized cards)', () => {
+    const a = makeBlock({ id: 'a' });
+    const leaf = makeBlock({ id: 'leaf' });
+    const sibling = makeBlock({ id: 'sibling' });
+    const group = makeGroup([leaf, sibling], { id: 'g' });
+    const other = makeGroup([makeBlock({ id: 'x' })], { id: 'other' });
+    const updated = updateItemInTree([a, group, other], 'leaf', { notes: 'neu' });
+    expect(updated[0]).toBe(a);
+    expect(updated[2]).toBe(other);
+    expect(updated[1]).not.toBe(group);
+    expect(updated[1].children?.[1]).toBe(sibling);
+    expect(updated[1].children?.[0]).toMatchObject({ id: 'leaf', notes: 'neu' });
   });
 });
 
@@ -195,6 +211,20 @@ describe('calculateBreakoutDuration', () => {
 });
 
 describe('updateGroupDurations', () => {
+  it('keeps items whose durations stay the same (and the list when nothing changes)', () => {
+    const block = makeBlock({ id: 'a', duration: 5 });
+    const group = makeGroup([makeBlock({ duration: 5 }), makeBlock({ duration: 7 })], { id: 'g', duration: 12 });
+    const breakout = makeBreakout([makeBlock({ duration: 4, laneIndex: 0 })], { id: 'bo', lanes: 1, duration: 4 });
+    const items = [block, group, breakout];
+    expect(updateGroupDurations(items)).toBe(items);
+
+    const stale = makeGroup([makeBlock({ duration: 5 })], { id: 'stale', duration: 1 });
+    const mixed = updateGroupDurations([block, stale, group]);
+    expect(mixed[0]).toBe(block);
+    expect(mixed[2]).toBe(group);
+    expect(mixed[1]).toMatchObject({ id: 'stale', duration: 5 });
+  });
+
   it('recomputes group durations from children when not locked', () => {
     const a = makeBlock({ duration: 5 });
     const b = makeBlock({ duration: 7 });

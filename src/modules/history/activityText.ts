@@ -284,9 +284,22 @@ export const describeChange = (
       }))];
     case 'person.added':
     case 'person.removed':
+      // `auto`: the server added or removed it because the account gained or lost access.
+      return [line(t(`change.person.${change.type.slice('person.'.length)}${change.auto === true ? 'Auto' : ''}`, { name: titleOf(change.name, t) }))];
     case 'person.color':
     case 'person.unlinked':
       return [line(t(`change.person.${change.type.slice('person.'.length)}`, { name: titleOf(change.name, t) }))];
+    case 'person.merged': {
+      const account = clean(change.account).trim();
+      const name = titleOf(change.name, t);
+      const sentence = account
+        ? t('change.person.merged', { name, account })
+        : t('change.person.mergedUnknown', { name });
+      // Names of absorbed persons that differ from the survivor's.
+      const others = [...new Set((Array.isArray(change.from) ? change.from : []).map((from) => clean(from).trim()))]
+        .filter((from) => from !== '' && from !== clean(change.name).trim());
+      return [line(others.length > 0 ? `${sentence}${t('change.person.mergedFrom', { from: others.join(', ') })}` : sentence)];
+    }
     case 'person.team': {
       const to = clean(change.to).trim();
       const from = clean(change.from).trim();

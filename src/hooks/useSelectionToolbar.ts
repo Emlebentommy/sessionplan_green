@@ -190,9 +190,11 @@ export const useSelectionToolbar = ({
   // ResizeObserver on the textarea: covers both autoGrow height changes
   // and any external resize of the container. Bumping positionVersion is
   // enough to retrigger the placement effect. Guarded for environments
-  // without ResizeObserver (e.g. jsdom).
+  // without ResizeObserver (e.g. jsdom). Only while the field has the focus
+  // (the toolbar shows only then): cards keep an editor in every empty text
+  // field, and hundreds of idle observers would re-render on every resize.
   useEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined' || !focused) return;
     const textarea = textareaRef.current;
     if (!textarea) return;
     const ro = new ResizeObserver(() => {
@@ -200,7 +202,7 @@ export const useSelectionToolbar = ({
     });
     ro.observe(textarea);
     return () => ro.disconnect();
-  }, [textareaRef]);
+  }, [textareaRef, focused]);
 
   // While the toolbar is visible, any ancestor scroll changes where the
   // selection sits in the viewport (toolbar coordinates use the viewport and no

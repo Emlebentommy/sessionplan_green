@@ -1,0 +1,86 @@
+{
+    "name": "06-use-account-name",
+    "description": "Mit useAccountName bekommt die bleibende Person den (normalisierten) Kontonamen.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "p-anna",
+                "name": "Anni",
+                "color": "#2C8DFE"
+            },
+            {
+                "id": "auto-1",
+                "name": "Anna Berg",
+                "color": "#2C8DFE",
+                "userId": 7
+            }
+        ],
+        "items": []
+    },
+    "args": {
+        "userId": 7,
+        "accountName": "  Anna   Berg ",
+        "useAccountName": true,
+        "ownerId": 1,
+        "personId": "p-anna"
+    },
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "p-anna",
+                    "name": "Anna Berg",
+                    "color": "#2C8DFE",
+                    "userId": 7
+                }
+            ],
+            "items": []
+        },
+        "result": {
+            "personId": "p-anna",
+            "name": "Anna Berg",
+            "absorbed": [
+                {
+                    "id": "auto-1",
+                    "name": "Anna Berg"
+                }
+            ],
+            "linked": true,
+            "renamed": {
+                "from": "Anni",
+                "to": "Anna Berg"
+            },
+            "team": null,
+            "changed": true
+        },
+        "visibilityChanged": false
+    }
+}

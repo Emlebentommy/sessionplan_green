@@ -145,3 +145,44 @@ export const transferSession = async (id: string, userId: number): Promise<Sessi
     method: 'POST',
     body: { userId },
   })).session);
+
+/** Body of {@link linkSessionPerson} (`POST /api/sessions/{id}/persons/link`). */
+export interface LinkSessionPersonInput {
+  /** An account with access (owner or active share). */
+  userId: number;
+  /**
+   * The person (without account, or already linked to `userId`) that will
+   * stand for the account; every other person linked to it is merged into it.
+   * Omitted: the account gets a person if none is linked yet („Hinzufügen“).
+   */
+  personId?: string;
+  /** Rename the person to the account's name (only with `personId`). */
+  useAccountName?: boolean;
+  /** See the module comment; lets a planner recognise its own write. */
+  commitId?: string;
+}
+
+/** Answer of {@link linkSessionPerson}. */
+export interface LinkSessionPersonResult {
+  /** The session for the caller's role (redacted for editors). */
+  session: SessionDetail;
+  /** The person that stands for the account now. */
+  person: { id: string; name: string; userId: number };
+  /** Persons that were merged into it (removed). */
+  mergedPersonIds: string[];
+  /** False: nothing was written (the version stays). */
+  changed: boolean;
+}
+
+/**
+ * `POST /api/sessions/{id}/persons/link` – edit permission. Makes a person
+ * stand for an account with access („Zusammenlegen“) or adds one for it.
+ *
+ * @throws {ApiError} 403 `visibility_owner_only` (an editor's merge would change
+ *   who reads a restricted field; the message is ready to show), 422 with
+ *   `fields.userId` / `fields.personId` (German messages), 404, 413 …
+ */
+export const linkSessionPerson = async (id: string, input: LinkSessionPersonInput): Promise<LinkSessionPersonResult> => {
+  const result = await apiFetch<LinkSessionPersonResult>(`${sessionPath(id)}/persons/link`, { method: 'POST', body: input });
+  return { ...result, session: withCommitId(result.session) };
+};

@@ -2,43 +2,52 @@
  * BlockPreview — The fields of an item on its card: notes and the plan's own
  * fields, the same for blocks, groups, breakouts and blocks in rooms.
  *
- * - One wrapping row of cells, in panel order: notes, then the filled own
- *   fields, each with its name as a small label. Each cell has a width
- *   (`data-width`, see `ownCellWidth` / `notesCellWidth`): content, full, half or third. The
- *   root is a CSS container: halves and thirds stand side by side on wide
- *   cards and below each other on narrow ones (phones, nested cards, print;
- *   `src/index.css`). Narrow rooms (`stackFields`) always use one column.
- * - Below (editable cards only): the empty fields as field-like slots
- *   ("Notizen…", "<Feldname>…"). The row always keeps its place
- *   and only fades in on hover anywhere over the card or on keyboard focus in
- *   it (`group/item` on the card), so nothing moves under the pointer. A text
- *   slot puts the cursor into its field, a link slot opens the link form, a
- *   file slot the file picker.
+ * - One wrapping row of cells, in panel order: notes, then the own fields,
+ *   each with its name as a small label above a value („Notizen“ too as soon
+ *   as the plan has own fields, so side-by-side columns line up). Each cell
+ *   has a width (`data-width`, see `ownCellWidth` / `notesCellWidth`):
+ *   content, full, half or third. The root is a CSS container: halves and
+ *   thirds stand side by side on wide cards and below each other on narrow
+ *   ones (phones, nested cards, print; `src/index.css`). Narrow rooms
+ *   (`stackFields`) use one column for values; empty text fields there are
+ *   short placeholders that share a line.
+ * - Editable cards (not on phones): every text field (notes and own text
+ *   fields) is written to in place (CardTextField). An empty one is an empty
+ *   editor with its placeholder („Notizen …“), invisible until the card is
+ *   hovered or focused but keeping its space, so nothing moves under the
+ *   pointer; touch screens always show it.
+ * - Below (editable cards only): empty link and file fields as slots
+ *   („Links…“). The row keeps its place and fades in with the card's hover or
+ *   focus (`group/item`); a link slot opens the link form, a file slot the
+ *   file picker.
  *
- * Filled fields are edited where they are clicked. Read-only views and phones
- * show only filled fields (phones edit everything in the details drawer).
- * (The former built-in „Material“ is an own field since wave 6.)
+ * Read-only views and phones show only filled fields (phones edit everything
+ * in the details drawer). (The former built-in „Material“ is an own field
+ * since wave 6.)
  */
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { usePlannerReadOnly } from '@/modules/planner/plannerReadOnly';
 import { usePlanFields } from '@/modules/planner/planFields';
 import {
+  MAX_LONGTEXT_LENGTH,
   getFieldValue,
   getFileValues,
   getLinkValues,
+  getTextValue,
   hasFieldValue,
   notesCellWidth,
   ownCellWidth,
   setFieldValue,
 } from '@/lib/plan-fields';
 import type { FieldValue, ItemUpdate, PlanField, WorkshopItem } from '@/types/workshop';
-import { FieldText, InlineEditableField } from './fields/InlineEditableField';
+import { FieldText } from './fields/InlineEditableField';
+import { CardTextField } from './fields/CardTextField';
 import { CustomFieldValue } from './fields/CustomFieldValue';
 import { FieldSlotRow, type FieldSlot } from './fields/FieldSlotRow';
-import { BUILTIN_FIELD_ICONS, FIELD_TYPE_ICONS } from './fields/fieldIcons';
+import { FIELD_TYPE_ICONS } from './fields/fieldIcons';
 import { useFieldUploads } from './fields/useFieldUploads';
 
 interface BlockPreviewProps {
@@ -51,6 +60,9 @@ interface BlockPreviewProps {
   onUpdate?: (updates: ItemUpdate) => void;
 }
 
+/** Own fields holding text (written to in place on editable cards). */
+const isTextField = (field: PlanField) => field.type === 'longtext';
+
 export const BlockPreview = ({
   item,
   showFullText = false,
@@ -60,16 +72,12 @@ export const BlockPreview = ({
 }: BlockPreviewProps) => {
   const isMobile = useIsMobile();
   const readOnly = usePlannerReadOnly();
-  const { fields, builtins } = usePlanFields();
+  const { fields, builtins, fieldAudience } = usePlanFields();
   const canEdit = !!onUpdate && !isMobile && !readOnly;
   const { t } = useTranslation(['fields', 'common']);
-  // The field being edited (opened from its slot or its value): it stays shown while it is
-  // emptied, so the editor keeps its place; null once the editor closes.
-  const [activeKey, setActiveKey] = useState<string | null>(null);
-  const closeActive = (key: string) => () => setActiveKey((current) => (current === key ? null : current));
 
-  // Uploads and added links finish later: they are applied as functions of the item as it is
-  // then (ItemUpdate), so several finishing before the next render all stay.
+  // Typing, uploads and added links are applied as functions of the item as it is then
+  // (ItemUpdate), so edits finishing before the next render all stay.
   const itemRef = useRef(item);
   itemRef.current = item;
   const onUpdateRef = useRef(onUpdate);
@@ -90,65 +98,83 @@ export const BlockPreview = ({
   });
 
   const notes = item.notes || '';
-  const notesActive = !!notes || (canEdit && activeKey === 'notes');
   const notesName = t('common:dialog.notes');
+  // „Notizen“ gets its label as soon as there are own fields: the columns line up.
+  const notesLabelled = fields.length > 0;
+  const notesWidth = notesCellWidth(builtins.notes.width);
+  const hasNotes = notes.trim() !== '';
 
-  const filledFields = fields.filter((field) =>
-    hasFieldValue(getFieldValue(item, field)) ||
-    (canEdit && activeKey === field.id && field.type === 'longtext') ||
-    (uploads.pending[field.id]?.length ?? 0) > 0,
-  );
+  const isFilled = (field: PlanField) =>
+    hasFieldValue(getFieldValue(item, field)) || (uploads.pending[field.id]?.length ?? 0) > 0;
+  // Editors write to every text field in place; links and files show when filled (else a slot).
+  const shownFields = fields.filter((field) => (canEdit && isTextField(field)) || isFilled(field));
 
   const slots: FieldSlot[] = [];
   if (canEdit) {
-    if (!notesActive) slots.push({ key: 'notes', name: notesName, type: 'longtext', icon: BUILTIN_FIELD_ICONS.notes });
     for (const field of fields) {
-      if (filledFields.includes(field)) continue;
+      if (isTextField(field) || isFilled(field)) continue;
       // Without uploads there is nothing a file slot could do.
       if (field.type === 'file' && !uploads.canUpload) continue;
       slots.push({ key: field.id, name: field.name, type: field.type, icon: FIELD_TYPE_ICONS[field.type] });
     }
   }
 
-  const hasCells = notesActive || filledFields.length > 0;
+  const showNotes = canEdit || hasNotes;
+  const hasCells = showNotes || shownFields.length > 0;
   if (!hasCells && slots.length === 0) return null;
 
-  const notesField = canEdit ? (
-    <InlineEditableField
-      value={notes}
-      onChange={(v) => onUpdate!({ notes: v })}
-      showFullText={showFullText}
-      multiline
-      startFocused={activeKey === 'notes'}
-      onEditStart={() => setActiveKey('notes')}
-      onBlur={closeActive('notes')}
-      label={notesName}
-    />
-  ) : (
-    <FieldText value={notes} showFullText={showFullText} />
+  const readOnlyNotes = (
+    <div className="field-cell text-sm text-muted-foreground" data-width={notesWidth} data-builtin-field="notes">
+      {notesLabelled && (
+        <span className="block truncate text-xs font-medium text-muted-foreground/90" aria-hidden="true">{notesName}</span>
+      )}
+      <div role="group" aria-label={notesName} className="min-w-0">
+        <FieldText value={notes} showFullText={showFullText} />
+      </div>
+    </div>
   );
 
   const cellsRow = hasCells && (
-    <div className={cn('field-cells-row flex gap-x-4 gap-y-1.5', stackFields ? 'flex-col' : 'flex-wrap')}>
-      {notesActive && (
-        <div className="field-cell text-sm text-muted-foreground" data-width={notesCellWidth(builtins.notes.width)} data-builtin-field="notes">
-          {notesField}
-        </div>
-      )}
-      {filledFields.map((field) => (
+    <div className={cn('field-cells-row flex flex-wrap gap-x-4 gap-y-1.5', stackFields && 'field-cells-row--stacked')}>
+      {showNotes && (canEdit ? (
+        <CardTextField
+          itemId={item.id}
+          fieldKey="notes"
+          name={notesName}
+          value={notes}
+          width={notesWidth}
+          labelled={notesLabelled}
+          showFullText={showFullText}
+          compactGhost={stackFields}
+          onChange={(value) => onUpdateRef.current?.({ notes: value })}
+        />
+      ) : readOnlyNotes)}
+      {shownFields.map((field) => (canEdit && isTextField(field) ? (
+        <CardTextField
+          key={field.id}
+          itemId={item.id}
+          fieldKey={field.id}
+          name={field.name}
+          value={getTextValue(item, field)}
+          width={ownCellWidth(field)}
+          labelled
+          restriction={fieldAudience?.(field) ?? null}
+          showFullText={showFullText}
+          compactGhost={stackFields}
+          maxLength={MAX_LONGTEXT_LENGTH}
+          onChange={(value) => onUpdateRef.current?.((current) => setFieldValue(current, field.id, value))}
+        />
+      ) : (
         <CustomFieldValue
           key={field.id}
           field={field}
           item={item}
           width={ownCellWidth(field)}
           showFullText={showFullText}
-          onChange={canEdit ? (value) => onUpdate!(setFieldValue(item, field.id, value)) : undefined}
-          startFocused={activeKey === field.id}
-          onEditStart={() => setActiveKey(field.id)}
-          onEditEnd={closeActive(field.id)}
+          onChange={canEdit ? (value) => onUpdateRef.current?.((current) => setFieldValue(current, field.id, value)) : undefined}
           uploads={canEdit ? uploads : undefined}
         />
-      ))}
+      )))}
     </div>
   );
 
@@ -160,7 +186,6 @@ export const BlockPreview = ({
           slots={slots}
           itemTitle={item.title}
           iconOnly={compactSlots}
-          onActivateText={setActiveKey}
           onAddLink={(key, link) => appendValue(key, (current, field) => [...getLinkValues(current, field), link])}
           onPickFiles={uploads.pickFiles}
         />

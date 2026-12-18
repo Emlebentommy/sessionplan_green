@@ -89,6 +89,7 @@ import { isWideView } from '@/lib/plan-layout';
 import { PlanTeamsContext } from '@/modules/planner/planTeams';
 import { NO_MEMBERS, PlanMembersContext, planMembersOf } from '@/modules/planner/planMembers';
 import { PlanPeopleActionsContext, type PlanPeopleActions } from '@/modules/planner/planPeople';
+import { PlannerTextBurstContext, type PlannerTextBurst } from '@/modules/planner/plannerTextBurst';
 import { useSessionMembers } from '@/hooks/useSessionMembers';
 import { PlanFieldsContext, type PlanFieldsContextValue } from '@/modules/planner/planFields';
 import {
@@ -146,6 +147,7 @@ const TOUCH_DRAG_ACTIVATION_DELAY_MS = 250;
 const TOUCH_DRAG_ACTIVATION_TOLERANCE_PX = 5;
 /** No fields hidden from this person (stable reference for memoised checks). */
 const NO_AUDIENCES: FieldVisibility[] = [];
+const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
 
 interface SharingState {
   isPublic: boolean;
@@ -238,6 +240,8 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     undo,
     undoStep,
     redo,
+    beginTextBurst,
+    endTextBurst,
     canUndo,
     canRedo,
     latestUndoKey,
@@ -432,19 +436,22 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
   // Nothing can be dragged in a read-only plan: its drags never get far enough
   // to start (and it renders no drag handles for the keyboard). The sensors
   // themselves stay, DndContext expects the same ones on every render.
+  // Options memoized: new sensors would give every draggable card a new dnd-kit context
+  // (all cards render again on each keystroke).
+  const pointerSensorOptions = useMemo(
+    () => ({ activationConstraint: { distance: readOnly ? Infinity : POINTER_DRAG_ACTIVATION_DISTANCE_PX } }),
+    [readOnly],
+  );
+  const touchSensorOptions = useMemo(() => ({
+    activationConstraint: readOnly
+      ? { distance: Infinity }
+      : { delay: TOUCH_DRAG_ACTIVATION_DELAY_MS, tolerance: TOUCH_DRAG_ACTIVATION_TOLERANCE_PX },
+  }), [readOnly]);
   const sensors = useSensors(
     // A PointerSensor (also for touch) that asks a sideways swipe of person/team rows on touch.
-    useSensor(PlannerPointerSensor, {
-      activationConstraint: { distance: readOnly ? Infinity : POINTER_DRAG_ACTIVATION_DISTANCE_PX },
-    }),
-    useSensor(TouchSensor, {
-      activationConstraint: readOnly
-        ? { distance: Infinity }
-        : { delay: TOUCH_DRAG_ACTIVATION_DELAY_MS, tolerance: TOUCH_DRAG_ACTIVATION_TOLERANCE_PX },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
+    useSensor(PlannerPointerSensor, pointerSensorOptions),
+    useSensor(TouchSensor, touchSensorOptions),
+    useSensor(KeyboardSensor, KEYBOARD_SENSOR_OPTIONS),
   );
 
   // A library entry with material (the own field „Material“ since wave 6) in a plan without that
@@ -680,6 +687,8 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     () => (canEdit ? { assignPersons, unassignPersons, assignTeam, createPersonOnItem } : {}),
     [canEdit, assignPersons, unassignPersons, assignTeam, createPersonOnItem],
   );
+  // Typing into a text field of an item (card fields, titles) is one undo step per burst.
+  const textBurst = useMemo<PlannerTextBurst>(() => ({ begin: beginTextBurst, end: endTextBurst }), [beginTextBurst, endTextBurst]);
 
   const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
   const dayIds = useMemo(() => days.map((day) => day.id), [days]);
@@ -782,6 +791,11 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     personTeamWarning: sessionId && !isOwner ? personTeamWarning : undefined,
     onPeopleDrop: handlePeopleDrop,
   });
+  // Memoized: the cards read it, and a new object would render all of them on each keystroke.
+  const dragDropValue = useMemo(
+    () => ({ activeId, activeData, activeParentId, dropIndicator, isDuplicating }),
+    [activeId, activeData, activeParentId, dropIndicator, isDuplicating],
+  );
 
   const shortcuts = usePlannerShortcuts({
     blockTypes: activeDay.blockTypes,
@@ -896,6 +910,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
     <PlanMembersContext.Provider value={planMembers}>
     <PlanFieldsContext.Provider value={planFieldsValue}>
     <PlanPeopleActionsContext.Provider value={planPeopleActions}>
+    <PlannerTextBurstContext.Provider value={textBurst}>
     <DndContext
       sensors={sensors}
       collisionDetection={customCollisionDetection}
@@ -906,7 +921,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <DragDropProvider value={{ activeId, activeData, activeParentId, dropIndicator, isDuplicating }}>
+      <DragDropProvider value={dragDropValue}>
         {/* Planner chrome stays at the top. */}
         <div
           ref={plannerHeaderRef}
@@ -1183,6 +1198,7 @@ export const WorkshopPlanner = ({ source, previewBanner = null, onBackToCurrent,
       )}
     </DndContext>
     {isDraggingJson && <FileDropOverlay label={t('planner.dropJsonToImport')} />}
+    </PlannerTextBurstContext.Provider>
     </PlanPeopleActionsContext.Provider>
     </PlanFieldsContext.Provider>
     </PlanMembersContext.Provider>

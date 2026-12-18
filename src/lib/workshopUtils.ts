@@ -136,15 +136,24 @@ export const updateItemInTree = (
   id: string,
   updates: ItemUpdate
 ): WorkshopItem[] => {
-  return items.map(item => {
+  // Only the path to the item is copied: every other item (and list) stays the same object,
+  // so the cards of untouched items need not render again (memoized timeline rows).
+  let changed = false;
+  const next = items.map(item => {
     if (item.id === id) {
+      changed = true;
       return { ...item, ...(typeof updates === 'function' ? updates(item) : updates) };
     }
     if (item.children) {
-      return { ...item, children: updateItemInTree(item.children, id, updates) };
+      const children = updateItemInTree(item.children, id, updates);
+      if (children !== item.children) {
+        changed = true;
+        return { ...item, children };
+      }
     }
     return item;
   });
+  return changed ? next : items;
 };
 
 /**
@@ -326,26 +335,32 @@ export const removeBreakoutLane = (
  * Updates group and breakout duration based on children, if not locked
  */
 export const updateGroupDurations = (items: WorkshopItem[]): WorkshopItem[] => {
-  return items.map(item => {
+  // Items whose duration and children stay as they are keep their identity (see updateItemInTree).
+  let changed = false;
+  const next = items.map(item => {
     // Update children first (recursive)
-    const updatedItem = item.children 
-      ? { ...item, children: updateGroupDurations(item.children) }
-      : item;
-    
+    let updatedItem = item;
+    if (item.children) {
+      const children = updateGroupDurations(item.children);
+      if (children !== item.children) updatedItem = { ...item, children };
+    }
+
     // Update duration if it's a group and not locked
     if (updatedItem.type === 'group' && !updatedItem.durationLocked && updatedItem.children) {
       const childrenDuration = calculateChildrenDuration(updatedItem.children);
-      return { ...updatedItem, duration: childrenDuration };
+      if (childrenDuration !== updatedItem.duration) updatedItem = { ...updatedItem, duration: childrenDuration };
     }
-    
+
     // Update duration if it's a breakout and not locked
     if (updatedItem.type === 'breakout' && !updatedItem.durationLocked && updatedItem.children) {
       const maxLaneDuration = calculateBreakoutDuration(updatedItem);
-      return { ...updatedItem, duration: maxLaneDuration };
+      if (maxLaneDuration !== updatedItem.duration) updatedItem = { ...updatedItem, duration: maxLaneDuration };
     }
-    
+
+    if (updatedItem !== item) changed = true;
     return updatedItem;
   });
+  return changed ? next : items;
 };
 
 /** A valid default duration of a category: a whole number of minutes from 1 to 1440. */

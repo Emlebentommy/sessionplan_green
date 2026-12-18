@@ -252,11 +252,14 @@ describe('breakout rooms in „Breite Ansicht“', () => {
     // The empty cell of the last row takes the add action.
     expect(rooms().querySelector('[data-add-room-cell]')).not.toBeNull();
     expect(rooms().querySelector('[data-add-room-edge]')).toBeNull();
-    // 422 px per room (≥ 26rem): fields side by side and empty fields with their names.
+    // 422 px per room (≥ 26rem): fields side by side and empty text fields in place, at their width.
     expect(lane(0)).toHaveAttribute('data-wide-room');
     const firstRoomCard = lane(0).querySelector<HTMLElement>('[data-item-id="r0"]')!;
-    expect(firstRoomCard.querySelector('.field-cells-row')).not.toHaveClass('flex-col');
-    expect(firstRoomCard.querySelector('[data-field-slot="f-empty"]')).toHaveTextContent('Ort…');
+    expect(firstRoomCard.querySelector('.field-cells-row')).not.toHaveClass('field-cells-row--stacked');
+    const ghost = firstRoomCard.querySelector('[data-field-id="f-empty"]')!;
+    expect(ghost).toHaveAttribute('data-field-state', 'ghost');
+    expect(ghost).not.toHaveClass('card-text-field--compact');
+    expect(ghost.querySelector('textarea')).toHaveAttribute('aria-label', 'Ort');
   });
 
   it('narrow rooms keep one column of fields (4 rooms at 1332 px: 4 side by side, 313 px each)', async () => {
@@ -267,11 +270,12 @@ describe('breakout rooms in „Breite Ansicht“', () => {
     await waitFor(() => expect(rooms()).toHaveAttribute('data-room-cols', '4'));
     expect(rooms().style.gridTemplateRows).toBe('');
     expect(lane(0)).not.toHaveAttribute('data-wide-room');
-    expect(lane(0).querySelector('.field-cells-row')).toHaveClass('flex-col');
-    // Icon-only empty-field slots (the name stays in the label).
-    const slot = lane(0).querySelector('[data-field-slot="f-empty"]')!;
-    expect(slot).toHaveTextContent('');
-    expect(slot).toHaveAttribute('aria-label');
+    expect(lane(0).querySelector('.field-cells-row')).toHaveClass('field-cells-row--stacked');
+    // Empty text fields as short placeholders that share a line.
+    const ghost = lane(0).querySelector('[data-field-id="f-empty"]')!;
+    expect(ghost).toHaveAttribute('data-field-state', 'ghost');
+    expect(ghost).toHaveClass('card-text-field--compact');
+    expect(ghost.querySelector('textarea')).toHaveAttribute('aria-label', 'Ort');
   });
 
   it('keeps the usual layout without the setting, below lg, or before anything is measured', async () => {
@@ -283,14 +287,14 @@ describe('breakout rooms in „Breite Ansicht“', () => {
     expect(rooms().style.gridTemplateColumns).toBe('');
     expect(rooms().style.gridTemplateRows).toBe('repeat(3, auto)');
     expect(lane(0)).not.toHaveAttribute('data-wide-room');
-    expect(lane(0).querySelector('.field-cells-row')).toHaveClass('flex-col');
+    expect(lane(0).querySelector('.field-cells-row')).toHaveClass('field-cells-row--stacked');
     stopServing();
 
     setScreenWidth(900);
     open(breakoutPlan(5, { wide: true }));
     await screen.findByDisplayValue('Raum-Block 4');
     expect(rooms()).not.toHaveAttribute('data-room-cols');
-    expect(lane(0).querySelector('.field-cells-row')).toHaveClass('flex-col');
+    expect(lane(0).querySelector('.field-cells-row')).toHaveClass('field-cells-row--stacked');
     stopServing();
 
     setScreenWidth(1600);

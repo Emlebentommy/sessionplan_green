@@ -137,13 +137,18 @@
     "person": {
       "added": "Added person “{{name}}”",
       "removed": "Removed person “{{name}}”",
+      "addedAuto": "Added “{{name}}” to the cast automatically",
+      "removedAuto": "Removed “{{name}}” automatically – no access any more",
       "renamed": "Renamed person “{{from}}” to “{{to}}”",
       "color": "Changed the colour of “{{name}}”",
       "teamJoined": "Moved “{{name}}” to team “{{team}}”",
       "teamLeft": "Took “{{name}}” out of team “{{team}}”",
       "linked": "Linked “{{name}}” to the account of {{account}}",
       "linkedUnknown": "Linked “{{name}}” to an account",
-      "unlinked": "Unlinked “{{name}}”"
+      "unlinked": "Unlinked “{{name}}”",
+      "merged": "Merged “{{name}}” with the account of {{account}}",
+      "mergedUnknown": "Merged “{{name}}” with an account",
+      "mergedFrom": " (also “{{from}}” before)"
     },
     "team": {
       "added": "Created team “{{name}}”",

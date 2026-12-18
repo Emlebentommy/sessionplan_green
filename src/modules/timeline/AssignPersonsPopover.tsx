@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Check, Plus, Search, Users } from 'lucide-react';
 import { PopoverContent } from '@/components/primitives/popover';
 import { Input } from '@/components/primitives/input';
+import { InactivePersonBadge } from '@/components/atoms/InactivePersonBadge';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
 import { UserAvatar } from '@/components/atoms/UserAvatar';
 import {
@@ -176,13 +177,22 @@ export const AssignPersonsPopover = ({ item, persons }: AssignPersonsPopoverProp
         );
         break;
       case 'person': {
-        const shown = personDisplay(option.person, teams, planMembers.byId, t);
+        const shown = personDisplay(option.person, teams, planMembers.byId, t, planMembers.loaded);
         content = (
           <>
             <span className="shrink-0" aria-hidden="true">
-              <PersonAvatar name={option.person.name} color={option.person.color} imageUrl={shown.imageUrl} size="xs" title="" />
+              <PersonAvatar
+                name={option.person.name}
+                color={option.person.color}
+                imageUrl={shown.imageUrl}
+                size="xs"
+                title=""
+                className={shown.inactive ? 'person-avatar--inactive' : undefined}
+              />
             </span>
-            <span className="min-w-0 flex-1 truncate">{option.person.name}</span>
+            <span className={cn('min-w-0 flex-1 truncate', shown.inactive && 'person-name--inactive')}>{option.person.name}</span>
+            {/* Still assignable: the person stays in the plan, only its account has no access any more. */}
+            {shown.inactive && <InactivePersonBadge />}
           </>
         );
         break;

@@ -132,8 +132,14 @@ function history_has_items(mixed $data): bool
  * Aktivitätsprotokoll. Fehler der Datenbank lassen das Speichern scheitern
  * (alles oder nichts); ein Fehler im reinen Vergleich wird zur Sammeländerung.
  *
+ * Optionen für Schreibwege des Servers selbst (member_persons.php):
+ * 'activity' => false legt nur die Versionen an, ohne Protokolleintrag (der
+ * Aufrufer nimmt die Änderungen in seinen Eintrag); 'records' ersetzt den
+ * Vergleich durch diese Records; 'mergeable' => false legt dafür einen
+ * eigenen, nie zusammengefassten Eintrag an.
+ *
  * @param array<string,mixed> $stored gespeicherte Zeile vor dem Schreiben (session_prepare_write())
- * @param array{beforeAi?: bool} $options
+ * @param array{beforeAi?: bool, activity?: bool, records?: list<array<string,mixed>>, mergeable?: bool} $options
  */
 function history_after_write(string $sessionId, SpActor $actor, array $stored, string $newJson, string $now, array $options = []): void
 {
@@ -167,6 +173,13 @@ function history_after_write(string $sessionId, SpActor $actor, array $stored, s
         }
     }
     unset($oldJson);
+    if (($options['activity'] ?? true) === false) {
+        return;
+    }
+    if (isset($options['records'])) {
+        activity_record($sessionId, $actor, 'edit', $options['records'], $now, $options['mergeable'] ?? true);
+        return;
+    }
     // Beide Seiten im aktuellen Format vergleichen (plan_upgrade.php): Sonst erschiene die
     // Datenformat-Umstellung eines alten Stands als Änderung der schreibenden Person.
     plan_upgrade($old);
@@ -864,8 +877,9 @@ function activity_changes_out(array $stored, ?Closure $context, array $users, ar
 
 /**
  * Konten in einem Record auflösen: share.* und owner.transferred nennen die
- * Person (null = gelöscht); person.linked nennt das Konto nur, wenn es
- * Zugriff auf die Session hat (sonst ließen sich beliebige Kontonamen erfragen).
+ * Person (null = gelöscht); person.linked und person.merged nennen das Konto
+ * nur, wenn es Zugriff auf die Session hat (sonst ließen sich beliebige
+ * Kontonamen erfragen).
  *
  * @param array<int,array{name: string, avatar: ?string}> $users
  * @param array<int,true> $members
@@ -876,7 +890,7 @@ function history_record_resolve(array $r, array $users, array $members): array
     if (isset($r['_u'])) {
         $r['name'] = $users[(int) $r['_u']]['name'] ?? null;
     }
-    if (($r['type'] ?? null) === 'person.linked') {
+    if (in_array($r['type'] ?? null, ['person.linked', 'person.merged'], true)) {
         $account = (int) ($r['_a'] ?? 0);
         $r['account'] = isset($members[$account]) ? ($users[$account]['name'] ?? null) : null;
     }

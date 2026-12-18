@@ -35,6 +35,10 @@ interface FormattedTextFieldProps {
   /** Extra attributes rendered onto the underlying <textarea>, e.g. data-*
    *  hooks used by global keyboard shortcuts (focusSessionElement). */
   dataAttributes?: Record<string, string>;
+  /** The textarea got the focus. */
+  onFocus?: () => void;
+  /** Most characters the textarea takes (the browser cuts longer input). */
+  maxLength?: number;
 }
 
 // Backdrop token styles. IMPORTANT: these must never change text METRICS
@@ -91,9 +95,24 @@ export const FormattedTextField = ({
   id,
   className,
   dataAttributes,
+  onFocus,
+  maxLength,
 }: FormattedTextFieldProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
+  // The value this field reported last, and where its caret was: a value that
+  // arrives from elsewhere while it has the focus (someone else's edit, undo)
+  // keeps the caret where it was instead of the browser's jump to the end.
+  const lastEmittedRef = useRef(value);
+  const lastSelectionRef = useRef<{ start: number; end: number } | null>(null);
+  const emit = (next: string) => {
+    lastEmittedRef.current = next;
+    onChange(next);
+  };
+  const rememberSelection = () => {
+    const el = textareaRef.current;
+    if (el) lastSelectionRef.current = { start: el.selectionStart, end: el.selectionEnd };
+  };
 
   const {
     setFocused,
@@ -111,7 +130,7 @@ export const FormattedTextField = ({
   const { handleKeyDown, handleBold, handleItalic, handleLink } = useFormattingActions({
     textareaRef,
     multiline,
-    onChange,
+    onChange: emit,
     scheduleSelectionStateUpdate,
   });
 
@@ -125,13 +144,31 @@ export const FormattedTextField = ({
   const whiteSpaceClass = multiline ? 'whitespace-pre-wrap break-words' : 'whitespace-pre overflow-x-auto';
   const textAlignClass = align === 'right' ? 'text-right' : 'text-left';
 
+  // An empty field is one row high (rows=1) and is not measured: cards keep
+  // an empty editor in every empty text field, and a forced layout for each
+  // of them would slow down opening a large plan.
   useEffect(() => {
     if (autoGrow && textareaRef.current) {
       const el = textareaRef.current;
+      if (!value) {
+        if (el.style.height) el.style.height = '';
+        return;
+      }
       el.style.height = 'auto';
       el.style.height = `${el.scrollHeight}px`;
     }
   }, [autoGrow, value]);
+
+  // A value from elsewhere while this field has the focus: keep the caret.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (value === lastEmittedRef.current) return;
+    lastEmittedRef.current = value;
+    const selection = lastSelectionRef.current;
+    if (!el || !selection || document.activeElement !== el) return;
+    const start = Math.min(selection.start, value.length);
+    el.setSelectionRange(start, Math.max(start, Math.min(selection.end, value.length)));
+  }, [value]);
 
   // Scroll-sync parity: the backdrop must be exactly as tall (and no taller)
   // than the textarea's scrollable client area, otherwise the 1:1 scrollTop
@@ -154,6 +191,11 @@ export const FormattedTextField = ({
     const textarea = textareaRef.current;
     const backdrop = backdropRef.current;
     if (!textarea || !backdrop) return;
+    // Nothing to align without text (and no forced layout for empty fields).
+    if (!value) {
+      if (backdrop.style.width) backdrop.style.width = '';
+      return;
+    }
     const scrollbarSpace = textarea.offsetWidth - textarea.clientWidth;
     if (scrollbarSpace > 0) {
       const width = `${textarea.clientWidth}px`;
@@ -200,7 +242,8 @@ export const FormattedTextField = ({
     // pushing our read to setTimeout(0) we observe the restored selection,
     // so hasSelection stays correct and the toolbar never flashes off
     // mid-apply.
-    onChange(e.target.value);
+    emit(e.target.value);
+    rememberSelection();
     scheduleSelectionStateUpdate();
   };
 
@@ -270,20 +313,23 @@ export const FormattedTextField = ({
           {...(dataAttributes ?? {})}
           value={value}
           placeholder={placeholder}
+          maxLength={maxLength}
           autoFocus={autoFocus}
           rows={autoGrow ? 1 : rows || 1}
           onChange={handleChange}
           onScroll={handleScroll}
           onKeyDown={handleKeyDown}
-          onSelect={updateSelectionState}
-          onMouseUp={updateSelectionState}
-          onKeyUp={updateSelectionState}
+          onSelect={() => { rememberSelection(); updateSelectionState(); }}
+          onMouseUp={() => { rememberSelection(); updateSelectionState(); }}
+          onKeyUp={() => { rememberSelection(); updateSelectionState(); }}
           // Touch: native selection handles on iOS/Android commit on
           // pointerup, which doesn't fire mouseup consistently. Scheduling
           // the refresh keeps the toolbar in sync with selection-handle
           // drags.
           onPointerUp={() => scheduleSelectionStateUpdate()}
           onFocus={() => {
+            onFocus?.();
+            rememberSelection();
             setFocused(true);
             // Refresh both selection-derived pieces of state from the DOM
             // so they stay in sync (a selection could exist on mount, e.g.

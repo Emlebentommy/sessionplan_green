@@ -60,7 +60,7 @@ export const LanePersonPicker = ({ persons, selectedIds, onToggle, teams = [] }:
           {groupIndex > 0 && <span aria-hidden className="w-px self-stretch bg-border" data-team-divider />}
           {group.persons.map((person) => {
             const isSelected = selectedIds.includes(person.id);
-            const shown = personDisplay(person, teams, members.byId, t);
+            const shown = personDisplay(person, teams, members.byId, t, members.loaded);
             return (
               <PersonAvatar
                 key={person.id}
@@ -71,6 +71,7 @@ export const LanePersonPicker = ({ persons, selectedIds, onToggle, teams = [] }:
                 selected={isSelected}
                 dimmed={!isSelected}
                 title={shown.title}
+                inactiveLabel={shown.inactive ? t('people.inactive') : null}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggle(person.id);

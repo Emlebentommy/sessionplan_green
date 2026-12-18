@@ -1,0 +1,92 @@
+{
+    "name": "03-keep-lane",
+    "description": "In einem Raum (lanePersons) eingeplant: bleibt.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "auto-7",
+                "name": "Bea",
+                "color": "#2C8DFE",
+                "userId": 7
+            }
+        ],
+        "items": [
+            {
+                "id": "br",
+                "type": "breakout",
+                "title": "R",
+                "duration": 5,
+                "blockTypeId": null,
+                "notes": "",
+                "lanes": 2,
+                "lanePersons": {
+                    "1": [
+                        "auto-7"
+                    ]
+                },
+                "children": []
+            }
+        ]
+    },
+    "lost": [
+        7
+    ],
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "auto-7",
+                    "name": "Bea",
+                    "color": "#2C8DFE",
+                    "userId": 7
+                }
+            ],
+            "items": [
+                {
+                    "id": "br",
+                    "type": "breakout",
+                    "title": "R",
+                    "duration": 5,
+                    "blockTypeId": null,
+                    "notes": "",
+                    "lanes": 2,
+                    "lanePersons": {
+                        "1": [
+                            "auto-7"
+                        ]
+                    },
+                    "children": []
+                }
+            ]
+        },
+        "removed": []
+    }
+}

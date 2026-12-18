@@ -25,6 +25,7 @@ import { Label } from '@/components/primitives/label';
 import { Switch } from '@/components/primitives/switch';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
 import { Check, Lock, Unlock, Trash2, Plus, Users } from 'lucide-react';
+import { InactivePersonBadge } from '@/components/atoms/InactivePersonBadge';
 import { PersonAvatar } from '@/components/atoms/PersonAvatar';
 import { UserAvatar } from '@/components/atoms/UserAvatar';
 import { DEFAULT_LANES, MIN_LANES, MAX_LANES, DEFAULT_PERSON_COLOR } from '@/lib/workshopDefaults';
@@ -211,7 +212,7 @@ export const BlockEditDialog = ({
 
   const renderPersonChip = (person: Person) => {
     const isSelected = (formData.personIds || []).includes(person.id);
-    const shown = personDisplay(person, teams, planMembers.byId, t);
+    const shown = personDisplay(person, teams, planMembers.byId, t, planMembers.loaded);
     return (
       // Every person of the plan is offered here; only checked ones
       // are assigned, the others stay muted and dashed.
@@ -237,9 +238,10 @@ export const BlockEditDialog = ({
           imageUrl={shown.imageUrl}
           title={shown.title}
           size="xs"
-          className={isSelected ? undefined : 'opacity-40'}
+          className={cn(isSelected ? undefined : 'opacity-40', shown.inactive && 'person-avatar--inactive')}
         />
-        <span className="text-sm">{person.name}</span>
+        <span className={cn('text-sm', shown.inactive && 'person-name--inactive')}>{person.name}</span>
+        {shown.inactive && <InactivePersonBadge />}
         {isSelected && <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />}
       </Button>
     );

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { getFileValues, getLinkValues, getTextValue, ownCellWidth, type CellWidth } from '@/lib/plan-fields';
 import type { AttachmentRef, LinkValue, PlanField } from '@/types/workshop';
-import { FieldText, InlineEditableField } from './InlineEditableField';
+import { FieldText } from './InlineEditableField';
 import { LinkFieldValue } from './LinkFieldValue';
 import { FileFieldValue } from './FileFieldValue';
 import type { FieldUploads } from './useFieldUploads';
@@ -13,23 +13,18 @@ interface CustomFieldValueProps {
   /** Width of the cell on the card (default: the field's own, see `ownCellWidth`). */
   width?: CellWidth;
   showFullText: boolean;
-  /** Without it the value is only shown. */
-  onChange?: (value: string | LinkValue[] | AttachmentRef[]) => void;
-  /** Text field opened from its slot: the editor starts focused. */
-  startFocused?: boolean;
-  /** The text editor opened from a click on the value. */
-  onEditStart?: () => void;
-  /** The text editor closed (the slot may take over again when it is empty). */
-  onEditEnd?: () => void;
+  /** Without it the value is only shown. Links and files only: text is written to in CardTextField. */
+  onChange?: (value: LinkValue[] | AttachmentRef[]) => void;
   /** Uploads of the card (file fields). */
   uploads?: FieldUploads;
 }
 
 /**
  * One filled own field on a card: its name as a small label above the value
- * (with a lock when the field is restricted to some people). Text is edited
- * in place like the notes; links and files as chips. A cell of BlockPreview's
- * field row (`field-cell`, sized by `data-width`).
+ * (with a lock when the field is restricted to some people). Links and files
+ * as chips (editable when `onChange` is given); text as plain formatted text
+ * (read-only views and phones; editable cards use CardTextField). A cell of
+ * BlockPreview's field row (`field-cell`, sized by `data-width`).
  */
 export const CustomFieldValue = ({
   field,
@@ -37,9 +32,6 @@ export const CustomFieldValue = ({
   width = ownCellWidth(field),
   showFullText,
   onChange,
-  startFocused = false,
-  onEditStart,
-  onEditEnd,
   uploads,
 }: CustomFieldValueProps) => {
   let value: ReactNode;
@@ -55,19 +47,6 @@ export const CustomFieldValue = ({
         onChange={onChange}
         onPick={canUpload ? () => uploads.pickFiles(field.id) : undefined}
         onDropFiles={canUpload ? (files) => void uploads.uploadFiles(field.id, files) : undefined}
-      />
-    );
-  } else if (onChange) {
-    value = (
-      <InlineEditableField
-        value={getTextValue(item, field)}
-        onChange={onChange}
-        showFullText={showFullText}
-        multiline
-        startFocused={startFocused}
-        onEditStart={onEditStart}
-        onBlur={onEditEnd}
-        label={field.name}
       />
     );
   } else {

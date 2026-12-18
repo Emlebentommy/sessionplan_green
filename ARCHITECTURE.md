@@ -218,6 +218,24 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   wird nichts angeboten (`canUnlink = linked && members.loaded && !member` in
   `PersonsPanel`). Das ist eine Regel der Oberfläche: Mutation, Server und MCP lassen das
   Lösen weiter zu (es schränkt nur ein).
+- **Konten mit Zugriff als Mitwirkende** (Server, `api/_lib/member_persons.php`, Welle 6): Der
+  Server legt bei jedem Zugriffs-Ereignis selbst eine verknüpfte Person an – neue Session auf
+  jedem Weg (die Owner-Person), neue Freigabe, Beitritt über den Bearbeiten-Link, Übertragen an
+  jemanden ohne Zugriff, Reaktivieren eines Kontos – und entfernt sie beim Zugriffsverlust
+  (Freigabe entzogen, Verlassen, Konto deaktiviert oder gelöscht), aber nur, wenn sie nirgends
+  erwähnt ist (`personIds`, `lanePersons`, `visibleTo.personIds`) und in keinem Team ist; sonst
+  bleibt sie (im Client „Inaktiv“) und steht bei erneutem Zugriff wieder für das Konto. Nie über
+  den Namen, nie doppelt; eine gelöschte Person bleibt gelöscht bis zum nächsten Zugriffsgewinn.
+  Diese Schreibvorgänge ändern nur `data.persons` (Anhängen am Ende, Entfernen) plus `version`
+  (ohne `updatedAt`, ohne `commitId`) in der Transaktion des Ereignisses, mit automatischer
+  Tagesversion und `person.added`/`person.removed` mit `auto: true` im Protokolleintrag des
+  Ereignisses – so übernehmen offene Planer sie ohne Konfliktmeldung (`src/lib/planRebase.ts`,
+  Strategie „nur Personen“). Wer eingeschränkte Felder liest, ändert sich dadurch nie. Der
+  öffentliche Link lässt nirgends eingeplante Personen mit Konto weg. Zusammenlegen einer Person
+  ohne Konto mit einem Konto: `POST /api/sessions/{id}/persons/link` (Owner und Bearbeitende;
+  wer nicht Eigentümer\*in ist, nur ohne Änderung daran, wer eingeschränkte Felder liest – sonst
+  403 `visibility_owner_only`); die reine Operation `session_data_link_person()` und ihr
+  TypeScript-Spiegel teilen die Fixtures unter `tests/api/fixtures/person-link/`.
 - **Ganzes Team als Team-Pill**: Sind alle Mitglieder eines Teams mit mindestens zwei
   Mitgliedern zugeordnet, zeigen Karten eine Blase in der Teamfarbe mit Namen und Bildern
   (`segmentAssignedPersons`, `TeamPill`); abgeleitet, nicht gespeichert. Wie viele Bilder zu
@@ -301,9 +319,30 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   (`AttachmentRef`); JSON-Import, Vorlagen und Bibliothek tragen keine Dateien, „Als Kopie
   speichern“ kopiert sie serverseitig (`attachmentsFrom`), Snapshots zeigen nur Dateinamen.
   Logik: `src/lib/plan-fields.ts`, Karten und Dialog lesen Felder und Dateizugriff aus
-  `PlanFieldsContext`. Auf Karten zeigt eine Feldzeile beim Überfahren oder Fokus die leeren
-  Felder als Platzhalter (`[data-field-slots]`, nicht im Nur-Lesen-Modus, beim Ziehen und im
-  Druck verborgen).
+  `PlanFieldsContext`.
+- **Textfelder direkt auf der Karte** (Welle 6, `CardTextField` in
+  `src/modules/timeline/fields/`): Notizen und jedes eigene Textfeld werden auf bearbeitbaren
+  Karten an Ort und Stelle beschrieben, ohne Dialog. Ein leeres Feld ist der echte Editor mit
+  dem Platzhalter „Notizen …“ / „<Feldname> …“ (`data-field-state="ghost"`), unsichtbar
+  (`opacity: 0`, Platz bleibt reserviert, nichts springt beim Überfahren), bis die Karte
+  (`group/item`) überfahren wird oder den Fokus hat; auf Touch-Geräten immer sichtbar (mit
+  größerer Trefferfläche), beim Ziehen und im Druck verborgen. Ein Klick, Tippen oder Tab setzt
+  den Cursor hinein; derselbe Editor bleibt beim Tippen (kein Neuaufbau), die Beschriftung
+  erscheint erst beim Verlassen. Gefüllte Felder zeigen den formatierten Text mit Beschriftung
+  („Notizen“ auch, sobald es eigene Felder gibt), sind Tab-Stopps (`role="textbox"`) und öffnen
+  den Editor per Klick an der Klickstelle bzw. per Tastatur am Ende. Nur Leerzeichen werden beim
+  Verlassen zu leer. In schmalen Räumen teilen sich leere Felder als kurze Platzhalter eine
+  Zeile. Leere Link- und Dateifelder bleiben in der Feldzeile (`[data-field-slots]`, blendet mit
+  der Karte ein). Telefone (< 768 px) bearbeiten im Detail-Drawer; Nur-Lesen-Ansichten zeigen nur
+  gefüllte Felder. `[data-inline-text]` zählt für die Tastenkürzel als Textfeld (Esc verlässt nur
+  das Feld, Leertaste/Enter/Buchstaben bleiben Text); in einem fokussierten, noch unberührten
+  Feld (`data-untouched`) wirken Strg+Z/Strg+Y auf den Planer. Leere Editoren kosten nichts:
+  keine Messung ohne Text, `ResizeObserver` nur mit Fokus; ändert sich der Wert von außen
+  (Rückgängig, Abgleich), bleibt der Cursor stehen. Tippen rendert nur die eigene Karte:
+  `TimelineItemRow` ist memoisiert (Zeiten und Lücken rechnet `Timeline` aus, Rückrufe sind
+  stabil), `updateItemInTree`/`updateGroupDurations` kopieren nur den Pfad zum geänderten
+  Eintrag, Drag-Kontext und Sensoren sind memoisiert (gemessen: 60 Blöcke ≈ 17 ms, 120 ≈ 20 ms
+  je Tastendruck statt 72–99 ms bei 60).
 - **Breite und eingebaute Felder**: Jedes eigene Feld hat optional `width` (`full`/`half`/
   `third`, ohne = automatisch); die Notizen über `builtinFields.notes.width`.
   Auf der Karte stehen alle gefüllten Felder in einer umbrechenden Zeile (`.field-cell` mit
@@ -398,7 +437,11 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
   letzte Stand mit dem Hinweis „Link deaktiviert.“ stehen (`LinkRevokedBanner`; ebenso im Planer
   beim öffentlichen Lese-Link). Badge „Ablauf“ und Hinweis nutzen
   `ReadOnlyBadge`/`ReadOnlyNotice`; Drucken ja, Kopie und JSON-Export nicht.
-- `useWorkshop(source)` hält den Plan, alle Änderungen und Rückgängig/Wiederholen.
+- `useWorkshop(source)` hält den Plan, alle Änderungen und Rückgängig/Wiederholen
+  (höchstens 20 Schritte; gleiche Änderungen binnen 500 ms sind ein Schritt). Tippen in ein
+  Textfeld eines Eintrags (Kartenfelder, Titel; `PlannerTextBurstContext`) ist ein Schritt je
+  Schreibphase: eine Pause von 1,5 s oder 15 s Tippen beginnt einen neuen, Verlassen des Felds
+  beendet ihn.
   `useWorkshopServerSync` lädt die Session (`src/lib/workshopServer.ts`) und speichert:
   - Änderungen gehen gebündelt (1 s, höchstens 5 s Verzug) als `PUT /api/sessions/{id}` mit
     `baseVersion` und einer neuen `commitId`, immer nur eine Anfrage gleichzeitig.
@@ -411,9 +454,21 @@ Die vollständige Beschreibung steht in [`docs/API.md`](./docs/API.md#datenmodel
     (`serverTime`) mit; beides geht über `liveChannel` (`src/lib/liveSync.ts`) an den
     Live-Modus. Wartet das Plan-Polling (Konflikt, offener PUT), holt der Live-Modus seinen
     Zustand mit `GET …/live`.
-  - 409 mit fremder Version → Konflikt-Banner (übernehmen oder eigene Fassung als Kopie
-    speichern); 403 → nur noch lesend mit Hinweis; 401 → Anmeldung, offene Änderungen werden in
-    `sessionStorage` (`sp:unsaved:<id>`) aufbewahrt und beim nächsten Öffnen wiederhergestellt.
+  - Neuere Server-Version bei ungespeicherten eigenen Änderungen (409 mit fremder Version oder
+    Polling) → erst Abgleich (`src/lib/planRebase.ts`, rein und getestet): (a) hat der Server
+    nur Personen mit Konto am Ende angehängt und/oder nirgends erwähnte Personen mit Konto ohne
+    Team entfernt (Zugriffsereignisse), wird dasselbe lokal und in allen Rückgängig/Wiederholen-
+    Ständen nachgezogen – kein Banner, kein eigener Undo-Schritt; dieselben Daten mit neuer
+    Version zählen genauso. (b) Sind die eigenen Änderungen nur Texte (Titel, Notizen, eigene
+    Textfelder von Einträgen) und hat der Server genau diese nicht geändert, werden sie auf den
+    Serverstand gelegt (ein Undo-Schritt wie beim übernommenen Polling). Danach folgt ein PUT auf
+    der neuen Version; die Version wird erst übernommen, wenn der abgeglichene Stand gerendert
+    ist. Nie über eine Wiederherstellung und nie bei offenen Dialogeingaben. Sonst →
+    Konflikt-Banner (übernehmen oder eigene Fassung als Kopie speichern), nie stilles
+    Überschreiben. Ohne eigene Änderungen übernimmt das Polling reine Personenänderungen
+    ebenfalls ohne Undo-Schritt. 403 → nur noch lesend mit Hinweis; 401 → Anmeldung, offene
+    Änderungen werden in `sessionStorage` (`sp:unsaved:<id>`) aufbewahrt und beim nächsten Öffnen
+    wiederhergestellt.
 - **Nur lesend** (Freigabe `view`, `/p/`, `/snapshot`, nach 403): `PlannerReadOnlyContext`
   schaltet Bearbeitung, Drag & drop, Mutations-Tastenkürzel, Datei-Drop, leere Feld-Platzhalter
   und „+ Block“ ab; Live-Modus (folgen oder auf dem eigenen Gerät), Tageswechsel, Druck und

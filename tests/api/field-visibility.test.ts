@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { Client, bearer, rawRequest, repoRoot, startServer, workshop, type Json, type TestServer } from "./helpers";
+import { Client, accountPerson, bearer, rawRequest, repoRoot, startServer, workshop, type Json, type TestServer } from "./helpers";
 
 /*
  * Field visibility (docs/API.md „Sichtbarkeit eigener Felder“,
@@ -136,6 +136,8 @@ describe("field visibility", () => {
     ] as const) {
       expect((await olga.client.put(`/api/sessions/${sessionId}/shares/${account.id}`, { permission })).status).toBe(200);
     }
+    // Each new share appends the account's person (wave 6, member_persons.php) and raises the version.
+    version = (await olga.client.get(`/api/sessions/${sessionId}/version`)).body.version;
     const attachments = `/api/sessions/${sessionId}/attachments`;
     secretRef = (await olga.client.upload(attachments, { name: "vertraulich.pdf", data: SECRET_PDF })).body.attachment;
     publicRef = (await olga.client.upload(attachments, { name: "programm.pdf", data: PUBLIC_PDF })).body.attachment;
@@ -247,6 +249,10 @@ describe("field visibility", () => {
     expect(session.permission).toBe("edit");
     expect(fieldIds(session.data)).toEqual(["f-pub", "f-docs"]);
     expect(JSON.stringify(session)).not.toContain("GEHEIM");
+    // Joining appended Jana's person (wave 6): fresh id, no team – she still reads no restricted field.
+    expect(session.data.persons.at(-1)).toEqual(accountPerson({ id: jana.id, name: "Jana" }));
+    expect(session.hiddenFieldCount).toBe(2);
+    version = session.version;
   });
 
   it("returns sessions without restrictions unchanged (fast path), and lists carry no data", async () => {
@@ -259,7 +265,8 @@ describe("field visibility", () => {
     const id = created.body.session.id;
     expect((await olga.client.put(`/api/sessions/${id}/shares/${uwe.id}`, { permission: "view" })).status).toBe(200);
     const session = await get(uwe, id);
-    expect(session.data).toEqual(plain);
+    // Unchanged except for the persons of the owner and the new share (wave 6, member_persons.php).
+    expect(session.data).toEqual({ ...plain, persons: [accountPerson({ id: olga.id, name: "Olga Owner" }), accountPerson({ id: uwe.id, name: "Uwe" })] });
     expect(session.hiddenFieldCount).toBe(0);
 
     const list = (await erik.client.get("/api/sessions")).body.sessions as Json[];
@@ -615,17 +622,22 @@ describe("field visibility", () => {
     expect(stale.body.session.data.items[0].fieldValues).toEqual({ "f-geheim": "GEHEIM-x" });
     expect(stale.body.session.hiddenFieldCount).toBe(0);
 
-    // Sessions without restrictions keep their version on transfer (unchanged behaviour).
+    // Sessions without restrictions keep their version on transfer (unchanged behaviour) – when the
+    // new owner already had access; otherwise their person is appended (wave 6, member_persons.php).
     const plain = await olga.client.post("/api/sessions", { data: workshop("Offen") });
-    const back = await olga.client.post(`/api/sessions/${plain.body.session.id}/transfer`, { userId: erik.id });
-    expect(back.body.session.version).toBe(plain.body.session.version);
+    const plainId = plain.body.session.id as string;
+    expect((await olga.client.put(`/api/sessions/${plainId}/shares/${erik.id}`, { permission: "view" })).status).toBe(200);
+    const shared = await get(olga, plainId);
+    expect(shared.version).toBe(plain.body.session.version + 1);
+    const back = await olga.client.post(`/api/sessions/${plainId}/transfer`, { userId: erik.id });
+    expect(back.body.session.version).toBe(shared.version);
   });
 
   it("keeps files of a deleted restricted field from editors, also once no restricted field is left", async () => {
     const created = await olga.client.post("/api/sessions", { data: workshop("Gehalt") });
     const id = created.body.session.id as string;
-    let v = created.body.session.version as number;
     expect((await olga.client.put(`/api/sessions/${id}/shares/${erik.id}`, { permission: "edit" })).status).toBe(200);
+    let v = (await get(olga, id)).version as number; // the share appended Erik's person (wave 6)
     const attachments = `/api/sessions/${id}/attachments`;
     const ref = (await olga.client.upload(attachments, { name: "gehalt.pdf", data: SECRET_PDF })).body.attachment;
     const erikSees = async () => {

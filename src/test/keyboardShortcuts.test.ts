@@ -1,7 +1,15 @@
 import { fireEvent, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useKeyboardShortcuts, type LiveShortcutHandlers } from '@/hooks/useKeyboardShortcuts';
-import { getAriaKeyShortcuts, getShortcutAltKeyLabels, getShortcutKeyLabels, SHORTCUTS, type ShortcutId } from '@/lib/keyboard-shortcuts';
+import {
+  getAriaKeyShortcuts,
+  getShortcutAltKeyLabels,
+  getShortcutKeyLabels,
+  isEditableTarget,
+  isUntouchedTextField,
+  SHORTCUTS,
+  type ShortcutId,
+} from '@/lib/keyboard-shortcuts';
 
 
 const options = () => ({
@@ -209,6 +217,89 @@ describe('Space belongs to the focused control', () => {
     event.preventDefault();
     window.dispatchEvent(event);
     expect(callbacks.onTogglePlayMode).not.toHaveBeenCalled();
+  });
+});
+
+describe('text fields on cards (CardTextField)', () => {
+  /** A card cell with a focusable preview (a link inside) and an empty editor, like CardTextField renders. */
+  const mountCell = () => {
+    const cell = document.createElement('div');
+    cell.innerHTML = '<p data-inline-text="" role="textbox" tabindex="0">Notizen <a href="https://example.org">Link</a></p>'
+      + '<textarea data-inline-text=""></textarea><button type="button">Aktionen</button>';
+    document.body.append(cell);
+    return {
+      preview: cell.querySelector('p')!,
+      link: cell.querySelector('a')!,
+      editor: cell.querySelector('textarea')!,
+      button: cell.querySelector('button')!,
+      remove: () => cell.remove(),
+    };
+  };
+
+  it('counts a focused preview and everything in it as a text field', () => {
+    const { preview, link, editor, button, remove } = mountCell();
+    expect(isEditableTarget(preview)).toBe(true);
+    expect(isEditableTarget(link)).toBe(true);
+    expect(isEditableTarget(editor)).toBe(true);
+    expect(isEditableTarget(button)).toBe(false);
+    remove();
+  });
+
+  it('Escape on a focused preview leaves the field and never closes the session; Space, Enter and letters do nothing', () => {
+    const callbacks = options();
+    const live = liveHandlers();
+    renderHook(() => useKeyboardShortcuts({ ...callbacks, live }));
+    const { preview, remove } = mountCell();
+    preview.focus();
+    expect(preview).toHaveFocus();
+    fireEvent.keyDown(preview, { key: 'Escape', code: 'Escape' });
+    expect(preview).not.toHaveFocus();
+    expect(callbacks.onCloseSession).not.toHaveBeenCalled();
+
+    preview.focus();
+    fireEvent.keyDown(preview, { key: ' ', code: 'Space' });
+    fireEvent.keyDown(preview, { key: 'Enter', code: 'Enter' });
+    fireEvent.keyDown(preview, { key: 'n', code: 'KeyN' });
+    fireEvent.keyDown(preview, { key: 'ArrowRight', code: 'ArrowRight' });
+    expect(callbacks.onTogglePlayMode).not.toHaveBeenCalled();
+    expect(callbacks.onAppendBlock).not.toHaveBeenCalled();
+    expect(callbacks.onAddBlock).not.toHaveBeenCalled();
+    expect(live.onNext).not.toHaveBeenCalled();
+    remove();
+  });
+
+  it('Escape in an empty editor only blurs it; a second Escape outside closes the session', () => {
+    const callbacks = options();
+    renderHook(() => useKeyboardShortcuts(callbacks));
+    const { editor, remove } = mountCell();
+    editor.focus();
+    fireEvent.keyDown(editor, { key: 'Escape', code: 'Escape' });
+    expect(editor).not.toHaveFocus();
+    expect(callbacks.onCloseSession).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
+    expect(callbacks.onCloseSession).toHaveBeenCalledOnce();
+    remove();
+  });
+
+  it('runs the planner undo and redo from a focused field nothing was typed into, else leaves them to the field', () => {
+    const callbacks = options();
+    renderHook(() => useKeyboardShortcuts(callbacks));
+    const { editor, remove } = mountCell();
+    editor.setAttribute('data-untouched', '');
+    expect(isUntouchedTextField(editor)).toBe(true);
+    expect(fireEvent.keyDown(editor, { key: 'z', code: 'KeyZ', ctrlKey: true })).toBe(false);
+    expect(callbacks.onUndo).toHaveBeenCalledOnce();
+    fireEvent.keyDown(editor, { key: 'y', code: 'KeyY', ctrlKey: true });
+    expect(callbacks.onRedo).toHaveBeenCalledOnce();
+    // Other shortcuts stay off in the field.
+    fireEvent.keyDown(editor, { key: 'n', code: 'KeyN' });
+    expect(callbacks.onAddBlock).not.toHaveBeenCalled();
+
+    editor.removeAttribute('data-untouched');
+    expect(isUntouchedTextField(editor)).toBe(false);
+    expect(fireEvent.keyDown(editor, { key: 'z', code: 'KeyZ', ctrlKey: true })).toBe(true);
+    expect(callbacks.onUndo).toHaveBeenCalledOnce();
+    remove();
   });
 });
 

@@ -2,6 +2,7 @@
 import { WorkshopData } from '@/types/workshop';
 import { normalizeInboundPlan } from '@/lib/workshopUtils';
 import { withoutAccountLinks } from '@/lib/people';
+import { withoutUnassignedAccountPersons } from '@/lib/personAccounts';
 import { PUBLIC_AUDIENCE, redactPlanFields } from '@/lib/plan-fields';
 import LZString from 'lz-string';
 
@@ -119,10 +120,12 @@ export const withDayParam = (href: string, value: string | null): string => {
  * hash (which never reaches a server). `day` (`?day=`) opens a multi-day plan
  * on that day. Empty when the plan cannot be encoded. Snapshots are anonymous,
  * whoever builds them: links of persons to accounts (`persons[].userId`) and
- * restricted fields (`fields[].visibleTo`, with their values) are left out.
+ * restricted fields (`fields[].visibleTo`, with their values) are left out,
+ * and so are persons with an account that are assigned nowhere and in no team
+ * (like the public link: no list of everyone with access).
  */
 export const buildSnapshotUrl = (data: WorkshopData, day: string | null = null): string => {
-  const encoded = encodeWorkshopToUrl(withoutAccountLinks(redactPlanFields(data, PUBLIC_AUDIENCE)));
+  const encoded = encodeWorkshopToUrl(withoutAccountLinks(withoutUnassignedAccountPersons(redactPlanFields(data, PUBLIC_AUDIENCE))));
   if (!encoded) return '';
   return withDayParam(`${window.location.origin}/snapshot#data=${encoded}`, day);
 };

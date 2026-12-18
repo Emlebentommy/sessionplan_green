@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { expect } from "vitest";
 
 export const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -332,6 +333,38 @@ export function workshop(title: string, extra: Record<string, unknown> = {}): Js
     items: [],
     ...extra,
   };
+}
+
+/** Initials colours as AVATAR_COLORS in src/lib/userAvatar.ts (api/_lib/member_persons.php). */
+const AVATAR_COLORS = [
+  "#1d4ed8", "#047857", "#6d28d9", "#c2410c", "#0e7490", "#be123c",
+  "#4338ca", "#15803d", "#a21caf", "#b45309", "#0f766e", "#be185d",
+];
+
+/** Format of person ids the server creates (like generateId() in the client). */
+export const PERSON_ID = /^\d{13}-[0-9a-z]{9}$/;
+
+/**
+ * The person the server appends for an account with access (wave 6,
+ * api/_lib/member_persons.php), as an asymmetric matcher (the id is random).
+ */
+export function accountPerson(account: { id: number; name: string }): Json {
+  return {
+    id: expect.stringMatching(PERSON_ID),
+    name: account.name,
+    color: AVATAR_COLORS[Math.abs(account.id) % AVATAR_COLORS.length],
+    userId: account.id,
+  };
+}
+
+/** `data` as the server stores a new session of `owner`: the owner's person appended to `persons`. */
+export function withOwnerPerson(data: Json, owner: { id: number; name: string }): Json {
+  return { ...data, persons: [...(Array.isArray(data.persons) ? data.persons : []), accountPerson(owner)] };
+}
+
+/** `data.persons` without persons linked to an account (to compare plan content around server-made persons). */
+export function withoutAccountPersons(data: Json): Json {
+  return { ...data, persons: (Array.isArray(data.persons) ? data.persons : []).filter((p: Json) => p?.userId === undefined) };
 }
 
 // ── OAuth / MCP (form posts, bearer tokens, raw responses) ──────────────────

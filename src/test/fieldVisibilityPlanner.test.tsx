@@ -162,6 +162,26 @@ describe('editing with restricted fields', () => {
     expect(within(sidebar()).queryByRole('group', { name: 'visibility.legend' })).toBeNull();
   });
 
+  it('offers no empty editor on the card for a field hidden from the editor', async () => {
+    const { api, source } = setup(BEN);
+    renderPlanner(api, source);
+    await screen.findByDisplayValue('Eröffnung');
+    // Ben does not read „Regie“ or „Honorar“: only „Raum“ (and the notes) can be written to.
+    expect(card('b2').querySelector('[data-field-id="f-tech"]')).toBeNull();
+    expect(card('b2').querySelector('[data-field-id="f-fee"]')).toBeNull();
+    expect(card('b2').querySelector('[data-field-id="f-room"]')).toHaveAttribute('data-field-state', 'ghost');
+  });
+
+  it('shows the lock on a restricted text field the editor reads, and describes its audience', async () => {
+    const { api, source } = setup(ANNA);
+    renderPlanner(api, source);
+    await screen.findByDisplayValue('Eröffnung');
+    const regie = card('b1').querySelector<HTMLElement>('[data-field-id="f-tech"]')!;
+    expect(regie).toHaveAttribute('data-field-state', 'preview');
+    expect(regie.querySelector('[data-field-lock]')).not.toBeNull();
+    expect(within(regie).getByRole('textbox', { name: 'Regie' })).toHaveAccessibleDescription('visibility.badge');
+  });
+
   it('counts hidden fields towards the limit of 20', async () => {
     const many = Array.from({ length: 18 }, (_, i): PlanField => ({ id: `f${i}`, name: `Feld ${i}`, type: 'longtext' }));
     const { api, source } = setup(BEN, plan([...many, REGIE, FEE]));

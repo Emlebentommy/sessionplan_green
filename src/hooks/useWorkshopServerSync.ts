@@ -18,8 +18,19 @@
  *    pauses while a PUT runs or is due, because that PUT performs the same
  *    check. Read-only views keep polling.
  *  - Commit IDs tell an own write whose response got lost from a foreign one.
- *  - A conflict freezes syncing: local edits and the version stay untouched
- *    until the user decides.
+ *  - A newer server state while local edits are unsynced (a PUT answered 409,
+ *    a poll) is rebased where the two cannot collide (lib/planRebase): (a)
+ *    the server only added or removed persons linked to accounts (it does
+ *    that when accounts gain or lose access) – the same change is applied to
+ *    the local state and the undo/redo states, with no undo step and no
+ *    banner; (b) the local edits are only texts (item titles, notes, own
+ *    text fields) the server did not change – they are laid over the server
+ *    state (an undo step, as for an applied poll). The result is saved on top
+ *    of the server state. The new version is adopted only once the rebased
+ *    state is rendered, so no PUT can carry the new version with old data.
+ *    Restores in between and unsaved dialog input never rebase.
+ *  - Anything else is a conflict. It freezes syncing: local edits and the
+ *    version stay untouched until the user decides.
  *  - Edits that cannot be saved before the planner closes (login ended,
  *    network gone while leaving, reload) are kept in this tab and restored on
  *    the next visit (see lib/unsavedSessionEdits).
@@ -54,6 +65,13 @@ import {
   type WorkshopSource,
 } from '@/lib/workshopServer';
 import { clearUnsavedEdits, readUnsavedEdits, stashUnsavedEdits } from '@/lib/unsavedSessionEdits';
+import {
+  applyPersonsDelta,
+  canApplyPersonsDelta,
+  mergeLocalTextEdits,
+  serverPersonsDelta,
+  type PersonsDelta,
+} from '@/lib/planRebase';
 import { createLiveChannel, toLiveSnapshot, type LiveChannel } from '@/lib/liveSync';
 import { POLLING_INTERVALS, POLLING_AGE_THRESHOLDS, DEBOUNCE_TIMES, SERVER_PUT_RETRY_MS, SERVER_PUT_RETRY_MAX_MS } from '@/lib/timing';
 
@@ -78,6 +96,15 @@ interface InFlightPut extends SentState {
 /** A PUT without a confirmed outcome: it may have reached the server. */
 interface UnconfirmedPut extends SentState {
   commitId: string;
+}
+
+/** A rebase onto a newer server state, waiting until its local state is rendered. */
+interface PendingRebase {
+  incoming: IncomingUpdate;
+  /** Load generation it belongs to (a new load or discarding voids it). */
+  generation: number;
+  /** The rebasing state update ran: the next rendered state contains it. */
+  applied: boolean;
 }
 
 export interface IncomingUpdate {
@@ -132,6 +159,13 @@ interface UseWorkshopServerSyncArgs {
   setWorkshop: (updater: (prev: WorkshopData) => WorkshopData) => void;
   /** A foreign state is about to replace the local one (e.g. to record an undo step). */
   onExternalUpdate?: (update: ExternalUpdate) => void;
+  /**
+   * The server added or removed persons linked to accounts and the local
+   * state takes that over (strategy a, no undo step): apply `delta` to the
+   * undo/redo states with `applyPersonsDelta`, so undo never brings back a
+   * removed person or takes away an added one.
+   */
+  onPersonsRebase?: (delta: PersonsDelta) => void;
   /** The logged-in person: unsaved edits are only restored for the one who made them. */
   userId: number | null;
 }
@@ -211,6 +245,7 @@ export const useWorkshopServerSync = ({
   workshop,
   setWorkshop,
   onExternalUpdate,
+  onPersonsRebase,
   userId,
 }: UseWorkshopServerSyncArgs): WorkshopServerSync => {
   const [initialSource] = useState(source);
@@ -270,6 +305,8 @@ export const useWorkshopServerSync = ({
   // commitIds of replacing writes of this planner (a lost answer, then seen by a poll).
   const ownReplaceCommitIdsRef = useRef(new Set<string>());
   const versionListenersRef = useRef(new Set<(version: number) => void>());
+  // A rebase whose state is not rendered yet: no PUT and no plan poll until it is adopted.
+  const pendingRebaseRef = useRef<PendingRebase | null>(null);
 
   /** Tells the subscribers when the synced version rose. */
   const notifyVersion = useCallback((previous: number, version: number) => {
@@ -352,11 +389,80 @@ export const useWorkshopServerSync = ({
    */
   const raiseConflict = useCallback((incoming: IncomingUpdate) => {
     isConflictedRef.current = true;
+    pendingRebaseRef.current = null;
     setIncoming(incoming);
     clearPutTimers();
     clearSyncFailure();
     updateUnsyncedState();
   }, [clearPutTimers, clearSyncFailure, setIncoming, updateUnsyncedState]);
+
+  /**
+   * A newer server state arrived while local edits are unsynced (a PUT
+   * answered 409, a poll): rebases them onto it where the two cannot collide
+   * (lib/planRebase; (a) persons-only server change, then (b) text-only local
+   * edits). The rebased state replaces the local one; the server version is
+   * adopted once it is rendered (see the save effect), and a PUT on top of it
+   * follows. False: nothing changed, the conflict flow decides.
+   */
+  const rebaseOnto = useCallback((incoming: IncomingUpdate): boolean => {
+    const base = lastSyncedDataRef.current;
+    // Never across a restore, and never under input that lives in an open form only.
+    if (!base || incoming.restore || hasPendingFormEditsRef.current || pendingRebaseRef.current) return false;
+    const local = workshopRef.current;
+    const pending: PendingRebase = { incoming, generation: generationRef.current, applied: false };
+
+    const delta = serverPersonsDelta(base, incoming.data);
+    if (delta && canApplyPersonsDelta(local, delta)) {
+      // (a) No undo step: the history takes the same change.
+      onPersonsRebase?.(delta);
+      pendingRebaseRef.current = pending;
+      setWorkshop((current) => {
+        pending.applied = true;
+        const next = applyPersonsDelta(current, delta);
+        // Always a new object: its render adopts the version (see the save effect).
+        return next === current ? { ...current } : next;
+      });
+      return true;
+    }
+
+    const merge = mergeLocalTextEdits(base, local, incoming.data);
+    if (merge.kind !== 'merged') return false;
+    // (b) Like an applied poll: the server's changes are one undo step.
+    onExternalUpdate?.({ fromVersion: serverVersionRef.current, toVersion: incoming.version, restore: null, ownRestore: false });
+    pendingRebaseRef.current = pending;
+    setWorkshop((current) => {
+      if (current === local) {
+        pending.applied = true;
+        return merge.data;
+      }
+      // An edit came in before this update: lay the texts over the server state again.
+      const again = mergeLocalTextEdits(base, current, incoming.data);
+      if (again.kind === 'merged') {
+        pending.applied = true;
+        return again.data;
+      }
+      // It is not a text edit (or clashes): the person decides, nothing is overwritten.
+      if (pendingRebaseRef.current === pending) {
+        pendingRebaseRef.current = null;
+        queueMicrotask(() => raiseConflict(incoming));
+      }
+      return current;
+    });
+    return true;
+  }, [setWorkshop, onExternalUpdate, onPersonsRebase, raiseConflict]);
+
+  /** The rebased state is rendered: it is the local state on top of `incoming`, saved next. */
+  const adoptRebase = useCallback((incoming: IncomingUpdate) => {
+    const previous = serverVersionRef.current;
+    serverVersionRef.current = incoming.version;
+    lastSyncedDataRef.current = incoming.data;
+    // The PUTs before were refused (409) or are contained in this state.
+    unconfirmedPutsRef.current = [];
+    dirtyGenerationRef.current += 1;
+    isDirtyRef.current = true;
+    updateUnsyncedState();
+    notifyVersion(previous, incoming.version);
+  }, [updateUnsyncedState, notifyVersion]);
 
   const load = useCallback(async () => {
     if (!serverSource) return;
@@ -487,6 +593,8 @@ export const useWorkshopServerSync = ({
    */
   const sendPut = useCallback(({ keepalive = false }: { keepalive?: boolean } = {}) => {
     if (!sessionId || !canEditNow() || inFlightPutRef.current || isConflictedRef.current || writeInFlightRef.current) return;
+    // A rebased state is not rendered yet: its render schedules the PUT (with the new version).
+    if (pendingRebaseRef.current) return;
     const failure = syncFailureReasonRef.current;
     if (failure === 'deleted' || failure === 'unauthenticated') return;
     if (!isDirtyRef.current) {
@@ -538,11 +646,12 @@ export const useWorkshopServerSync = ({
         const ownPut = unconfirmedPutsRef.current.find((put) => put.commitId === result.plan.commitId);
         if (ownPut) confirmSentState(ownPut, result.plan.version);
         else {
-          raiseConflict({
+          const incoming: IncomingUpdate = {
             data: result.plan.data,
             version: result.plan.version,
             restore: restoreBetween(result.plan.lastRestore, serverVersionRef.current, result.plan.version),
-          });
+          };
+          if (!rebaseOnto(incoming)) raiseConflict(incoming);
         }
       } else if (result.status === 'failed') {
         handlePutFailure(result.reason, result.detail ?? null);
@@ -558,6 +667,7 @@ export const useWorkshopServerSync = ({
     confirmSentState,
     handlePutFailure,
     raiseConflict,
+    rebaseOnto,
     showSyncFailure,
     stashIfUnsaved,
     updateUnsyncedState,
@@ -582,13 +692,19 @@ export const useWorkshopServerSync = ({
   // with a growing delay until it succeeds or a conflict occurs. Permanent
   // failures (permission withdrawn, session deleted, login ended) stop it.
   useEffect(() => {
+    // A rebased state is rendered now: from here on it is based on the server state it came from.
+    const pending = pendingRebaseRef.current;
+    if (pending?.applied) {
+      pendingRebaseRef.current = null;
+      if (pending.generation === generationRef.current && !isConflictedRef.current) adoptRebase(pending.incoming);
+    }
     committedDirtyGenerationRef.current = dirtyGenerationRef.current;
     if (isLoading || !canEdit) return;
     if (!isDirtyRef.current || isConflictedRef.current) return;
     const failure = syncFailureReasonRef.current;
     if (failure === 'deleted' || failure === 'unauthenticated') return;
     schedulePut();
-  }, [workshop, isLoading, canEdit, schedulePut]);
+  }, [workshop, isLoading, canEdit, schedulePut, adoptRebase]);
 
   // In-app navigation away from the planner fires no beforeunload warning, so
   // a pending edit is sent right away instead of being dropped with the timer.
@@ -659,7 +775,7 @@ export const useWorkshopServerSync = ({
     if (failure === 'deleted' || failure === 'unauthenticated' || navigator.onLine === false) return;
     // A dirty writer has a PUT due, which runs the same check on the server.
     const putDue = isDirtyRef.current && canEditNow() && (failure === null || failure === 'server');
-    if (isConflictedRef.current || inFlightPutRef.current || putDue || writeInFlightRef.current) {
+    if (isConflictedRef.current || inFlightPutRef.current || putDue || writeInFlightRef.current || pendingRebaseRef.current) {
       await pollLiveOnly();
       return;
     }
@@ -708,7 +824,7 @@ export const useWorkshopServerSync = ({
       if (writeInFlightRef.current) return;
       permissionRef.current = plan.info.permission;
       setSessionInfo(plan.info);
-      if (inFlightPutRef.current || plan.version <= serverVersionRef.current) return;
+      if (inFlightPutRef.current || pendingRebaseRef.current || plan.version <= serverVersionRef.current) return;
 
       const restore = restoreBetween(plan.lastRestore, serverVersionRef.current, plan.version);
       if (isConflictedRef.current) {
@@ -719,10 +835,21 @@ export const useWorkshopServerSync = ({
         return;
       }
       const ownPut = unconfirmedPutsRef.current.find((put) => put.commitId === plan.commitId);
+      const base = lastSyncedDataRef.current;
+      // Only persons linked to accounts changed (access granted or withdrawn): taken over
+      // without an undo step, the undo/redo states take the same change.
+      const personsDelta = !restore && base ? serverPersonsDelta(base, plan.data) : null;
       if (ownPut) {
         confirmSentState(ownPut, plan.version);
       } else if (isDirtyRef.current || hasPendingFormEditsRef.current) {
-        raiseConflict({ data: plan.data, version: plan.version, restore });
+        const incoming: IncomingUpdate = { data: plan.data, version: plan.version, restore };
+        if (!rebaseOnto(incoming)) raiseConflict(incoming);
+      } else if (personsDelta) {
+        const local = workshopRef.current;
+        onPersonsRebase?.(personsDelta);
+        // An edit that has not rendered yet keeps its place (and is saved on top of this version).
+        setWorkshop((current) => (current === local ? plan.data : applyPersonsDelta(current, personsDelta)));
+        applySyncedVersion(plan.version, plan.data);
       } else {
         onExternalUpdate?.({
           fromVersion: serverVersionRef.current,
@@ -745,7 +872,9 @@ export const useWorkshopServerSync = ({
     clearPutTimers,
     confirmSentState,
     onExternalUpdate,
+    onPersonsRebase,
     raiseConflict,
+    rebaseOnto,
     setIncoming,
     setWorkshop,
     showSyncFailure,
@@ -852,6 +981,7 @@ export const useWorkshopServerSync = ({
   const discardUnsavedChanges = useCallback(() => {
     generationRef.current += 1;
     clearPutTimers();
+    pendingRebaseRef.current = null;
     inFlightPutRef.current = null;
     unconfirmedPutsRef.current = [];
     isDirtyRef.current = false;

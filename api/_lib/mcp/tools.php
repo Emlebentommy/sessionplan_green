@@ -333,7 +333,7 @@ function mcp_tool_get_session_format(stdClass $args): array
             'Every item has notes (built in; "" when unused). Everything else goes into own fields (fields, at most 20, also counting fields hidden from the user). There is no built-in material any more: older data with item.material is moved into the own field "Material" (id "material-field").',
             'blockTypeId must be an id from blockTypes or null; personIds and lanePersons must use ids from persons; teamId must use an id from teams.',
             'blockTypes[].defaultDuration (optional, whole minutes 1–1440) is the duration the planner gives NEW blocks of that category (15 when omitted). When you add a block of such a category and the user gave no duration, use it. Changing it does not change existing blocks.',
-            'persons[].userId links a person to a Sessionplan account (someone the session is shared with, or its owner). Keep it unchanged, exactly as returned by get_session; never invent, change or copy it to another person (at most one person per account).',
+            'persons[].userId links a person to a Sessionplan account (someone the session is shared with, or its owner). Keep it unchanged, exactly as returned by get_session; never invent, change or copy it to another person (at most one person per account). Sessionplan adds such a person automatically when an account gets access (also the owner of a new session) and removes it again when the account loses access, unless it is assigned somewhere or in a team: keep these persons and assign them instead of creating new ones for the same account.',
             'Durations are minutes (numbers >= 0). Groups normally use the sum of their children, breakouts the longest room.',
             'Times are HH:MM (24 h), dates YYYY-MM-DD. color (groups and breakouts only) is #rrggbb.',
             'fields[].type is "longtext" (text with the same formatting as notes, shown as "Text"), "link" or "file". "text" is still accepted and stored as "longtext".',
@@ -513,6 +513,8 @@ function mcp_tool_create_session(array $auth, stdClass $args, ?string &$sessionI
     if ($defaults) {
         session_data_with_default_fields($data);
     }
+    // Die Eigentümer*in steht von Anfang an bei den Mitwirkenden (member_persons.php).
+    session_data_with_owner_person($data, $userId, (string) ($auth['user']['name'] ?? ''));
     $prepared = mcp_prepare_session_data($data, [], null, null);
     unset($data);
     if ($defaults) {

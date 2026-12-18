@@ -137,13 +137,18 @@
     "person": {
       "added": "Person „{{name}}“ hinzugefügt",
       "removed": "Person „{{name}}“ entfernt",
+      "addedAuto": "„{{name}}“ automatisch zu den Mitwirkenden hinzugefügt",
+      "removedAuto": "„{{name}}“ automatisch entfernt – kein Zugriff mehr",
       "renamed": "Person „{{from}}“ umbenannt in „{{to}}“",
       "color": "Farbe von „{{name}}“ geändert",
       "teamJoined": "„{{name}}“ ins Team „{{team}}“ verschoben",
       "teamLeft": "„{{name}}“ aus dem Team „{{team}}“ genommen",
       "linked": "„{{name}}“ mit dem Konto von {{account}} verknüpft",
       "linkedUnknown": "„{{name}}“ mit einem Konto verknüpft",
-      "unlinked": "Verknüpfung von „{{name}}“ gelöst"
+      "unlinked": "Verknüpfung von „{{name}}“ gelöst",
+      "merged": "„{{name}}“ mit dem Konto von {{account}} zusammengelegt",
+      "mergedUnknown": "„{{name}}“ mit einem Konto zusammengelegt",
+      "mergedFrom": " (vorher auch „{{from}}“)"
     },
     "team": {
       "added": "Team „{{name}}“ angelegt",

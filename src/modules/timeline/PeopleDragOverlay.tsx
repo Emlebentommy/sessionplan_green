@@ -56,10 +56,17 @@ export const PeopleDragOverlay = ({ drag, persons, teams, preview }: PeopleDragO
   if (drag.type === 'person') {
     const person = persons.find((candidate) => candidate.id === drag.personId);
     if (person) {
-      const shown = personDisplay(person, teams, planMembers.byId, t);
+      const shown = personDisplay(person, teams, planMembers.byId, t, planMembers.loaded);
       content = (
         <span className="inline-flex max-w-[16rem] items-center gap-2 rounded-full border bg-card py-1 pl-1 pr-3 text-sm font-medium shadow-lg">
-          <PersonAvatar name={person.name} color={person.color} imageUrl={shown.imageUrl} size="sm" title="" />
+          <PersonAvatar
+            name={person.name}
+            color={person.color}
+            imageUrl={shown.imageUrl}
+            size="sm"
+            title=""
+            className={shown.inactive ? 'person-avatar--inactive' : undefined}
+          />
           <span className="min-w-0 truncate">{person.name}</span>
         </span>
       );

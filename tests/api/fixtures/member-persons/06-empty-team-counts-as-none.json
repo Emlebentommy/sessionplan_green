@@ -1,0 +1,83 @@
+{
+    "name": "06-empty-team-counts-as-none",
+    "description": "teamId \"\" oder null zählt als kein Team; mehrere Personen desselben Kontos fallen alle weg; Personen ohne Konto bleiben.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "a",
+                "name": "Leer",
+                "color": "#2C8DFE",
+                "userId": 7,
+                "teamId": ""
+            },
+            {
+                "id": "b",
+                "name": "Null",
+                "color": "#2C8DFE",
+                "userId": 7,
+                "teamId": null
+            },
+            {
+                "id": "c",
+                "name": "Ohne Konto",
+                "color": "#2C8DFE"
+            }
+        ],
+        "items": []
+    },
+    "lost": [
+        7
+    ],
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "c",
+                    "name": "Ohne Konto",
+                    "color": "#2C8DFE"
+                }
+            ],
+            "items": []
+        },
+        "removed": [
+            {
+                "id": "a",
+                "name": "Leer",
+                "userId": 7
+            },
+            {
+                "id": "b",
+                "name": "Null",
+                "userId": 7
+            }
+        ]
+    }
+}

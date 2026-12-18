@@ -187,10 +187,15 @@ describe('session endpoints', () => {
     expect((await setShare(created.id, 3, 'edit')).shares).toMatchObject([{ user: { id: 3 }, permission: 'edit' }]);
     await expect(setShare(created.id, 2, 'view')).rejects.toMatchObject({ status: 422, fields: { userId: expect.any(String) } });
 
+    // The owner (Bea) is listed from the start; the share added Can (wave 6): version 2. The
+    // public view leaves out persons with an account that nobody is assigned to.
+    expect((await getSession(created.id)).data.persons.map((person) => [person.name, person.userId])).toEqual([['Bea', 2], ['Can', 3]]);
     const publicToken = await setPublicLink(created.id, true);
     expect(publicToken).toEqual(expect.any(String));
-    expect(await getPublicSession(publicToken!)).toMatchObject({ title: 'Teilen', version: 1 });
-    expect(await getPublicSessionVersion(publicToken!)).toMatchObject({ version: 1 });
+    const shown = await getPublicSession(publicToken!);
+    expect(shown).toMatchObject({ title: 'Teilen', version: 2 });
+    expect(shown.data.persons).toEqual([]);
+    expect(await getPublicSessionVersion(publicToken!)).toMatchObject({ version: 2 });
     const renewed = await setPublicLink(created.id, true);
     expect(renewed).not.toBe(publicToken);
     await expect(getPublicSession(publicToken!)).rejects.toMatchObject({ status: 404 });
@@ -198,6 +203,8 @@ describe('session endpoints', () => {
     const editToken = await setEditLink(created.id, true);
     expect(await getShares(created.id)).toMatchObject({ publicToken: renewed, editToken });
     expect((await removeShare(created.id, 3)).shares).toEqual([]);
+    // No access any more and assigned nowhere: Can's person is gone again.
+    expect((await getSession(created.id)).data.persons.map((person) => person.name)).toEqual(['Bea']);
     expect(await setEditLink(created.id, false)).toBeNull();
   });
 
@@ -207,7 +214,12 @@ describe('session endpoints', () => {
       ownerId: 1,
       shares: { 2: 'edit', 3: 'view' },
       publicToken: 'public-token-1',
-      data: { ...emptySessionData('Mitglieder'), persons: [{ id: 'p1', name: 'Bea', color: '#1d4ed8', userId: 2 }] },
+      data: {
+        ...emptySessionData('Mitglieder'),
+        persons: [{ id: 'p1', name: 'Bea', color: '#1d4ed8', userId: 2 }],
+        // Assigned: the public view keeps Bea (without the link); unassigned account persons are left out.
+        items: [{ id: 'b1', type: 'block', title: 'Begrüßung', duration: 10, blockTypeId: null, notes: '', personIds: ['p1'] }],
+      },
     });
     const members = await getSessionMembers(session.id);
     expect(api.requestsTo('GET', `/sessions/${session.id}/members`)).toHaveLength(1);

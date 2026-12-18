@@ -1,0 +1,76 @@
+{
+    "name": "05-keep-team",
+    "description": "In einem Team: bleibt.",
+    "input": {
+        "version": "1.0",
+        "workshop": {
+            "title": "Test",
+            "description": "",
+            "date": null,
+            "startTime": "09:00"
+        },
+        "blockTypes": [
+            {
+                "id": "vote",
+                "name": "Abstimmung",
+                "color": "#059669"
+            }
+        ],
+        "persons": [
+            {
+                "id": "auto-7",
+                "name": "Bea",
+                "color": "#2C8DFE",
+                "userId": 7,
+                "teamId": "t"
+            }
+        ],
+        "items": [],
+        "teams": [
+            {
+                "id": "t",
+                "name": "T",
+                "color": "#111111"
+            }
+        ]
+    },
+    "lost": [
+        7
+    ],
+    "expected": {
+        "data": {
+            "version": "1.0",
+            "workshop": {
+                "title": "Test",
+                "description": "",
+                "date": null,
+                "startTime": "09:00"
+            },
+            "blockTypes": [
+                {
+                    "id": "vote",
+                    "name": "Abstimmung",
+                    "color": "#059669"
+                }
+            ],
+            "persons": [
+                {
+                    "id": "auto-7",
+                    "name": "Bea",
+                    "color": "#2C8DFE",
+                    "userId": 7,
+                    "teamId": "t"
+                }
+            ],
+            "items": [],
+            "teams": [
+                {
+                    "id": "t",
+                    "name": "T",
+                    "color": "#111111"
+                }
+            ]
+        },
+        "removed": []
+    }
+}

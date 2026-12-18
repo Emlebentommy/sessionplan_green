@@ -331,7 +331,8 @@ describe("profile pictures", () => {
     const listed = (await emil.client.get("/api/sessions")).body.sessions.find((s: Json) => s.id === sessionId);
     expect(listed.owner.avatarUrl).toBe(url);
     expect((await emil.client.get(`/api/sessions/${sessionId}/version`)).body.updatedBy.avatarUrl).toBe(url);
-    const v1 = created.body.session.version;
+    // The share appended Emil's person (wave 6) and raised the version.
+    const v1 = (await olga.client.get(`/api/sessions/${sessionId}/version`)).body.version;
     expect((await olga.client.put(`/api/sessions/${sessionId}`, { data: workshop("Neu"), baseVersion: v1 })).status).toBe(200);
     const conflict = await emil.client.put(`/api/sessions/${sessionId}`, { data: workshop("Alt"), baseVersion: v1 });
     expect(conflict.status).toBe(409);

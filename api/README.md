@@ -43,6 +43,10 @@ api/
     ├── history.php    Verlauf: wer handelt (SpActor), history_after_write() im Schreibkern,
     │                  Aktivitätsprotokoll, Versionen (Grenzen, Ausdünnen, Wiederherstellen),
     │                  Schwärzen eingeschränkter Felder, Aufräumen
+    ├── member_persons.php Mitwirkende für Konten mit Zugriff: Person anlegen bzw. entfernen bei
+    │                  Zugriffs-Ereignissen (nur data.persons, eigene Version), Zusammenlegen
+    │                  einer Person mit einem Konto (persons/link), öffentliche Daten ohne
+    │                  nirgends eingeplante Personen mit Konto
     ├── avatars.php    Profilbilder: Prüfung ohne GD (Typ, Aufbau, keine Animation/
     │                  Metadaten/Polyglots, Maße), Speichern/Entfernen über blobs.php,
     │                  avatarUrl und UserRef-Darstellung (user_ref_out)
@@ -119,6 +123,14 @@ Wichtige Regeln im Code:
   Freigeben laufen unter demselben Lock (`blob_locked()`), Freigeben erst nach dem Commit.
 - **Live-Zustand** liegt in `session_live` mit eigener Version und ändert nie `version` oder
   `updated_at` der Session.
+- **Zugriffs-Ereignisse ändern den Plan:** Freigabe hinzufügen/entziehen, Verlassen, Beitritt per
+  Link, Übertragen sowie Deaktivieren, Reaktivieren und Löschen eines Kontos gleichen
+  `data.persons` ab (`member_persons_sync()` in `member_persons.php`, in der Transaktion des
+  Ereignisses; Admin-Ereignisse danach je Session). Das erhöht dann die Version der Session,
+  ändert aber nur `persons` – nie `updated_at`, nie andere Plandaten. Neue Zugriffswege müssen
+  `member_persons_sync()` aufrufen, neue Wege, Sessions anzulegen,
+  `session_data_with_owner_person()`. Plandaten lassen ein Zugriffs-Ereignis nie scheitern
+  (unlesbar, zu groß → unverändert, Fehlerprotokoll `[sessionplan] Mitwirkende: …`).
 
 ## Lokal entwickeln
 

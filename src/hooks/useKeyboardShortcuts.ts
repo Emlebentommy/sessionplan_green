@@ -19,7 +19,7 @@
  */
 import { useEffect } from 'react';
 import type { BlockType } from '@/types/workshop';
-import { isEditableTarget, isRadixOverlayOpen } from '@/lib/keyboard-shortcuts';
+import { isEditableTarget, isRadixOverlayOpen, isUntouchedTextField } from '@/lib/keyboard-shortcuts';
 
 /** What the Live Mode keys do; pass it only while Live Mode runs. */
 export interface LiveShortcutHandlers {
@@ -125,26 +125,33 @@ export const useKeyboardShortcuts = ({
         return;
       }
 
+      const key = event.key.toLowerCase();
+      const isRedoShortcut = (key === 'z' && event.shiftKey) || key === 'y';
+      const isUndoShortcut = key === 'z' && !event.shiftKey;
+      // A text field on a card that nothing was typed into yet has no undo of its own:
+      // Ctrl+Z / Ctrl+Y there undo and redo the planner's changes.
+      const historyTarget = !isEditableTarget(event.target) || isUntouchedTextField(event.target);
+
       // All other shortcuts are blocked when an input/textarea is focused
       // or any Radix dialog/popover is open. (Enter and Backspace are
       // handled inline on the title inputs and are unaffected by this guard.)
-      if (isEditableTarget(event.target)) return;
+      if (!historyTarget) return;
       if (isRadixOverlayOpen()) return;
 
-      const key = event.key.toLowerCase();
-
-      const isRedoShortcut = (key === 'z' && event.shiftKey) || key === 'y';
       if (isRedoShortcut && (event.metaKey || event.ctrlKey) && !event.altKey) {
         event.preventDefault();
         onRedo();
         return;
       }
 
-      if (key === 'z' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+      if (isUndoShortcut && (event.metaKey || event.ctrlKey) && !event.altKey) {
         event.preventDefault();
         onUndo();
         return;
       }
+
+      // Everything else never fires from a field.
+      if (isEditableTarget(event.target)) return;
 
       // Live Mode: → / PageDown and ← / PageUp, also with character keys off (presenter clickers).
       const plainKey = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;

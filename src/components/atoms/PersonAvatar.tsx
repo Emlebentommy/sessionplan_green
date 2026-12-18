@@ -20,6 +20,12 @@ interface PersonAvatarProps {
    */
   imageUrl?: string | null;
   className?: string;
+  /**
+   * The person is inactive (its account has no access to the session any
+   * more, `personDisplay().inactive`): greyed out, and this text (e.g.
+   * „Inaktiv – kein Zugriff mehr“) is read out with the initials.
+   */
+  inactiveLabel?: string | null;
 }
 
 const SIZE_CLASSES: Record<NonNullable<PersonAvatarProps['size']>, string> = {
@@ -44,14 +50,17 @@ export const PersonAvatar = ({
   title,
   imageUrl,
   className,
+  inactiveLabel = null,
 }: PersonAvatarProps) => {
   const src = safeAvatarUrl(imageUrl);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const showImage = src !== null && failedSrc !== src;
 
+  const inactive = !!inactiveLabel;
   const baseClasses = cn(
     'relative overflow-hidden rounded-full flex items-center justify-center font-medium shrink-0',
     SIZE_CLASSES[size],
+    inactive && 'person-avatar--inactive',
   );
 
   const styleProps = { backgroundColor: color, color: getContrastingTextColor(color) };
@@ -71,6 +80,7 @@ export const PersonAvatar = ({
           className="absolute inset-0 h-full w-full rounded-full object-cover"
         />
       )}
+      {inactive && <span className="sr-only">{` (${inactiveLabel})`}</span>}
     </>
   );
 
@@ -81,6 +91,7 @@ export const PersonAvatar = ({
         title={title ?? name}
         aria-pressed={selected}
         data-avatar={showImage ? 'image' : 'initials'}
+        data-inactive={inactive ? '' : undefined}
         className={cn(
           baseClasses,
           'transition-all',
@@ -102,6 +113,7 @@ export const PersonAvatar = ({
     <div
       title={title ?? name}
       data-avatar={showImage ? 'image' : 'initials'}
+      data-inactive={inactive ? '' : undefined}
       className={cn(baseClasses, className)}
       style={styleProps}
     >
